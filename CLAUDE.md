@@ -8,6 +8,7 @@ A game engine with no editor. Read `GOAL.md` for what we are building, and `lang
 | `games/waha/` | a small game about a world of blocks, to try the engine on |
 | `engine/` | the engine, in Zig 0.17.1. Its folders are below |
 | `lang/` | the compiler from `.game` to Zig, written in TypeScript and run with bun |
+| `kaflang/` | the compiler of kaflang, which will take the place of `lang/`. Its design is in `docs/language/` |
 | `gen/` | what was made from `games/`: Zig from the compiler, and maps. Never edit it |
 | `convert/` | makes `.kengi` files, the only format the engine reads: `map.ts` from levels, `vrm.ts` from characters, `shapes.ts` from code |
 | `local/` | files that stay on this machine and never go anywhere else: converted levels and characters |
@@ -20,7 +21,7 @@ A game engine with no editor. Read `GOAL.md` for what we are building, and `lang
   `--eye x,y,z,yaw,pitch` takes the picture from a fixed place. Run it after every change, and look at the picture after a
   change to what is drawn. Use another `--port` when several run at once. `--clock 290` looks at night in `waha`.
 - `bun convert/vrm.ts <in.vrm> <out.kengi>` converts a character, VRM 0.x or 1.0. Those in `local/characters/` are loaded by themselves.
-- `bun lang/testing/run.ts` checks the language.
+- `bun lang/testing/run.ts` checks the language. `zig build kaf && zig-out/bin/kaf self` checks kaflang.
 
 ## How it fits together
 Two programs run: the engine, and the game, which shares memory with it and is replaced when its code changes. Each folder in

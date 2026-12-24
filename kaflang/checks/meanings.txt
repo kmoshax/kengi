@@ -1,0 +1,136 @@
+How code is understood. Above, what is written, and under it what it means.
+
+1e-6
+    0.000001
+
+1_000_000
+    1000000
+
+0xff
+    255
+
+0b101
+    5
+
+50egp
+    50[egp]
+
+9.8m/s/s
+    9.8[m/s/s]
+
+10m / speed
+    (10[m] / speed)
+
+2kg*m/s/s
+    2[kg*m/s/s]
+
+x >> 8 & 0xff == 0
+    (((x >> 8) & 255) == 0)
+
+a << 2 + b
+    ((a << 2) + b)
+
+a > b
+    (a > b)
+
+top - 3..<top
+    ((top - 3) ..< top)
+
+a || b && c == d
+    (a || (b && (c == d)))
+
+-a.b
+    (-a.b)
+
+!list.isEmpty && ok
+    ((!list.isEmpty) && ok)
+
+find(id)?.name ?? "x"
+    (find(id)?.name ?? "x")
+
+a ? b : c ? d : e
+    (a ? b : (c ? d : e))
+
+a ? .x : .y
+    (a ? .x : .y)
+
+a ?? b ? c : d
+    ((a ?? b) ? c : d)
+
+a + (b ?? c)
+    (a + (b ?? c))
+
+Ring<u8, 64>()
+    Ring<u8, 64>()
+
+a < b
+    (a < b)
+
+store.Table<Score>()
+    store.Table<Score>()
+
+hit as? Player ?? return
+    ((hit as? Player) ?? return)
+
+try wait bank.charge(card, total)
+    try[wait[bank.charge(card, total)]]
+
+wait pay(x) catch error { return }
+    (wait[pay(x)] catch error {..})
+
+read(p) catch ""
+    (read(p) catch "")
+
+x ?? fail notFound()
+    (x ?? fail notFound())
+
+match(a)
+    match(a)
+
+match.score
+    match.score
+
+socket.send(data)
+    socket.send(data)
+
+match a { else => 1 }
+    match a { else => 1 }
+
+state == .dead
+    (state == .dead)
+
+f(on: true, for: 3)
+    f(on: true, for: 3)
+
+(a, b) => a + b
+    (a, b) => (a + b)
+
+x => { f(x) }
+    x => {..}
+
+c >= 'a'
+    (c >= 'a')
+
+h *% 3 +% 1
+    ((h *% 3) +% 1)
+
+wait (a(), b())
+    wait[(a(), b())]
+
+look * (1, 2, 3)m * dt
+    ((look * (1, 2, 3)[m]) * dt)
+
+(a + b)m/s
+    (a + b)[m/s]
+
+(a) / b
+    (a / b)
+
+match {
+    a > b => 1
+    else => 2
+}
+    match { (a > b) => 1, else => 2 }
+
+0 ..< top - 1
+    (0 ..< (top - 1))

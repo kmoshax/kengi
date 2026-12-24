@@ -1,0 +1,308 @@
+//! What a file says, before anybody knows what its names mean.
+const Span = @import("source.zig").Span;
+
+pub const File = struct {
+    imports: []const Import,
+    items: []const Item,
+};
+
+pub const Import = struct {
+    /// `web.forms`
+    module: Name,
+    /// `import engine.*` gives the names themselves.
+    all: bool,
+    short: ?Name,
+};
+
+pub const Name = struct { text: []const u8, span: Span };
+
+pub const Item = struct {
+    public: bool,
+    is: union(enum) {
+        unit: Unit,
+        constant: Field,
+        /// `native clock: s`
+        native: Field,
+        function: Function,
+        structure: Struct,
+        interface: Interface,
+        enumeration: Enum,
+        kind: Kind,
+        thing: Thing,
+    },
+
+    pub fn name(i: Item) Name {
+        return switch (i.is) {
+            .unit => |x| x.names[0],
+            inline else => |x| x.name,
+        };
+    }
+};
+
+/// `unit m, kg`, `unit ms = 0.001s` or `unit piastre: int`.
+pub const Unit = struct {
+    names: []const Name,
+    value: ?*const Expr = null,
+    type: ?*const Type = null,
+};
+
+/// A constant, a field, or something that a function receives.
+pub const Field = struct {
+    name: Name,
+    type: ?*const Type = null,
+    value: ?*const Expr = null,
+    /// `eye => ...` is worked out whenever it is read.
+    worked_out: ?*const Expr = null,
+    public: bool = false,
+    /// `pub var`: others may change it too.
+    open: bool = false,
+    /// `using body = Walker()` lends its own fields to whatever it is in.
+    using: bool = false,
+    /// `_ a: T` never has to be named.
+    unnamed: bool = false,
+};
+
+pub const Generic = struct { name: Name, type: ?*const Type };
+
+pub const Function = struct {
+    /// Also one of `+ - * / <`.
+    name: Name,
+    generics: []const Generic,
+    receives: []const Field,
+    gives: ?*const Type,
+    /// Missing in an interface and when it is `native`.
+    body: ?Body,
+    native: bool = false,
+    public: bool = false,
+};
+
+/// `{ ... }` or `=> value`.
+pub const Body = union(enum) {
+    block: []const Statement,
+    value: *const Expr,
+};
+
+pub const Struct = struct {
+    name: Name,
+    generics: []const Generic,
+    follows: []const *const Type,
+    members: []const Member,
+};
+
+pub const Interface = struct {
+    name: Name,
+    generics: []const Generic,
+    follows: []const *const Type,
+    members: []const Member,
+};
+
+pub const Enum = struct {
+    name: Name,
+    generics: []const Generic,
+    /// `enum Team(coat: Color)`: what every case has.
+    has: []const Field,
+    follows: []const *const Type,
+    cases: []const Case,
+    members: []const Member,
+
+    pub const Case = struct {
+        name: Name,
+        /// When every case has the same, the values of this one.
+        values: []const Argument = &.{},
+        /// Otherwise what this case carries.
+        carries: []const Field = &.{},
+    };
+};
+
+/// A word that a library adds, such as `entity`, and the handlers that go with it.
+pub const Kind = struct {
+    name: Name,
+    receives: []const Field,
+    handlers: []const Handler,
+};
+
+/// `entity Player(max: 64) { ... }`. Only the library that brought `entity` knows what it is.
+pub const Thing = struct {
+    kind: Name,
+    name: Name,
+    /// `view Room(room: Room)` receives, and `entity Player(max: 64)` is given values.
+    receives: []const Field,
+    values: []const Argument,
+    members: []const Member,
+};
+
+pub const Member = union(enum) {
+    field: Field,
+    function: Function,
+    handler: Handler,
+    state: State,
+    statement: Statement,
+};
+
+pub const State = struct {
+    name: Name,
+    carries: []const Field,
+    members: []const Member,
+};
+
+/// `on hurt(damage: int, from: Player) { ... }`
+pub const Handler = struct {
+    name: Name,
+    /// One without a type takes it from the library. One without a name must be exactly that value.
+    receives: []const Field,
+    gives: ?*const Type,
+    body: []const Statement,
+};
+
+pub const Statement = struct {
+    span: Span,
+    is: union(enum) {
+        variable: Variable,
+        choice: If,
+        loop: For,
+        repeat: While,
+        leave: Leave,
+        /// Only a call.
+        later: *const Expr,
+        send: *const Expr,
+        change: Change,
+        /// A call, `try`, `wait` or `match`.
+        do: *const Expr,
+        function: Function,
+        handler: Handler,
+    },
+};
+
+pub const Variable = struct {
+    /// More than one takes a tuple apart.
+    names: []const Name,
+    changes: bool,
+    type: ?*const Type,
+    value: *const Expr,
+};
+
+pub const Condition = struct {
+    /// `if let user = find(id)`
+    name: ?Name,
+    value: *const Expr,
+};
+
+pub const If = struct {
+    condition: Condition,
+    then: []const Statement,
+    /// `else if` is one statement inside it.
+    otherwise: []const Statement,
+};
+
+pub const For = struct {
+    /// `for &ball in balls` changes the balls themselves.
+    lent: bool,
+    names: []const Name,
+    of: *const Expr,
+    body: []const Statement,
+};
+
+pub const While = struct { condition: Condition, body: []const Statement };
+
+pub const Leave = struct {
+    how: enum { @"return", @"break", @"continue", fail },
+    value: ?*const Expr,
+};
+
+pub const Change = struct {
+    to: []const *const Expr,
+    /// What stands before the `=` in `+=`.
+    with: ?Operator,
+    value: *const Expr,
+};
+
+pub const Operator = enum { @"||", @"&&", @"==", @"!=", @"<", @">", @"<=", @">=", @"..<", @"..=", @"+", @"-", @"|", @"^", @"+%", @"-%", @"*", @"*%", @"/", @"%", @"&", @"<<", @">>" };
+
+pub const Argument = struct { name: ?Name, value: *const Expr };
+
+pub const Expr = struct {
+    span: Span,
+    is: Is,
+
+    pub const Is = union(enum) {
+        whole: struct { value: u64, unit: []const u8 },
+        decimal: struct { value: f64, unit: []const u8 },
+        text: []const Piece,
+        letter: u21,
+        /// Red, green, blue, and how much of it is seen.
+        color: [4]u8,
+        boolean: bool,
+        null,
+        self,
+        /// `.allies`
+        case: []const u8,
+        name: struct { text: []const u8, types: []const Type.Of },
+        /// `(0.6, 1.75)m`. One without a name in brackets is only a group, and its unit holds for all of it.
+        tuple: struct { values: []const Argument, unit: []const u8 },
+        list: []const *const Expr,
+        map: []const [2]*const Expr,
+        member: struct { of: *const Expr, name: Name, types: []const Type.Of, maybe: bool },
+        call: struct { of: *const Expr, values: []const Argument, contents: ?[]const Statement },
+        index: struct { of: *const Expr, values: []const Argument },
+        /// `hit as? Player`
+        as: struct { of: *const Expr, type: *const Type },
+        two: struct { operator: Operator, a: *const Expr, b: *const Expr },
+        not: *const Expr,
+        minus: *const Expr,
+        flip: *const Expr,
+        lend: *const Expr,
+        @"try": *const Expr,
+        wait: *const Expr,
+        /// `a ? b : c`
+        choice: struct { condition: *const Expr, yes: *const Expr, no: *const Expr },
+        /// `a ?? b`
+        missing: struct { of: *const Expr, then: Body },
+        /// `a catch error { ... }`
+        failed: struct { of: *const Expr, mistake: ?Name, then: Body },
+        function: struct { receives: []const Name, body: Body },
+        match: Match,
+        /// `?? return`, and `=> fail notFound()`
+        leave: Leave,
+    };
+
+    pub const Piece = union(enum) { text: []const u8, code: *const Expr };
+};
+
+pub const Match = struct {
+    /// Without one, the arms are asked one after another.
+    of: ?*const Expr,
+    arms: []const Arm,
+
+    pub const Arm = struct {
+        span: Span,
+        is: union(enum) { otherwise, question: *const Expr, cases: []const Pattern },
+        body: Body,
+    };
+    pub const Pattern = union(enum) {
+        case: struct { name: Name, carries: []const Name },
+        value: *const Expr,
+        range: struct { from: *const Expr, operator: Operator, to: *const Expr },
+    };
+};
+
+pub const Type = struct {
+    span: Span,
+    /// `&T` is lent for the length of a call.
+    lent: bool = false,
+    /// `T?`
+    maybe: bool = false,
+    /// `T!` and `T!Mistake`
+    fails: union(enum) { never, anyhow, with: Name } = .never,
+    is: union(enum) {
+        /// `Player`, `web.Page`, or a unit such as `m/s`.
+        name: struct { text: []const u8, of: []const Of },
+        list: *const Type,
+        /// `[u8; 64]`
+        array: struct { of: *const Type, size: *const Expr },
+        map: struct { from: *const Type, to: *const Type },
+        tuple: []const struct { name: ?Name, type: *const Type },
+        function: struct { receives: []const *const Type, gives: ?*const Type },
+    },
+
+    pub const Of = union(enum) { type: *const Type, number: *const Expr };
+};

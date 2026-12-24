@@ -1,0 +1,232 @@
+What is refused, and what is said about it: line, column, words.
+
+== bare range
+fn f() {
+    g(0..10)
+}
+-- 2:8 say ..< to stop before the end, or ..= to reach it, found ..
+
+== success or failure
+fn f() {
+    fail
+}
+-- 2:9 say what went wrong, but the line ends here
+
+== public without a type
+pub fn f() => 3
+-- 1:5 a public function says what it returns
+
+== small type
+struct point {
+}
+-- 1:8 a type begins with a capital letter, found point
+
+== reserved word
+fn f() {
+    let return = 3
+}
+-- 2:9 this word belongs to the language, found return
+
+== two letters
+const a = 'ab'
+-- 1:11 one letter stands between ' and '. A text has " around it
+
+== empty braces
+const a = "{}"
+-- 1:12 nothing between { }. Write \{ for the sign itself
+
+== let without a value
+fn f() {
+    let x: int
+}
+-- 2:15 wanted = and a value, but the line ends here
+
+== field without anything
+struct A {
+    x
+}
+-- 2:6 a field has a type or a value, but the line ends here
+
+== open long text
+const a = """
+hi
+-- 1:11 this text is never closed
+
+== range of three
+fn f() {
+    g(0..<3..<4)
+}
+-- 2:12 a range has one beginning and one end, found ..<
+
+== send a value
+fn f() {
+    send a.b
+}
+-- 2:10 wanted a call
+
+== one = in if
+fn f() {
+    if a = 3 {
+    }
+}
+-- 2:10 wanted {, found =
+
+== no braces
+fn f() {
+    if a return
+}
+-- 2:10 wanted {, found return
+
+== brackets with nothing
+entity A {
+    on join() {
+    }
+}
+-- 2:12 a handler that receives nothing has no brackets, found (
+
+== public value, no type
+struct A {
+    pub eye => 3
+}
+-- 2:5 what is public says its type
+
+== a unit far away
+fn f() {
+    g((1, 2) m)
+}
+-- 2:14 wanted , or ), found m
+
+== match without a case
+fn f() {
+    let a = match { 1 }
+}
+-- 2:23 wanted =>, found }
+
+== brace
+fn f() {
+    if a {
+        b()
+}
+-- 1:8 this { is never closed
+
+== semicolon
+fn f() {
+    a();
+}
+-- 2:8 a line ends by itself, without ;
+
+== dotcase
+fn f() {
+    match x {
+        .a => b()
+    }
+}
+-- 2:14 a case is written without a dot here, but the line ends here
+
+== sendvalue
+fn f() {
+    send victim.health
+}
+-- 2:10 wanted a call
+
+== compare
+fn f() {
+    if a < b < c {
+    }
+}
+-- 2:14 two comparisons in a row. Join them with &&, found <
+
+== twolines
+fn f() {
+    a() b()
+}
+-- 2:9 wanted a new line, found b
+
+== bracket
+fn f() {
+    shoot(1
+}
+-- 3:1 wanted , or ), found }
+
+== half
+fn f() {
+    a = 
+}
+-- 2:8 wanted a value, but the line ends here
+
+== let
+fn f() {
+    let x 3
+}
+-- 2:11 wanted = and a value, found 3
+
+== bare
+fn f() {
+    shoot
+}
+-- 2:5 this line does nothing
+
+== nothing
+fn f() {
+    position + 3
+}
+-- 2:5 this line does nothing
+
+== tab
+fn f() {
+	a()
+}
+-- 2:1 indent with four spaces, not with a tab
+
+== big field
+struct A {
+    Size: int
+}
+-- 1:11 only a type begins with a capital letter, but the line ends here
+
+== global
+var count = 3
+-- 1:1 only a const can stand outside, because nothing is shared by everybody, found var
+
+== small color
+const a = #ff9e40
+-- 1:11 a color is written with capital letters, like #FF9E40
+
+== short color
+const a = #FF9
+-- 1:11 a color has 6 digits, or 8 when it can be seen through
+
+== unknown escape
+const a = "\q"
+-- 1:12 \q means nothing. Write \\ for the sign itself
+
+== as without question
+fn f() {
+    let a = b as Player
+}
+-- 2:18 wanted as?, because it may be something else, found Player
+
+== half a map
+const a = [1: 2, 3]
+-- 1:18 wanted a value for this as well
+
+== empty match
+fn f() {
+    let a = match b {
+    }
+}
+-- 2:13 this match has no answers
+
+== strange sign
+const a = 3 $ 4
+-- 1:13 this sign means nothing here
+
+== big number
+const a = 99999999999999999999
+-- 1:11 this number is too big
+
+== missing comma
+fn f() {
+    g(1 2)
+}
+-- 2:9 wanted , or ), found 2
