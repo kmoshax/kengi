@@ -9,21 +9,24 @@ pub const Source = struct {
     path: []const u8,
     text: []const u8,
 
-    pub fn cut(s: *const Source, span: Span) []const u8 {
-        return s.text[span.from..span.to];
+    pub fn cut(self: *const Source, span: Span) []const u8 {
+        return self.text[span.from..span.to];
     }
 
     /// Both begin at 1, as editors count them.
-    pub fn lineAndColumn(s: *const Source, at: Place) struct { usize, usize } {
-        const before = s.text[0..at];
-        const start = if (std.mem.lastIndexOfScalar(u8, before, '\n')) |i| i + 1 else 0;
-        return .{ std.mem.count(u8, before, "\n") + 1, at - start + 1 };
+    pub fn lineAndColumn(self: *const Source, at: Place) struct { usize, usize } {
+        const lines_before = std.mem.count(u8, self.text[0..at], "\n");
+        return .{ lines_before + 1, at - self.lineStart(at) + 1 };
     }
 
-    fn lineAround(s: *const Source, at: Place) []const u8 {
-        const start = if (std.mem.lastIndexOfScalar(u8, s.text[0..at], '\n')) |i| i + 1 else 0;
-        const end = std.mem.indexOfScalarPos(u8, s.text, at, '\n') orelse s.text.len;
-        return s.text[start..end];
+    fn lineAround(self: *const Source, at: Place) []const u8 {
+        const end = std.mem.indexOfScalarPos(u8, self.text, at, '\n') orelse self.text.len;
+        return self.text[self.lineStart(at)..end];
+    }
+
+    fn lineStart(self: *const Source, at: Place) usize {
+        const line_end = std.mem.lastIndexOfScalar(u8, self.text[0..at], '\n') orelse return 0;
+        return line_end + 1;
     }
 };
 
@@ -33,14 +36,16 @@ pub const Mistake = struct {
     what: []const u8,
 
     /// The place, what is wrong, and the line with a mark under it.
-    pub fn format(m: Mistake, w: *std.Io.Writer) std.Io.Writer.Error!void {
-        const line, const column = m.source.lineAndColumn(m.where.from);
-        const text = m.source.lineAround(m.where.from);
-        try w.print("{s}:{d}:{d}: {s}\n    {s}\n    ", .{ m.source.path, line, column, m.what, text });
-        for (text[0..@min(column - 1, text.len)]) |c| try w.writeByte(if (c == '\t') '\t' else ' ');
-        const left = text.len -| (column - 1);
-        try w.splatByteAll('^', @max(1, @min(m.where.to - m.where.from, left)));
-        try w.writeByte('\n');
+    pub fn format(self: Mistake, out: *std.Io.Writer) std.Io.Writer.Error!void {
+        const line, const column = self.source.lineAndColumn(self.where.from);
+        const text = self.source.lineAround(self.where.from);
+        try out.print("{s}:{d}:{d}: {s}\n    {s}\n    ", .{ self.source.path, line, column, self.what, text });
+
+        // Tabs stay tabs, so that the mark stands under the right letter.
+        for (text[0..@min(column - 1, text.len)]) |letter| try out.writeByte(if (letter == '\t') '\t' else ' ');
+        const left_on_line = text.len -| (column - 1);
+        try out.splatByteAll('^', @max(1, @min(self.where.to - self.where.from, left_on_line)));
+        try out.writeByte('\n');
     }
 };
 
@@ -51,12 +56,13 @@ pub const Mistakes = struct {
 
     pub const Error = error{ Mistake, OutOfMemory };
 
-    pub fn add(m: *Mistakes, source: *const Source, where: Span, comptime what: []const u8, args: anytype) error{OutOfMemory}!void {
-        try m.list.append(m.arena, .{ .source = source, .where = where, .what = try std.fmt.allocPrint(m.arena, what, args) });
+    pub fn add(self: *Mistakes, source: *const Source, where: Span, comptime what: []const u8, args: anytype) error{OutOfMemory}!void {
+        const text = try std.fmt.allocPrint(self.arena, what, args);
+        try self.list.append(self.arena, .{ .source = source, .where = where, .what = text });
     }
 
-    pub fn fail(m: *Mistakes, source: *const Source, where: Span, comptime what: []const u8, args: anytype) Error {
-        try m.add(source, where, what, args);
+    pub fn fail(self: *Mistakes, source: *const Source, where: Span, comptime what: []const u8, args: anytype) Error {
+        try self.add(source, where, what, args);
         return error.Mistake;
     }
 };

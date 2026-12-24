@@ -1,8 +1,9 @@
 //! Reads statements.
 const std = @import("std");
 const tree = @import("../tree.zig");
-const items = @import("items.zig");
+const members = @import("members.zig");
 const types = @import("types.zig");
+const matches = @import("matches.zig");
 const expressions = @import("expressions.zig");
 const Reader = @import("reader.zig").Reader;
 const Error = @import("reader.zig").Error;
@@ -15,13 +16,11 @@ pub fn body(reader: *Reader) Error![]const Statement {
 
 pub fn statement(reader: *Reader) Error!Statement {
     const from = reader.now().span.from;
-    const is = try one(reader);
+    const is = try withoutSpan(reader);
     return .{ .span = reader.since(from), .is = is };
 }
 
-const Is = @FieldType(Statement, "is");
-
-fn one(reader: *Reader) Error!Is {
+fn withoutSpan(reader: *Reader) Error!Statement.Is {
     switch (reader.now().tag) {
         .let, .@"var" => return .{ .variable = try variable(reader) },
         .@"if" => return .{ .choice = try choice(reader) },
@@ -35,98 +34,105 @@ fn one(reader: *Reader) Error!Is {
             _ = reader.take();
             return .{ .later = try call(reader) };
         },
-        .@"fn" => return .{ .function = try items.function(reader, false, .must) },
+        .@"fn" => return .{ .function = try members.function(reader, false, .must) },
         .name => {
             if (reader.atWord("send", &.{ .name, .self })) {
                 _ = reader.take();
                 return .{ .send = try call(reader) };
             }
-            if (reader.atWord("on", &.{.name})) return .{ .handler = try items.handler(reader) };
-            if (expressions.atMatch(reader)) return .{ .do = try expressions.expression(reader) };
+            if (reader.atWord("on", &.{.name})) return .{ .handler = try members.handler(reader) };
+            if (matches.atMatch(reader)) return .{ .do = try expressions.expression(reader) };
         },
         else => {},
     }
     return changeOrCall(reader);
 }
 
-fn changeOrCall(reader: *Reader) Error!Is {
+fn changeOrCall(reader: *Reader) Error!Statement.Is {
     const from = reader.now().span.from;
     const first = try expressions.single(reader);
     var to: std.ArrayList(*const Expr) = .empty;
     try to.append(reader.arena, first);
     while (reader.eat(.@",")) try to.append(reader.arena, try expressions.single(reader));
 
-    if (reader.sameLine()) if (changes.get(@tagName(reader.now().tag))) |how| {
+    if (reader.sameLine()) if (changes.get(@tagName(reader.now().tag))) |change| {
         _ = reader.take();
-        return .{ .change = .{ .to = to.items, .with = how.with, .value = try expressions.expression(reader) } };
+        return .{ .change = .{ .to = to.items, .with = change.with, .value = try expressions.expression(reader) } };
     };
-    // A call that stands alone may have contents: `form { ... }`.
-    if (to.items.len == 1 and reader.follows(.@"{")) switch (first.is) {
-        .call => |c| return .{ .do = try reader.keep(Expr{
-            .is = .{ .call = .{ .of = c.of, .values = c.values, .contents = try body(reader) } },
-            .span = reader.since(from),
-        }) },
-        .name => return .{ .do = try reader.keep(Expr{
-            .is = .{ .call = .{ .of = first, .values = &.{}, .contents = try body(reader) } },
-            .span = reader.since(from),
-        }) },
-        else => {},
-    };
-    const does = to.items.len == 1 and switch (first.is) {
+
+    const stands_alone = to.items.len == 1;
+    if (stands_alone and reader.follows(.@"{")) {
+        if (try callWithContents(reader, from, first)) |found| return .{ .do = found };
+    }
+
+    const does_something = stands_alone and switch (first.is) {
         .call, .@"try", .wait => true,
         else => false,
     };
-    if (!does) return reader.refuse(from, "this line does nothing");
+    if (!does_something) return reader.refuse(from, "this line does nothing");
     return .{ .do = if (reader.follows(.@"catch")) try expressions.rest(reader, first) else first };
 }
 
-const How = struct { with: ?tree.Operator };
-const changes = std.StaticStringMap(How).initComptime(.{
-    .{ "=", How{ .with = null } },
-    .{ "+=", How{ .with = .@"+" } },
-    .{ "-=", How{ .with = .@"-" } },
-    .{ "*=", How{ .with = .@"*" } },
-    .{ "/=", How{ .with = .@"/" } },
-    .{ "%=", How{ .with = .@"%" } },
-    .{ "&=", How{ .with = .@"&" } },
-    .{ "|=", How{ .with = .@"|" } },
-    .{ "^=", How{ .with = .@"^" } },
+const ChangeSign = struct { with: ?tree.Operator };
+const changes = std.StaticStringMap(ChangeSign).initComptime(.{
+    .{ "=", ChangeSign{ .with = null } },
+    .{ "+=", ChangeSign{ .with = .@"+" } },
+    .{ "-=", ChangeSign{ .with = .@"-" } },
+    .{ "*=", ChangeSign{ .with = .@"*" } },
+    .{ "/=", ChangeSign{ .with = .@"/" } },
+    .{ "%=", ChangeSign{ .with = .@"%" } },
+    .{ "&=", ChangeSign{ .with = .@"&" } },
+    .{ "|=", ChangeSign{ .with = .@"|" } },
+    .{ "^=", ChangeSign{ .with = .@"^" } },
 });
+
+/// A call that stands alone may have contents: `form { ... }`. Gives nothing when `first` cannot be called.
+fn callWithContents(reader: *Reader, from: u32, first: *const Expr) Error!?*const Expr {
+    const of, const values = switch (first.is) {
+        .call => |called| .{ called.of, called.values },
+        .name => .{ first, &.{} },
+        else => return null,
+    };
+    const contents = try body(reader);
+    return try expressions.node(reader, from, .{ .call = .{ .of = of, .values = values, .contents = contents } });
+}
 
 /// What `defer` and `send` are followed by.
 fn call(reader: *Reader) Error!*const Expr {
     const from = reader.now().span.from;
-    const e = try expressions.single(reader);
-    if (e.is != .call) return reader.refuse(from, "wanted a call");
-    return e;
+    const found = try expressions.single(reader);
+    if (found.is != .call) return reader.refuse(from, "wanted a call");
+    return found;
 }
 
 fn variable(reader: *Reader) Error!tree.Variable {
-    const changes_later = reader.take().tag == .@"var";
+    const may_change = reader.take().tag == .@"var";
     const names = try commaNames(reader);
-    const t = if (reader.eat(.@":")) try types.full(reader) else null;
-    if (!reader.at(.@"=")) return reader.fail("wanted = and a value");
-    _ = reader.take();
-    return .{ .names = names, .changes = changes_later, .type = t, .value = try expressions.expression(reader) };
+    const its_type = if (reader.eat(.@":")) try types.full(reader) else null;
+    if (!reader.eat(.@"=")) return reader.fail("wanted = and a value");
+    return .{ .names = names, .changes = may_change, .type = its_type, .value = try expressions.expression(reader) };
 }
 
 fn commaNames(reader: *Reader) Error![]const tree.Name {
-    var out: std.ArrayList(tree.Name) = .empty;
+    var names: std.ArrayList(tree.Name) = .empty;
     while (true) {
-        try out.append(reader.arena, try reader.smallName());
-        if (!reader.eat(.@",")) return out.items;
+        try names.append(reader.arena, try reader.smallName());
+        if (!reader.eat(.@",")) return names.items;
     }
 }
 
 fn choice(reader: *Reader) Error!tree.If {
     _ = reader.take();
-    const c = try condition(reader);
-    const then = try body(reader);
-    if (!reader.eat(.@"else")) return .{ .condition = c, .then = then, .otherwise = &.{} };
-    if (!reader.at(.@"if")) return .{ .condition = c, .then = then, .otherwise = try body(reader) };
-    const more = try reader.arena.alloc(Statement, 1);
-    more[0] = try statement(reader);
-    return .{ .condition = c, .then = then, .otherwise = more };
+    return .{
+        .condition = try condition(reader),
+        .then = try body(reader),
+        .otherwise = if (reader.eat(.@"else")) try otherwise(reader) else &.{},
+    };
+}
+
+fn otherwise(reader: *Reader) Error![]const Statement {
+    if (!reader.at(.@"if")) return body(reader);
+    return reader.arena.dupe(Statement, &.{try statement(reader)});
 }
 
 fn condition(reader: *Reader) Error!tree.Condition {
@@ -150,25 +156,27 @@ pub fn atLeave(reader: *const Reader) bool {
 
 pub fn leave(reader: *Reader) Error!tree.Leave {
     const word = reader.take();
-    var out: tree.Leave = .{ .value = null, .how = switch (word.tag) {
-        .@"return" => .@"return",
-        .@"break" => .@"break",
-        .@"continue" => .@"continue",
-        else => .fail,
-    } };
-    const has_value = (out.how == .@"return" or out.how == .fail) and !reader.now().first and !reader.atAny(&.{ .@"}", .@")", .@",", .end });
-    if (!has_value) {
-        if (out.how == .fail) return reader.fail("say what went wrong");
-        return out;
-    }
+    const may_have_value = word.tag == .@"return" or word.tag == .fail;
+    const at_end = reader.now().first or reader.atAny(&.{ .@"}", .@")", .@",", .end });
+    const value = if (may_have_value and !at_end) try leaveValue(reader) else null;
+
+    return switch (word.tag) {
+        .@"return" => .{ .how = .@"return", .value = value },
+        .@"break" => .{ .how = .@"break", .value = null },
+        .@"continue" => .{ .how = .@"continue", .value = null },
+        else => .{ .how = .fail, .value = value orelse return reader.fail("say what went wrong") },
+    };
+}
+
+/// `return at, true` gives back two values, as a tuple.
+fn leaveValue(reader: *Reader) Error!*const Expr {
     const from = reader.now().span.from;
     const first = try expressions.expression(reader);
-    out.value = first;
-    if (reader.deep > 0 or !reader.at(.@",")) return out;
-    // `return at, true` gives back two values.
+    const has_more = reader.open_brackets == 0 and reader.at(.@",");
+    if (!has_more) return first;
+
     var values: std.ArrayList(tree.Argument) = .empty;
     try values.append(reader.arena, .{ .name = null, .value = first });
     while (reader.eat(.@",")) try values.append(reader.arena, .{ .name = null, .value = try expressions.expression(reader) });
-    out.value = try reader.keep(Expr{ .is = .{ .tuple = .{ .values = values.items, .unit = "" } }, .span = reader.since(from) });
-    return out;
+    return expressions.node(reader, from, .{ .tuple = .{ .values = values.items, .unit = "" } });
 }

@@ -1,8 +1,7 @@
-//! Makes a tree out of the text of a file.
+//! Walks over the words and signs of a file, and holds what everything that reads needs.
 const std = @import("std");
 const tree = @import("../tree.zig");
 const tokens = @import("tokens.zig");
-const items = @import("items.zig");
 const Source = @import("../source.zig").Source;
 const Span = @import("../source.zig").Span;
 const Mistakes = @import("../source.zig").Mistakes;
@@ -11,58 +10,38 @@ const Tag = Token.Tag;
 
 pub const Error = Mistakes.Error;
 
-/// Whatever is wrong is added to `mistakes`. One mistake does not hide those in the declarations after it.
-pub fn read(arena: std.mem.Allocator, source: *const Source, mistakes: *Mistakes) error{OutOfMemory}!tree.File {
-    var reader = Reader.init(arena, source, .{ .from = 0, .to = @intCast(source.text.len) }, mistakes) catch |e| switch (e) {
-        error.Mistake => return .{ .imports = &.{}, .items = &.{} },
-        error.OutOfMemory => return error.OutOfMemory,
-    };
-    var imports: std.ArrayList(tree.Import) = .empty;
-    var list: std.ArrayList(tree.Item) = .empty;
-    while (reader.now().tag != .end) {
-        one(&reader, &imports, &list) catch |e| switch (e) {
-            error.Mistake => reader.skipToNextItem(),
-            error.OutOfMemory => return error.OutOfMemory,
-        };
-    }
-    return .{ .imports = imports.items, .items = list.items };
-}
-
-fn one(reader: *Reader, imports: *std.ArrayList(tree.Import), list: *std.ArrayList(tree.Item)) Error!void {
-    reader.start = reader.i;
-    if (reader.at(.import)) try imports.append(reader.arena, try items.import(reader)) else try list.append(reader.arena, try items.item(reader));
-    if (reader.now().tag != .end and !reader.now().first) return reader.fail("wanted a new line");
-}
-
 pub const Reader = struct {
     arena: std.mem.Allocator,
     source: *const Source,
     mistakes: *Mistakes,
     tokens: []const Token,
-    i: usize = 0,
+    position: usize = 0,
     /// How many `(` and `[` are open. Lines do not end inside them.
-    deep: u32 = 0,
+    open_brackets: u32 = 0,
     /// Between `if` and its `{`, which belongs to the `if` and to nothing else.
-    head: bool = false,
+    in_head: bool = false,
     /// Where the declaration or statement that is being read begins.
     start: usize = 0,
 
     pub fn init(arena: std.mem.Allocator, source: *const Source, within: Span, mistakes: *Mistakes) Error!Reader {
-        return .{ .arena = arena, .source = source, .mistakes = mistakes, .tokens = try tokens.cut(arena, source, within, mistakes) };
+        return .{
+            .arena = arena,
+            .source = source,
+            .mistakes = mistakes,
+            .tokens = try tokens.cut(arena, source, within, mistakes),
+        };
     }
 
-    // ---- looking ----
-
     pub fn now(self: *const Reader) Token {
-        return self.tokens[self.i];
+        return self.tokens[self.position];
     }
 
     pub fn next(self: *const Reader) Token {
-        return self.tokens[@min(self.i + 1, self.tokens.len - 1)];
+        return self.tokens[@min(self.position + 1, self.tokens.len - 1)];
     }
 
     pub fn before(self: *const Reader) Token {
-        return self.tokens[self.i - 1];
+        return self.tokens[self.position - 1];
     }
 
     pub fn at(self: *const Reader, tag: Tag) bool {
@@ -79,12 +58,17 @@ pub const Reader = struct {
     }
 
     pub fn sameLine(self: *const Reader) bool {
-        return !self.now().first or self.deep > 0;
+        return !self.now().first or self.open_brackets > 0;
     }
 
     /// Nothing stands between this and what was before it.
     pub fn touches(self: *const Reader) bool {
-        return self.i > 0 and self.now().span.from == self.before().span.to;
+        return self.position > 0 and self.now().span.from == self.before().span.to;
+    }
+
+    /// Nothing stands between this and what comes after it.
+    pub fn nextTouches(self: *const Reader) bool {
+        return self.next().span.from == self.now().span.to;
     }
 
     pub fn textOf(self: *const Reader, token: Token) []const u8 {
@@ -93,15 +77,14 @@ pub const Reader = struct {
 
     /// One of the nine words that mean something only where they begin something.
     pub fn atWord(self: *const Reader, word: []const u8, comptime then: []const Tag) bool {
-        return self.now().tag == .name and std.mem.eql(u8, self.textOf(self.now()), word) and
-            !self.next().first and std.mem.indexOfScalar(Tag, then, self.next().tag) != null;
+        const is_word = self.at(.name) and std.mem.eql(u8, self.textOf(self.now()), word);
+        const goes_on = !self.next().first and std.mem.indexOfScalar(Tag, then, self.next().tag) != null;
+        return is_word and goes_on;
     }
-
-    // ---- taking ----
 
     pub fn take(self: *Reader) Token {
         const token = self.now();
-        if (token.tag != .end) self.i += 1;
+        if (token.tag != .end) self.position += 1;
         return token;
     }
 
@@ -146,50 +129,54 @@ pub const Reader = struct {
 
     /// `one, two, three)`, after the opening bracket. The last comma may stay.
     pub fn list(self: *Reader, comptime T: type, comptime close: Tag, each: *const fn (*Reader) Error!T) Error![]const T {
-        const head = self.head;
-        self.head = false;
-        self.deep += 1;
-        defer self.head = head;
-        defer self.deep -= 1;
-        var out: std.ArrayList(T) = .empty;
+        const was_in_head = self.in_head;
+        self.in_head = false;
+        self.open_brackets += 1;
+        defer self.in_head = was_in_head;
+        defer self.open_brackets -= 1;
+
+        var found: std.ArrayList(T) = .empty;
         while (!self.eat(close)) {
-            try out.append(self.arena, try each(self));
+            try found.append(self.arena, try each(self));
             if (!self.at(close) and !self.eat(.@",")) return self.fail("wanted , or " ++ @tagName(close));
         }
-        return out.items;
+        return found.items;
     }
 
     /// `{`, one on each line, and `}`.
     pub fn block(self: *Reader, comptime T: type, each: *const fn (*Reader) Error!T) Error![]const T {
-        const deep = self.deep;
-        const head = self.head;
-        self.deep = 0;
-        self.head = false;
-        defer self.deep = deep;
-        defer self.head = head;
+        const brackets_outside = self.open_brackets;
+        const was_in_head = self.in_head;
+        self.open_brackets = 0;
+        self.in_head = false;
+        defer self.open_brackets = brackets_outside;
+        defer self.in_head = was_in_head;
+
         const open = self.now();
         try self.need(.@"{");
-        var out: std.ArrayList(T) = .empty;
+
+        var found: std.ArrayList(T) = .empty;
         while (!self.eat(.@"}")) {
             if (self.at(.end)) return self.mistakes.fail(self.source, open.span, "this {{ is never closed", .{});
-            self.start = self.i;
-            try out.append(self.arena, try each(self));
+            self.start = self.position;
+            try found.append(self.arena, try each(self));
             if (!self.now().first and !self.at(.@"}")) return self.fail("wanted a new line");
         }
-        return out.items;
+        return found.items;
     }
-
-    // ---- mistakes ----
 
     /// Says what was found instead.
     pub fn fail(self: *Reader, comptime what: []const u8) Error {
         const token = self.now();
         if (token.tag == .end) return self.mistakes.fail(self.source, self.lastSpan(), "{s}, but the file ends here", .{what});
         if (token.tag == .@";") return self.mistakes.fail(self.source, token.span, "a line ends by itself, without ;", .{});
-        if (token.first and self.deep == 0 and self.i != self.start) {
+
+        const line_ended = token.first and self.open_brackets == 0 and self.position != self.start;
+        if (line_ended) {
             const end = self.lastSpan().to;
             return self.mistakes.fail(self.source, .{ .from = end, .to = end + 1 }, "{s}, but the line ends here", .{what});
         }
+
         return self.mistakes.fail(self.source, token.span, "{s}, found {s}", .{ what, self.textOf(token) });
     }
 
@@ -199,7 +186,7 @@ pub const Reader = struct {
     }
 
     fn lastSpan(self: *const Reader) Span {
-        return if (self.i > 0) self.before().span else self.now().span;
+        return if (self.position > 0) self.before().span else self.now().span;
     }
 
     pub fn since(self: *const Reader, from: u32) Span {
@@ -207,13 +194,14 @@ pub const Reader = struct {
     }
 
     /// The next one begins at the edge of the file.
-    fn skipToNextItem(self: *Reader) void {
-        self.deep = 0;
-        self.head = false;
+    pub fn skipToNextItem(self: *Reader) void {
+        self.open_brackets = 0;
+        self.in_head = false;
         while (self.now().tag != .end) {
             _ = self.take();
             const from = self.now().span.from;
-            if (self.now().first and !self.at(.@"}") and (from == 0 or self.source.text[from - 1] == '\n')) return;
+            const at_edge = from == 0 or self.source.text[from - 1] == '\n';
+            if (at_edge and self.now().first and !self.at(.@"}")) return;
         }
     }
 

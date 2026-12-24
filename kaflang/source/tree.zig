@@ -31,10 +31,10 @@ pub const Item = struct {
         thing: Thing,
     },
 
-    pub fn name(i: Item) Name {
-        return switch (i.is) {
-            .unit => |x| x.names[0],
-            inline else => |x| x.name,
+    pub fn name(self: Item) Name {
+        return switch (self.is) {
+            .unit => |unit| unit.names[0],
+            inline else => |declaration| declaration.name,
         };
     }
 };
@@ -156,7 +156,9 @@ pub const Handler = struct {
 
 pub const Statement = struct {
     span: Span,
-    is: union(enum) {
+    is: Is,
+
+    pub const Is = union(enum) {
         variable: Variable,
         choice: If,
         loop: For,
@@ -170,7 +172,7 @@ pub const Statement = struct {
         do: *const Expr,
         function: Function,
         handler: Handler,
-    },
+    };
 };
 
 pub const Variable = struct {
@@ -244,7 +246,7 @@ pub const Expr = struct {
         index: struct { of: *const Expr, values: []const Argument },
         /// `shape as? Circle`
         as: struct { of: *const Expr, type: *const Type },
-        two: struct { operator: Operator, a: *const Expr, b: *const Expr },
+        two: struct { operator: Operator, left: *const Expr, right: *const Expr },
         not: *const Expr,
         minus: *const Expr,
         flip: *const Expr,
@@ -292,16 +294,19 @@ pub const Type = struct {
     maybe: bool = false,
     /// `T!` and `T!Mistake`
     fails: union(enum) { never, anyhow, with: Name } = .never,
-    is: union(enum) {
+    is: Is,
+
+    pub const Is = union(enum) {
         /// `Circle`, `files.Path`, or a unit such as `m/s`.
         name: struct { text: []const u8, of: []const Of },
         list: *const Type,
         /// `[u8; 64]`
         array: struct { of: *const Type, size: *const Expr },
         map: struct { from: *const Type, to: *const Type },
-        tuple: []const struct { name: ?Name, type: *const Type },
+        tuple: []const Part,
         function: struct { receives: []const *const Type, gives: ?*const Type },
-    },
+    };
 
+    pub const Part = struct { name: ?Name, type: *const Type };
     pub const Of = union(enum) { type: *const Type, number: *const Expr };
 };
