@@ -23,8 +23,6 @@ pub fn At(comptime T: type) type {
     };
 }
 
-// ---- surfaces ----------------------------------------------------------------------------------------------------
-
 /// What things are made of. Map files hold these numbers, so an old one never changes.
 pub const Surface = enum(u32) {
     plaster = 0,
@@ -48,6 +46,7 @@ pub const Surface = enum(u32) {
     water = 18,
     _,
 };
+
 pub const Material = extern struct { tint: [3]f32, kind: Surface };
 
 /// How one kind of block looks. Kind 0 is air and has no entry in the game's list.
@@ -66,8 +65,6 @@ pub const Kind = extern struct {
         return self.surface != .water;
     }
 };
-
-// ---- shapes ------------------------------------------------------------------------------------------------------
 
 /// One box to draw.
 pub const Box = extern struct {
@@ -90,8 +87,10 @@ pub const Vertex = extern struct {
     weights: [4]u8,
     unused: u32,
 };
+
 /// Part of the tree over the map's triangles. With `count` 0 its two children are at `first` and `first + 1`.
 pub const Node = extern struct { low: [3]f32, first: u32, high: [3]f32, count: u32 };
+
 /// A corner, the two edges from it, and the material.
 pub const Triangle = extern struct { corner: [3]f32, material: u32, u: [3]f32, unused0: u32 = 0, v: [3]f32, unused1: u32 = 0 };
 
@@ -105,10 +104,9 @@ pub const Face = extern struct {
     /// Instead of one of the six sides: a large piece of the water around the world.
     pub const sea = 7;
 };
+
 /// A flat rectangle on the screen. The middle is 0, and the screen is 1 high with up as plus.
 pub const Panel = extern struct { center: [2]f32, size: [2]f32, color: [3]f32, unused: u32 = 0 };
-
-// ---- light -------------------------------------------------------------------------------------------------------
 
 /// Light arriving at one point. `side` holds how it changes with direction: x, y, z. The w parts hold the usual
 /// distance to a wall the same way. `ahead` and `back` are the exact distances to the level along x, y and z.
@@ -122,9 +120,8 @@ pub const Probe = extern struct {
     /// Which place it was measured for, because probes move along with the eye in a world of blocks.
     tag: u32,
 };
-pub const Lamp = extern struct { position: [3]f32, reach: f32 };
 
-// ---- one picture -------------------------------------------------------------------------------------------------
+pub const Lamp = extern struct { position: [3]f32, reach: f32 };
 
 /// All that is the same for a whole picture.
 pub const Frame = extern struct {
@@ -202,14 +199,15 @@ pub const Push = extern struct {
     /// Which of the pictures of what shines is made.
     glow_level: u32 = 0,
 };
+
 /// Pictures the shaders read, by number.
 pub const Read = enum(u32) { hdr, shadow_map, depth, air_read, glow_read, glow_wide_read, glow_widest_read };
+
 /// Pictures the shaders write.
 pub const Written = enum(u32) { screen, air_written, glow_written, glow_wide_written, glow_widest_written };
+
 /// Places for each of the two. Every one is filled, because a shader may only declare places that hold something.
 pub const picture_places = 8;
-
-// ---- characters --------------------------------------------------------------------------------------------------
 
 /// One character in one picture.
 pub const Cast = extern struct {
@@ -223,8 +221,10 @@ pub const Cast = extern struct {
     picture: u32,
     unused: u32 = 0,
 };
+
 /// Three rows: from the resting body to the world.
 pub const Bone = extern struct { x: [4]f32, y: [4]f32, z: [4]f32 };
+
 /// How far an expression moves one point.
 pub const Soft = extern struct { position: [3]f32, unused0: f32 = 0, normal: [3]f32, unused1: f32 = 0 };
 
