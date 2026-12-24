@@ -1,18 +1,19 @@
 // Builds maps from code: every shape is drawn, stops movement and rays, and catches light.
-import { corner, Pack, type V3 } from "./pack.ts";
+import { corner, repeatingUv } from "./corner.ts";
+import { Pack } from "./pack.ts";
+import { cross, dot, subtract, unit, type Vector2, type Vector3 } from "./vectors.ts";
 
 /** `kind` is one of `Surface` in engine/shaders/layout.zig. */
 export interface Look {
   kind: string;
-  tint: V3;
+  tint: Vector3;
 }
-export const look = (kind: string, r: number, g: number, b: number): Look => ({ kind, tint: [r, g, b] });
 
-const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = (v: V3): V3 => v.map(x => x / Math.hypot(...v)) as V3;
+export function look(kind: string, red: number, green: number, blue: number): Look {
+  return { kind, tint: [red, green, blue] };
+}
 
+/** A door, window or arch. `at` is its middle, measured from the start of the wall. Heights are measured from the foot of the wall. */
 export interface Opening {
   at: number;
   width: number;
@@ -21,195 +22,218 @@ export interface Opening {
   arch?: boolean;
 }
 
+interface Wall {
+  from: Vector2;
+  direction: Vector2;
+  thickness: number;
+  look: Look;
+}
+
+/** These pictures show one whole thing, so they are stretched over a side. */
+const FITTED = ["crate", "door"];
+const FITTED_UVS: Vector2[] = [
+  [0, 0],
+  [0, 1],
+  [1, 1],
+  [1, 0],
+];
+
+const ARCH_PIECES = 8;
+
 export class Level {
-  private pack = new Pack("Map");
-  private groups = new Map<string, { look: Look; list: number[] }>();
+  private pack = new Pack();
+  /** The corners of the triangles for each look, so that each is drawn in one go. */
+  private groups = new Map<string, { look: Look; indices: number[] }>();
 
   /** A shape without dents, from its flat sides. The order of the corners does not matter. */
-  shape(sides: V3[][], look: Look, through = false): void {
-    const all = sides.flat();
-    const middle = [0, 1, 2].map(k => all.reduce((sum, p) => sum + p[k]!, 0) / all.length) as V3;
-    const key = JSON.stringify(look);
-    if (!this.groups.has(key)) this.groups.set(key, { look, list: [] });
-    const list = this.groups.get(key)!.list;
-    const first = this.pack.count("faces");
-    for (const corners of sides) {
-      let n = unit(cross(sub(corners[1]!, corners[0]!), sub(corners[2]!, corners[0]!)));
-      const ordered = [...corners];
-      if (dot(n, sub(corners[0]!, middle)) < 0) {
-        n = n.map(x => -x) as V3;
-        ordered.reverse();
-      }
-      const fitted = look.kind === "crate" || look.kind === "door";
-      const square: [number, number][] = [
-        [0, 0],
-        [0, 1],
-        [1, 1],
-        [1, 0],
-      ];
-      ordered.forEach((p, i) => {
-        const across: [number, number] =
-          Math.abs(n[1]) > 0.7 ? [p[0], p[2]] : Math.abs(n[0]) > Math.abs(n[2]) ? [p[2], -p[1]] : [p[0], -p[1]];
-        this.pack.add("vertices", corner(p, n, fitted && ordered.length === 4 ? square[i]! : across));
-      });
-      const start = this.pack.count("vertices") - ordered.length;
-      for (let i = 2; i < ordered.length; i++) list.push(start, start + i - 1, start + i);
-      this.pack.add("faces", { normal: n, far: dot(n, ordered[0]!) });
-    }
-    if (through) return;
-    const low = [0, 1, 2].map(k => Math.min(...all.map(p => p[k]!))),
-      high = [0, 1, 2].map(k => Math.max(...all.map(p => p[k]!)));
-    this.pack.add("solids", { low, high, first, planes: { count: sides.length, lets_rays_through: false } });
+  shape(sides: Vector3[][], look: Look, walkThrough = false): void {
+    const points = sides.flat();
+    const middle = [0, 1, 2].map(axis => points.reduce((sum, point) => sum + point[axis]!, 0) / points.length) as Vector3;
+
+    const firstFace = this.pack.count("faces");
+    for (const corners of sides) this.side(corners, middle, look);
+    if (walkThrough) return;
+
+    const low = [0, 1, 2].map(axis => Math.min(...points.map(point => point[axis]!)));
+    const high = [0, 1, 2].map(axis => Math.max(...points.map(point => point[axis]!)));
+    this.pack.add("solids", { low, high, first: firstFace, planes: { count: sides.length, lets_rays_through: false } });
   }
 
-  /** A flat outline pushed from height `low` to `high`. */
-  column(outline: [number, number][], low: number, high: number, look: Look, through = false): void {
-    const ring = (y: number) => outline.map(([x, z]): V3 => [x, y, z]);
-    const [a, b] = [ring(low), ring(high)];
-    this.shape(
-      [
-        a,
-        b,
-        ...outline.map((_, i) => {
-          const j = (i + 1) % outline.length;
-          return [a[i]!, a[j]!, b[j]!, b[i]!];
-        }),
-      ],
-      look,
-      through,
-    );
+  /** A flat outline of x and z, pushed from height `low` to `high`. */
+  column(outline: Vector2[], low: number, high: number, look: Look, walkThrough = false): void {
+    const outlineAt = (y: number) => outline.map(([x, z]): Vector3 => [x, y, z]);
+    this.shape(sidesBetween(outlineAt(low), outlineAt(high)), look, walkThrough);
   }
+
   /** From one corner to the opposite one. */
-  block(from: V3, to: V3, look: Look, through = false): void {
-    const [x0, x1] = [Math.min(from[0], to[0]), Math.max(from[0], to[0])],
-      [z0, z1] = [Math.min(from[2], to[2]), Math.max(from[2], to[2])];
-    this.column(
-      [
-        [x0, z0],
-        [x1, z0],
-        [x1, z1],
-        [x0, z1],
-      ],
-      Math.min(from[1], to[1]),
-      Math.max(from[1], to[1]),
-      look,
-      through,
-    );
+  block(from: Vector3, to: Vector3, look: Look, walkThrough = false): void {
+    const outline = rectangle(Math.min(from[0], to[0]), Math.min(from[2], to[2]), Math.max(from[0], to[0]), Math.max(from[2], to[2]));
+    this.column(outline, Math.min(from[1], to[1]), Math.max(from[1], to[1]), look, walkThrough);
   }
+
   /** Standing on `foot`, turned by `yaw`. */
-  box(foot: V3, size: V3, look: Look, yaw = 0): void {
-    const [s, c] = [Math.sin(yaw), Math.cos(yaw)],
-      [w, d] = [size[0] / 2, size[2] / 2];
-    this.column(
-      [
-        [-w, -d],
-        [w, -d],
-        [w, d],
-        [-w, d],
-      ].map(([x, z]): [number, number] => [foot[0] + c * x! + s * z!, foot[2] - s * x! + c * z!]),
-      foot[1],
-      foot[1] + size[1],
-      look,
-    );
+  box(foot: Vector3, size: Vector3, look: Look, yaw = 0): void {
+    const [sine, cosine] = [Math.sin(yaw), Math.cos(yaw)];
+    const [halfWidth, halfDepth] = [size[0] / 2, size[2] / 2];
+    const outline = rectangle(-halfWidth, -halfDepth, halfWidth, halfDepth).map(([x, z]): Vector2 => [
+      foot[0] + cosine * x + sine * z,
+      foot[2] - sine * x + cosine * z,
+    ]);
+    this.column(outline, foot[1], foot[1] + size[1], look);
   }
-  round(foot: V3, radius: number, height: number, look: Look, sides = 12): void {
-    this.column(
-      Array.from({ length: sides }, (_, i): [number, number] => [
-        foot[0] + Math.cos((i / sides) * 2 * Math.PI) * radius,
-        foot[2] + Math.sin((i / sides) * 2 * Math.PI) * radius,
-      ]),
-      foot[1],
-      foot[1] + height,
-      look,
-    );
+
+  round(foot: Vector3, radius: number, height: number, look: Look, sides = 12): void {
+    const outline = Array.from({ length: sides }, (_, i): Vector2 => {
+      const angle = (i / sides) * 2 * Math.PI;
+      return [foot[0] + Math.cos(angle) * radius, foot[2] + Math.sin(angle) * radius];
+    });
+    this.column(outline, foot[1], foot[1] + height, look);
   }
+
   /** A straight beam between two points. */
-  beam(a: V3, b: V3, thick: number, look: Look): void {
-    const along = unit(sub(b, a)),
-      side = unit(cross(along, Math.abs(along[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])),
-      up = cross(side, along);
-    const end = (p: V3) =>
-      [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1],
-      ].map(([i, j]) => p.map((v, k) => v + ((side[k]! * i! + up[k]! * j!) * thick) / 2) as V3);
-    const [p, q] = [end(a), end(b)];
-    this.shape([p, q, ...p.map((_, i) => [p[i]!, p[(i + 1) % 4]!, q[(i + 1) % 4]!, q[i]!])], look);
+  beam(from: Vector3, to: Vector3, thickness: number, look: Look): void {
+    const along = unit(subtract(to, from));
+    const side = unit(cross(along, Math.abs(along[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]));
+    const up = cross(side, along);
+
+    const outlineAt = (end: Vector3) =>
+      rectangle(-1, -1, 1, 1).map(
+        ([sideways, upwards]) =>
+          end.map((value, axis) => value + ((side[axis]! * sideways + up[axis]! * upwards) * thickness) / 2) as Vector3,
+      );
+    this.shape(sidesBetween(outlineAt(from), outlineAt(to)), look);
   }
+
   /** Steps from `foot`, going up along x or z. `run` is how far each step goes, and its sign is the direction. */
-  stairs(foot: V3, along: "x" | "z", width: number, steps: number, rise: number, run: number, look: Look): void {
+  stairs(foot: Vector3, along: "x" | "z", width: number, steps: number, rise: number, run: number, look: Look): void {
+    const [x, y, z] = foot;
     for (let i = 0; i < steps; i++) {
-      const near = i * run,
-        far = (i + 1) * run,
-        top = foot[1] + (i + 1) * rise,
-        bottom = Math.max(foot[1], top - rise * 2.2);
-      if (along === "x") this.block([foot[0] + near, bottom, foot[2] - width / 2], [foot[0] + far, top, foot[2] + width / 2], look);
-      else this.block([foot[0] - width / 2, bottom, foot[2] + near], [foot[0] + width / 2, top, foot[2] + far], look);
+      const start = i * run;
+      const end = (i + 1) * run;
+      const top = y + (i + 1) * rise;
+      const bottom = Math.max(y, top - rise * 2.2);
+
+      if (along === "x") this.block([x + start, bottom, z - width / 2], [x + end, top, z + width / 2], look);
+      else this.block([x - width / 2, bottom, z + start], [x + width / 2, top, z + end], look);
     }
   }
-  /** A wall with doors, windows and arches in it. `at` is the middle of an opening, measured from the start. */
-  wall(from: [number, number], to: [number, number], low: number, high: number, thick: number, look: Look, openings: Opening[] = []): void {
-    const far = Math.hypot(to[0] - from[0], to[1] - from[1]),
-      d = [(to[0] - from[0]) / far, (to[1] - from[1]) / far] as const;
-    // `a` goes along the wall and `y` up.
-    const slab = (outline: [number, number][]) => {
-      const side = (t: number) => outline.map(([a, y]): V3 => [from[0] + d[0] * a - d[1] * t, y, from[1] + d[1] * a + d[0] * t]);
-      const [p, q] = [side(-thick / 2), side(thick / 2)];
-      this.shape([p, q, ...p.map((_, i) => [p[i]!, p[(i + 1) % p.length]!, q[(i + 1) % p.length]!, q[i]!])], look);
-    };
-    const rect = (a: number, b: number, y0: number, y1: number) => {
-      if (b - a > 1e-3 && y1 - y0 > 1e-3)
-        slab([
-          [a, y0],
-          [b, y0],
-          [b, y1],
-          [a, y1],
-        ]);
-    };
-    let done = 0;
-    for (const o of [...openings].sort((x, y) => x.at - y.at)) {
-      const [a, b] = [o.at - o.width / 2, o.at + o.width / 2];
-      if (a < done - 1e-6 || b > far + 1e-6) throw new Error(`the opening at ${o.at} does not fit`);
-      rect(done, a, low, high);
-      rect(a, b, low, low + (o.bottom ?? 0));
-      const top = low + o.top;
-      if (!o.arch) rect(a, b, top, high);
-      else {
-        const radius = o.width / 2,
-          spring = top - radius,
-          n = 8;
-        const point = (i: number): [number, number] => [
-          o.at - Math.cos((i / n) * Math.PI) * radius,
-          spring + Math.sin((i / n) * Math.PI) * radius,
-        ];
-        for (let i = 0; i < n; i++) slab([point(i), point(i + 1), [point(i + 1)[0], high], [point(i)[0], high]]);
-      }
-      done = b;
+
+  /** A wall from one place on the ground to another, given as x and z, with doors, windows and arches in it. */
+  wall(from: Vector2, to: Vector2, low: number, high: number, thickness: number, look: Look, openings: Opening[] = []): void {
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const wall: Wall = { from, direction: [(to[0] - from[0]) / length, (to[1] - from[1]) / length], thickness, look };
+
+    let built = 0;
+    for (const opening of [...openings].sort((a, b) => a.at - b.at)) {
+      const [start, end] = [opening.at - opening.width / 2, opening.at + opening.width / 2];
+      if (start < built - 1e-6 || end > length + 1e-6) throw new Error(`the opening at ${opening.at} does not fit`);
+
+      this.wallRectangle(wall, built, start, low, high);
+      this.wallRectangle(wall, start, end, low, low + (opening.bottom ?? 0));
+      if (opening.arch) this.wallAboveArch(wall, opening, low + opening.top, high);
+      else this.wallRectangle(wall, start, end, low + opening.top, high);
+      built = end;
     }
-    rect(done, far, low, high);
+    this.wallRectangle(wall, built, length, low, high);
   }
 
   /** Somewhere the game can find again. */
-  place(position: V3, yaw: number): void {
+  place(position: Vector3, yaw: number): void {
     this.pack.add("places", { position, yaw });
   }
-  lamp(at: V3, reach: number): void {
-    this.pack.add("lamps", { position: at, reach });
+
+  lamp(position: Vector3, reach: number): void {
+    this.pack.add("lamps", { position, reach });
   }
 
   async write(path: string): Promise<void> {
     const { pack } = this;
-    for (const { look, list } of this.groups.values()) {
+    for (const { look, indices } of this.groups.values()) {
       const first = pack.count("indices");
-      for (const v of list) pack.add("indices", v);
-      pack.add("parts", { first, count: list.length, material: pack.add("material", { ...look }) });
+      for (const index of indices) pack.add("indices", index);
+      pack.add("parts", { first, count: indices.length, material: pack.add("material", { ...look }) });
     }
+
     const size = await pack.write(path);
-    const n = (section: string) => pack.count(section);
+    const triangles = pack.count("indices") / 3;
     console.log(
-      `${path}: ${n("indices") / 3} triangles, ${n("solids")} solid parts, ${n("material")} materials, ${n("places")} places, ${(size / 1024).toFixed(0)} KB`,
+      `${path}: ${triangles} triangles, ${pack.count("solids")} solid parts, ${pack.count("material")} materials, ${pack.count("places")} places, ${(size / 1024).toFixed(0)} KB`,
     );
   }
+
+  /** One flat side of a shape around `middle`: its triangles, and the plane that everything solid is behind. */
+  private side(corners: Vector3[], middle: Vector3, look: Look): void {
+    let normal = unit(cross(subtract(corners[1]!, corners[0]!), subtract(corners[2]!, corners[0]!)));
+    let ordered = corners;
+    const facesInwards = dot(normal, subtract(corners[0]!, middle)) < 0;
+    if (facesInwards) {
+      normal = normal.map(value => -value) as Vector3;
+      ordered = corners.toReversed();
+    }
+
+    const start = this.pack.count("vertices");
+    const fitted = FITTED.includes(look.kind) && ordered.length === 4;
+    ordered.forEach((position, i) => {
+      this.pack.add("vertices", corner(position, normal, fitted ? FITTED_UVS[i]! : repeatingUv(position, normal)));
+    });
+
+    const indices = this.indicesOf(look);
+    for (let i = 2; i < ordered.length; i++) indices.push(start, start + i - 1, start + i);
+
+    this.pack.add("faces", { normal, far: dot(normal, ordered[0]!) });
+  }
+
+  private indicesOf(look: Look): number[] {
+    const key = JSON.stringify(look);
+    if (!this.groups.has(key)) this.groups.set(key, { look, indices: [] });
+    return this.groups.get(key)!.indices;
+  }
+
+  /** The outline goes along the wall and up. */
+  private wallPiece({ from, direction, thickness, look }: Wall, outline: Vector2[]): void {
+    const outlineAt = (offset: number) =>
+      outline.map(([along, y]): Vector3 => [
+        from[0] + direction[0] * along - direction[1] * offset,
+        y,
+        from[1] + direction[1] * along + direction[0] * offset,
+      ]);
+    this.shape(sidesBetween(outlineAt(-thickness / 2), outlineAt(thickness / 2)), look);
+  }
+
+  /** Nothing when there is no room for it. */
+  private wallRectangle(wall: Wall, start: number, end: number, low: number, high: number): void {
+    if (end - start > 1e-3 && high - low > 1e-3) this.wallPiece(wall, rectangle(start, low, end, high));
+  }
+
+  private wallAboveArch(wall: Wall, { at, width }: Opening, top: number, high: number): void {
+    const radius = width / 2;
+    const center = top - radius;
+    const archPoint = (i: number): Vector2 => {
+      const angle = (i / ARCH_PIECES) * Math.PI;
+      return [at - Math.cos(angle) * radius, center + Math.sin(angle) * radius];
+    };
+
+    for (let i = 0; i < ARCH_PIECES; i++) {
+      const [start, end] = [archPoint(i), archPoint(i + 1)];
+      this.wallPiece(wall, [start, end, [end[0], high], [start[0], high]]);
+    }
+  }
+}
+
+function rectangle(left: number, low: number, right: number, high: number): Vector2[] {
+  return [
+    [left, low],
+    [right, low],
+    [right, high],
+    [left, high],
+  ];
+}
+
+/** All sides of the shape between two outlines that have the same number of corners. */
+function sidesBetween(first: Vector3[], second: Vector3[]): Vector3[][] {
+  const around = first.map((_, i) => {
+    const next = (i + 1) % first.length;
+    return [first[i]!, first[next]!, second[next]!, second[i]!];
+  });
+  return [first, second, ...around];
 }

@@ -20,6 +20,7 @@ blocks Land size (256, 64, 256) {
   column(x: number, z: number) {
     let top = floor(height(x, z))
     let near_water = top - SEA < 3 && length((x, z)) < LAKE + 16
+
     layer(0, top, sandstone)
     if near_water {
       layer(top - 3, top, soil)
@@ -38,22 +39,23 @@ blocks Land size (256, 64, 256) {
     }
 
     // The temple: a floor, two rows of columns, a broken wall behind them, and a roof that has mostly fallen in.
-    let a = abs(x - TEMPLE_X)
-    let b = z - TEMPLE_Z
-    if a < 10.1 && abs(b) < 14.1 {
-      let floor_kind: Land = if a < 1.1 || (a + abs(b)) % 6 == 0 { tiles } else { limestone }
+    let from_aisle = abs(x - TEMPLE_X)
+    let along_aisle = z - TEMPLE_Z
+    if from_aisle < 10.1 && abs(along_aisle) < 14.1 {
+      let floor_kind: Land = if from_aisle < 1.1 || (from_aisle + abs(along_aisle)) % 6 == 0 { tiles } else { limestone }
       layer(TEMPLE_FLOOR - 4, TEMPLE_FLOOR, limestone)
       layer(TEMPLE_FLOOR - 1, TEMPLE_FLOOR, floor_kind)
       layer(TEMPLE_FLOOR, 63, air)
+
       let broken = noise((x * 0.22, 77, z * 0.22))
-      if (a == 5 || a == 9) && abs(b) % 4 == 0 && abs(b) < 13 {
-        layer(TEMPLE_FLOOR, TEMPLE_FLOOR + 7 - floor(broken * 6) * (b % 8) * 0.25, limestone)
+      if (from_aisle == 5 || from_aisle == 9) && abs(along_aisle) % 4 == 0 && abs(along_aisle) < 13 {
+        layer(TEMPLE_FLOOR, TEMPLE_FLOOR + 7 - floor(broken * 6) * (along_aisle % 8) * 0.25, limestone)
         if broken < 0.5 { layer(TEMPLE_FLOOR + 6, TEMPLE_FLOOR + 7, tiles) }
       }
-      if broken < 0.47 && a < 10 && a > 3 { layer(TEMPLE_FLOOR + 7, TEMPLE_FLOOR + 8, limestone) }
-      if b < -12 { layer(TEMPLE_FLOOR, TEMPLE_FLOOR + 8 - floor(broken * 7), mudbrick) }
-      if b < -11 && b > -12.1 && a == 3 { layer(TEMPLE_FLOOR + 3, TEMPLE_FLOOR + 4, lamp) }
-      if a == 5 && abs(b) == 8 { layer(TEMPLE_FLOOR + 5, TEMPLE_FLOOR + 6, lamp) }
+      if broken < 0.47 && from_aisle < 10 && from_aisle > 3 { layer(TEMPLE_FLOOR + 7, TEMPLE_FLOOR + 8, limestone) }
+      if along_aisle < -12 { layer(TEMPLE_FLOOR, TEMPLE_FLOOR + 8 - floor(broken * 7), mudbrick) }
+      if along_aisle < -11 && along_aisle > -12.1 && from_aisle == 3 { layer(TEMPLE_FLOOR + 3, TEMPLE_FLOOR + 4, lamp) }
+      if from_aisle == 5 && abs(along_aisle) == 8 { layer(TEMPLE_FLOOR + 5, TEMPLE_FLOOR + 6, lamp) }
     }
 
     // Palms: at most one in every square of 8 by 8, more of them near the lake.
@@ -65,46 +67,53 @@ blocks Land size (256, 64, 256) {
         let trunk_z = square_z * 8 + 2.5 + floor(noise((square_x, 201, square_z)) * 4)
         let ground = floor(height(trunk_x, trunk_z))
         let from_lake = length((trunk_x, trunk_z)) - LAKE
-        let chance = if from_lake < 14 { 0.75 } else { 0.12 }
+        let palm_chance = if from_lake < 14 { 0.75 } else { 0.12 }
         let on_temple = length((trunk_x - TEMPLE_X, trunk_z - TEMPLE_Z)) < 20
-        if noise((square_x, 202, square_z)) > chance || ground <= SEA || ground > SEA + 14 || on_temple { continue }
-        let tall = ground + 6 + floor(noise((square_x, 203, square_z)) * 4)
-        let dx = abs(x - trunk_x)
-        let dz = abs(z - trunk_z)
-        if dx + dz == 0 {
-          layer(ground, tall, trunk)
-          layer(tall, tall + 1, frond)
-        } else if (dx == 0 || dz == 0) && dx + dz < 5 {
+        if noise((square_x, 202, square_z)) > palm_chance || ground <= SEA || ground > SEA + 14 || on_temple { continue }
+
+        let trunk_top = ground + 6 + floor(noise((square_x, 203, square_z)) * 4)
+        let away_x = abs(x - trunk_x)
+        let away_z = abs(z - trunk_z)
+        if away_x + away_z == 0 {
+          layer(ground, trunk_top, trunk)
+          layer(trunk_top, trunk_top + 1, frond)
+        } else if (away_x == 0 || away_z == 0) && away_x + away_z < 5 {
           // Four long leaves that bend down at their ends.
-          let bend = if dx + dz > 3 { 2 } else if dx + dz > 2 { 1 } else { 0 }
-          layer(tall - bend, tall - bend + 1, frond)
-        } else if dx == dz && dx < 4 {
-          let bend = if dx > 2 { 2 } else if dx > 1 { 1 } else { 0 }
-          layer(tall - bend, tall - bend + 1, frond)
+          let bend = if away_x + away_z > 3 { 2 } else if away_x + away_z > 2 { 1 } else { 0 }
+          layer(trunk_top - bend, trunk_top - bend + 1, frond)
+        } else if away_x == away_z && away_x < 4 {
+          let bend = if away_x > 2 { 2 } else if away_x > 1 { 1 } else { 0 }
+          layer(trunk_top - bend, trunk_top - bend + 1, frond)
         }
       }
     }
   }
 }
+
 const TEMPLE_X: number = 44.5
 const TEMPLE_Z: number = -30.5
 const TEMPLE_FLOOR: number = 22
 
 fn height(x: number, z: number): number {
-  let far = length((x, z))
-  let wide = noise((x * 0.013 + 40, 3, z * 0.013))
-  let hill = noise((x * 0.04, 9, z * 0.04))
-  let small = noise((x * 0.13, 5, z * 0.13))
+  let from_middle = length((x, z))
+  let wide_noise = noise((x * 0.013 + 40, 3, z * 0.013))
+  let hill_noise = noise((x * 0.04, 9, z * 0.04))
+  let small_noise = noise((x * 0.13, 5, z * 0.13))
   let rough = noise((x * 0.05 + 7, 1, z * 0.05)) * 0.25 + noise((x * 0.021 + 7, 1, z * 0.021))
+
   // Table mountains: flat on top, in two steps.
   let cliff = clamp((rough - 0.66) * 14, 0, 1) * 9 + clamp((rough - 0.80) * 16, 0, 1) * 10
-  let shore = clamp((far - 78) / 44, 0, 1)
-  let land = 14 + wide * 6 + hill * 3.5 + small * 1.2 + cliff * clamp((far - LAKE - 8) / 10, 0, 1)
+
+  // Towards the edge of the map everything sinks below the sea.
+  let shore = clamp((from_middle - 78) / 44, 0, 1)
+  let land = 14 + wide_noise * 6 + hill_noise * 3.5 + small_noise * 1.2 + cliff * clamp((from_middle - LAKE - 8) / 10, 0, 1)
   let dry = land * (1 - shore * shore) + 5 * shore * shore
+
   // The lake in the middle.
-  let basin = clamp((far + hill * 7 - LAKE) / 12, 0, 1)
+  let basin = clamp((from_middle + hill_noise * 7 - LAKE) / 12, 0, 1)
   let ground = 8 + (dry - 8) * basin
+
   // Flat ground for the temple.
-  let flat = clamp((length((x - TEMPLE_X, z - TEMPLE_Z)) - 15) / 9, 0, 1)
-  return TEMPLE_FLOOR + (ground - TEMPLE_FLOOR) * flat
+  let outside_temple = clamp((length((x - TEMPLE_X, z - TEMPLE_Z)) - 15) / 9, 0, 1)
+  return TEMPLE_FLOOR + (ground - TEMPLE_FLOOR) * outside_temple
 }

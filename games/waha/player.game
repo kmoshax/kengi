@@ -21,6 +21,7 @@ fn choice(n: number): Land {
   return if n < 1 { sandstone } else if n < 2 { limestone } else if n < 3 { mudbrick } else if n < 4 { planks }
     else if n < 5 { tiles } else if n < 6 { trunk } else if n < 7 { grass } else if n < 8 { glass } else { lamp }
 }
+
 fn swatch(kind: Land): vec3 {
   return match kind {
     air => (0, 0, 0),
@@ -52,8 +53,8 @@ entity Builder[64] controlled {
   join() {
     // Around the lake, on whatever is there.
     let angle = slot * 2.4rad
-    let place = (cos(angle) * 27m, 62m, sin(angle) * 27m)
-    position = place - (0m, ray_level(place, (0, -1, 0), 62) - 0.9m, 0m)
+    let high_above = (cos(angle) * 27m, 62m, sin(angle) * 27m)
+    position = high_above - (0m, ray_level(high_above, (0, -1, 0), 62) - 0.9m, 0m)
   }
 
   update(dt: s) {
@@ -64,29 +65,33 @@ entity Builder[64] controlled {
 
     let forward = aim(yaw, 0rad)
     let right = cross(forward, (0, 1, 0))
-    let wish = normalize(right * input.move.x + forward * input.move.y)
-    let wet = block_at(position) == water
-    let grip = if grounded || wet { GRIP } else { AIR_GRIP }
-    let flat = approach((velocity.x, 0m/s, velocity.z), wish * (if wet { SWIM } else { WALK }), grip * dt)
-    var up = velocity.y - GRAVITY * dt
-    if wet {
-      // Water carries, and without a button one sinks slowly.
-      let goal = if input.up { 3m/s } else if input.down { -3m/s } else { -0.6m/s }
-      up = approach(velocity.y, goal, 30m/s/s * dt)
-      // A push at the surface, enough to climb out.
-      if input.up && block_at(position + (0m, 0.9m, 0m)) != water { up = JUMP * 0.8 }
-    } else if grounded && input.up { up = JUMP }
+    let direction = normalize(right * input.move.x + forward * input.move.y)
+    let in_water = block_at(position) == water
+    let grip = if grounded || in_water { GRIP } else { AIR_GRIP }
+    let ground_velocity = approach((velocity.x, 0m/s, velocity.z), direction * (if in_water { SWIM } else { WALK }), grip * dt)
+    var up_velocity = velocity.y - GRAVITY * dt
 
-    let moved = slide(position, (flat.x, up, flat.z), SIZE, 0, dt)
+    if in_water {
+      // Water carries, and without a button one sinks slowly.
+      let wanted = if input.up { 3m/s } else if input.down { -3m/s } else { -0.6m/s }
+      up_velocity = approach(velocity.y, wanted, 30m/s/s * dt)
+
+      // A push at the surface, enough to climb out.
+      if input.up && block_at(position + (0m, 0.9m, 0m)) != water { up_velocity = JUMP * 0.8 }
+    } else if grounded && input.up { up_velocity = JUMP }
+
+    let moved = slide(position, (ground_velocity.x, up_velocity, ground_velocity.z), SIZE, 0, dt)
     position = moved.position
     velocity = moved.velocity
     grounded = moved.grounded
 
     if wait > 0 { return }
+
     if let hit = ray_block(eye(), aim(yaw, pitch), REACH) {
       if input.take {
         wait = GAP
         put_block(hit.place, air)
+
         // Water runs in from the sides and from above.
         for i in 0..5 {
           let side = if i == 0 { (1m, 0m, 0m) }
@@ -94,6 +99,7 @@ entity Builder[64] controlled {
             else if i == 2 { (0m, 0m, 1m) }
             else if i == 3 { (0m, 0m, -1m) }
             else { (0m, 1m, 0m) }
+
           if block_at(hit.place + side) == water { put_block(hit.place, water) }
         }
       } else if input.put && free(hit.before) {
@@ -106,11 +112,12 @@ entity Builder[64] controlled {
   /// Nobody may be walled in.
   free(place: vec3<m>): bool {
     for other in Builder {
-      let d = other.position - place
-      if abs(d.x) < 0.8m && abs(d.z) < 0.8m && abs(d.y) < 1.37m { return false }
+      let gap = other.position - place
+      if abs(gap.x) < 0.8m && abs(gap.z) < 0.8m && abs(gap.y) < 1.37m { return false }
     }
     return true
   }
+
   eye(): vec3<m> {
     return position + (0m, EYE, 0m)
   }
@@ -118,6 +125,7 @@ entity Builder[64] controlled {
   view() {
     if !me {
       let feet = position - (0m, SIZE.y * 0.5, 0m)
+
       if characters() > 0 {
         draw_character(slot, feet, yaw, pitch, velocity, grounded, 0, 0)
       } else {
@@ -126,10 +134,13 @@ entity Builder[64] controlled {
       }
       return
     }
+
     camera(eye(), yaw, pitch)
+
     // A day takes eight minutes, and the match begins in the morning.
     let hour = 0.55rad + clock() / 76s * 1rad
     draw_sky(-0.9rad + hour * 0.35, 1.05rad * sin(hour), 0.15)
+
     let forward = aim(yaw, pitch)
     let right = cross(aim(yaw, 0rad), (0, 1, 0))
     let above = cross(right, forward)
@@ -144,15 +155,17 @@ entity Builder[64] controlled {
       draw_panel(at, (0.046, 0.046), swatch(choice(i)))
     }
   }
+
   /// Thin edges around the block that would be taken.
   frame(place: vec3<m>) {
     let ink = (0.02, 0.02, 0.02)
     for i in 0..4 {
-      let a = if i < 2 { -0.502m } else { 0.502m }
-      let b = if i % 2 == 0 { -0.502m } else { 0.502m }
-      draw_box(place + (0m, a, b), (1.01, 0.012, 0.012), 0, ink)
-      draw_box(place + (a, 0m, b), (0.012, 1.01, 0.012), 0, ink)
-      draw_box(place + (a, b, 0m), (0.012, 0.012, 1.01), 0, ink)
+      let first = if i < 2 { -0.502m } else { 0.502m }
+      let second = if i % 2 == 0 { -0.502m } else { 0.502m }
+
+      draw_box(place + (0m, first, second), (1.01, 0.012, 0.012), 0, ink)
+      draw_box(place + (first, 0m, second), (0.012, 1.01, 0.012), 0, ink)
+      draw_box(place + (first, second, 0m), (0.012, 0.012, 1.01), 0, ink)
     }
   }
 }

@@ -1,131 +1,40 @@
 // Writes .kengi files. engine/scene/scene.zig says which sections there are and what is in them, and this follows it:
 // a field that is missing, unknown or of the wrong size stops the conversion.
-import { sections, type Field, type Type } from "./layout.ts";
+import { Bytes } from "./bytes.ts";
+import { sections, type BitField, type Field, type Type } from "./layout.ts";
 
-/** Bytes that grow while they are written. All numbers are little endian. */
-export class Bytes {
-  private data = new DataView(new ArrayBuffer(1 << 16));
-  size = 0;
-  private room(n: number): number {
-    const at = this.size;
-    this.size += n;
-    if (this.size > this.data.byteLength) {
-      const bigger = new Uint8Array(Math.max(this.size, this.data.byteLength * 2));
-      bigger.set(new Uint8Array(this.data.buffer));
-      this.data = new DataView(bigger.buffer);
-    }
-    return at;
-  }
-  f32(...values: number[]): this {
-    for (const v of values) {
-      const at = this.room(4);
-      this.data.setFloat32(at, v, true);
-    }
-    return this;
-  }
-  /** Numbers below zero come out as an i32 would. */
-  u32(...values: number[]): this {
-    for (const v of values) {
-      const at = this.room(4);
-      this.data.setUint32(at, v >>> 0, true);
-    }
-    return this;
-  }
-  u8(...values: number[]): this {
-    for (const v of values) {
-      const at = this.room(1);
-      this.data.setUint8(at, v);
-    }
-    return this;
-  }
-  add(bytes: Uint8Array): this {
-    const at = this.room(bytes.length);
-    new Uint8Array(this.data.buffer).set(bytes, at);
-    return this;
-  }
-  done(): Uint8Array {
-    return new Uint8Array(this.data.buffer, 0, this.size);
-  }
-}
-
-export type V3 = [number, number, number];
 type Value = number | string | boolean | readonly number[] | Row;
+
 /** The fields of a struct by name, or the parts of a number made of bits. Fields called `unused` are left out. */
 export interface Row {
   [field: string]: Value;
 }
 
-function put(to: Bytes, type: Type, value: Value | undefined, where: string): void {
-  const wrong = (why: string) => new Error(`${where} ${why}`);
-  if (value === undefined) throw wrong("is missing");
-  switch (type.kind) {
-    case "enum":
-      return void to.u32(numberOf(type.names, value, where));
-    case "bits": {
-      const row = value as Row;
-      let at = 0,
-        all = 0;
-      for (const f of type.fields) {
-        const v = row[f.name];
-        if (v === undefined) throw wrong(`has no ${f.name}`);
-        const n = f.names ? numberOf(f.names, v, `${where}.${f.name}`) : Number(v);
-        if (!(n >= 0 && n < 2 ** f.bits)) throw wrong(`has no room for ${f.name} ${n}`);
-        all += n * 2 ** at;
-        at += f.bits;
-      }
-      return void to.u32(all);
-    }
-    case "struct": {
-      const row = value as Row;
-      for (const f of type.fields) put(to, f.type, f.name.startsWith("unused") ? zero(f.type) : row[f.name], `${where}.${f.name}`);
-      // Every field was there, so more of them means one that the engine does not know.
-      const known = type.fields.filter(f => !f.name.startsWith("unused")).length;
-      if (Object.keys(row).length !== known)
-        throw wrong(`has fields the engine does not know: ${Object.keys(row).filter(k => !type.fields.some(f => f.name === k))}`);
-      return;
-    }
-    default: {
-      const list = typeof value === "number" ? [value] : (value as readonly number[]);
-      if (list.length !== type.count) throw wrong(`needs ${type.count} numbers, not ${list.length}`);
-      if (type.kind === "f32") to.f32(...list);
-      else if (type.kind === "u8") to.u8(...list);
-      else to.u32(...list);
-    }
-  }
-}
-const zero = (type: Type): number[] => ("count" in type ? Array<number>(type.count).fill(0) : []);
-function numberOf(names: Map<string, number>, value: Value, where: string): number {
-  const n = typeof value === "string" ? names.get(value) : (value as number);
-  if (n === undefined) throw new Error(`${where} cannot be ${value}`);
-  return n;
+interface Section {
+  /** Missing when the engine does not read the section. */
+  field?: Field;
+  bytes: Bytes;
+  count: number;
 }
 
 export class Pack {
-  private sections: Map<string, { field?: Field; bytes: Bytes; count: number }>;
-  constructor(kind: "Map" | "Character") {
-    this.sections = new Map(sections(kind).map(field => [field.name, { field, bytes: new Bytes(), count: 0 }]));
+  private sections: Map<string, Section>;
+
+  constructor() {
+    this.sections = new Map(sections("Map").map(field => [field.name, { field, bytes: new Bytes(), count: 0 }]));
   }
-  private section(name: string) {
-    const s = this.sections.get(name);
-    if (!s) throw new Error(`there is no section called ${name}`);
-    return s;
-  }
+
   /** Adds one item to a section and returns its number. */
   add(name: string, item: Value): number {
-    const s = this.section(name);
-    put(s.bytes, s.field!.type, item, name);
-    return s.count++;
+    const section = this.section(name);
+    put(section.bytes, section.field!.type, item, name);
+    return section.count++;
   }
+
   count(name: string): number {
     return this.section(name).count;
   }
-  /** Adds bytes to a section that is a list of bytes, and returns where they start. */
-  bytes(name: string, bytes: Uint8Array): number {
-    const s = this.section(name);
-    s.bytes.add(bytes);
-    s.count += bytes.length;
-    return s.count - bytes.length;
-  }
+
   /** A section that the engine does not read. */
   extra(name: string, bytes: Uint8Array): void {
     this.sections.set(name, { bytes: new Bytes().add(bytes), count: bytes.length });
@@ -133,30 +42,95 @@ export class Pack {
 
   /** Starts with "KENGI001" and the number of sections, then the name in 8 letters, place and size of each. */
   async write(path: string): Promise<number> {
-    const out = new Bytes();
-    out.add(new TextEncoder().encode("KENGI001")).u32(this.sections.size, 0);
+    const file = new Bytes();
+    file.add(new TextEncoder().encode("KENGI001")).u32(this.sections.size, 0);
+
     let at = 16 + this.sections.size * 16;
     for (const [name, { bytes }] of this.sections) {
       if (name.length > 8) throw new Error(`section name too long: ${name}`);
       at = (at + 15) & ~15;
-      out.add(new TextEncoder().encode(name.padEnd(8, "\0"))).u32(at, bytes.size);
+      file.add(new TextEncoder().encode(name.padEnd(8, "\0"))).u32(at, bytes.size);
       at += bytes.size;
     }
+
     for (const { bytes } of this.sections.values()) {
-      while (out.size % 16) out.u8(0);
-      out.add(bytes.done());
+      while (file.size % 16) file.u8(0);
+      file.add(bytes.done());
     }
-    await Bun.write(path, out.done());
-    return out.size;
+
+    await Bun.write(path, file.done());
+    return file.size;
+  }
+
+  private section(name: string): Section {
+    const section = this.sections.get(name);
+    if (!section) throw new Error(`there is no section called ${name}`);
+    return section;
   }
 }
 
-/** A corner of something that does not move by itself. */
-export const corner = (position: V3, normal: V3, uv: [number, number]): Row => ({
-  position,
-  normal,
-  uv,
-  color: 0xffffffff,
-  joints: [0, 0, 0, 0],
-  weights: [255, 0, 0, 0],
-});
+/** `where` names the value in messages. */
+function put(to: Bytes, type: Type, value: Value | undefined, where: string): void {
+  if (value === undefined) throw new Error(`${where} is missing`);
+  switch (type.kind) {
+    case "enum":
+      to.u32(numberOf(type.names, value, where));
+      break;
+    case "bits":
+      to.u32(joinBits(type.fields, value as Row, where));
+      break;
+    case "struct":
+      putStruct(to, type.fields, value as Row, where);
+      break;
+    default:
+      putNumbers(to, type, typeof value === "number" ? [value] : (value as readonly number[]), where);
+  }
+}
+
+function putStruct(to: Bytes, fields: Field[], row: Row, where: string): void {
+  for (const { name, type } of fields) put(to, type, isUnused(name) ? zeros(type) : row[name], `${where}.${name}`);
+
+  // Every field was there, so more of them means one that the engine does not know.
+  const known = fields.filter(field => !isUnused(field.name)).length;
+  if (Object.keys(row).length !== known) {
+    const unknown = Object.keys(row).filter(key => !fields.some(field => field.name === key));
+    throw new Error(`${where} has fields the engine does not know: ${unknown}`);
+  }
+}
+
+function putNumbers(to: Bytes, type: Type & { count: number }, numbers: readonly number[], where: string): void {
+  if (numbers.length !== type.count) throw new Error(`${where} needs ${type.count} numbers, not ${numbers.length}`);
+  if (type.kind === "f32") to.f32(...numbers);
+  else if (type.kind === "u8") to.u8(...numbers);
+  else to.u32(...numbers);
+}
+
+function joinBits(fields: BitField[], row: Row, where: string): number {
+  let joined = 0;
+  let shift = 0;
+  for (const { name, bits, names } of fields) {
+    const value = row[name];
+    if (value === undefined) throw new Error(`${where} has no ${name}`);
+
+    const number = names ? numberOf(names, value, `${where}.${name}`) : Number(value);
+    if (!(number >= 0 && number < 2 ** bits)) throw new Error(`${where} has no room for ${name} ${number}`);
+
+    joined += number * 2 ** shift;
+    shift += bits;
+  }
+  return joined;
+}
+
+function numberOf(names: Map<string, number>, value: Value, where: string): number {
+  const number = typeof value === "string" ? names.get(value) : (value as number);
+  if (number === undefined) throw new Error(`${where} cannot be ${value}`);
+  return number;
+}
+
+function isUnused(field: string): boolean {
+  return field.startsWith("unused");
+}
+
+function zeros(type: Type): number[] {
+  return "count" in type ? Array<number>(type.count).fill(0) : [];
+}
