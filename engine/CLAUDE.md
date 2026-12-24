@@ -7,11 +7,12 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | `math` | vectors, rotations, noise |
 | `input` | what a player presses. The game names its buttons and picks their keys |
 | `shaders` | all Slang shaders, and `layout.zig`: every struct and number that the GPU reads, written once |
-| `images` | pictures in files |
+| `images` | reads and writes PNG, and packs pictures for the GPU |
 | `scene` | `.kengi` files. `authoring/` writes them from levels made as TypeScript |
 | `blocks` | a world of blocks |
 | `physics` | what stops movement and rays |
 | `characters` | people: their skeleton, faces, hair and clothes, and how they move |
+| `vrm` | reads people from `.vrm` files, version 0.x and 1.0 |
 | `vulkan` | a thin layer over Vulkan, and the window |
 | `renderer` | one picture, from what the bridge holds. `record` in `renderer.zig` is the order |
 | `bridge` | the memory that the engine and the game program share |

@@ -19,7 +19,7 @@ pub const Match = struct {
     total: i96 = 0,
 
     pub fn start(m: *Match, gpa: std.mem.Allocator, io: std.Io, o: Options) !void {
-        m.* = .{ .host = try .init(gpa, io, o.game, o.world, @intCast(o.models.len)), .server = undefined, .thread = undefined };
+        m.* = .{ .host = try .init(gpa, io, o.game, o.world, o.characterCount()), .server = undefined, .thread = undefined };
         m.host.shared.clock_from = o.clock;
         errdefer m.host.deinit();
         m.server = try .init(gpa, &m.host, o.port);
@@ -98,7 +98,7 @@ pub const Player = struct {
     ahead: f32 = 0,
 
     pub fn start(p: *Player, gpa: std.mem.Allocator, io: std.Io, o: Options) !void {
-        p.* = .{ .host = try .init(gpa, io, o.game, o.world, @intCast(o.models.len)), .client = undefined };
+        p.* = .{ .host = try .init(gpa, io, o.game, o.world, o.characterCount()), .client = undefined };
         p.host.shared.clock_from = o.clock;
         errdefer p.host.deinit();
         p.client = try .init(gpa, &p.host, try .parse(o.address, o.port));

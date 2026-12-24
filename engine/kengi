@@ -86,7 +86,7 @@ function foundCharacters(): string[] {
   if (!existsSync(characters)) return [];
 
   const models = readdirSync(characters)
-    .filter(file => file.endsWith(".kengi"))
+    .filter(file => file.endsWith(".vrm"))
     .sort()
     .map(file => `${characters}/${file}`);
   return models.length > 0 ? ["--characters", models.join(",")] : [];

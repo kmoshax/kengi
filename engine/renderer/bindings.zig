@@ -18,6 +18,39 @@ const slot = struct {
     const tiled = 5;
 };
 
+/// Every level of it is in `bytes`, the largest first.
+pub const Picture = struct {
+    width: u32,
+    height: u32,
+    levels: u32,
+    format: Format,
+    bytes: []const u8,
+
+    pub const Format = enum {
+        gray,
+        packed_colors,
+        packed_numbers,
+
+        fn vulkan(self: Format) c.VkFormat {
+            return switch (self) {
+                .gray => c.VK_FORMAT_R8_UNORM,
+                .packed_colors => c.VK_FORMAT_BC7_SRGB_BLOCK,
+                .packed_numbers => c.VK_FORMAT_BC7_UNORM_BLOCK,
+            };
+        }
+
+        /// How many pixels each way are stored together.
+        fn side(self: Format) u32 {
+            return if (self == .gray) 1 else 4;
+        }
+
+        /// How many bytes that takes.
+        fn bytes(self: Format) u32 {
+            return if (self == .gray) 1 else 16;
+        }
+    };
+};
+
 pub const Bindings = struct {
     set_layout: c.VkDescriptorSetLayout = null,
     pool: c.VkDescriptorPool = null,
@@ -148,13 +181,17 @@ pub const Bindings = struct {
         }
         dev.UpdateDescriptorSets(g.device, writes.len, &writes, 0, null);
     }
-    /// The shaders find it at the next numbeb. `side` and `unit`: how many pixels each way are stored together, and in how many bytes.
-    pub fn addPicture(b: *Bindings, gpa: std.mem.Allocator, g: *vk.Gpu, t: @import("characters").Texture, format: c.VkFormat, side: u32, unit: u32, pixels: vk.Buffer(u8)) !void {
+    /// The shaders find it at the next number.
+    pub fn addPicture(b: *Bindings, gpa: std.mem.Allocator, g: *vk.Gpu, t: Picture) !void {
         if (b.pictures.items.len == max_pictures) return error.TooManyPictures;
-        const image = try g.imageWith(t.width, t.height, format, c.VK_IMAGE_USAGE_SAMPLED_BIT | c.VK_IMAGE_USAGE_TRANSFER_DST_BIT, 1, t.levels);
+        const pixels = try g.upload(u8, t.bytes);
+        defer g.freeBuffer(pixels);
+
+        const side = t.format.side();
+        const image = try g.imageWith(t.width, t.height, t.format.vulkan(), c.VK_IMAGE_USAGE_SAMPLED_BIT | c.VK_IMAGE_USAGE_TRANSFER_DST_BIT, 1, t.levels);
         errdefer g.freeImage(image);
         var regions: [14]c.VkBufferImageCopy2 = undefined;
-        var at: u64 = t.first;
+        var at: u64 = 0;
         for (regions[0..t.levels], 0..) |*x, i| {
             const w = @max(1, t.width >> @intCast(i));
             const h = @max(1, t.height >> @intCast(i));
@@ -164,9 +201,9 @@ pub const Bindings = struct {
                 .imageSubresource = .{ .aspectMask = c.VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = @intCast(i), .layerCount = 1 },
                 .imageExtent = .{ .width = w, .height = h, .depth = 1 },
             };
-            at += @as(u64, (w + side - 1) / side) * ((h + side - 1) / side) * unit;
+            at += @as(u64, (w + side - 1) / side) * ((h + side - 1) / side) * t.format.bytes();
         }
-        if (at != @as(u64, t.first) + t.size) return error.BrokenFile;
+        std.debug.assert(at == t.bytes.len);
         const cmd = try g.alone();
         vk.forget(cmd, image);
         dev.CmdCopyBufferToImage2(cmd, &.{

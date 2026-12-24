@@ -13,7 +13,7 @@ pub const help =
     \\
     \\  --game <file>  --shaders <file>    what to run
     \\  --map <file>                       a .kengi map to play in
-    \\  --characters <files>               .kengi characters with commas between, made by convert/vrm.ts
+    \\  --characters <files>               .vrm files with commas between
     \\  --port <n>     --bots <n>          the match
     \\  --gpu <name>   --size <w>x<h>      the picture, and --fast to not wait for the screen
     \\  --delay <ms>   --loss <percent>    pretend to have a bad connection (delay counts both ways)
@@ -32,7 +32,8 @@ pub const Options = struct {
     map: []const u8 = "",
     world: ?pack.Map = null,
     characters: []const u8 = "",
-    models: []Model = &.{},
+    /// Read from those files, wherever there is a picture to draw.
+    models: []const Model = &.{},
     port: u16 = net.default_port,
     bots: u32 = 0,
     gpu: []const u8 = "",
@@ -105,6 +106,15 @@ pub const Options = struct {
             } else return error.Help;
         }
         return o;
+    }
+    pub fn characterFiles(o: Options) std.mem.TokenIterator(u8, .scalar) {
+        return std.mem.tokenizeScalar(u8, o.characters, ',');
+    }
+    pub fn characterCount(o: Options) u32 {
+        var files = o.characterFiles();
+        var count: u32 = 0;
+        while (files.next()) |_| count += 1;
+        return count;
     }
     pub fn spoil(o: Options, wire: *net.Wire) void {
         wire.delay = o.delay / 2;

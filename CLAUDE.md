@@ -11,9 +11,8 @@ Three projects that live side by side. Read `GOAL.md` for what we are building.
 `engine/` knows no game: no word such as weapon, team or crouch belongs there. `kaflang/` knows neither games nor engines. Each has a
 `CLAUDE.md` of its own.
 
-- `convert/` still turns VRM characters into `.kengi` files, until the engine reads VRM by itself.
 - `docs/` is what we learned from other engines, the list of features to cover, and `proposals/`: how libraries for kaflang could look.
-- `local/` holds files that stay on this machine and never go anywhere else: converted levels and characters.
+- `local/` holds files that stay on this machine and never go anywhere else: converted levels, and characters.
 - `.made/` in a game's folder is what was made from it. Never edit it.
 
 ## Running

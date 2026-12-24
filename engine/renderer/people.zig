@@ -6,6 +6,7 @@ const memory = @import("bridge");
 const vk = @import("vulkan");
 const Body = @import("characters").Body;
 const Model = @import("characters").Model;
+const Texture = @import("images").Texture;
 const Bindings = @import("bindings.zig").Bindings;
 const Pipelines = @import("pipelines.zig").Pipelines;
 const Which = @import("pipelines.zig").Which;
@@ -46,23 +47,18 @@ pub const People = struct {
         for (models, dolls) |*m, *d| {
             d.* = .{
                 .model = m,
-                .vertices = try g.upload(gpu.Vertex, m.file.list(.vertices)),
-                .indices = try g.upload(u32, m.file.list(.indices)),
-                .toons = try g.upload(gpu.Toon, m.toons),
+                .vertices = try g.upload(gpu.Vertex, m.parts.vertices),
+                .indices = try g.upload(u32, m.parts.indices),
+                .toons = try g.upload(gpu.Toon, m.parts.materials),
                 .picture = @intCast(bindings.pictures.items.len),
                 .clear = false,
                 .outlined = false,
             };
-            for (m.toons) |t| {
+            for (m.parts.materials) |t| {
                 d.clear = d.clear or t.clear();
                 d.outlined = d.outlined or t.outlined();
             }
-            const pixels = try g.upload(u8, m.file.list(.pixels));
-            defer g.freeBuffer(pixels);
-            for (m.file.list(.textures)) |t| {
-                const format: c.VkFormat = if (t.color != 0) c.VK_FORMAT_BC7_SRGB_BLOCK else c.VK_FORMAT_BC7_UNORM_BLOCK;
-                try bindings.addPicture(gpa, g, t, format, 4, 16, pixels);
-            }
+            for (m.parts.textures) |texture| try addTexture(gpa, g, bindings, texture);
         }
         return .{ .gpa = gpa, .dolls = dolls };
     }
@@ -99,21 +95,21 @@ pub const People = struct {
             b.step(x, eye, dt);
             const soft: usize = if (math.length(@as(V3, x.feet) - eye) < face_reach) m.soft_count else 0;
             // Up close every character has materials of its own, because expressions may change them.
-            const toons: usize = if (soft > 0 and m.changes.len > 0) m.toons.len else 0;
+            const toons: usize = if (soft > 0) m.parts.materials.len else 0;
             const toons_at = used + @sizeOf(gpu.Cast);
             const joints_at = std.mem.alignForward(usize, toons_at + toons * @sizeOf(gpu.Toon), 16);
-            const soft_at = joints_at + m.joints.len * @sizeOf(gpu.Bone);
+            const soft_at = joints_at + m.parts.joints.len * @sizeOf(gpu.Bone);
             const end = std.mem.alignForward(usize, soft_at + soft * @sizeOf(gpu.Soft), 16);
             if (end > to.items.len) break;
-            b.write(part(gpu.Bone, to, joints_at, m.joints.len));
-            if (toons > 0) b.writeToons(part(gpu.Toon, to, toons_at, toons));
-            if (soft > 0) b.writeFace(part(gpu.Soft, to, soft_at, soft));
+            b.writeJoints(part(gpu.Bone, to, joints_at, m.parts.joints.len));
+            if (toons > 0) b.face.writeMaterials(b, part(gpu.Toon, to, toons_at, toons));
+            if (soft > 0) b.face.writePoints(b, part(gpu.Soft, to, soft_at, soft));
             part(gpu.Cast, to, used, 1)[0] = .{
                 .vertices = doll.vertices.address,
                 .toons = if (toons > 0) to.address.plus(toons_at).as(gpu.Toon) else doll.toons.address,
                 .joints = to.address.plus(joints_at).as(gpu.Bone),
                 .soft = to.address.plus(soft_at).as(gpu.Soft),
-                .soft_first = m.soft_first,
+                .soft_first = m.first_soft,
                 .soft_count = @intCast(soft),
                 .picture = doll.picture,
             };
@@ -151,10 +147,10 @@ pub const People = struct {
             const d = s.doll;
             if ((which == .clear and !d.clear) or (which == .line and !d.outlined)) continue;
             dev.CmdBindIndexBuffer(cmd, d.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
-            for (d.model.parts) |x| {
-                const toon = d.model.toons[x.material];
+            for (d.model.parts.pieces) |x| {
+                const toon = d.model.parts.materials[x.material];
                 // Parts made only for looking out of the character's own eyes.
-                if (x.view == .only_self) continue;
+                if (x.seen_by == .self) continue;
                 switch (which) {
                     .shadow, .solid => if (toon.clear()) continue,
                     .line => if (!toon.outlined()) continue,
@@ -162,12 +158,25 @@ pub const People = struct {
                 }
                 const both = toon.mode.both_sides or which == .shadow;
                 dev.CmdSetCullMode(cmd, if (which == .line) c.VK_CULL_MODE_FRONT_BIT else if (both) c.VK_CULL_MODE_NONE else c.VK_CULL_MODE_BACK_BIT);
-                bindings.push(cmd, .{ .frame = frame, .cast = s.at, .first_joint = x.joints, .toon_index = x.material });
+                bindings.push(cmd, .{ .frame = frame, .cast = s.at, .first_joint = x.first_joint, .toon_index = x.material });
                 dev.CmdDrawIndexed(cmd, x.count, 1, x.first, 0, 0);
             }
         }
     }
 };
+
+fn addTexture(gpa: std.mem.Allocator, g: *vk.Gpu, bindings: *Bindings, texture: Texture) !void {
+    try bindings.addPicture(gpa, g, .{
+        .width = texture.width,
+        .height = texture.height,
+        .levels = texture.levels,
+        .format = switch (texture.holds) {
+            .colors => .packed_colors,
+            .numbers => .packed_numbers,
+        },
+        .bytes = texture.bytes,
+    });
+}
 
 /// `count` items that start `at` bytes into the buffer.
 fn part(comptime T: type, of: vk.Buffer(u8), at: usize, count: usize) []T {

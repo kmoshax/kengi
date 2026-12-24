@@ -191,18 +191,16 @@ pub const Renderer = struct {
 
     /// Must come first, because the shaders look for it at picture 0.
     fn addNoise(r: *Renderer) !void {
-        const pixels = try r.gpu.buffer(u8, noise.bytes, false);
-        defer r.gpu.freeBuffer(pixels);
-        const made = try noise.make(r.gpa, pixels.items);
+        const bytes = try r.gpa.alloc(u8, noise.bytes);
+        defer r.gpa.free(bytes);
+        const made = try noise.make(r.gpa, bytes);
         try r.bindings.addPicture(r.gpa, &r.gpu, .{
             .width = noise.size,
             .height = noise.size,
             .levels = made.levels,
-            .first = 0,
-            .size = made.bytes,
-            .color = 0,
-            .unused = @splat(0),
-        }, c.VK_FORMAT_R8_UNORM, 1, 1, pixels);
+            .format = .gray,
+            .bytes = bytes[0..made.bytes],
+        });
     }
     /// Used at the start and whenever a shader file changes. On failure the old shaders stay in use.
     pub fn setShaders(r: *Renderer, code: []align(4) const u8) !void {

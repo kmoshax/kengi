@@ -1,161 +1,112 @@
-//! A character as it is in its file, checked and ready to move.
+//! A character that is ready to move: its parts, and what follows from them.
 const std = @import("std");
-const gpu = @import("shaders");
-const pack = @import("parts.zig");
-const within = @import("scene").within;
-const turn = @import("math").rotation;
-const Bone = pack.Bone;
-const Place = turn.Place;
+const parts = @import("parts.zig");
+const rotation = @import("math").rotation;
+const Bone = parts.Bone;
+const Parts = parts.Parts;
+const Place = rotation.Place;
 
-const bones = std.enums.values(Bone).len;
-/// How many expressions there are.
-pub const moods = std.enums.values(pack.Expression).len;
-pub const max_nodes = 512;
-pub const max_faces = 64;
+const height = 1.75;
+
+const needed = [_]Bone{
+    .hips,          .spine,         .head,
+    .leftUpperLeg,  .leftLowerLeg,  .leftFoot,
+    .rightUpperLeg, .rightLowerLeg, .rightFoot,
+    .leftUpperArm,  .leftLowerArm,  .leftHand,
+    .rightUpperArm, .rightLowerArm, .rightHand,
+};
 
 pub const Model = struct {
-    file: pack.Character,
-    head: *const pack.Header,
-    nodes: []const pack.Joint,
-    human: []const i32,
-    joints: []const pack.Skin,
-    parts: []const pack.BodyPart,
-    toons: []const gpu.Toon,
-    faces: []const pack.Mood,
-    moves: []const pack.Move,
-    changes: []const pack.Change,
-    springs: []const pack.Spring,
-    swings: []const pack.Swing,
-    bumpers: []const pack.Bumper,
-    groups: []const u32,
-    holds: []const pack.Hold,
-    points: u32,
-    /// The points that moods can move are all inside this range.
-    soft_first: u32,
-    soft_count: u32,
+    parts: Parts,
     /// Where everything is in the resting pose, already turned to look along -z.
-    rest: []Place,
-    /// Which human bone a node is, or 255.
-    bone_of: []u8,
+    rest: []const Place,
+    bone_of: []const ?Bone,
     tall: f32,
     legs: f32,
-    /// Makes every character as tall as the players the game moves.
+    /// Makes every character equally tall.
     scale: f32,
+    /// The points that faces can move are all inside this range.
+    first_soft: u32,
+    soft_count: u32,
+    link_count: u32,
 
-    pub fn read(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Model {
-        const file = try pack.Character.read(gpa, io, path);
-        errdefer file.free(gpa);
-        const heads = file.list(.model);
-        if (heads.len != 1) return error.NotACharacter;
-        var m: Model = .{
-            .file = file,
-            .head = &heads[0],
-            .nodes = file.list(.nodes),
-            .human = file.list(.human),
-            .joints = file.list(.joints),
-            .parts = file.list(.parts),
-            .toons = file.list(.toon),
-            .faces = file.list(.faces),
-            .moves = file.list(.moves),
-            .changes = file.list(.changes),
-            .springs = file.list(.springs),
-            .swings = file.list(.swings),
-            .bumpers = file.list(.bumpers),
-            .groups = file.list(.groups),
-            .holds = file.list(.holds),
-            .points = @intCast(file.list(.vertices).len),
-            .soft_first = 0,
-            .soft_count = 0,
-            .rest = undefined,
-            .bone_of = undefined,
-            .tall = 0,
-            .legs = 0,
-            .scale = 1,
-        };
-        try m.check();
-        m.rest = try gpa.alloc(Place, m.nodes.len);
-        errdefer gpa.free(m.rest);
-        m.bone_of = try gpa.alloc(u8, m.nodes.len);
-        @memset(m.bone_of, 255);
-        for (m.human, 0..) |n, i| if (n >= 0) {
-            m.bone_of[@intCast(n)] = @intCast(i);
-        };
-        for (m.nodes, 0..) |n, i| m.rest[i] = turn.join(m.above(m.rest, n), .{ .q = n.rotation, .p = n.position, .s = n.scale });
-        for (file.list(.vertices)) |v| m.tall = @max(m.tall, v.position[1]);
-        if (!(m.tall > 0.2 and m.tall < 20)) return error.StrangeSize;
-        m.scale = 1.75 / m.tall;
-        m.legs = m.rest[@intCast(m.human[@backingInt(Bone.leftUpperLeg)])].p[1];
-        if (m.moves.len > 0) {
-            var low: u32 = std.math.maxInt(u32);
-            var high: u32 = 0;
-            for (m.moves) |x| {
-                low = @min(low, x.vertex);
-                high = @max(high, x.vertex);
-            }
-            m.soft_first = low;
-            m.soft_count = high - low + 1;
-        }
-        return m;
-    }
-    pub fn free(m: *Model, gpa: std.mem.Allocator) void {
-        gpa.free(m.rest);
-        gpa.free(m.bone_of);
-        m.file.free(gpa);
-    }
-    /// Files may come from anywhere, so every number that points somewhere is looked at once, here.
-    fn check(m: *const Model) !void {
-        const n: i32 = @intCast(m.nodes.len);
-        const bad = error.BrokenFile;
-        if (n == 0 or n > max_nodes or m.human.len != bones or m.faces.len > max_faces or m.head.expressions != moods) return bad;
-        for (m.nodes, 0..) |x, i| if (x.parent < -1 or x.parent >= @as(i32, @intCast(i))) return bad;
-        for (m.human) |x| if (x < -1 or x >= n) return bad;
-        for ([_]Bone{
-            .hips,
-            .spine,
-            .head,
-            .leftUpperLeg,
-            .leftLowerLeg,
-            .leftFoot,
-            .rightUpperLeg,
-            .rightLowerLeg,
-            .rightFoot,
-            .leftUpperArm,
-            .leftLowerArm,
-            .leftHand,
-            .rightUpperArm,
-            .rightLowerArm,
-            .rightHand,
-        }) |b| if (m.human[@backingInt(b)] < 0) return error.MissingBone;
-        for (m.joints) |x| if (x.node < 0 or x.node >= n) return bad;
-        const vertices = m.file.list(.vertices);
-        const order = m.file.list(.indices);
-        for (m.parts) |x| {
-            if (!within(x.first, x.count, order.len) or x.material >= m.toons.len) return bad;
-            for (order[x.first..][0..x.count]) |v| for (vertices[v].joints) |j| if (x.joints + @as(usize, j) >= m.joints.len) return bad;
-        }
-        for (m.moves) |x| if (x.vertex >= m.points) return bad;
-        for (m.faces) |x| if (!within(x.first, x.count, m.moves.len)) return bad;
-        for (m.faces) |x| if (!within(x.first_change, x.changes, m.changes.len)) return bad;
-        for (m.changes) |x| if (x.material >= m.toons.len or @backingInt(x.kind) > 6) return bad;
-        for (m.springs) |x| if (!within(x.first, x.count, m.swings.len) or !within(x.first_bumper, x.bumpers, m.groups.len) or x.center >= n) return bad;
-        for (m.swings) |x| if (x.node < 0 or x.node >= n) return bad;
-        for (m.bumpers) |x| if (x.node < 0 or x.node >= n) return bad;
-        for (m.groups) |x| if (x >= m.bumpers.len) return bad;
-        for (m.holds) |x| if (@backingInt(x.kind) > 2 or x.node < 0 or x.node >= n or x.source < 0 or x.source >= n or x.axis > 5) return bad;
-        const pictures = m.file.list(.textures);
-        const bytes = m.file.list(.pixels).len;
-        for (pictures) |x| if (!within(x.first, x.size, bytes) or x.width == 0 or x.height == 0 or x.width > 8192 or x.height > 8192 or x.levels == 0 or x.levels > 14) return bad;
-        for (m.toons) |x| inline for (comptime std.meta.fieldNames(gpu.Toon)) |name| if (comptime std.mem.endsWith(u8, name, "_map")) {
-            if (@field(x, name) < -1 or @field(x, name) >= @as(i32, @intCast(pictures.len))) return bad;
+    /// Everything it needs lives in `arena`, for as long as the model.
+    pub fn init(arena: std.mem.Allocator, from: Parts) !Model {
+        if (from.nodes.len > parts.max_nodes) return error.TooManyNodes;
+        if (from.faces.len > parts.max_faces) return error.TooManyFaces;
+        for (needed) |bone| if (from.bones.get(bone) == null) return error.MissingBone;
+
+        const rest = try restingPlaces(arena, from);
+        const tall = tallest(from);
+        if (!(tall > 0.2 and tall < 20)) return error.StrangeSize;
+        const soft = softRange(from.faces);
+
+        return .{
+            .parts = from,
+            .rest = rest,
+            .bone_of = try bonesOfNodes(arena, from),
+            .tall = tall,
+            .legs = rest[from.bones.get(.leftUpperLeg).?].p[1],
+            .scale = height / tall,
+            .first_soft = soft.first,
+            .soft_count = soft.count,
+            .link_count = linkCount(from.springs),
         };
     }
-    /// Where the parent of `n` is.
-    pub fn above(m: *const Model, places: []const Place, n: pack.Joint) Place {
-        if (n.parent >= 0) return places[@intCast(n.parent)];
-        return .{ .q = if (m.head.backwards != 0) .{ 0, 1, 0, 0 } else turn.none };
+
+    pub fn node(self: *const Model, bone: Bone) ?u16 {
+        return self.parts.bones.get(bone);
     }
-    pub fn node(m: *const Model, b: Bone) ?usize {
-        const n = m.human[@backingInt(b)];
-        return if (n < 0) null else @intCast(n);
+
+    /// Where the parent of a node is, or the ground that the character stands on.
+    pub fn above(self: *const Model, places: []const Place, of: parts.Node) Place {
+        return aboveIn(self.parts, places, of);
     }
 };
+
+fn aboveIn(from: Parts, places: []const Place, of: parts.Node) Place {
+    if (of.parent) |parent| return places[parent];
+    return switch (from.looks_along) {
+        .minus_z => .{},
+        .plus_z => .{ .q = .{ 0, 1, 0, 0 } },
+    };
+}
+
+fn restingPlaces(arena: std.mem.Allocator, from: Parts) ![]const Place {
+    const rest = try arena.alloc(Place, from.nodes.len);
+    for (from.nodes, rest) |node, *place| {
+        place.* = rotation.join(aboveIn(from, rest, node), .{ .q = node.rotation, .p = node.position, .s = node.scale });
+    }
+    return rest;
+}
+
+fn bonesOfNodes(arena: std.mem.Allocator, from: Parts) ![]const ?Bone {
+    const bones = try arena.alloc(?Bone, from.nodes.len);
+    @memset(bones, null);
+    for (std.enums.values(Bone)) |bone| {
+        if (from.bones.get(bone)) |node| bones[node] = bone;
+    }
+    return bones;
+}
+
+fn tallest(from: Parts) f32 {
+    var top: f32 = 0;
+    for (from.vertices) |vertex| top = @max(top, vertex.position[1]);
+    return top;
+}
+
+fn softRange(faces: []const parts.Face) struct { first: u32, count: u32 } {
+    var first: u32 = std.math.maxInt(u32);
+    var end: u32 = 0;
+    for (faces) |face| for (face.moves) |move| {
+        first = @min(first, move.vertex);
+        end = @max(end, move.vertex + 1);
+    };
+    return if (end == 0) .{ .first = 0, .count = 0 } else .{ .first = first, .count = end - first };
+}
+
+fn linkCount(springs: []const parts.Spring) u32 {
+    var count: usize = 0;
+    for (springs) |spring| count += spring.links.len;
+    return @intCast(count);
+}

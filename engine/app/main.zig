@@ -3,6 +3,7 @@ const std = @import("std");
 const draw = @import("renderer");
 const Model = @import("characters").Model;
 const pack = @import("scene");
+const vrm = @import("vrm");
 const check = @import("check.zig");
 const options = @import("options.zig");
 const Options = options.Options;
@@ -17,15 +18,7 @@ pub fn main(init: std.process.Init) !u8 {
         return 2;
     };
     if (o.map.len > 0) o.world = try pack.readMap(arena, init.io, o.map);
-    if (o.characters.len > 0) {
-        var list: std.ArrayList(Model) = .empty;
-        var names = std.mem.tokenizeScalar(u8, o.characters, ',');
-        while (names.next()) |name| try list.append(arena, Model.read(arena, init.io, name) catch |e| {
-            std.log.err("cannot use the character {s}: {t}", .{ name, e });
-            return 2;
-        });
-        o.models = list.items;
-    }
+    if (o.mode != .serve) o.models = readCharacters(arena, init.gpa, init.io, o) catch return 2;
     switch (o.mode) {
         .serve => {
             var match: Match = undefined;
@@ -43,4 +36,23 @@ pub fn main(init: std.process.Init) !u8 {
         .check => return check.run(init.gpa, init.io, o),
     }
     return 0;
+}
+
+fn readCharacters(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, o: Options) ![]const Model {
+    const models = try arena.alloc(Model, o.characterCount());
+    var files = o.characterFiles();
+    for (models) |*model| {
+        const path = files.next().?;
+        model.* = readCharacter(arena, gpa, io, path) catch |reason| {
+            std.log.err("cannot use the character {s}: {t}", .{ path, reason });
+            return reason;
+        };
+    }
+    return models;
+}
+
+fn readCharacter(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Model {
+    const file = try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited);
+    defer gpa.free(file);
+    return .init(arena, try vrm.read(arena, gpa, io, file));
 }

@@ -15,13 +15,14 @@ const packages = .{
     .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .scene, .blocks } },
     .host = .{ "host/host.zig", .{ .bridge, .scene } },
     .network = .{ "network/network.zig", .{ .math, .input, .bridge, .host } },
-    .characters = .{ "characters/characters.zig", .{ .math, .shaders, .scene, .bridge } },
+    .characters = .{ "characters/characters.zig", .{ .math, .images, .shaders, .bridge } },
+    .vrm = .{ "vrm/vrm.zig", .{ .images, .shaders, .characters } },
     .vulkan = .{ "vulkan/vulkan.zig", .{ .shaders, .c } },
-    .renderer = .{ "renderer/renderer.zig", .{ .math, .shaders, .scene, .blocks, .bridge, .characters, .vulkan } },
+    .renderer = .{ "renderer/renderer.zig", .{ .math, .images, .shaders, .scene, .blocks, .bridge, .characters, .vulkan } },
     .physics = .{ "physics/physics.zig", .{ .math, .scene, .blocks } },
     .kit = .{ "runtime/kit.zig", .{ .math, .input, .shaders, .bridge, .physics } },
     .play = .{ "runtime/play.zig", .{ .math, .bridge, .physics, .kit } },
-    .app = .{ "app/main.zig", .{ .math, .input, .images, .scene, .bridge, .host, .network, .characters, .vulkan, .renderer } },
+    .app = .{ "app/main.zig", .{ .math, .input, .images, .scene, .bridge, .host, .network, .characters, .vrm, .vulkan, .renderer } },
 };
 const Package = std.meta.FieldEnum(@TypeOf(packages));
 

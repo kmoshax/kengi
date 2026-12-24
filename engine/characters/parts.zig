@@ -1,80 +1,108 @@
-//! What a character is made of.
+//! What a character is made of. Whoever fills this in makes sure that every index is inside its list.
+const std = @import("std");
 const gpu = @import("shaders");
+const Texture = @import("images").Texture;
 
-pub const Character = @import("scene").File(struct {
-    model: Header,
-    nodes: Joint,
-    /// Which node each `Bone` is, or -1.
-    human: i32,
-    vertices: gpu.Vertex,
-    indices: u32,
-    parts: BodyPart,
-    joints: Skin,
-    toon: gpu.Toon,
-    textures: Texture,
-    pixels: u8,
-    faces: Mood,
-    moves: Move,
-    changes: Change,
-    bumpers: Bumper,
-    groups: u32,
-    springs: Spring,
-    swings: Swing,
-    holds: Hold,
-});
-pub const Header = extern struct {
-    /// 1 when the body looks along +z.
-    backwards: u32,
-    /// 1 when the eyes turn by bone, 0 when an expression moves them.
-    eyes_by_bone: u32,
-    expressions: u32,
-    unused: u32,
-    eyes: [4]f32,
-    /// How far the eyes follow: inward, outward, down and up. Each is the largest angle and what that becomes.
-    ranges: [8]f32,
+pub const max_nodes = 512;
+pub const max_faces = 64;
+
+pub const Parts = struct {
+    /// Parents come before their children.
+    nodes: []const Node,
+    bones: std.EnumArray(Bone, ?u16),
+    looks_along: enum { minus_z, plus_z },
+    gaze: Gaze,
+
+    vertices: []const gpu.Vertex,
+    indices: []const u32,
+    pieces: []const Piece,
+    joints: []const Joint,
+    materials: []const gpu.Toon,
+    textures: []const Texture,
+
+    faces: []const Face,
+    springs: []const Spring,
+    followers: []const Follower,
 };
-/// One node of the skeleton. Parents come before their children.
-pub const Joint = extern struct { position: [3]f32, parent: i32, rotation: [4]f32, scale: [3]f32, unused: u32 };
+
+pub const Node = struct {
+    parent: ?u16,
+    position: [3]f32,
+    rotation: [4]f32,
+    scale: [3]f32,
+};
+
 /// A node that moves points, and what brings a point from the resting body into its space.
-pub const Skin = extern struct { node: i32, unused: [3]u32, inverse: [16]f32 };
-pub const BodyPart = extern struct {
+pub const Joint = struct { node: u16, inverse: [16]f32 };
+
+/// Triangles that share a material. Their points count joints from `first_joint` on.
+pub const Piece = struct {
     first: u32,
     count: u32,
     material: u32,
-    joints: u32,
-    view: enum(u32) { always, only_others, only_self, without_head, _ },
-    unused: [3]u32,
+    first_joint: u32,
+    seen_by: enum { everyone, others, self },
 };
-/// `size` bytes from `first` on hold every level of the picture, the largest first.
-pub const Texture = extern struct { width: u32, height: u32, levels: u32, first: u32, size: u32, color: u32, unused: [2]u32 };
-/// What one expression does: points it moves, and materials it changes.
-pub const Mood = extern struct {
-    /// An `Expression`, or -1 for one of the model's own.
-    name: i32,
-    first: u32,
-    count: u32,
-    first_change: u32,
-    changes: u32,
-    binary: u32,
-    /// What it takes away from blinking, looking and talking, 2 bits each: 0 nothing, 1 all, 2 as much as it shows.
-    blocks: u32,
-    unused: u32,
+
+/// How the eyes follow something.
+pub const Gaze = struct {
+    moves: enum { bones, faces },
+    inward: Reach = .{},
+    outward: Reach = .{},
+    down: Reach = .{},
+    up: Reach = .{},
+
+    /// The largest angle that counts, in degrees, and what it becomes: degrees for bones, or how much of a face.
+    pub const Reach = struct { angle: f32 = 90, becomes: f32 = 10 };
 };
-pub const Move = extern struct { position: [3]f32, vertex: u32, normal: [3]f32, unused: u32 };
-/// An expression can also change a colour of a material, or shift its picture.
-pub const Change = extern struct {
+
+/// One expression: points it moves, and materials it changes.
+pub const Face = struct {
+    /// Nothing for one of the character's own.
+    expression: ?Expression,
+    moves: []const Move,
+    changes: []const Change,
+    /// It shows fully or not at all.
+    all_or_nothing: bool,
+    takes: Takes,
+
+    pub const Move = struct { vertex: u32, position: [3]f32, normal: [3]f32 };
+
+    /// What it leaves of the others, because it already closes the eyes or opens the mouth.
+    pub const Takes = struct { blinking: Share = .nothing, looking: Share = .nothing, talking: Share = .nothing };
+    pub const Share = enum { nothing, everything, as_much_as_it_shows };
+};
+
+pub const Change = struct {
     material: u32,
-    kind: enum(u32) { base, emissive, shade, matcap, rim, outline, uv, _ },
-    unused: [2]u32,
-    to: [4]f32,
+    to: union(enum) {
+        base: [4]f32,
+        emissive: [3]f32,
+        shade: [3]f32,
+        matcap: [3]f32,
+        rim: [3]f32,
+        outline: [3]f32,
+        uv: [4]f32,
+    },
 };
-/// Something round that hair and clothes do not go through.
-pub const Bumper = extern struct { a: [3]f32, radius: f32, b: [3]f32, node: i32 };
-/// A chain of joints that swings.
-pub const Spring = extern struct { first: u32, count: u32, center: i32, first_bumper: u32, bumpers: u32, unused: [3]u32 };
-pub const Swing = extern struct { node: i32, stiffness: f32, gravity: f32, drag: f32, direction: [3]f32, radius: f32 };
-/// A node that follows another one.
-pub const Hold = extern struct { kind: enum(u32) { roll, aim, copy, _ }, node: i32, source: i32, axis: u32, weight: f32, unused: [3]f32 };
+
+/// A chain of hair or cloth. The last one only marks the end.
+pub const Spring = struct { links: []const Link, bumpers: []const Bumper };
+pub const Link = struct { node: u16, stiffness: f32, gravity: f32, drag: f32, direction: [3]f32, radius: f32 };
+
+/// Something round, from `a` to `b`, that hair and clothes do not go through.
+pub const Bumper = struct { node: u16, a: [3]f32, b: [3]f32, radius: f32 };
+
+/// A node that does what another one does.
+pub const Follower = struct { node: u16, source: u16, weight: f32, how: How };
+pub const How = union(enum) {
+    copy,
+    /// Only the turn around this axis.
+    roll: Axis,
+    /// Points this axis at the other node.
+    aim: struct { axis: Axis, backwards: bool },
+};
+pub const Axis = enum { x, y, z };
 
 /// The bones every person has, by the names VRM gives them.
 pub const Bone = enum(u8) {
