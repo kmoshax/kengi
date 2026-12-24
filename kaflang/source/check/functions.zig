@@ -13,6 +13,7 @@ const Error = @import("checker.zig").Error;
 const Function = program.Function;
 const Local = program.Local;
 const Scope = program.Scope;
+const Span = @import("../source.zig").Span;
 const Type = @import("types.zig").Type;
 
 /// `scope` already holds everything the function is given, also by the type it belongs to.
@@ -53,9 +54,26 @@ pub fn functionOf(checker: *Checker, declared: Function.Declared, scope: Scope, 
     try checker.program.functions.append(checker.arena, function);
     if (function.body == null and !function.native) try checker.waiting.append(checker.arena, function);
 
-    const is_main = owner == null and std.mem.eql(u8, name.text, "main") and scope.module != checker.core;
-    if (is_main) checker.program.main = function;
+    const is_main = owner == null and std.mem.eql(u8, name.text, "main") and std.mem.eql(u8, scope.module.name, "main");
+    if (is_main) try takeMain(checker, function, name.span);
     return function;
+}
+
+fn takeMain(checker: *Checker, main: *Function, span: Span) Error!void {
+    const arguments = try checker.types.list(try checker.types.of(.text));
+    const receives_right = switch (main.receives.len) {
+        0 => true,
+        1 => main.receives[0].local.type == arguments and !main.receives[0].local.lent,
+        else => false,
+    };
+    const gives_right = switch (main.gives.is) {
+        .nothing => true,
+        .fails => |fails| fails.value.is == .nothing and fails.mistake == null,
+        else => false,
+    };
+    if (!receives_right) return checker.fail(main.scope, span, "main receives nothing or args: [string]", .{});
+    if (!gives_right) return checker.fail(main.scope, span, "main gives nothing, or void!", .{});
+    checker.program.main = main;
 }
 
 fn readSignature(checker: *Checker, function: *Function, written: *const tree.Function) Error!void {

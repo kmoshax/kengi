@@ -8,6 +8,8 @@ const sources = @import("../sources.zig");
 
 pub const Module = struct {
     name: []const u8,
+    /// The folder, or the file when it is only one.
+    path: []const u8 = "",
     files: []const *File = &.{},
     names: std.StringHashMapUnmanaged(Declared) = .empty,
 
@@ -33,7 +35,9 @@ pub const Modules = struct {
 
     /// `path` is a folder, or a file that is a module by itself.
     pub fn load(self: *Modules, name: []const u8, path: []const u8) anyerror!*Module {
-        return self.of(name, try sources.inFolder(self.arena, self.io, path, .only_this_folder));
+        const module = try self.of(name, try sources.inFolder(self.arena, self.io, path, .only_this_folder));
+        module.path = path;
+        return module;
     }
 
     pub fn of(self: *Modules, name: []const u8, written: []const *const Source) anyerror!*Module {

@@ -117,10 +117,7 @@ fn ask(body: *Body, of: *const Expr, index: usize, given: Arguments, span: Span)
 
 /// Calls a function that belongs to the type of `self`.
 pub fn onValue(body: *Body, member: members.Found.Member, self: *const Expr, self_span: Span, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
-    const written = member.declared.function;
-    const made = try onDeclared(body, written, member.scope, self, given, wanted, span);
-    try changes.need(body, self, made.is.call.function, self_span);
-    return made;
+    return onDeclared(body, member.declared.function, member.scope, .{ .value = self, .span = self_span }, given, wanted, span);
 }
 
 fn onItem(body: *Body, declared: Module.Declared, types: []const tree.Type.Of, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
@@ -152,23 +149,27 @@ fn shownType(structure: *const tree.Struct, wanted: ?*const Type) ?*const Type {
     return if (is_it) type_ else null;
 }
 
-fn onDeclared(body: *Body, written: *const tree.Function, scope: Scope, self: ?*const Expr, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
+const Self = struct { value: *const Expr, span: Span };
+
+fn onDeclared(body: *Body, written: *const tree.Function, scope: Scope, self: ?Self, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
     const checker = body.checker;
     const places = try placesOf(body, written.receives);
     const ordered = try arguments.order(body, places, given, span);
     const with = try generics.scopeWith(body, scope, written, ordered, wanted, span);
-    const function = try functions.functionOf(checker, .{ .function = written }, with, if (self) |value| value.type else null);
+    const function = try functions.functionOf(checker, .{ .function = written }, with, if (self) |of| of.value.type else null);
 
     const types = try checker.arena.alloc(*const Type, places.len);
     for (function.receives, types) |received, *type_| type_.* = received.local.type;
     try arguments.needNames(body, places, types, ordered);
 
+    const call_id = checker.newId();
     const found = try checker.arena.alloc(*const Expr, places.len);
     for (function.receives, ordered, found) |received, argument, *to| to.* = if (argument) |value|
-        try arguments.value(body, value.value, received.local.type, received.local.lent)
+        try arguments.value(body, call_id, value.value, received.local.type, received.local.lent)
     else
         try constants.inScope(checker, function.scope, received.default.?, received.local.type);
-    return body.expr(function.gives, .{ .call = .{ .function = function, .self = self, .values = found } });
+    if (self) |of| try changes.need(body, of.value, call_id, function, of.span);
+    return body.expr(function.gives, .{ .call = .{ .function = function, .self = if (self) |of| of.value else null, .values = found } });
 }
 
 fn placesOf(body: *Body, receives: []const tree.Field) Error![]const Place {

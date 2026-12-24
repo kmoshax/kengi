@@ -5,6 +5,7 @@ const calls = @import("calls.zig");
 const constants = @import("constants.zig");
 const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
+const interfaces = @import("interfaces.zig");
 const literals = @import("literals.zig");
 const matches = @import("matches.zig");
 const members = @import("members.zig");
@@ -62,14 +63,14 @@ fn unfailing(body: *Body, value: *const Expr, span: Span) Error!*const Expr {
         const found = if (fails.mistake) |mistake| mistake.name else "anything";
         return body.fail(span, "this fails with {s}, and the function only with {f}", .{ found, allowed });
     };
-    return body.expr(fails.value, .{ .attempt = value });
-}
+    if (body.stays) return body.fail(span, "what happens at the end cannot leave", .{});
 
-/// The interface that every mistake follows.
-pub fn anyMistake(body: *Body, span: Span) Error!*const Type {
-    const checker = body.checker;
-    const declared = checker.core.names.get("Error") orelse return body.fail(span, "the core library has no Error", .{});
-    return (try declarations.typeOfItem(checker, body.scope, declared, &.{}, span)).?;
+    const becomes_any = gives.is.fails.mistake == null and fails.mistake != null;
+    if (becomes_any) {
+        const any = try interfaces.anyMistake(body.checker, body.scope, span);
+        _ = try interfaces.answer(body.checker, any.is.interface, fails.mistake.?, body.scope, span);
+    }
+    return body.expr(fails.value, .{ .attempt = value });
 }
 
 pub fn isBareNumber(written: *const tree.Expr) bool {
@@ -323,7 +324,6 @@ fn asked(body: *Body, written: *const tree.Expr, type_: *const tree.Type, span: 
     const to = try names.typeOf(body.checker, body.scope, type_);
     if (of.type.is != .interface) return body.fail(span, "{f} is always the same type", .{of.type});
 
-    const interfaces = @import("interfaces.zig");
     const interface = of.type.is.interface;
     const can_be = to.is != .interface and try interfaces.follows(body.checker, to, interface);
     if (!can_be) return body.fail(type_.span, "{f} is never {f}", .{ of.type, to });
@@ -409,7 +409,7 @@ fn caught(body: *Body, of: *const tree.Expr, name: ?tree.Name, then: tree.Body, 
     const fails = value.type.is.fails;
     const start = body.mark();
     defer body.leave(start);
-    const mistake = if (name) |written| try body.declare(written, fails.mistake orelse try anyMistake(body, of.span), false) else null;
+    const mistake = if (name) |written| try body.declare(written, fails.mistake orelse try interfaces.anyMistake(body.checker, body.scope, of.span), false) else null;
     const instead = try alternative(body, then, fails.value, fails.value, of.span);
     return body.expr(fails.value, .{ .failed = .{ .of = value, .mistake = mistake, .then = instead } });
 }
@@ -459,6 +459,7 @@ pub fn innerFunction(body: *Body, receives: []const tree.Name, inside: tree.Body
     body.gives = gives;
     body.loops = 0;
     body.tries = null;
+    body.stays = false;
     defer {
         outside.locals = body.locals;
         body.* = outside;

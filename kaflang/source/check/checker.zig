@@ -4,6 +4,7 @@ const tree = @import("../tree.zig");
 const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
 const changes = @import("changes.zig");
+const interfaces = @import("interfaces.zig");
 const program = @import("program.zig");
 const Mistakes = @import("../source.zig").Mistakes;
 const Module = @import("modules.zig").Module;
@@ -30,6 +31,7 @@ pub const Checker = struct {
     /// Their bodies are still to be checked.
     waiting: std.ArrayList(*program.Function) = .empty,
     changes: std.ArrayList(changes.Needed) = .empty,
+    watched: std.ArrayList(changes.Watched) = .empty,
     id_count: usize = 0,
 
     pub fn init(arena: std.mem.Allocator, mistakes: *Mistakes, core: *Module) Checker {
@@ -38,6 +40,7 @@ pub const Checker = struct {
 
     /// Everything in the module, and whatever that uses.
     pub fn check(self: *Checker, module: *Module) error{OutOfMemory}!void {
+        try goOn(self.needFailure());
         for (module.files) |file| {
             for (file.tree.items) |*item| {
                 try goOn(declarations.checkItem(self, .{ .item = item, .file = file, .module = module }));
@@ -45,6 +48,17 @@ pub const Checker = struct {
             }
         }
         try changes.checkAll(self);
+    }
+
+    /// What goes wrong in native code is only said in words, and those become a `Failure`.
+    fn needFailure(self: *Checker) Error!void {
+        const declared = self.core.names.get("Failure").?;
+        const scope: program.Scope = .{ .module = self.core, .file = declared.file };
+        const span = declared.item.name().span;
+        const failure = (try declarations.typeOfItem(self, scope, declared, &.{}, span)).?;
+        const any = try interfaces.anyMistake(self, scope, span);
+        _ = try interfaces.answer(self, any.is.interface, failure, scope, span);
+        self.program.failure = failure;
     }
 
     fn checkWaiting(self: *Checker) error{OutOfMemory}!void {

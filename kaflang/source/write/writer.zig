@@ -1,0 +1,56 @@
+//! Where the writer of Zig is, and how it calls things.
+const std = @import("std");
+const code = @import("../check/code.zig");
+const program = @import("../check/program.zig");
+const Expr = code.Expr;
+const Local = program.Local;
+const Type = @import("../check/types.zig").Type;
+
+pub const Error = std.Io.Writer.Error || std.mem.Allocator.Error;
+
+pub const Writer = struct {
+    arena: std.mem.Allocator,
+    out: *std.Io.Writer,
+    program: *const program.Program,
+    /// Makes the names of helpers different from each other.
+    helper_count: usize = 0,
+    place: Place = .{},
+    /// Values that already have a name here, so that they are not worked out twice.
+    named: std.AutoHashMapUnmanaged(*const Expr, usize) = .empty,
+
+    /// The function that is being written.
+    pub const Place = struct {
+        function: ?*const program.Function = null,
+        gives: ?*const Type = null,
+        inner: ?Inner = null,
+        /// What `code.Expr.before` stands for.
+        changed: ?*const Expr = null,
+    };
+
+    /// A function inside another one finds what it uses in a struct of this number.
+    pub const Inner = struct { number: usize, uses: []const *Local };
+
+    pub fn print(self: *Writer, comptime text: []const u8, args: anytype) Error!void {
+        try self.out.print(text, args);
+    }
+
+    pub fn helper(self: *Writer) usize {
+        self.helper_count += 1;
+        return self.helper_count;
+    }
+
+    /// The same name never comes twice, whatever it was in kaflang.
+    pub fn name(self: *Writer, text: []const u8, id: usize) Error!void {
+        const unique = try std.fmt.allocPrint(self.arena, "{s}_{d}", .{ if (text.len > 0) text else "it", id });
+        try self.print("{f}", .{std.zig.fmtId(unique)});
+    }
+
+    pub fn field(self: *Writer, text: []const u8) Error!void {
+        try self.print("{f}", .{std.zig.fmtId(text)});
+    }
+
+    /// The Zig file of a library.
+    pub fn library(self: *Writer, module: *const @import("../check/modules.zig").Module) Error!void {
+        try self.field(module.name);
+    }
+};

@@ -1,6 +1,7 @@
 //! `match` answers every case.
 const std = @import("std");
 const tree = @import("../tree.zig");
+const changes = @import("changes.zig");
 const code = @import("code.zig");
 const declarations = @import("declarations.zig");
 const values = @import("values.zig");
@@ -20,11 +21,15 @@ pub fn match(body: *Body, written: tree.Match, wanted: ?*const Type, span: Span)
 
     const arms = try body.checker.arena.alloc(Match.Arm, written.arms.len);
     const blocks = try body.checker.arena.alloc(Block, written.arms.len);
-    for (written.arms, arms, blocks) |arm, *to, *block| {
+    for (written.arms, arms, blocks, 0..) |arm, *to, *block, i| {
         const start = body.mark();
         defer body.leave(start);
         to.patterns = try patterns(body, arm, value.type);
+        try needNewCases(body, arms[0..i], to.patterns, value.type, arm.span);
+
+        const watch = changes.watch(body);
         block.* = try values.alternative(body, arm.body, wanted, wanted, arm.span);
+        try watch.end(body, value, body.locals.items[start..]);
     }
     try needEveryCase(body, value.type, arms, span);
 
@@ -80,7 +85,10 @@ fn patterns(body: *Body, arm: tree.Match.Arm, type_: *const Type) Error![]const 
     const found = try body.checker.arena.alloc(Match.Pattern, written.len);
     for (written, found) |each, *to| to.* = switch (each) {
         .case => |case| try casePattern(body, case.name, case.carries, type_, written.len > 1),
-        .value => |value| .{ .value = try values.settled(body, value, type_) },
+        .value => |value| if (type_.is == .enumeration)
+            return body.fail(value.span, "write only the name of the case", .{})
+        else
+            .{ .value = try values.settled(body, value, type_) },
         .range => |range| .{ .range = .{
             .from = try values.settled(body, range.from, type_),
             .to = try values.settled(body, range.to, type_),
@@ -113,8 +121,30 @@ fn casePattern(body: *Body, name: tree.Name, carries: []const tree.Name, type_: 
     return .{ .case = .{ .index = index, .carries = locals } };
 }
 
+fn needNewCases(body: *Body, earlier: []const Match.Arm, found: []const Match.Pattern, type_: *const Type, span: Span) Error!void {
+    if (hasElse(earlier)) return body.fail(span, "else comes last", .{});
+    if (type_.is != .enumeration) return;
+
+    const cases = type_.is.enumeration.cases;
+    for (found, 0..) |pattern, i| {
+        const index = pattern.case.index;
+        const is_known = answersCase(earlier, index) or answersCase(&.{.{ .patterns = found[0..i], .body = undefined }}, index);
+        if (is_known) return body.fail(span, "{s} has an answer already", .{cases[index].name});
+    }
+    if (found.len > 0) return;
+    for (0..cases.len) |index| {
+        if (!answersCase(earlier, index)) return;
+    }
+    return body.fail(span, "every case has an answer, so this never happens", .{});
+}
+
+fn hasElse(arms: []const Match.Arm) bool {
+    for (arms) |arm| if (arm.patterns.len == 0) return true;
+    return false;
+}
+
 fn needEveryCase(body: *Body, type_: *const Type, arms: []const Match.Arm, span: Span) Error!void {
-    for (arms) |arm| if (arm.patterns.len == 0) return;
+    if (hasElse(arms)) return;
     switch (type_.is) {
         .enumeration => |enumeration| for (enumeration.cases, 0..) |case, index| {
             if (!answersCase(arms, index)) return body.fail(span, "{s} has no answer", .{case.name});

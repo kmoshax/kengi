@@ -1,0 +1,96 @@
+//! What the core library does in Zig, and what every program needs while it runs.
+const std = @import("std");
+const list = @import("native/list.zig");
+const map = @import("native/map.zig");
+const text = @import("native/text.zig");
+const values = @import("native/values.zig");
+const function = @import("native/function.zig");
+const show = @import("native/show.zig");
+const process = @import("native/process.zig");
+
+pub const List = list.List;
+pub const Map = map.Map;
+pub const Text = text.Text;
+pub const Letter = text.Letter;
+pub const Function = function.Function;
+
+pub const print = process.print;
+pub const start = process.start;
+pub const end = process.end;
+pub const complain = process.complain;
+pub const crash = process.crash;
+pub const crashed = process.crashed;
+pub const io = &process.io;
+pub const memory = &process.memory;
+pub const keep = process.keep;
+
+pub const copy = values.copy;
+pub const equal = values.equal;
+pub const before = values.before;
+pub const join = show.join;
+pub const written = show.written;
+pub const Show = show.Show;
+pub const showing = show.showing;
+
+/// What a function gives that may fail.
+pub fn Result(comptime Good: type, comptime Bad: type) type {
+    return union(enum) { good: Good, bad: Bad };
+}
+
+/// `0..<10` and `'a'..='z'`
+pub fn Range(comptime Item: type) type {
+    return struct {
+        from: Item,
+        to: Item,
+        reached: bool,
+
+        const Self = @This();
+        pub const is_range = true;
+
+        pub fn count(self: Self) Count {
+            const is_empty = if (self.reached) self.from > self.to else self.from >= self.to;
+            return .{ .now = self.from, .to = self.to, .reached = self.reached, .over = is_empty };
+        }
+
+        pub const Count = struct {
+            now: Item,
+            to: Item,
+            reached: bool,
+            over: bool,
+
+            pub fn next(self: *Count) ?Item {
+                if (self.over) return null;
+                const now = self.now;
+                const is_last = now == self.to or (!self.reached and now + 1 == self.to);
+                if (is_last) self.over = true else self.now += 1;
+                return now;
+            }
+        };
+    };
+}
+
+/// What is behind an interface, if it is one of these.
+pub fn back(comptime Value: type, of: anytype, table: @TypeOf(of.table)) ?Value {
+    if (of.table != table) return null;
+    const value: *const Value = @ptrCast(@alignCast(of.value));
+    return value.*;
+}
+
+/// A place in a list. Below zero is a broken program.
+pub fn place(at: i64) usize {
+    if (at < 0) @panic("there is nothing before the first one");
+    return @intCast(at);
+}
+
+pub fn part(comptime Item: type, items: []const Item, from: i64, to: i64, reached: bool) List(Item) {
+    const after = if (reached) place(to) + 1 else place(to);
+    return .view(items[place(from)..after]);
+}
+
+pub fn shiftLeft(value: anytype, by: anytype) @TypeOf(value) {
+    return value << @intCast(by);
+}
+
+pub fn shiftRight(value: anytype, by: anytype) @TypeOf(value) {
+    return value >> @intCast(by);
+}

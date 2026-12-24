@@ -2,7 +2,8 @@
 
 A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Files end in `.kf`.
 
-`examples/` holds small programs. The compiler reads them today, and does not run them yet.
+`examples/` holds small programs: `kaf run examples/words.kf DESIGN.md`. What the compiler cannot do yet, it says: `kind`, `state`, `on`,
+`send`, `wait` and `using`.
 
 ## The look
 - Braces, four spaces, no semicolons, no brackets around conditions. A line ends where it ends, except inside `( )` and `[ ]`.

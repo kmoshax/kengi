@@ -55,6 +55,12 @@ fn promisedValue(checker: *Checker, scope: Scope, member: *const tree.Member, fi
     };
 }
 
+/// The interface that every mistake follows.
+pub fn anyMistake(checker: *Checker, scope: Scope, span: Span) Error!*const Type {
+    const declared = checker.core.names.get("Error") orelse return checker.fail(scope, span, "the core library has no Error", .{});
+    return (try declarations.typeOfItem(checker, scope, declared, &.{}, span)).?;
+}
+
 pub fn follows(checker: *Checker, type_: *const Type, interface: *Interface) Error!bool {
     const followed: []const *Interface = switch (type_.is) {
         .interface => |itself| return itself == interface,

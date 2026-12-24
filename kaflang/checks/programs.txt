@@ -576,3 +576,69 @@ fn f() { print("{A(1)} {[1, 2]} {'a'} {1.5}") }
 fn g() { }
 fn f() { print("{g()}") }
 -- 2:18 void cannot be printed
+
+== lent twice
+struct Pair {
+    a: [int]
+    b: [int]
+
+    fn take(from: &[int]) { a.append(from.count) }
+}
+fn both(one: &[int], other: &[int]) { }
+fn f() {
+    var pair = Pair([], b: [])
+    var lists: [[int]] = [[], []]
+    both(&pair.a, other: &pair.b)
+    both(&pair.a, other: &pair.a)
+    both(&lists[0], other: &lists[1])
+    pair.take(&pair.a)
+}
+-- 12:26 this call changes pair already, and nothing is lent twice at once
+-- 13:28 this call changes lists already, and nothing is lent twice at once
+-- 14:10 this call changes pair already, and nothing is lent twice at once
+
+== lent by a loop
+fn f() {
+    var numbers = [1, 2]
+    for &number in numbers { numbers.append(number) }
+}
+-- 3:38 number is a part of this, so it cannot change now
+
+== change of a copy
+fn f() {
+    var total = 0
+    let add = [1, 2].map(n => { total += n })
+}
+-- 3:33 total belongs to the outside, and in here is only a copy of it
+
+== leaving at the end
+fn load() -> int! { fail Failure("no") }
+fn f() -> void! {
+    defer print(try load())
+}
+-- 3:17 what happens at the end cannot leave
+
+== answered twice
+enum Light {
+    red
+    green
+}
+fn f(light: Light) -> int => match light {
+    red => 1
+    red => 2
+    green => 3
+}
+fn g(light: Light) -> int => match light {
+    red, green => 1
+    else => 2
+}
+-- 7:5 red has an answer already
+-- 12:5 every case has an answer, so this never happens
+
+== main with something else
+fn main(name: string) { }
+-- 1:4 main receives nothing or args: [string]
+
+== an ordinary member
+fn f(a: int) => a.count
+-- 1:19 int has no count

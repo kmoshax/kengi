@@ -138,11 +138,27 @@ fn calculated(body: *Body, operator: Operator, left: *const Expr, right: *const 
     };
     if (only_whole and !kind.whole) return body.fail(span, "{t} is for whole numbers", .{operator});
 
-    return body.expr(try body.checker.types.number(kind.with(unit)), .{ .two = .{
+    const type_ = try body.checker.types.number(kind.with(unit));
+    if (knownResult(operator, left, right)) |known| {
+        if (!kind.canHold(known)) return body.fail(span, "{d} does not fit into {f}", .{ known, type_ });
+        if (kind.whole) return body.expr(type_, .{ .whole = known });
+    }
+    return body.expr(type_, .{ .two = .{
         .operator = operator,
         .left = try asKind(body, left, first, kind),
         .right = try asKind(body, right, second, kind),
     } });
+}
+
+/// Of two numbers that are written out.
+fn knownResult(operator: Operator, left: *const Expr, right: *const Expr) ?i128 {
+    if (left.is != .whole or right.is != .whole) return null;
+    return switch (operator) {
+        .@"+" => left.is.whole + right.is.whole,
+        .@"-" => left.is.whole - right.is.whole,
+        .@"*" => left.is.whole * right.is.whole,
+        else => null,
+    };
 }
 
 fn isWritten(value: *const Expr) bool {

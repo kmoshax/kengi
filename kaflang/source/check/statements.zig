@@ -3,6 +3,7 @@ const std = @import("std");
 const tree = @import("../tree.zig");
 const changes = @import("changes.zig");
 const code = @import("code.zig");
+const interfaces = @import("interfaces.zig");
 const names = @import("names.zig");
 const operators = @import("operators.zig");
 const values = @import("values.zig");
@@ -62,12 +63,19 @@ fn statement(body: *Body, written: tree.Statement) Error!code.Statement {
         .repeat => |repeat| makeWhile(body, repeat),
         .loop => |loop| makeFor(body, loop),
         .leave => |leave| .{ .leave = try leaving(body, leave, written.span) },
-        .later => |value| .{ .later = try values.done(body, value) },
+        .later => |value| .{ .later = try atTheEnd(body, value) },
         .do => |value| .{ .do = try values.done(body, value) },
         .change => |change| makeChange(body, change, written.span),
         .function => body.fail(written.span, "the compiler cannot do functions inside functions yet. Write let name = (a) => ...", .{}),
         .handler, .send => body.fail(written.span, "the compiler cannot do kinds and things yet", .{}),
     };
+}
+
+fn atTheEnd(body: *Body, value: *const tree.Expr) Error!*const Expr {
+    const before = body.stays;
+    body.stays = true;
+    defer body.stays = before;
+    return values.done(body, value);
 }
 
 fn makeVariable(body: *Body, variable: tree.Variable) Error!code.Statement {
@@ -83,6 +91,7 @@ fn makeVariable(body: *Body, variable: tree.Variable) Error!code.Statement {
     for (locals, variable.names, 0..) |*local, name, i| {
         const type_ = if (locals.len == 1) value.type else try partOf(body, value.type, i, locals.len, variable.value.span);
         local.* = try body.declare(name, type_, variable.changes);
+        local.*.owned = true;
     }
     return .{ .local = .{ .locals = locals, .value = value } };
 }
@@ -109,7 +118,9 @@ fn makeChoice(body: *Body, choice: tree.If) Error!code.Statement {
     const start = body.mark();
     defer body.leave(start);
     const asked = try conditionOf(body, choice.condition);
+    const watch = changes.watch(body);
     const then = try block(body, choice.then);
+    if (asked.local) |local| try watch.end(body, asked.value, &.{local});
     body.leave(start);
     return .{ .choice = .{ .condition = asked, .then = then, .otherwise = try block(body, choice.otherwise) } };
 }
@@ -118,7 +129,10 @@ fn makeWhile(body: *Body, repeat: tree.While) Error!code.Statement {
     const start = body.mark();
     defer body.leave(start);
     const asked = try conditionOf(body, repeat.condition);
-    return .{ .repeat = .{ .condition = asked, .body = try loopBody(body, repeat.body) } };
+    const watch = changes.watch(body);
+    const inside = try loopBody(body, repeat.body);
+    if (asked.local) |local| try watch.end(body, asked.value, &.{local});
+    return .{ .repeat = .{ .condition = asked, .body = inside } };
 }
 
 fn loopBody(body: *Body, written: []const tree.Statement) Error!code.Block {
@@ -141,9 +155,11 @@ fn makeFor(body: *Body, loop: tree.For) Error!code.Statement {
 
     if (loop.lent) {
         if (of.type.is != .list and of.type.is != .array) return body.fail(loop.of.span, "{f} cannot lend what is in it", .{of.type});
-        try changes.need(body, of, null, loop.of.span);
+        try changes.need(body, of, body.checker.newId(), null, loop.of.span);
     }
+    const watch = changes.watch(body);
     const inside = try loopBody(body, loop.body);
+    try watch.end(body, of, locals);
     if (of.is == .range) return .{ .count = .{ .local = locals[0], .range = of.is.range, .body = inside } };
     return .{ .each = .{ .locals = locals, .of = of, .lent = loop.lent, .body = inside } };
 }
@@ -167,6 +183,7 @@ fn itemTypes(body: *Body, type_: *const Type, loop: tree.For) Error![]const *con
 }
 
 pub fn leaving(body: *Body, written: tree.Leave, span: Span) Error!code.Leave {
+    if (body.stays) return body.fail(span, "what happens at the end cannot leave", .{});
     switch (written.how) {
         .@"break", .@"continue" => {
             if (body.loops == 0) return body.fail(span, "there is no loop here", .{});
@@ -176,7 +193,7 @@ pub fn leaving(body: *Body, written: tree.Leave, span: Span) Error!code.Leave {
         .fail => {
             const gives = body.gives orelse return body.fail(span, "say what this function gives", .{});
             if (gives.is != .fails) return body.fail(span, "only a function that gives {f}! can fail", .{gives});
-            const wanted = gives.is.fails.mistake orelse try values.anyMistake(body, span);
+            const wanted = gives.is.fails.mistake orelse try interfaces.anyMistake(body.checker, body.scope, span);
             return .{ .fail = try values.settled(body, written.value.?, wanted) };
         },
     }
@@ -202,7 +219,7 @@ fn makeChange(body: *Body, change: tree.Change, span: Span) Error!code.Statement
     const to = try body.checker.arena.alloc(*const Expr, change.to.len);
     for (change.to, to) |written, *place| {
         place.* = try values.settled(body, written, null);
-        try changes.need(body, place.*, null, written.span);
+        try changes.need(body, place.*, body.checker.newId(), null, written.span);
     }
 
     if (to.len > 1) {

@@ -15,6 +15,8 @@ pub const Program = struct {
     constants: std.ArrayList(*Constant) = .empty,
     functions: std.ArrayList(*Function) = .empty,
     main: ?*Function = null,
+    /// What a mistake becomes that is made outside of kaflang.
+    failure: ?*const Type = null,
 };
 
 /// What a name like `T` or `N` stands for.
@@ -159,8 +161,12 @@ pub const Local = struct {
     id: usize,
     type: *const Type,
     span: Span,
+    /// Made with `let` or `var`, and nobody else holds what is in it.
+    owned: bool = false,
     /// Made with `var`.
     can_change: bool = false,
+    /// It stands for a part of something that changes while it is used, so it has to be a copy.
+    disturbed: bool = false,
     /// It belongs to somebody else: `self`, `&buffer`, and `ball` in `for &ball in balls`.
     lent: bool = false,
 };

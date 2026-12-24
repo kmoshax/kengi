@@ -22,6 +22,8 @@ pub const Body = struct {
     loops: usize = 0,
     /// Set after a `try`, which hands on whatever fails. It is told when something may.
     tries: ?*bool = null,
+    /// Inside `defer`, which cannot leave.
+    stays: bool = false,
     inner: ?*Inner = null,
 
     /// A function written inside another one.

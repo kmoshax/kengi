@@ -1,0 +1,132 @@
+//! Every value as text.
+const std = @import("std");
+const process = @import("process.zig");
+const List = @import("list.zig").List;
+
+const Writer = std.Io.Writer;
+const Text = []const u8;
+/// No number has this size.
+const Letter = u21;
+
+/// Puts texts and other values one after another.
+pub fn join(parts: anytype) Text {
+    var writer: Writer.Allocating = .init(process.memory);
+    inline for (parts) |part| plain(&writer.writer, part) catch @panic("there is no memory left");
+    return writer.written();
+}
+
+pub fn written(letters: anytype) Text {
+    if (@TypeOf(letters) == Letter) return join(.{letters});
+    if (@TypeOf(letters) == List(u8)) return List(u8).of(letters.items).items;
+
+    var writer: Writer.Allocating = .init(process.memory);
+    for (letters.items) |letter| plain(&writer.writer, letter) catch @panic("there is no memory left");
+    return writer.written();
+}
+
+/// A text is only its letters.
+pub fn plain(out: *Writer, value: anytype) Writer.Error!void {
+    switch (@TypeOf(value)) {
+        Text => try out.writeAll(value),
+        Letter => {
+            var bytes: [4]u8 = undefined;
+            const length = std.unicode.wtf8Encode(value, &bytes) catch return out.writeAll("\u{fffd}");
+            try out.writeAll(bytes[0..length]);
+        },
+        else => |Value| if (@typeInfo(Value) == .optional) {
+            if (value) |inside| try plain(out, inside) else try out.writeAll("null");
+        } else try show(out, value),
+    }
+}
+
+/// As it could be written in code: a text inside something else has its signs around it.
+pub fn show(out: *Writer, value: anytype) Writer.Error!void {
+    const Value = @TypeOf(value);
+    if (Value == Text) return out.print("\"{s}\"", .{value});
+    if (Value == Letter) {
+        try out.writeByte('\'');
+        try plain(out, value);
+        return out.writeByte('\'');
+    }
+
+    switch (@typeInfo(Value)) {
+        .int, .float => try out.print("{d}", .{value}),
+        .bool => try out.print("{}", .{value}),
+        .optional => if (value) |inside| try show(out, inside) else try out.writeAll("null"),
+        .array => try showItems(out, &value),
+        .@"enum" => try out.writeAll(@tagName(value)),
+        .@"union" => switch (value) {
+            inline else => |inside, tag| {
+                try out.writeAll(@tagName(tag));
+                if (@TypeOf(inside) != void) try showFields(out, inside);
+            },
+        },
+        .@"struct" => |info| {
+            if (@hasDecl(Value, "is_list")) return showItems(out, value.items);
+            if (@hasDecl(Value, "is_map")) return showEntries(out, value);
+            if (@hasDecl(Value, "is_range")) return showRange(out, value);
+            if (@hasDecl(Value, "is_interface")) return value.table.show(value.value, out);
+            if (@hasDecl(Value, "kaf_name")) try out.writeAll(Value.kaf_name);
+            if (info.is_tuple) try showParts(out, value) else try showFields(out, value);
+        },
+        else => @compileError("this cannot be shown"),
+    }
+}
+
+fn showItems(out: *Writer, items: anytype) Writer.Error!void {
+    try out.writeByte('[');
+    for (items, 0..) |item, i| {
+        if (i > 0) try out.writeAll(", ");
+        try show(out, item);
+    }
+    try out.writeByte(']');
+}
+
+fn showEntries(out: *Writer, map: anytype) Writer.Error!void {
+    if (map.keys().len == 0) return out.writeAll("[:]");
+    try out.writeByte('[');
+    for (map.keys(), map.held(), 0..) |key, value, i| {
+        if (i > 0) try out.writeAll(", ");
+        try show(out, key);
+        try out.writeAll(": ");
+        try show(out, value);
+    }
+    try out.writeByte(']');
+}
+
+fn showRange(out: *Writer, range: anytype) Writer.Error!void {
+    try show(out, range.from);
+    try out.writeAll(if (range.reached) "..=" else "..<");
+    try show(out, range.to);
+}
+
+fn showParts(out: *Writer, tuple: anytype) Writer.Error!void {
+    try out.writeByte('(');
+    inline for (tuple, 0..) |part, i| {
+        if (i > 0) try out.writeAll(", ");
+        try show(out, part);
+    }
+    try out.writeByte(')');
+}
+
+fn showFields(out: *Writer, value: anytype) Writer.Error!void {
+    try out.writeByte('(');
+    inline for (@typeInfo(@TypeOf(value)).@"struct".field_names, 0..) |name, i| {
+        if (i > 0) try out.writeAll(", ");
+        try out.writeAll(name ++ ": ");
+        try show(out, @field(value, name));
+    }
+    try out.writeByte(')');
+}
+
+/// How something is shown whose type is only known to its interface.
+pub const Show = *const fn (*const anyopaque, *Writer) Writer.Error!void;
+
+pub fn showing(comptime Value: type) Show {
+    return struct {
+        fn showValue(value: *const anyopaque, out: *Writer) Writer.Error!void {
+            const known: *const Value = @ptrCast(@alignCast(value));
+            try show(out, known.*);
+        }
+    }.showValue;
+}

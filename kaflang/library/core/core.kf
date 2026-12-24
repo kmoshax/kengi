@@ -3,6 +3,11 @@ pub interface Error {
     message: string
 }
 
+/// A mistake that only has words.
+pub struct Failure: Error {
+    pub message: string
+}
+
 pub enum Order {
     ascending
     descending

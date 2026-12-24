@@ -1,0 +1,196 @@
+//! Writes a program that is understood as one Zig file.
+const std = @import("std");
+const calls = @import("calls.zig");
+const interfaces = @import("interfaces.zig");
+const program_ = @import("../check/program.zig");
+const statements = @import("statements.zig");
+const types = @import("types.zig");
+const values = @import("values.zig");
+const Error = @import("writer.zig").Error;
+const Expr = @import("../check/code.zig").Expr;
+const Function = program_.Function;
+const Module = @import("../check/modules.zig").Module;
+const Program = program_.Program;
+const Writer = @import("writer.zig").Writer;
+
+pub fn write(arena: std.mem.Allocator, program: *const Program, out: *std.Io.Writer) Error!void {
+    var writer: Writer = .{ .arena = arena, .out = out, .program = program };
+    const w = &writer;
+
+    try w.print("// Made by kaf. Changes in here are lost.\nconst std = @import(\"std\");\n", .{});
+    for (try libraries(arena, program)) |module| {
+        try w.print("const ", .{});
+        try w.library(module);
+        try w.print(" = @import(\"{f}\");\n", .{std.zig.fmtString(module.name)});
+    }
+    try w.print("pub const panic = std.debug.FullPanic(core.crashed);\n", .{});
+
+    for (program.structs.items) |structure| try structure_(w, structure);
+    for (program.enums.items) |enumeration| try enumeration_(w, enumeration);
+    for (program.interfaces.items) |interface| try interfaces.declare(w, interface);
+    for (program.constants.items) |constant| try constant_(w, constant);
+    for (program.functions.items) |function| if (!function.native) try function_(w, function);
+    try main(w);
+}
+
+/// Those that have a Zig file of their own, in no order.
+pub fn libraries(arena: std.mem.Allocator, program: *const Program) ![]const *Module {
+    var found: std.ArrayList(*Module) = .empty;
+    for (program.functions.items) |function| {
+        if (function.native) try addOnce(arena, &found, function.scope.module);
+    }
+    for (program.structs.items) |structure| {
+        const is_own = structure.declared.native;
+        if (is_own) try addOnce(arena, &found, structure.scope.module);
+    }
+    return found.items;
+}
+
+fn addOnce(arena: std.mem.Allocator, list: *std.ArrayList(*Module), module: *Module) !void {
+    if (std.mem.indexOfScalar(*Module, list.items, module) == null) try list.append(arena, module);
+}
+
+fn structure_(w: *Writer, structure: *const program_.Struct) Error!void {
+    if (structure.declared.native) return;
+    try w.print("\nconst ", .{});
+    try types.write(w, structure.type);
+    try w.print(" = struct {{\npub const kaf_name = \"{f}\";\n", .{std.zig.fmtString(structure.name)});
+    try fields(w, structure.fields);
+    try w.print("}};\n", .{});
+}
+
+fn fields(w: *Writer, list: []const program_.Field) Error!void {
+    for (list) |field| {
+        try w.field(field.name);
+        try w.print(": ", .{});
+        try types.write(w, field.type);
+        try w.print(",\n", .{});
+    }
+}
+
+fn enumeration_(w: *Writer, enumeration: *const program_.Enum) Error!void {
+    const carries_something = for (enumeration.cases) |case| {
+        if (case.carries.len > 0) break true;
+    } else false;
+
+    try w.print("\nconst ", .{});
+    try types.write(w, enumeration.type);
+    try w.print(" = {s} {{\n", .{if (carries_something) "union(enum)" else "enum"});
+    for (enumeration.cases) |case| {
+        try w.field(case.name);
+        if (case.carries.len > 0) {
+            try w.print(": struct {{\n", .{});
+            try fields(w, case.carries);
+            try w.print("}}", .{});
+        }
+        try w.print(",\n", .{});
+    }
+    try w.print("}};\n", .{});
+    for (enumeration.has, 0..) |field, i| try caseField(w, enumeration, field, i);
+}
+
+fn caseField(w: *Writer, enumeration: *const program_.Enum, field: program_.Field, index: usize) Error!void {
+    try w.print("\nfn ", .{});
+    try calls.caseFieldName(w, enumeration, index);
+    try w.print("(of: ", .{});
+    try types.write(w, enumeration.type);
+    try w.print(") ", .{});
+    try types.write(w, field.type);
+    try w.print(" {{\nreturn switch (of) {{\n", .{});
+    for (enumeration.cases) |case| {
+        try w.print(".", .{});
+        try w.field(case.name);
+        try w.print(" => ", .{});
+        try values.write(w, case.values[index]);
+        try w.print(",\n", .{});
+    }
+    try w.print("}};\n}}\n", .{});
+}
+
+/// What Zig cannot work out while compiling is worked out before `main`.
+fn constant_(w: *Writer, constant: *const program_.Constant) Error!void {
+    const is_known = isKnown(constant.value);
+    try w.print("{s} ", .{if (is_known) "const" else "var"});
+    try w.name(constant.name, constant.id);
+    try w.print(": ", .{});
+    try types.write(w, constant.value.type);
+    try w.print(" = ", .{});
+    if (is_known) try values.write(w, constant.value) else try w.print("undefined", .{});
+    try w.print(";\n", .{});
+}
+
+fn isKnown(value: *const Expr) bool {
+    return switch (value.is) {
+        .whole, .decimal, .text, .letter, .boolean, .null => true,
+        .constant => |constant| isKnown(constant.value),
+        .minus, .not, .fill => |inside| isKnown(inside),
+        .two => |two| value.type.is == .number and !value.type.is.number.whole and isKnown(two.left) and isKnown(two.right),
+        .convert => |inside| (value.type.is == .number or value.type.is == .maybe) and isKnown(inside),
+        .make, .list => |parts| allKnown(parts),
+        .case => |case| allKnown(case.carries),
+        else => false,
+    };
+}
+
+fn allKnown(list: []const *const Expr) bool {
+    for (list) |value| if (!isKnown(value)) return false;
+    return true;
+}
+
+fn function_(w: *Writer, function: *const Function) Error!void {
+    w.place = .{ .function = function, .gives = function.gives };
+    try w.print("\nfn ", .{});
+    try calls.functionName(w, function);
+    try w.print("(", .{});
+    if (function.self) |self| {
+        try received(w, self, function.changes_self);
+        try w.print(", ", .{});
+    }
+    for (function.receives) |each| {
+        try received(w, each.local, each.local.lent);
+        try w.print(", ", .{});
+    }
+    try w.print(") ", .{});
+    try types.write(w, function.gives);
+    try w.print(" {{\n", .{});
+    if (function.self) |self| try use(w, self);
+    for (function.receives) |each| try use(w, each.local);
+    try statements.body(w, function.body.?, function.gives);
+    try w.print("}}\n", .{});
+}
+
+fn received(w: *Writer, local: *const program_.Local, is_pointer: bool) Error!void {
+    try w.name(local.name, local.id);
+    try w.print(": {s}", .{if (is_pointer) "*" else ""});
+    try types.write(w, local.type);
+}
+
+fn use(w: *Writer, local: *const program_.Local) Error!void {
+    try w.print("_ = &", .{});
+    try w.name(local.name, local.id);
+    try w.print(";\n", .{});
+}
+
+fn main(w: *Writer) Error!void {
+    const function = w.program.main orelse return;
+    try w.print("\npub fn main(init: std.process.Init) u8 {{\nconst given = core.start(init);\n_ = &given;\ndefer core.end();\n", .{});
+    for (w.program.constants.items) |constant| {
+        if (isKnown(constant.value)) continue;
+        try w.name(constant.name, constant.id);
+        try w.print(" = ", .{});
+        try values.write(w, constant.value);
+        try w.print(";\n", .{});
+    }
+
+    const may_fail = function.gives.is == .fails;
+    if (may_fail) try w.print("switch (", .{});
+    try calls.functionName(w, function);
+    try w.print("({s})", .{if (function.receives.len > 0) "given" else ""});
+    if (!may_fail) return w.print(";\nreturn 0;\n}}\n", .{});
+
+    const any = types.anyMistake(w).is.interface;
+    const message = for (any.promises, 0..) |promise, i| {
+        if (std.mem.eql(u8, promise.name, "message")) break i;
+    } else unreachable;
+    try w.print(") {{\n.good => return 0,\n.bad => |why| {{\ncore.complain(why.table.ask_{d}(why.value));\nreturn 1;\n}},\n}}\n}}\n", .{message});
+}

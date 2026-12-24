@@ -65,12 +65,12 @@ fn isCalled(written: *const tree.Expr, name: []const u8) bool {
     };
 }
 
-pub fn value(body: *Body, written: *const tree.Expr, type_: *const Type, lent: bool) Error!*const Expr {
+pub fn value(body: *Body, call: usize, written: *const tree.Expr, type_: *const Type, lent: bool) Error!*const Expr {
     if (!lent) return values.settled(body, written, type_);
     if (written.is != .lend) return body.fail(written.span, "this is changed by the function, so lend it with &", .{});
 
     const place = try values.settled(body, written.is.lend, null);
     if (place.type != type_) return body.fail(written.span, "wanted {f}, found {f}", .{ type_, place.type });
-    try changes.need(body, place, null, written.span);
+    try changes.need(body, place, call, null, written.span);
     return body.expr(type_, .{ .lend = place });
 }

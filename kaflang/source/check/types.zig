@@ -48,10 +48,11 @@ pub const Type = struct {
         return if (self.is == .maybe) self.is.maybe else self;
     }
 
-    /// Two copies would share memory, unless what is inside is copied as well.
+    /// Two copies would share memory, unless what is inside is copied as well. What an interface holds never
+    /// changes, so nobody can notice that it is shared.
     pub fn holdsMemory(self: *const Type) bool {
         return switch (self.is) {
-            .list, .map, .interface => true,
+            .list, .map => true,
             .array => |array| array.of.holdsMemory(),
             .maybe => |inside| inside.holdsMemory(),
             .fails => |fails| fails.value.holdsMemory(),
@@ -60,7 +61,7 @@ pub const Type = struct {
             .enumeration => |enumeration| for (enumeration.cases) |case| {
                 if (anyHoldsMemory(case.carries)) break true;
             } else false,
-            .nothing, .never, .null, .boolean, .letter, .text, .number, .range, .function => false,
+            .nothing, .never, .null, .boolean, .letter, .text, .number, .range, .function, .interface => false,
         };
     }
 

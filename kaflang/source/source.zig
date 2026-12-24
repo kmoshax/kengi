@@ -58,6 +58,11 @@ pub const Mistakes = struct {
 
     pub fn add(self: *Mistakes, source: *const Source, where: Span, comptime what: []const u8, args: anytype) error{OutOfMemory}!void {
         const text = try std.fmt.allocPrint(self.arena, what, args);
+        // Code is looked at twice when its types have to be found out first.
+        for (self.list.items) |known| {
+            const is_same = known.source == source and known.where.from == where.from and std.mem.eql(u8, known.what, text);
+            if (is_same) return;
+        }
         try self.list.append(self.arena, .{ .source = source, .where = where, .what = text });
     }
 

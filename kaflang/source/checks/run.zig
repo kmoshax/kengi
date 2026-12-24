@@ -8,6 +8,7 @@ const show = @import("show.zig");
 const Source = @import("../source.zig").Source;
 const Mistakes = @import("../source.zig").Mistakes;
 const Checker = @import("../check/checker.zig").Checker;
+const Command = @import("../command.zig").Command;
 const Modules = @import("../check/modules.zig").Modules;
 
 const folder = "checks/";
@@ -16,6 +17,7 @@ pub const Checks = struct {
     arena: std.mem.Allocator,
     io: std.Io,
     out: *std.Io.Writer,
+    command: Command,
     write: bool,
     good: usize = 0,
     wrong: usize = 0,
@@ -24,6 +26,7 @@ pub const Checks = struct {
         try self.checkMeanings();
         try self.checkSaid("refusals.txt", saidWhileReading);
         try self.checkSaid("programs.txt", saidWhileChecking);
+        try self.checkResults();
         try self.checkLibraries();
         try self.out.print("{d} are as they should be, {d} are not\n", .{ self.good, self.wrong });
     }
@@ -69,27 +72,77 @@ pub const Checks = struct {
     }
 
     /// `== name`, the code, and `-- ` before what must be said about it.
+    fn checkResults(self: *Checks) !void {
+        var parts = std.mem.splitSequence(u8, try self.load("results.txt"), "\n== ");
+        var new: std.Io.Writer.Allocating = .init(self.arena);
+        try new.writer.writeAll(parts.first());
+
+        // Making them takes the longest, so all are made at the same time.
+        const Waiting = struct { part: Part, result: std.Io.Future(anyerror![]const u8) };
+        var waiting: std.ArrayList(Waiting) = .empty;
+        while (parts.next()) |text| {
+            const part: Part = .of(text);
+            const number = waiting.items.len;
+            try waiting.append(self.arena, .{ .part = part, .result = self.io.async(resultOf, .{ self, part.code, number }) });
+        }
+
+        for (waiting.items) |*each| {
+            const part = each.part;
+            const got = try each.result.await(self.io);
+            try new.writer.print("\n== {s}\n{s}\n{s}\n", .{ part.name, part.code, got });
+            if (!self.write) try self.compare(part.name, part.wanted, got);
+        }
+        if (self.write) try std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = folder ++ "results.txt", .data = new.written() });
+    }
+
+    /// Every line that was printed, with a mark before it.
+    fn resultOf(self: *const Checks, text: []const u8, number: usize) anyerror![]const u8 {
+        const source = try self.arena.create(Source);
+        source.* = .{ .path = "program.kf", .text = text };
+        const printed = try self.command.printedBy(source, try std.fmt.allocPrint(self.arena, "check-{d}", .{number}));
+
+        var marked: std.Io.Writer.Allocating = .init(self.arena);
+        var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, printed, "\n"), '\n');
+        while (lines.next()) |line| {
+            if (marked.written().len > 0) try marked.writer.writeByte('\n');
+            try marked.writer.print("-- {s}", .{line});
+        }
+        return marked.written();
+    }
+
     fn checkSaid(self: *Checks, comptime name_of_file: []const u8, saidAbout: fn (*Checks, *const Source, *Mistakes) anyerror!void) !void {
         var parts = std.mem.splitSequence(u8, try self.load(name_of_file), "\n== ");
         var new: std.Io.Writer.Allocating = .init(self.arena);
         try new.writer.writeAll(parts.first());
 
-        while (parts.next()) |part| {
-            const name_end = std.mem.indexOfScalar(u8, part, '\n').?;
-            const code_end = std.mem.indexOf(u8, part, "\n-- ") orelse part.len;
-            const name = part[0..name_end];
-            const code = std.mem.trimEnd(u8, part[name_end + 1 .. code_end], "\n");
-            const wanted = std.mem.trim(u8, part[code_end..], "\n");
-
-            const source: Source = .{ .path = "", .text = code };
+        while (parts.next()) |text| {
+            const part: Part = .of(text);
+            const source: Source = .{ .path = "", .text = part.code };
             var mistakes: Mistakes = .{ .arena = self.arena };
             try saidAbout(self, &source, &mistakes);
             const got = try listed(self.arena, &mistakes);
-            try new.writer.print("\n== {s}\n{s}\n{s}\n", .{ name, code, got });
-            if (!self.write) try self.compare(name, wanted, got);
+            try new.writer.print("\n== {s}\n{s}\n{s}\n", .{ part.name, part.code, got });
+            if (!self.write) try self.compare(part.name, part.wanted, got);
         }
 
         if (self.write) try std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = folder ++ name_of_file, .data = new.written() });
+    }
+};
+
+/// `== name`, the code, and `-- ` before each line that is expected of it.
+const Part = struct {
+    name: []const u8,
+    code: []const u8,
+    wanted: []const u8,
+
+    fn of(text: []const u8) Part {
+        const name_end = std.mem.indexOfScalar(u8, text, '\n').?;
+        const code_end = std.mem.indexOf(u8, text, "\n-- ") orelse text.len;
+        return .{
+            .name = text[0..name_end],
+            .code = std.mem.trimEnd(u8, text[name_end + 1 .. code_end], "\n"),
+            .wanted = std.mem.trim(u8, text[code_end..], "\n"),
+        };
     }
 };
 
