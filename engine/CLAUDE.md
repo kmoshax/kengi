@@ -5,6 +5,7 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | Package | What |
 |---|---|
 | `math` | vectors, rotations, noise |
+| `input` | what a player presses. The game names its buttons and picks their keys |
 | `shaders` | all Slang shaders, and `layout.zig`: every struct and number that the GPU reads, written once |
 | `images` | pictures in files |
 | `scene` | `.kengi` files. `authoring/` writes them from levels made as TypeScript |

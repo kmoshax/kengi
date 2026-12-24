@@ -1,6 +1,9 @@
 // Writes readable Zig for a checked program.
+import { MAX_KEYS } from "./limits.ts";
 import type {
+  Button,
   ConstItem,
+  ControlsItem,
   EntityItem,
   Expr,
   FieldNode,
@@ -108,6 +111,7 @@ class FnWriter {
     private readonly fn: FnItem | undefined,
     private readonly helpers: Set<string>,
     private readonly fieldsOf: FieldsOf,
+    private readonly controls: ControlsItem | undefined,
   ) {
     this.depth = fn?.owner ? 2 : 1;
   }
@@ -268,6 +272,8 @@ class FnWriter {
     if (of.k === "num")
       return `${this.look(e.of) === "array" ? this.bare(e.of, "alone")[0] : this.value(e.of, "alone", CALL - 1)}[${"xyz".indexOf(e.name)}]`;
     const start = this.value(e.of, "alone", CALL - 1);
+    if (of.k === "struct" && of.name === "input" && this.controls?.buttons.some(b => b.name === e.name))
+      return `${start}.held(@backingInt(g.${safe(this.controls.name)}.${part(e.name)}))`;
     if (of.k === "entity" && of.loop) return e.name === "id" ? `${start}.id` : this.unstore(e, `${start}.it.${part(e.name)}`);
     return this.unstore(e, `${start}.${part(e.name)}`);
   }
@@ -335,8 +341,8 @@ class FnWriter {
         return `kit.rayLevel(${["g.level", ...known()].join(", ")})`;
       case "ray_box":
         return `kit.rayBox(${known().join(", ")})`;
-      case "spawn_point":
-        return `${this.context()}.spawnPoint(${known().join(", ")})`;
+      case "place":
+        return `${this.context()}.place(${known().join(", ")})`;
       case "layer":
         return `kit.layer(${known().slice(0, 2).join(", ")}, ${this.kind(e.args[2]!)})`;
       case "block_at":
@@ -357,6 +363,8 @@ class FnWriter {
         return `${this.context()}.characters()`;
       case "draw_character":
         return `${this.context()}.character(${known().join(", ")})`;
+      case "character_holds":
+        return `${this.context()}.characterHolds(${known().join(", ")})`;
       case "draw_box_aimed":
         return `${this.context()}.boxAimed(${known().join(", ")})`;
       case "draw_box":
@@ -560,6 +568,9 @@ export function write(items: Item[]): Map<string, string> {
     const fields = item && "fields" in item ? item.fields : [];
     return new Map(fields.flatMap(f => (f.type ? [[f.name, f.type] as const] : [])));
   };
+  const controls = items.find(item => item.k === "controls");
+  const writerOf = (fn: FnItem | undefined) => new FnWriter(fn, helpers, fieldsOf, controls);
+
   /** What a field holds when no start value is given. */
   function empty(type: Type): string {
     switch (type.k) {
@@ -584,11 +595,11 @@ export function write(items: Item[]): Map<string, string> {
     return line.length <= 120 ? line : `pub const ${safe(item.name)} = extern struct {\n${fields.map(f => `    ${f},\n`).join("")}};\n`;
   }
   function constant(item: ConstItem): string {
-    return `pub const ${safe(item.name)}: ${zigType(item.type!)} = ${new FnWriter(undefined, helpers, fieldsOf).start(item.value, item.type!, false)};\n`;
+    return `pub const ${safe(item.name)}: ${zigType(item.type!)} = ${writerOf(undefined).start(item.value, item.type!, false)};\n`;
   }
   function entity(item: EntityItem): string {
     const fields = item.fields.map(f => {
-      const start = f.value ? new FnWriter(undefined, helpers, fieldsOf).start(f.value, f.type!, true) : empty(f.type!);
+      const start = f.value ? writerOf(undefined).start(f.value, f.type!, true) : empty(f.type!);
       return `    ${field(f, ` = ${start}`)},\n`;
     });
     const local = item.fields.filter(f => f.local).map(f => f.name);
@@ -599,20 +610,20 @@ export function write(items: Item[]): Map<string, string> {
       item.controlled ? "    pub const controlled = true;\n" : "",
       `    pub const local_fields = [_][]const u8${text(local)};\n`,
       `    pub const angle_fields = [_][]const u8${text(angles)};\n`,
-      ...item.fns.map(f => `\n${new FnWriter(f, helpers, fieldsOf).write(f)}`),
+      ...item.fns.map(f => `\n${writerOf(f).write(f)}`),
       "};\n",
     ].join("");
   }
   function scene(item: SceneItem): string {
     const list = (rows: string[]) => (rows.length ? `&.{\n${rows.map(row => `        ${row},\n`).join("")}    }` : "&.{}");
     const blocks = item.blocks.map(b => `.{ .center = ${vector(b.center)}, .size = ${vector(b.size)}, .color = ${vector(b.color)} }`);
-    return `pub const ${safe(item.name)} = struct {\n    pub const spawns: []const [3]f32 = ${list(item.spawns.map(vector))};\n    pub const blocks: []const kit.Block = ${list(blocks)};\n};\n`;
+    return `pub const ${safe(item.name)} = struct {\n    pub const places: []const [3]f32 = ${list(item.places.map(vector))};\n    pub const blocks: []const kit.Block = ${list(blocks)};\n};\n`;
   }
   function world(name: string, of: World): string {
     const kinds = of.kinds.map(
       k => `        .{ .color = ${vector(k.value!.color)}, .glow = ${rounded(k.value!.glow)}, .surface = .${k.surface} },\n`,
     );
-    const column = new FnWriter(of.column, helpers, fieldsOf).write({ ...of.column, name: "column" });
+    const column = writerOf(of.column).write({ ...of.column, name: "column" });
     return `pub const ${part(`${name}_blocks`)} = struct {\n    pub const size: [3]u32 = ${vector(of.cells)};\n    pub const kinds = [_]kit.Kind{\n${kinds.join("")}    };\n\n${column.replace(/^(?=.)/gm, "    ")}};\n`;
   }
   function one(item: Item): string {
@@ -625,11 +636,13 @@ export function write(items: Item[]): Map<string, string> {
       case "event":
         return struct(item);
       case "fn":
-        return new FnWriter(item, helpers, fieldsOf).write(item);
+        return writerOf(item).write(item);
       case "entity":
         return entity(item);
       case "scene":
         return scene(item);
+      case "controls":
+        return `pub const ${safe(item.name)} = enum(u5) { ${item.buttons.map(b => part(b.name)).join(", ")} };\n`;
     }
   }
 
@@ -657,7 +670,8 @@ export function write(items: Item[]): Map<string, string> {
       ...items.map(item => `pub const ${safe(item.name)} = ${from(item)};\n`),
       `\npub const entities = ${tuple("entity")};\npub const events = ${tuple("event")};\n`,
       `pub const level: []const kit.Block = ${room ? `${from(room)}.blocks` : "&.{}"};\n`,
-      `pub const spawns: []const [3]f32 = ${room ? `${from(room)}.spawns` : "&.{}"};\n`,
+      `pub const places: []const [3]f32 = ${room ? `${from(room)}.places` : "&.{}"};\n`,
+      `pub const buttons = [_]kit.Button{${controls ? `\n${controls.buttons.map(button).join("")}` : ""}};\n`,
       land ? `pub const blocks = @import("${zigFile(land.source.name)}").${part(`${land.name}_blocks`)};\n` : "",
       "pub const Context = play.Context(@This());\n",
       helpers.has("maybe") ? MAYBE : "",
@@ -667,6 +681,10 @@ export function write(items: Item[]): Map<string, string> {
   return out;
 }
 
+function button({ keys }: Button): string {
+  const all = Array.from({ length: MAX_KEYS }, (_, i) => `.${part(keys[i] ?? "none")}`);
+  return `    .{ .keys = .{ ${all.join(", ")} } },\n`;
+}
 const zigUnitIsAngle = (type: Type & { k: "num" }) => type.unit["rad"] === 1 && Object.keys(type.unit).length === 1;
 export const zigFile = (name: string) => name.replace(/\.game$/, ".zig");
 

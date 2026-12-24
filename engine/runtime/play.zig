@@ -67,11 +67,13 @@ pub fn Context(comptime g: type) type {
         pub fn remove(c: *Self) void {
             c.removed = true;
         }
-        pub fn spawnPoint(c: *const Self, n: f32) math.V3 {
-            const starts = c.shared.starts[0..c.shared.start_count];
-            if (starts.len > 0) return starts[@as(usize, @intFromFloat(@max(0, n))) % starts.len].position;
-            if (g.spawns.len == 0) return .{ 0, 2, 0 };
-            return g.spawns[@as(usize, @intFromFloat(@max(0, n))) % g.spawns.len];
+        /// The places that the map marks, going round.
+        pub fn place(c: *const Self, n: f32) math.V3 {
+            const which: usize = @intFromFloat(@max(0, n));
+            const places = c.shared.places[0..c.shared.place_count];
+            if (places.len > 0) return places[which % places.len].position;
+            if (g.places.len == 0) return .{ 0, 2, 0 };
+            return g.places[which % g.places.len];
         }
         pub fn camera(c: *Self, position: math.V3, yaw: f32, pitch: f32) void {
             c.shared.camera = .{ .position = position, .yaw = yaw, .pitch = pitch };
@@ -88,9 +90,8 @@ pub fn Context(comptime g: type) type {
             pitch: f32,
             velocity: math.V3,
             grounded: bool,
-            crouch: bool,
-            dead: bool,
-            armed: bool,
+            bent: f32,
+            lying: f32,
         ) void {
             const s = c.shared;
             if (s.model_count == 0 or s.body_count == memory.max_bodies) return;
@@ -102,11 +103,20 @@ pub fn Context(comptime g: type) type {
                 .key = c.key,
                 .model = @as(u32, @intFromFloat(@max(0, model))) % s.model_count,
                 .grounded = grounded,
-                .crouch = crouch,
-                .dead = dead,
-                .armed = armed,
+                .bent = math.clamp(bent, 0, 1),
+                .lying = math.clamp(lying, 0, 1),
             };
             s.body_count += 1;
+        }
+        /// Gives the character drawn last something long to hold.
+        pub fn characterHolds(c: *Self, bar: math.V3, right_hand: f32, left_hand: f32) void {
+            const s = c.shared;
+            if (s.body_count == 0) return;
+            const body = &s.bodies[s.body_count - 1];
+            body.holds_bar = true;
+            body.bar = bar;
+            body.right_hand = right_hand;
+            body.left_hand = left_hand;
         }
         pub fn putBlock(c: *Self, position: math.V3, kind: anytype) void {
             // Our own computer only guesses where we walk. Blocks change when the server says so.
@@ -198,6 +208,7 @@ pub fn Game(comptime g: type) type {
         /// Called once when the game program starts, also after a code change.
         pub fn attach(s: *Shared) void {
             readKinds(s);
+            readButtons(s);
             physics.map = .{ .solids = s.solids[0..s.solid_count], .planes = s.planes[0..s.plane_count] };
             if (s.field_count == 0 or !(Fields.same(s) or Fields.adopt(s))) start(s);
             // Events of a tick that crashed halfway must not arrive a second time.
@@ -242,6 +253,10 @@ pub fn Game(comptime g: type) type {
             s.dropped = 0;
             build(s);
             writeLevel(s);
+        }
+        fn readButtons(s: *Shared) void {
+            s.button_count = g.buttons.len;
+            @memcpy(s.buttons[0..g.buttons.len], &g.buttons);
         }
         fn readKinds(s: *Shared) void {
             if (!@hasDecl(g, "blocks")) return;

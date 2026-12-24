@@ -3,7 +3,9 @@ const std = @import("std");
 const net = @import("network");
 const draw = @import("renderer");
 const vulkan = @import("vulkan");
-const Input = @import("bridge").Input;
+const Input = @import("input").Input;
+const Button = @import("input").Button;
+const Key = @import("input").Key;
 const Options = @import("options.zig").Options;
 const running = @import("match.zig");
 const Player = running.Player;
@@ -31,7 +33,8 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, o: Options) !void {
     var title: Title = .{ .window = window, .since = 0 };
     defer std.debug.print("{d} pictures in {d:.0} s\n", .{ r.count, seconds(net.now(io) - began) });
     while (true) {
-        switch (hands.read()) {
+        const shared = p.host.shared;
+        switch (hands.read(shared.buttons[0..shared.button_count])) {
             .play => {},
             .resized => if (r.window) |*w| {
                 w.old = true;
@@ -67,7 +70,7 @@ const Hands = struct {
         _ = c.SDL_SetWindowRelativeMouseMode(h.window, on);
     }
     /// Everything since the last picture.
-    fn read(h: *Hands) enum { play, resized, leave } {
+    fn read(h: *Hands, buttons: []const Button) enum { play, resized, leave } {
         var resized = false;
         var e: c.SDL_Event = undefined;
         while (c.SDL_PollEvent(&e)) switch (e.type) {
@@ -91,15 +94,33 @@ const Hands = struct {
         const mouse = c.SDL_GetMouseState(null, null);
         const i = &h.input;
         i.move = if (h.held) .{ between(keys, c.SDL_SCANCODE_A, c.SDL_SCANCODE_D), between(keys, c.SDL_SCANCODE_S, c.SDL_SCANCODE_W) } else .{ 0, 0 };
-        i.jump = h.held and keys[c.SDL_SCANCODE_SPACE];
-        i.crouch = h.held and (keys[c.SDL_SCANCODE_LCTRL] or keys[c.SDL_SCANCODE_C]);
-        i.reload = h.held and keys[c.SDL_SCANCODE_R];
-        i.fire = h.held and mouse & c.SDL_BUTTON_LMASK != 0;
-        i.use = h.held and mouse & c.SDL_BUTTON_RMASK != 0;
+        i.buttons = 0;
+        if (h.held) for (buttons, 0..) |button, n| {
+            for (button.keys) |key| if (isDown(key, keys, mouse)) i.press(@intCast(n));
+        };
         for (0..9) |n| if (keys[@as(usize, c.SDL_SCANCODE_1) + n]) {
             i.pick = @floatFromInt(n);
         };
         return if (resized) .resized else .play;
+    }
+    fn isDown(key: Key, keys: anytype, mouse: c.SDL_MouseButtonFlags) bool {
+        return switch (key) {
+            .none => false,
+            .left_mouse => mouse & c.SDL_BUTTON_LMASK != 0,
+            .right_mouse => mouse & c.SDL_BUTTON_RMASK != 0,
+            .middle_mouse => mouse & c.SDL_BUTTON_MMASK != 0,
+            .enter => keys[c.SDL_SCANCODE_RETURN],
+            .left_ctrl => keys[c.SDL_SCANCODE_LCTRL],
+            .left_shift => keys[c.SDL_SCANCODE_LSHIFT],
+            .left_alt => keys[c.SDL_SCANCODE_LALT],
+            inline else => |other| keys[@field(c, "SDL_SCANCODE_" ++ upperCase(@tagName(other)))],
+        };
+    }
+    fn upperCase(comptime text: []const u8) []const u8 {
+        comptime var out: [text.len]u8 = undefined;
+        _ = comptime std.ascii.upperString(&out, text);
+        const done = out;
+        return &done;
     }
     /// -1 while only `less` is down, 1 while only `more` is.
     fn between(keys: anytype, less: usize, more: usize) f32 {

@@ -340,27 +340,31 @@ for (const x of [-W, W]) {
 }
 
 // ---- where players start ----
+// The middle of a standing player, not the feet.
 const face = (x: number, z: number) => Math.atan2(x, z);
 (
   [
-    [-10, -18, 1],
-    [0, -16, 1],
-    [9, -19.5, 1],
-    [-24, -12, 1],
-    [17, -17.5, 1],
-    [-17, -7.5, 1],
-    [10, -8, 1],
-    [-18.5, 14.5, 2],
-    [-9.5, 14.5, 2],
-    [-0.5, 16, 2],
-    [8.5, 14.5, 2],
-    [18, 15, 2],
-    [-20, 21, 2],
-    [0, 21.5, 2],
-    [21, 21, 2],
-    [-26, 5.5, 0],
-    [26, 5.5, 0],
+    [-10, -18],
+    [0, -16],
+    [9, -19.5],
+    [-24, -12],
+    [17, -17.5],
+    [-17, -7.5],
+    [10, -8],
+    [-18.5, 14.5],
+    [-9.5, 14.5],
+    [-0.5, 16],
+    [8.5, 14.5],
+    [18, 15],
+    [-20, 21],
+    [0, 21.5],
+    [21, 21],
+    [-26, 5.5],
+    [26, 5.5],
   ] as const
-).forEach(([x, z, team]) => l.spawn([x, z < -13.5 && z > -21 && Math.abs(x) < 12 ? 0.12 : 0, z], face(x, z), team));
+).forEach(([x, z]) => {
+  const onPlatform = z < -13.5 && z > -21 && Math.abs(x) < 12;
+  l.place([x, onPlatform ? 1.04 : 0.92, z], face(x, z));
+});
 
-await l.write(process.argv[2] ?? "gen/shooter/station.kengi");
+await l.write(process.argv[2] ?? `${import.meta.dirname}/.made/station.kengi`);

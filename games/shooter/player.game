@@ -12,6 +12,12 @@ const REACH: m = 200
 const FIRE_GAP: s = 0.6
 const RESPAWN: s = 3
 
+controls Keys {
+  jump: space
+  crouch: left_ctrl, c
+  fire: left_mouse
+}
+
 enum Team { allies, axis }
 
 event Damage { amount: number, by: id<Player> }
@@ -39,7 +45,7 @@ entity Player[64] controlled {
 
   join() {
     if slot % 2 == 1 { team = axis }
-    position = spawn_point(slot)
+    position = place(slot)
   }
 
   update(dt: s) {
@@ -49,7 +55,7 @@ entity Player[64] controlled {
         health = 100
         dead_for = 0
         velocity = (0, 0, 0)
-        position = spawn_point(slot + deaths)
+        position = place(slot + deaths)
       }
       return
     }
@@ -146,8 +152,14 @@ entity Player[64] controlled {
     }
     let feet = position - (0m, size.y * 0.5, 0m)
     if characters() > 0 {
-      draw_character(slot, feet, yaw, pitch, velocity, grounded, size.y < TALL.y, health <= 0, true)
-      if health > 0 { draw_rifle(eye() + cross(aim(yaw, 0rad), (0, 1, 0)) * 0.13m - (0m, 0.24m, 0m)) }
+      let crouching = if size.y < TALL.y { 1 } else { 0 }
+      let fallen = if health <= 0 { 1 } else { 0 }
+      draw_character(slot, feet, yaw, pitch, velocity, grounded, crouching, fallen)
+      if health > 0 {
+        let shoulder = eye() + cross(aim(yaw, 0rad), (0, 1, 0)) * 0.13m - (0m, 0.24m, 0m)
+        character_holds(shoulder, 0.22m, 0.5m)
+        draw_rifle(shoulder)
+      }
       return
     }
     if health <= 0 { return }

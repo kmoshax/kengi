@@ -1,4 +1,4 @@
-//! What stops players and bullets: the level's boxes, the solid shapes of a map file, and a world of blocks.
+//! What stops movement and rays: the level's boxes, the solid shapes of a map file, and a world of blocks.
 const std = @import("std");
 const math = @import("math");
 const pack = @import("scene");
@@ -13,9 +13,9 @@ pub const Block = extern struct {
     color: [3]f32,
 };
 
-/// The map file in use. When there is one, it takes the place of the boxes in the scene.
 /// The world of blocks, if there is one.
 pub var cells: Cells = .{};
+/// The map file in use. When there is one, it takes the place of the boxes in the scene.
 pub var map: struct { solids: []const pack.Solid = &.{}, planes: []const pack.Plane = &.{} } = .{};
 
 /// What is near a moving box, picked once per move.
@@ -191,7 +191,7 @@ pub fn rayLevel(level: []const Block, from: V3, direction: V3, reach: f32) f32 {
     if (map.solids.len == 0) for (level) |b| if (rayBox(from, direction, b.center, b.size)) |d| {
         best = @min(best, d);
     };
-    for (map.solids) |s| if (!s.planes.only_players) {
+    for (map.solids) |s| if (!s.planes.lets_rays_through) {
         const low: V3 = s.low;
         const high: V3 = s.high;
         const at = rayBox(from, direction, (low + high) * splat(0.5), high - low) orelse continue;

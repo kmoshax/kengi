@@ -4,6 +4,7 @@ const net = @import("network");
 const draw = @import("renderer");
 const vulkan = @import("vulkan");
 const memory = @import("bridge");
+const Input = @import("input").Input;
 const Host = @import("host").Host;
 const Renderer = draw.Renderer;
 const Options = @import("options.zig").Options;
@@ -108,7 +109,7 @@ pub const Player = struct {
         p.host.deinit();
     }
     /// Everything between two pictures. `dt` is real time in seconds.
-    pub fn advance(p: *Player, input: memory.Input, dt: f32) void {
+    pub fn advance(p: *Player, input: Input, dt: f32) void {
         p.host.refresh();
         p.client.receive();
         p.ahead += @min(dt, 0.25) * net.rate * p.client.pace();

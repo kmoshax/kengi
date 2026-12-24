@@ -1,0 +1,2 @@
+controls Keys { yaw: space }
+// expect 1:10: `yaw` is already in `input` -- pick another name for the button

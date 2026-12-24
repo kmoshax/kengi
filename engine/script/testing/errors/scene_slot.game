@@ -1,2 +1,2 @@
-scene Room { spawn (slot, 0, 0) }
+scene Room { place (slot, 0, 0) }
 // expect 1:21: `slot` only exists in the functions of an entity

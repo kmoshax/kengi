@@ -5,6 +5,7 @@ const math = @import("math");
 const gpu = @import("shaders");
 const pack = @import("scene");
 const Cells = @import("blocks").Cells;
+const input = @import("input");
 const linux = std.os.linux;
 const V3 = math.V3;
 
@@ -18,22 +19,6 @@ pub const max_kinds = 64;
 pub const max_changes = 256 * 1024;
 pub const max_panels = 64;
 
-pub const Input = extern struct {
-    /// x is right, y is forward, each from -1 to 1.
-    move: [2]f32 = @splat(0),
-    yaw: f32 = 0,
-    pitch: f32 = 0,
-    jump: bool = false,
-    crouch: bool = false,
-    fire: bool = false,
-    reload: bool = false,
-    use: bool = false,
-    /// The number key pressed last, or where the mouse wheel stands: 0 to 8.
-    pick: f32 = 0,
-    /// The server tick this player was looking at when pressing the keys. Zero means the current one.
-    seen: u32 = 0,
-};
-
 /// One character to draw. The engine moves its bones, hair and face.
 pub const DrawBody = extern struct {
     feet: [3]f32,
@@ -46,10 +31,15 @@ pub const DrawBody = extern struct {
     /// An expression by number, and how far the mouth is open from talking.
     mood: u32 = 255,
     talk: f32 = 0,
-    grounded: bool,
-    crouch: bool,
-    dead: bool,
-    armed: bool,
+    /// How far the knees are bent, and how far the body lies on the ground, each from 0 to 1.
+    bent: f32 = 0,
+    lying: f32 = 0,
+    /// Something long in both hands, along `yaw` and `pitch`: where it begins, and how far along it each hand is.
+    bar: [3]f32 = @splat(0),
+    right_hand: f32 = 0,
+    left_hand: f32 = 0,
+    holds_bar: bool = false,
+    grounded: bool = true,
 };
 
 pub const Camera = extern struct {
@@ -109,7 +99,10 @@ pub const Shared = extern struct {
     /// How far between the last two ticks to draw our own player, from 0 to 1, and everyone else.
     blend: f32,
     blend_others: f32,
-    inputs: [max_players]Input,
+    inputs: [max_players]input.Input,
+    /// What the game calls its buttons is its own affair. The engine only needs the keys.
+    button_count: u32,
+    buttons: [input.max_buttons]input.Button,
     camera: Camera,
     box_count: u32,
     /// Characters the engine has loaded, and the ones to draw now.
@@ -142,10 +135,10 @@ pub const Shared = extern struct {
     /// From the map file. The engine fills these before the game starts.
     solid_count: u32,
     plane_count: u32,
-    start_count: u32,
+    place_count: u32,
     solids: [max_solids]pack.Solid,
     planes: [max_solids * 12]pack.Plane,
-    starts: [64]pack.Start,
+    places: [64]pack.Place,
     /// The world of blocks. Zeros when the game has none.
     grid: [3]u32,
     /// Goes up when all cells may have changed at once. Single changes are in `changes`.

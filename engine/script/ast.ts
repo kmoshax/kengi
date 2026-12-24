@@ -124,10 +124,12 @@ export type EnumItem = ItemBase & { k: "enum"; cases: string[]; blocks?: World }
 export type StructItem = ItemBase & { k: "struct" | "event"; fields: FieldNode[] };
 export type EntityItem = ItemBase & { k: "entity"; capacity: number; controlled: boolean; fields: FieldNode[]; fns: FnItem[] };
 export type SceneStep = { pos: number } & (
-  | { k: "spawn"; position: Expr }
+  | { k: "place"; position: Expr }
   | { k: "block"; center: Expr; size: Expr; color: Expr }
   | { k: "count"; name: string; at: number; from: Expr; to: Expr; body: SceneStep[]; local?: Local }
 );
 export type Block = { center: number[]; size: number[]; color: number[] };
-export type SceneItem = ItemBase & { k: "scene"; steps: SceneStep[]; spawns: number[][]; blocks: Block[] };
-export type Item = ConstItem | FnItem | EnumItem | StructItem | EntityItem | SceneItem;
+export type SceneItem = ItemBase & { k: "scene"; steps: SceneStep[]; places: number[][]; blocks: Block[] };
+export type Button = { name: string; keys: string[] };
+export type ControlsItem = ItemBase & { k: "controls"; buttons: Button[] };
+export type Item = ConstItem | FnItem | EnumItem | StructItem | EntityItem | SceneItem | ControlsItem;

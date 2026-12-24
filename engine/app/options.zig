@@ -19,16 +19,16 @@ pub const help =
     \\  --delay <ms>   --loss <percent>    pretend to have a bad connection (delay counts both ways)
     \\  --clock <seconds>                  start at another time of the game's day
     \\  --seconds <n>  --picture <file>    for check, and --eye <x,y,z,yaw,pitch> to look from a fixed place
-    \\  --pose <name>                      with --eye, line up every character there: stand, back, run, aim, crouch, fall,
-    \\                                     dead, or an expression. With commas between, each gets a picture of its own
+    \\  --pose <name>                      with --eye, line up every character there: stand, back, run, hold, bend, fall,
+    \\                                     lie, or an expression. With commas between, each gets a picture of its own
     \\
 ;
 
 pub const Options = struct {
     mode: enum { play, serve, join, check },
     address: []const u8 = "127.0.0.1",
-    game: []const u8 = "zig-out/bin/shooter-game",
-    shaders: []const u8 = "zig-out/shaders.spv",
+    game: []const u8 = "",
+    shaders: []const u8 = "",
     map: []const u8 = "",
     world: ?pack.Map = null,
     characters: []const u8 = "",

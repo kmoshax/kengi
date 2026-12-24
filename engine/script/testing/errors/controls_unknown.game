@@ -1,0 +1,6 @@
+controls Keys { jump: space }
+entity Player[2] controlled {
+  high: bool
+  update(dt: s) { high = input.fire }
+}
+// expect 4:32: input has no field `fire` -- it has `move`, `yaw`, `pitch`, `pick`, `jump`

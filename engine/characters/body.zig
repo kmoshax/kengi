@@ -47,6 +47,8 @@ pub const Body = struct {
     air: f32 = 0,
     fallen: f32 = 0,
     ready: f32 = 0,
+    /// What the hands hold, seen from the feet. It is kept while they let go.
+    bar: struct { begin: V3, right_hand: f32, left_hand: f32 } = .{ .begin = @splat(0), .right_hand = 0, .left_hand = 0 },
     clock: f32 = 0,
     next_blink: f32 = 2,
     weights: [models.max_faces]f32 = @splat(0),
@@ -79,9 +81,14 @@ pub const Body = struct {
         const facing = ry(-look.yaw);
         const way = turn(facing, @as(V3, look.velocity));
         b.speed += (way - b.speed) * splat(soon);
-        b.low += ((if (look.crouch) @as(f32, 1) else 0) - b.low) * soon;
+        b.low += (look.bent - b.low) * soon;
         b.air += ((if (look.grounded) @as(f32, 0) else 1) - b.air) * soon;
-        b.fallen += ((if (look.dead) @as(f32, 1) else 0) - b.fallen) * (1 - @exp(-dt * 7));
+        b.fallen += (look.lying - b.fallen) * (1 - @exp(-dt * 7));
+        if (look.holds_bar) b.bar = .{
+            .begin = turn(facing, @as(V3, look.bar) - b.feet),
+            .right_hand = look.right_hand,
+            .left_hand = look.left_hand,
+        };
 
         for (m.nodes, 0..) |n, i| b.local[i] = n.rotation;
         b.walk(look, dt);
@@ -148,7 +155,7 @@ pub const Body = struct {
         b.set(.neck, mul(ry(-twist), rx(lean * 0.5 + pitch * 0.2)));
         b.set(.head, mul(ry(-twist), rx(lean * 0.5 + pitch * 0.3 + @sin(b.clock * 0.6) * 0.015)));
 
-        b.ready += ((if (look.armed and !look.dead) @as(f32, 1) else 0) - b.ready) * (1 - @exp(-dt * 10));
+        b.ready += ((if (look.holds_bar) @as(f32, 1) else 0) - b.ready) * (1 - @exp(-dt * 10));
         const ready = b.ready;
         inline for (.{ .{
             Bone.leftUpperArm,
@@ -179,17 +186,17 @@ pub const Body = struct {
         b.hips[1] -= fall * (b.model.rest[hips].p[1] * 0.88);
     }
 
-    /// Brings both hands to a rifle at the right shoulder. script/SPEC.md says where that is.
+    /// Brings both hands to what they hold.
     fn grip(b: *Body, look: DrawBody) void {
         const size = splat(1 / b.model.scale);
-        const shoulder: V3 = .{ 0.13, 1.41 - 0.6 * b.low, 0 };
+        const bar = b.bar;
         const way = rx(look.pitch);
         const ahead = turn(way, .{ 0, 0, -1 });
         const below = turn(way, .{ 0, -1, 0 });
         const half = std.math.pi / 2.0;
         // From arms out and palms down to: right palm turned left, left palm turned up.
-        b.reachFor(.rightUpperArm, .rightLowerArm, .rightHand, (shoulder + ahead * splat(0.22) + below * splat(0.07)) * size, .{ 0.75, -1, 0.35 }, mul(way, mul(rz(-half * 0.85), ry(half * 0.9))));
-        b.reachFor(.leftUpperArm, .leftLowerArm, .leftHand, (shoulder + ahead * splat(0.50) + below * splat(0.075)) * size, .{ -0.45, -1, 0 }, mul(way, mul(rz(2.5), ry(-half * 0.75))));
+        b.reachFor(.rightUpperArm, .rightLowerArm, .rightHand, (bar.begin + ahead * splat(bar.right_hand) + below * splat(0.07)) * size, .{ 0.75, -1, 0.35 }, mul(way, mul(rz(-half * 0.85), ry(half * 0.9))));
+        b.reachFor(.leftUpperArm, .leftLowerArm, .leftHand, (bar.begin + ahead * splat(bar.left_hand) + below * splat(0.075)) * size, .{ -0.45, -1, 0 }, mul(way, mul(rz(2.5), ry(-half * 0.75))));
     }
     /// Bends an arm so that the wrist is at `goal`, with the elbow toward `side`.
     fn reachFor(b: *Body, upper: Bone, lower: Bone, hand: Bone, goal: V3, side: V3, palm: Q) void {
@@ -232,13 +239,14 @@ pub const Body = struct {
 
     fn face(b: *Body, look: DrawBody, eye: V3, dt: f32) void {
         const m = b.model;
+        const asleep = look.lying > 0.5;
         var want: [moods]f32 = @splat(0);
         const of = struct {
             fn of(e: Expression) usize {
                 return @backingInt(e);
             }
         }.of;
-        if (look.dead) {
+        if (asleep) {
             want[of(.blink)] = 1;
         } else {
             // Blinks come at uneven times and last about a seventh of a second.
@@ -252,7 +260,7 @@ pub const Body = struct {
         // Look at whoever is watching, if they are in front and near. Otherwise straight ahead.
         const head: V3 = .{ 0, m.tall * m.scale * 0.93, 0 };
         const to = turn(ry(-b.yaw), eye - (b.feet + head));
-        const near = math.length(to) < 7 and to[2] < -0.3 and !look.dead;
+        const near = math.length(to) < 7 and to[2] < -0.3 and !asleep;
         const side: f32 = if (near) std.math.clamp(std.math.atan2(-to[0], -to[2]), -0.6, 0.6) else @sin(b.clock * 0.45) * 0.10;
         const up: f32 = if (near) std.math.clamp(std.math.atan2(to[1], @sqrt(to[0] * to[0] + to[2] * to[2])) - look.pitch * 0.9, -0.4, 0.4) else 0;
         const r = m.head.ranges;

@@ -51,11 +51,6 @@ const BUILTIN_STRUCTS: Readonly<Record<string, ReadonlyMap<string, Type>>> = {
     ["move", num(2)],
     ["yaw", RAD],
     ["pitch", RAD],
-    ["jump", BOOL],
-    ["crouch", BOOL],
-    ["fire", BOOL],
-    ["reload", BOOL],
-    ["use", BOOL],
     ["pick", NUMBER],
   ]),
 };
@@ -105,7 +100,7 @@ const FIXED: Readonly<Record<string, Signature | undefined>> = {
     ],
     result: { k: "optional", of: num(1, METRE) },
   },
-  spawn_point: { params: [["n", NUMBER]], result: M3, needs: "entity" },
+  place: { params: [["n", NUMBER]], result: M3, needs: "entity" },
   noise: { params: [["point", V3]], result: NUMBER },
   clock: { params: [], result: SECONDS, needs: "entity" },
   draw_sky: {
@@ -170,9 +165,17 @@ const FIXED: Readonly<Record<string, Signature | undefined>> = {
       ["pitch", RAD],
       ["velocity", SPEED3],
       ["grounded", BOOL],
-      ["crouch", BOOL],
-      ["dead", BOOL],
-      ["armed", BOOL],
+      ["bent", NUMBER],
+      ["lying", NUMBER],
+    ],
+    result: NOTHING,
+    needs: "view",
+  },
+  character_holds: {
+    params: [
+      ["begin", M3],
+      ["right_hand", num(1, METRE)],
+      ["left_hand", num(1, METRE)],
     ],
     result: NOTHING,
     needs: "view",
@@ -215,7 +218,7 @@ const GENERIC: Readonly<Record<string, { params: string[]; vector: "never" | "al
 const BUILTIN_FUNCTIONS = [...Object.keys(FIXED), ...Object.keys(GENERIC)];
 const BUILTIN_TYPES = ["number", "bool", "vec2", "vec3", "id", "Moved", "BlockHit"];
 /** Names that the generated Zig needs for itself. */
-const TAKEN_TOP = ["g", "kit", "play", "entities", "events", "level", "spawns", "Context", "maybe", "rounds"];
+const TAKEN_TOP = ["g", "kit", "play", "entities", "events", "level", "places", "buttons", "Context", "maybe", "rounds"];
 const TAKEN_MEMBERS = ["capacity", "controlled", "local_fields", "angle_fields"];
 
 const OTHER_LANGUAGES: Readonly<Record<string, string>> = {
@@ -375,8 +378,10 @@ export function check(items: Item[], broken: ReadonlySet<string>): Reported[] {
     const names = [...tops.values()].filter(t => t.k === "entity").map(t => t.name);
     return fail(pos, item ? `\`${name}\` is not an entity` : `there is no entity called \`${name}\``, suggest(name, names));
   }
+  const buttons = () => items.flatMap(item => (item.k === "controls" ? item.buttons : []));
   function partsOf(name: string): ReadonlyMap<string, Type> {
     const builtin = BUILTIN_STRUCTS[name];
+    if (name === "input" && builtin) return new Map([...builtin, ...buttons().map(b => [b.name, BOOL] as const)]);
     if (builtin) return builtin;
     const item = tops.get(name);
     if (item?.k !== "struct" && item?.k !== "event" && item?.k !== "entity") return silent();
@@ -1231,6 +1236,7 @@ export function check(items: Item[], broken: ReadonlySet<string>): Reported[] {
   function collect(): void {
     let scene: Item | undefined;
     let world: Item | undefined;
+    let controls: Item | undefined;
     for (const item of items) {
       source = item.source;
       attempt(() => {
@@ -1244,6 +1250,12 @@ export function check(items: Item[], broken: ReadonlySet<string>): Reported[] {
         if (item.k === "scene") {
           if (scene) fail(item.pos, "there can only be one scene for now", `the other one is ${place(scene)}`);
           scene = item;
+        }
+        if (item.k === "controls") {
+          if (controls) fail(item.pos, "there can only be one `controls`", `the other one is ${place(controls)}`);
+          controls = item;
+          const known = item.buttons.find(b => BUILTIN_STRUCTS["input"]!.has(b.name));
+          if (known) fail(item.pos, `\`${known.name}\` is already in \`input\``, "pick another name for the button");
         }
         if (item.k === "enum" && item.blocks) {
           if (world) fail(item.pos, "there can only be one `blocks`", `the other one is ${place(world)}`);
@@ -1455,7 +1467,7 @@ export function check(items: Item[], broken: ReadonlySet<string>): Reported[] {
       scopes.push(new Map());
       for (const step of steps) {
         attempt(() => {
-          if (step.k === "spawn") fit(step.position, M3, true, "`spawn`");
+          if (step.k === "place") fit(step.position, M3, true, "`place`");
           else if (step.k === "block") {
             fit(step.center, M3, true, "`block`");
             fit(step.size, M3, true, "`size`");
@@ -1478,7 +1490,7 @@ export function check(items: Item[], broken: ReadonlySet<string>): Reported[] {
       };
       for (const step of steps) {
         if (++rounds > MAX_BLOCKS) fail(step.pos, `a scene can have at most ${MAX_BLOCKS} blocks`);
-        if (step.k === "spawn") item.spawns.push(vector(step.position));
+        if (step.k === "place") item.places.push(vector(step.position));
         else if (step.k === "block") item.blocks.push({ center: vector(step.center), size: vector(step.size), color: vector(step.color) });
         else {
           const [from, to] = [evaluate(step.from, env), evaluate(step.to, env)];

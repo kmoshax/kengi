@@ -62,15 +62,15 @@ pub const Host = struct {
     fn fill(s: *Shared, p: pack.Map) !void {
         const solids = p.list(.solids);
         const planes = p.list(.faces);
-        const starts = p.list(.spawns);
+        const places = p.list(.places);
         if (solids.len > s.solids.len or planes.len > s.planes.len) return error.MapTooBig;
-        const some = @min(starts.len, s.starts.len);
+        const some = @min(places.len, s.places.len);
         @memcpy(s.solids[0..solids.len], solids);
         @memcpy(s.planes[0..planes.len], planes);
-        @memcpy(s.starts[0..some], starts[0..some]);
+        @memcpy(s.places[0..some], places[0..some]);
         s.solid_count = @intCast(solids.len);
         s.plane_count = @intCast(planes.len);
-        s.start_count = @intCast(some);
+        s.place_count = @intCast(some);
     }
     pub fn deinit(h: *Host) void {
         h.stop();

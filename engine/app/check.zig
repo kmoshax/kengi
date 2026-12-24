@@ -81,7 +81,7 @@ fn watch(gpa: std.mem.Allocator, io: std.Io, o: Options, players: *[2]Player, r:
         last = time;
         for (players, &seen.walked, 0..) |*p, *walked, i| {
             const from: V3 = p.host.shared.camera.position;
-            p.advance(net.bots.tour(i, from, seconds(time - began)), dt);
+            p.advance(net.bots.circle(i, from, seconds(time - began), p.host.shared.button_count), dt);
             // Longer than any step is being placed somewhere, not walking.
             const moved = math.length(@as(V3, p.host.shared.camera.position) - from);
             if (moved < 1) walked.* += moved;
@@ -157,41 +157,57 @@ fn photograph(gpa: std.mem.Allocator, io: std.Io, r: *Renderer, path: []const u8
 
 /// Puts one of each character in front of the camera, to look at them closely. They stand 1.45 m below the eye.
 fn lineUp(s: *Shared, eye: memory.Camera, pose: []const u8) void {
-    const is = struct {
-        fn is(a: []const u8, b: []const u8) bool {
-            return std.mem.eql(u8, a, b);
-        }
-    }.is;
-    const forward = V3{ -@sin(eye.yaw), 0, -@cos(eye.yaw) };
-    const right = V3{ -forward[2], 0, forward[0] };
     const mood = std.meta.stringToEnum(Expression, pose);
-    const n = s.model_count;
     const near: f32 = if (mood != null) 1.1 else 2.9;
     const gap: f32 = if (mood != null) 0.5 else 1.05;
-    s.body_count = n;
-    const armed = is(pose, "aim") or is(pose, "crouch");
-    for (s.bodies[0..n], 0..) |*b, i| {
-        const aside = (@as(f32, @floatFromInt(i)) - @as(f32, @floatFromInt(n - 1)) * 0.5) * gap;
-        const yaw = eye.yaw + (if (is(pose, "back") or is(pose, "run")) @as(f32, if (is(pose, "run")) 1.9 else 0) else std.math.pi);
-        const fast: f32 = if (is(pose, "run")) 6 else 0;
-        b.* = .{
-            .feet = @as(V3, eye.position) + forward * splat(near) + right * splat(aside) - V3{ 0, 1.45, 0 },
-            .yaw = yaw,
-            .velocity = .{ -@sin(yaw) * fast, 0, -@cos(yaw) * fast },
-            .pitch = 0,
-            .key = 1 << 24 | @as(u32, @intCast(i)),
-            .model = @intCast(i),
-            .mood = if (mood) |m| @backingInt(m) else 255,
-            .grounded = !is(pose, "fall"),
-            .crouch = is(pose, "crouch"),
-            .dead = is(pose, "dead"),
-            .armed = armed,
-        };
-        if (!armed) continue;
-        // Something long, where script/SPEC.md says the hands are.
-        const ahead = math.aim(yaw, 0);
-        const eyes: f32 = if (is(pose, "crouch")) 1.05 else 1.65;
-        const shoulder = @as(V3, b.feet) + V3{ 0, eyes - 0.24, 0 } + math.cross(ahead, .{ 0, 1, 0 }) * splat(0.13);
-        s.box(shoulder + ahead * splat(0.45), .{ 0.04, 0.06, 0.9 }, yaw, 0, .{ 0.25, 0.13, 0.06 });
+    const forward = math.aim(eye.yaw, 0);
+    const right = math.cross(forward, .{ 0, 1, 0 });
+
+    s.body_count = s.model_count;
+    for (s.bodies[0..s.model_count], 0..) |*body, i| {
+        const aside = (@as(f32, @floatFromInt(i)) - @as(f32, @floatFromInt(s.model_count - 1)) * 0.5) * gap;
+        body.* = posed(pose, eye.yaw);
+        body.feet = @as(V3, eye.position) + forward * splat(near) + right * splat(aside) - V3{ 0, 1.45, 0 };
+        body.key = 1 << 24 | @as(u32, @intCast(i));
+        body.model = @intCast(i);
+        if (mood) |m| body.mood = @backingInt(m);
+        if (body.holds_bar) holdStick(s, body);
     }
+}
+
+/// Facing the camera, unless the pose is better seen from another side.
+fn posed(pose: []const u8, camera_yaw: f32) memory.DrawBody {
+    var body: memory.DrawBody = .{
+        .feet = @splat(0),
+        .yaw = camera_yaw + std.math.pi,
+        .velocity = @splat(0),
+        .pitch = 0,
+        .key = 0,
+        .model = 0,
+    };
+    switch (std.meta.stringToEnum(enum { back, run, hold, bend, fall, lie }, pose) orelse return body) {
+        .back => body.yaw = camera_yaw,
+        .run => {
+            body.yaw = camera_yaw + 1.9;
+            body.velocity = math.aim(body.yaw, 0) * splat(6);
+        },
+        .hold => body.holds_bar = true,
+        .bend => {
+            body.holds_bar = true;
+            body.bent = 1;
+        },
+        .fall => body.grounded = false,
+        .lie => body.lying = 1,
+    }
+    return body;
+}
+
+fn holdStick(s: *Shared, body: *memory.DrawBody) void {
+    const ahead = math.aim(body.yaw, 0);
+    const right = math.cross(ahead, .{ 0, 1, 0 });
+    const begin = @as(V3, body.feet) + V3{ 0, 1.41 - 0.6 * body.bent, 0 } + right * splat(0.13);
+    body.bar = begin;
+    body.right_hand = 0.22;
+    body.left_hand = 0.5;
+    s.box(begin + ahead * splat(0.45), .{ 0.04, 0.06, 0.9 }, body.yaw, 0, .{ 0.25, 0.13, 0.06 });
 }

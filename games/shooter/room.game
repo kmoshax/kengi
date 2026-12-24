@@ -1,9 +1,9 @@
 // The first map: a walled yard with a house, crates and stairs.
 scene Room {
-  spawn (-14, 1, -14)
-  spawn (14, 1, 14)
-  spawn (-14, 1, 14)
-  spawn (14, 1, -14)
+  place (-14, 1, -14)
+  place (14, 1, 14)
+  place (-14, 1, 14)
+  place (14, 1, -14)
 
   block (0, -0.5, 0) size (40, 1, 40) color (0.42, 0.40, 0.34)
 

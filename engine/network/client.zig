@@ -2,6 +2,7 @@
 const std = @import("std");
 const math = @import("math");
 const memory = @import("bridge");
+const Input = @import("input").Input;
 const net = @import("network.zig");
 const packet = @import("packet.zig");
 const Address = @import("wire.zig").Address;
@@ -23,7 +24,7 @@ pub const Client = struct {
     heard: i96,
     asked: i96 = 0,
 
-    inputs: [net.kept * 4]memory.Input = @splat(.{}),
+    inputs: [net.kept * 4]Input = @splat(.{}),
     newest_input: u32 = 0,
     got: History,
     newest: u32 = 0,
@@ -192,7 +193,7 @@ pub const Client = struct {
     }
 
     /// One step of our own player. Call it about `rate * pace()` times a second.
-    pub fn tick(cl: *Client, wanted: memory.Input) void {
+    pub fn tick(cl: *Client, wanted: Input) void {
         if (cl.state != .playing or cl.newest == 0) return;
         var input = wanted;
         input.seen = @intFromFloat(@max(0, cl.showing));

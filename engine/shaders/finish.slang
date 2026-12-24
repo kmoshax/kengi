@@ -27,7 +27,7 @@ float3 soft(int which, float2 uv) {
         + (tap(which, float2(left.x, right.y), size) * first.x + tap(which, float2(right.x, right.y), size) * second.x) * second.y;
 }
 
-/// Eyes adjust to the dark, slowly and only so far: a shooter must not go blind in a doorway.
+/// Eyes adjust to the dark, slowly and only so far, so that nobody goes blind in a doorway.
 [shader("compute")] [numthreads(1, 1, 1)]
 void adapt() {
     float sum = 0;

@@ -9,6 +9,13 @@ const EYE: m = 0.72
 const REACH: m = 5
 const GAP: s = 0.22
 
+controls Keys {
+  up: space
+  down: left_ctrl, c
+  take: left_mouse
+  put: right_mouse
+}
+
 /// The kinds that the number keys and the mouse wheel choose from.
 fn choice(n: number): Land {
   return if n < 1 { sandstone } else if n < 2 { limestone } else if n < 3 { mudbrick } else if n < 4 { planks }
@@ -63,12 +70,12 @@ entity Builder[64] controlled {
     let flat = approach((velocity.x, 0m/s, velocity.z), wish * (if wet { SWIM } else { WALK }), grip * dt)
     var up = velocity.y - GRAVITY * dt
     if wet {
-      // Water carries: up with jump, down with crouch, otherwise sinking slowly.
-      let goal = if input.jump { 3m/s } else if input.crouch { -3m/s } else { -0.6m/s }
+      // Water carries, and without a button one sinks slowly.
+      let goal = if input.up { 3m/s } else if input.down { -3m/s } else { -0.6m/s }
       up = approach(velocity.y, goal, 30m/s/s * dt)
       // A push at the surface, enough to climb out.
-      if input.jump && block_at(position + (0m, 0.9m, 0m)) != water { up = JUMP * 0.8 }
-    } else if grounded && input.jump { up = JUMP }
+      if input.up && block_at(position + (0m, 0.9m, 0m)) != water { up = JUMP * 0.8 }
+    } else if grounded && input.up { up = JUMP }
 
     let moved = slide(position, (flat.x, up, flat.z), SIZE, 0, dt)
     position = moved.position
@@ -77,7 +84,7 @@ entity Builder[64] controlled {
 
     if wait > 0 { return }
     if let hit = ray_block(eye(), aim(yaw, pitch), REACH) {
-      if input.fire {
+      if input.take {
         wait = GAP
         put_block(hit.place, air)
         // Water runs in from the sides and from above.
@@ -89,7 +96,7 @@ entity Builder[64] controlled {
             else { (0m, 1m, 0m) }
           if block_at(hit.place + side) == water { put_block(hit.place, water) }
         }
-      } else if input.use && free(hit.before) {
+      } else if input.put && free(hit.before) {
         wait = GAP
         put_block(hit.before, choice(held))
       }
@@ -112,7 +119,7 @@ entity Builder[64] controlled {
     if !me {
       let feet = position - (0m, SIZE.y * 0.5, 0m)
       if characters() > 0 {
-        draw_character(slot, feet, yaw, pitch, velocity, grounded, false, false, false)
+        draw_character(slot, feet, yaw, pitch, velocity, grounded, 0, 0)
       } else {
         draw_box(position - (0m, 0.2m, 0m), (0.5, 1.3, 0.3), yaw, (0.75, 0.70, 0.62))
         draw_box(position + (0m, 0.67m, 0m), (0.3, 0.32, 0.3), yaw, (0.55, 0.36, 0.25))

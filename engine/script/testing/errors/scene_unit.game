@@ -1,2 +1,2 @@
-scene Room { spawn (0s, 0, 0) }
-// expect 1:21: each part of `spawn` needs m, but this is s
+scene Room { place (0s, 0, 0) }
+// expect 1:21: each part of `place` needs m, but this is s

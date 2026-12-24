@@ -1,4 +1,4 @@
 scene Room {
   blok (0, 0, 0) size (1, 1, 1) color (1, 1, 1)
 }
-// expect 2:3: expected `block`, `spawn` or `for` but found `blok`
+// expect 2:3: expected `block`, `place` or `for` but found `blok`

@@ -1,4 +1,4 @@
-// Builds maps from code: every shape is drawn, stops players and bullets, and catches light.
+// Builds maps from code: every shape is drawn, stops movement and rays, and catches light.
 import { corner, Pack, type V3 } from "./pack.ts";
 
 /** `kind` is one of `Surface` in engine/shaders/layout.zig. */
@@ -59,7 +59,7 @@ export class Level {
     if (through) return;
     const low = [0, 1, 2].map(k => Math.min(...all.map(p => p[k]!))),
       high = [0, 1, 2].map(k => Math.max(...all.map(p => p[k]!)));
-    this.pack.add("solids", { low, high, first, planes: { count: sides.length, only_players: false } });
+    this.pack.add("solids", { low, high, first, planes: { count: sides.length, lets_rays_through: false } });
   }
 
   /** A flat outline pushed from height `low` to `high`. */
@@ -191,9 +191,9 @@ export class Level {
     rect(done, far, low, high);
   }
 
-  /** `team` 0 is for everyone. The place is where the feet go. */
-  spawn(feet: V3, yaw: number, team = 0): void {
-    this.pack.add("spawns", { position: [feet[0], feet[1] + 0.92, feet[2]], yaw, team });
+  /** Somewhere the game can find again. */
+  place(position: V3, yaw: number): void {
+    this.pack.add("places", { position, yaw });
   }
   lamp(at: V3, reach: number): void {
     this.pack.add("lamps", { position: at, reach });
@@ -209,7 +209,7 @@ export class Level {
     const size = await pack.write(path);
     const n = (section: string) => pack.count(section);
     console.log(
-      `${path}: ${n("indices") / 3} triangles, ${n("solids")} solid parts, ${n("material")} materials, ${n("spawns")} starting places, ${(size / 1024).toFixed(0)} KB`,
+      `${path}: ${n("indices") / 3} triangles, ${n("solids")} solid parts, ${n("material")} materials, ${n("places")} places, ${(size / 1024).toFixed(0)} KB`,
     );
   }
 }

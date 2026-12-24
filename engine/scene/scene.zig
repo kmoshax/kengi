@@ -63,7 +63,7 @@ pub const Map = File(struct {
     material: gpu.Material,
     solids: Solid,
     faces: Plane,
-    spawns: Start,
+    places: Place,
     lamps: gpu.Lamp,
 });
 /// Triangles that share a material.
@@ -75,14 +75,14 @@ pub const Solid = extern struct {
     high: [3]f32,
     planes: packed struct(u32) {
         count: u31,
-        /// Stops players but not bullets.
-        only_players: bool,
+        /// Stops what moves, but not rays.
+        lets_rays_through: bool,
     },
 };
 /// Everything up to `far` along `normal` is behind it.
 pub const Plane = extern struct { normal: [3]f32, far: f32 };
-/// Where a player starts. Team 0 is for everyone.
-pub const Start = extern struct { position: [3]f32, yaw: f32, team: u32, unused: [3]u32 };
+/// Somewhere the game wants to find again, and which way to look there.
+pub const Place = extern struct { position: [3]f32, yaw: f32 };
 
 /// Files may come from anywhere, so every number that points somewhere is looked at once, here.
 pub fn readMap(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Map {

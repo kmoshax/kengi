@@ -18,7 +18,7 @@ pub fn main() void {
     s.me = 0;
     s.inputs[0].move = .{ 0.5, 1 };
     s.inputs[0].yaw = 1;
-    s.inputs[0].fire = true;
+    s.inputs[0].press(1);
     for (1..11) |tick| {
         s.tick = @intCast(tick);
         ask(s, .tick);

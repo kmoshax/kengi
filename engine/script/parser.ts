@@ -1,11 +1,25 @@
 // Turns tokens into a syntax tree. A mistake ends the current top-level item, and parsing goes on at the next.
-import type { BlockKind, Condition, Expr, FieldNode, FnItem, Init, Item, Param, SceneStep, Source, Statement, TypeNode } from "./ast.ts";
+import type {
+  BlockKind,
+  Button,
+  Condition,
+  Expr,
+  FieldNode,
+  FnItem,
+  Init,
+  Item,
+  Param,
+  SceneStep,
+  Source,
+  Statement,
+  TypeNode,
+} from "./ast.ts";
 import { num } from "./ast.ts";
 import type { Token, Unit } from "./lexer.ts";
-import { MAX_KINDS, MAX_PLAYERS, SURFACES } from "./limits.ts";
+import { KEYS, MAX_BUTTONS, MAX_KEYS, MAX_KINDS, MAX_PLAYERS, SURFACES } from "./limits.ts";
 import { combine, lex, Mistake, showUnit, UNITS } from "./lexer.ts";
 
-const TOP = ["const", "fn", "enum", "struct", "event", "entity", "blocks", "scene"];
+const TOP = ["const", "fn", "enum", "struct", "event", "entity", "controls", "blocks", "scene"];
 const WORDS = new Set([
   ...TOP,
   "let",
@@ -537,12 +551,32 @@ export function parse(source: Source): Parsed {
     if (!column) throw new Mistake(called.pos, "`blocks` needs a `column(x: number, z: number) { }` that builds the world");
     return { k: "enum", name: called.text, pos: called.pos, source, cases, blocks: { size, kinds, column, cells: [] } };
   }
+  /** What the game calls its buttons, and the keys that press each of them. */
+  function buttons(): Button[] {
+    const out: Button[] = [];
+    body(() => {
+      const button = name("a name for a button");
+      if (out.some(other => other.name === button.text)) throw new Mistake(button.pos, `\`${button.text}\` is here twice`);
+      if (out.length === MAX_BUTTONS) throw new Mistake(button.pos, `there can be at most ${MAX_BUTTONS} buttons`);
+      need(":", "a button is `jump: space`, or with more keys `crouch: left_ctrl, c`");
+
+      const keys: string[] = [];
+      do {
+        const key = name("a key");
+        if (!KEYS.includes(key.text)) throw new Mistake(key.pos, `there is no key called \`${key.text}\``, `there are ${KEYS.join(", ")}`);
+        if (keys.length === MAX_KEYS) throw new Mistake(key.pos, `a button can have at most ${MAX_KEYS} keys`);
+        keys.push(key.text);
+      } while (eat(","));
+      out.push({ name: button.text, keys });
+    });
+    return out;
+  }
   function scene(): SceneStep[] {
     const steps: SceneStep[] = [];
     body(() => {
       const token = peek();
       const pos = token.pos;
-      if (eat("spawn")) steps.push({ k: "spawn", pos, position: expression() });
+      if (eat("place")) steps.push({ k: "place", pos, position: expression() });
       else if (eat("block")) {
         const center = expression();
         need("size", "a block is `block (x, y, z) size (x, y, z) color (r, g, b)`");
@@ -553,7 +587,7 @@ export function parse(source: Source): Parsed {
         const variable = name("a name");
         need("in");
         steps.push({ k: "count", pos, name: variable.text, at: variable.pos, ...range(), body: scene() });
-      } else throw new Mistake(pos, `expected \`block\`, \`spawn\` or \`for\` but found ${quote(token)}`);
+      } else throw new Mistake(pos, `expected \`block\`, \`place\` or \`for\` but found ${quote(token)}`);
     });
     return steps;
   }
@@ -597,10 +631,12 @@ export function parse(source: Source): Parsed {
         return { k: "event", ...base, fields: fields("an event") };
       case "entity":
         return entity(called);
+      case "controls":
+        return { k: "controls", ...base, buttons: buttons() };
       case "blocks":
         return blocks(called);
       default:
-        return { k: "scene", ...base, steps: scene(), spawns: [], blocks: [] };
+        return { k: "scene", ...base, steps: scene(), places: [], blocks: [] };
     }
   }
 

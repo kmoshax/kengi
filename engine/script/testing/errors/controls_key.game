@@ -1,0 +1,2 @@
+controls Keys { jump: spaec }
+// expect 1:23: there is no key called `spaec` -- there are left_mouse, right_mouse, middle_mouse, space, tab, enter, left_ctrl, left_shift, left_alt, up, down, left, right, a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z

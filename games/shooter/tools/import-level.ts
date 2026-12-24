@@ -178,7 +178,7 @@ models.forEach((model, which) => {
       });
     }
     if (![...low, ...high].every(Number.isFinite)) throw new Error("a solid part has no end");
-    pack.add("solids", { low, high, first, planes: { count: b.count, only_players: !(contents & 1) } });
+    pack.add("solids", { low, high, first, planes: { count: b.count, lets_rays_through: !(contents & 1) } });
   }
 });
 
@@ -190,12 +190,11 @@ for (const { material, list } of groups.values()) {
 
 // ---- where things stand ----
 
-const TEAMS: Record<string, number> = { info_player_deathmatch: 0, info_player_allied: 1, info_player_axis: 2 };
+const STARTS = ["info_player_deathmatch", "info_player_allied", "info_player_axis"];
 for (const e of entities) {
-  const team = TEAMS[e.classname ?? ""];
   // Yaw 0 looks along x there and along -z here.
-  if (team !== undefined)
-    pack.add("spawns", { position: place(add(numbers(e.origin), [0, 0, 47])), yaw: ((Number(e.angle ?? 0) - 90) * Math.PI) / 180, team });
+  if (STARTS.includes(e.classname ?? ""))
+    pack.add("places", { position: place(add(numbers(e.origin), [0, 0, 47])), yaw: ((Number(e.angle ?? 0) - 90) * Math.PI) / 180 });
   if (e.classname === "light" && Number(e.light) < 1000)
     pack.add("lamps", { position: place(numbers(e.origin)), reach: Number(e.light) * METRES * 5 });
 }
@@ -222,5 +221,5 @@ pack.extra("propname", new TextEncoder().encode(names.join("\n")));
 const bytes = await pack.write(output);
 const n = (section: string) => pack.count(section);
 console.log(
-  `${output}: ${n("vertices")} points, ${n("indices") / 3} triangles, ${groups.size} materials, ${n("solids")} solid parts, ${n("spawns")} starting places, ${n("lamps")} lamps, ${props.size / 32} props, ${skipped} surfaces left out, ${(bytes / 1e6).toFixed(1)} MB`,
+  `${output}: ${n("vertices")} points, ${n("indices") / 3} triangles, ${groups.size} materials, ${n("solids")} solid parts, ${n("places")} starting places, ${n("lamps")} lamps, ${props.size / 32} props, ${skipped} surfaces left out, ${(bytes / 1e6).toFixed(1)} MB`,
 );

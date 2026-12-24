@@ -1,6 +1,5 @@
 //! What compiled game code can use. The game compiler emits calls to these.
 const math = @import("math");
-const bridge = @import("bridge");
 const physics = @import("physics");
 const entities = @import("entities.zig");
 /// All of it is for play.zig, which sets it up.
@@ -16,7 +15,8 @@ pub const clamp = math.clamp;
 pub const approach = math.approach;
 pub const aim = math.aim;
 
-pub const Input = bridge.Input;
+pub const Input = @import("input").Input;
+pub const Button = @import("input").Button;
 pub const Id = entities.Id;
 pub const Pool = entities.Pool;
 pub const Queue = entities.Queue;

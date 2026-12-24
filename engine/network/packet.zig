@@ -1,6 +1,6 @@
 //! What is in a packet: numbers in a fixed order, and snapshots written as what changed.
 const std = @import("std");
-const Input = @import("bridge").Input;
+const Input = @import("input").Input;
 
 /// The first bytes of every packet.
 const magic = 0x31474e4b;
@@ -53,13 +53,11 @@ pub const Reader = struct {
     }
 };
 
-const Keys = packed struct(u8) { jump: bool, crouch: bool, fire: bool, reload: bool, use: bool, unused: u3 = 0 };
-
 pub fn putInput(w: *Writer, i: Input) void {
     for (i.move) |m| w.put(i8, @intFromFloat(std.math.clamp(m, -1, 1) * 127));
     w.put(u32, @bitCast(i.yaw));
     w.put(u32, @bitCast(i.pitch));
-    w.put(u8, @bitCast(Keys{ .jump = i.jump, .crouch = i.crouch, .fire = i.fire, .reload = i.reload, .use = i.use }));
+    w.put(u16, @intCast(i.buttons));
     w.put(u8, @intFromFloat(std.math.clamp(i.pick, 0, 8)));
     w.put(u32, i.seen);
 }
@@ -69,12 +67,7 @@ pub fn takeInput(r: *Reader) !Input {
     i.yaw = @bitCast(try r.take(u32));
     i.pitch = @bitCast(try r.take(u32));
     if (!std.math.isFinite(i.yaw) or !std.math.isFinite(i.pitch) or @abs(i.yaw) > 1e6) return error.BadPacket;
-    const keys: Keys = @bitCast(try r.take(u8));
-    i.jump = keys.jump;
-    i.crouch = keys.crouch;
-    i.fire = keys.fire;
-    i.reload = keys.reload;
-    i.use = keys.use;
+    i.buttons = try r.take(u16);
     i.pick = @floatFromInt(@min(8, try r.take(u8)));
     i.seen = try r.take(u32);
     return i;

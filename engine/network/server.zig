@@ -1,6 +1,7 @@
 //! Runs the real world, takes keys from players, and sends them what changed.
 const std = @import("std");
 const memory = @import("bridge");
+const Input = @import("input").Input;
 const net = @import("network.zig");
 const packet = @import("packet.zig");
 const Address = @import("wire.zig").Address;
@@ -30,11 +31,11 @@ pub const Server = struct {
         heard: i96 = 0,
         /// The newest snapshot this player confirmed.
         confirmed: u32 = 0,
-        inputs: [net.kept]memory.Input = @splat(.{}),
+        inputs: [net.kept]Input = @splat(.{}),
         numbers: [net.kept]u32 = @splat(0),
         newest: u32 = 0,
         used_input: u32 = 0,
-        last: memory.Input = .{},
+        last: Input = .{},
         /// How many block changes this player has.
         blocks: u32 = 0,
 
@@ -164,7 +165,7 @@ pub const Server = struct {
         for (&s.players, 0..) |*p, i| {
             if (!p.used) continue;
             if (p.bot) {
-                shared.inputs[i] = bots.wander(@intCast(i), @as(f32, @floatFromInt(s.tick_count)) * net.step);
+                shared.inputs[i] = bots.wander(@intCast(i), @as(f32, @floatFromInt(s.tick_count)) * net.step, shared.button_count);
                 continue;
             }
             if (time - p.heard > 5 * std.time.ns_per_s) {
@@ -180,7 +181,7 @@ pub const Server = struct {
         if (s.tick_count % net.every == 0) s.sendWorld();
     }
     /// Exactly one per tick, whatever arrives, so sending faster does not make anyone move faster.
-    fn nextInput(p: *Player) memory.Input {
+    fn nextInput(p: *Player) Input {
         // Too many in line only adds delay. Skip to the newest few.
         if (p.waiting() > 12) p.used_input = p.newest - 4;
         if (p.waiting() == 0) return p.last;
