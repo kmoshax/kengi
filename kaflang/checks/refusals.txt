@@ -222,3 +222,15 @@ fn f() {
     g(1 2)
 }
 -- 2:9 wanted , or ), found 2
+
+== letter that does not exist
+const a = '\u{1FFFFF}'
+-- 1:12 there is no such letter
+
+== letter that does not exist in a text
+const a = "so \u{D800}"
+-- 1:15 there is no such letter
+
+== half a letter at the end
+const a = '\
+-- 1:11 one letter stands between ' and '. A text has " around it

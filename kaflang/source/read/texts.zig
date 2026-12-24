@@ -2,6 +2,7 @@
 const std = @import("std");
 const tree = @import("../tree.zig");
 const expressions = @import("expressions.zig");
+const tokens = @import("tokens.zig");
 const Reader = @import("reader.zig").Reader;
 const Error = @import("reader.zig").Error;
 const Token = @import("reader.zig").Token;
@@ -34,12 +35,12 @@ pub fn pieces(reader: *Reader, token: Token) Error![]const Expr.Piece {
         '\\' => {
             const value = try escaped(reader, &at);
             var bytes: [4]u8 = undefined;
-            const size = std.unicode.utf8Encode(value, &bytes) catch return reader.refuse(at, "there is no such letter");
+            const size = std.unicode.utf8Encode(value, &bytes) catch unreachable;
             try plain.appendSlice(reader.arena, bytes[0..size]);
         },
         '{' => {
             if (plain.items.len > 0) try found.append(reader.arena, .{ .text = try plain.toOwnedSlice(reader.arena) });
-            const end = codeEnd(text, at);
+            const end = try tokens.codeEnd(reader.source, at, reader.mistakes);
             try found.append(reader.arena, .{ .code = try codeInside(reader, at, end) });
             at = end;
         },
@@ -96,50 +97,7 @@ fn codeInside(reader: *Reader, from: u32, to: u32) Error!*const Expr {
     return value;
 }
 
-/// The place after the `}`. The tokens were cut already, so there is one.
-fn codeEnd(text: []const u8, from: u32) u32 {
-    var open_braces: usize = 0;
-    var at = from;
-    while (true) : (at += 1) switch (text[at]) {
-        '{' => open_braces += 1,
-        '}' => {
-            open_braces -= 1;
-            if (open_braces == 0) return at + 1;
-        },
-        '\'', '"' => |quote| at = closingQuote(text, at, quote),
-        else => {},
-    };
-}
-
-fn closingQuote(text: []const u8, from: u32, quote: u8) u32 {
-    var at = from + 1;
-    while (text[at] != quote) : (at += 1) {
-        if (text[at] == '\\') {
-            at += 1;
-        } else if (quote == '"' and text[at] == '{') {
-            at = closingBrace(text, at);
-        }
-    }
-    return at;
-}
-
-/// The `}` of code in a text that itself stands in code.
-fn closingBrace(text: []const u8, from: u32) u32 {
-    var open_braces: usize = 1;
-    var at = from;
-    while (open_braces > 0) {
-        at += 1;
-        switch (text[at]) {
-            '{' => open_braces += 1,
-            '}' => open_braces -= 1,
-            '"' => at = closingQuote(text, at, '"'),
-            else => {},
-        }
-    }
-    return at;
-}
-
-/// `at` stands on the `\` and moves past everything that belongs to it.
+/// The letter that a sign stands for. `at` is on the `\` and moves past everything that belongs to it.
 fn escaped(reader: *Reader, at: *u32) Error!u21 {
     const text = reader.source.text;
     const from = at.*;
@@ -156,8 +114,10 @@ fn escaped(reader: *Reader, at: *u32) Error!u21 {
             const has_digits = text[from + 2] == '{' and close > from + 3;
             const digits = if (has_digits) text[from + 3 .. close] else "";
             at.* = @intCast(close + 1);
-            return std.fmt.parseInt(u21, digits, 16) catch
-                reader.mistakes.fail(reader.source, sign, "write a letter by its number like \\u{{1F600}}", .{});
+            const value = std.fmt.parseInt(u21, digits, 16) catch
+                return reader.mistakes.fail(reader.source, sign, "write a letter by its number like \\u{{1F600}}", .{});
+            if (!std.unicode.utf8ValidCodepoint(value)) return reader.mistakes.fail(reader.source, sign, "there is no such letter", .{});
+            return value;
         },
         else => |unknown| reader.mistakes.fail(reader.source, sign, "\\{c} means nothing. Write \\\\ for the sign itself", .{unknown}),
     };

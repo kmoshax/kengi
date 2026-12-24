@@ -74,7 +74,7 @@ pub fn rest(reader: *Reader, first: *const Expr) Error!*const Expr {
     var value = first;
     while (reader.follows(.@"??") or reader.follows(.@"catch")) {
         const is_missing = reader.take().tag == .@"??";
-        const names_mistake = !is_missing and reader.at(.name) and reader.next().tag == .@"{";
+        const names_mistake = !is_missing and !reader.in_head and reader.at(.name) and reader.next().tag == .@"{";
         const mistake = if (names_mistake) try reader.name() else null;
         const then: tree.Body = if (reader.at(.@"{"))
             .{ .block = try code.body(reader) }

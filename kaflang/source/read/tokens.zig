@@ -124,6 +124,13 @@ pub fn cut(arena: std.mem.Allocator, source: *const Source, within: Span, mistak
     }
 }
 
+/// The place after the `}` that closes the code whose `{` stands at `from`, in a text that was cut before.
+pub fn codeEnd(source: *const Source, from: u32, mistakes: *Mistakes) Mistakes.Error!u32 {
+    var cutter: Cutter = .{ .source = source, .text = source.text, .at = from, .mistakes = mistakes };
+    try cutter.skipCode(from);
+    return cutter.at;
+}
+
 const Cutter = struct {
     source: *const Source,
     text: []const u8,
@@ -259,8 +266,8 @@ const Cutter = struct {
         const from = self.at;
         self.at += 1;
         if (self.peek(0) == '\\') {
+            const by_number = self.peek(1) == 'u';
             self.at += 2;
-            const by_number = self.text[self.at - 1] == 'u';
             if (by_number) self.at = @intCast((std.mem.indexOfScalarPos(u8, self.text, self.at, '}') orelse self.at) + 1);
         } else {
             self.at += std.unicode.utf8ByteSequenceLength(self.peek(0)) catch 1;

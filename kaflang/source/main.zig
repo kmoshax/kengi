@@ -15,7 +15,7 @@ pub fn main(init: std.process.Init) !u8 {
     const arena = init.arena.allocator();
     const args = try init.minimal.args.toSlice(arena);
     var out_buffer: [4096]u8 = undefined;
-    var out = std.Io.File.stdout().writer(init.io, &out_buffer);
+    var out = std.Io.File.stdout().writerStreaming(init.io, &out_buffer);
     defer out.interface.flush() catch {};
 
     if (args.len >= 2 and std.mem.eql(u8, args[1], "self")) {
