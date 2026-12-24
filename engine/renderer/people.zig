@@ -62,32 +62,33 @@ pub const People = struct {
         }
         return .{ .gpa = gpa, .dolls = dolls };
     }
-    pub fn free(p: *People, g: *vk.Gpu) void {
-        for (p.dolls) |x| inline for (.{ x.vertices, x.indices, x.toons }) |b| g.freeBuffer(b);
-        p.gpa.free(p.dolls);
-        var each = p.bodies.valueIterator();
+
+    pub fn free(self: *People, g: *vk.Gpu) void {
+        for (self.dolls) |x| inline for (.{ x.vertices, x.indices, x.toons }) |b| g.freeBuffer(b);
+        self.gpa.free(self.dolls);
+        var each = self.bodies.valueIterator();
         while (each.next()) |b| {
-            b.*.free(p.gpa);
-            p.gpa.destroy(b.*);
+            b.*.free(self.gpa);
+            self.gpa.destroy(b.*);
         }
-        p.bodies.deinit(p.gpa);
+        self.bodies.deinit(self.gpa);
     }
 
     /// Moves everyone and writes their bones for the GPU. `to` belongs to this picture, and `count` is its numbep.
-    pub fn animate(p: *People, to: vk.Buffer(u8), looks: []const DrawBody, eye: V3, dt: f32, count: u64) !void {
-        p.shown_count = 0;
-        if (p.dolls.len == 0) return;
+    pub fn animate(self: *People, to: vk.Buffer(u8), looks: []const DrawBody, eye: V3, dt: f32, count: u64) !void {
+        self.shown_count = 0;
+        if (self.dolls.len == 0) return;
         var used: usize = 0;
         for (looks) |x| {
-            if (x.model >= p.dolls.len) continue;
-            const doll = &p.dolls[x.model];
+            if (x.model >= self.dolls.len) continue;
+            const doll = &self.dolls[x.model];
             const m = doll.model;
-            const found = try p.bodies.getOrPut(p.gpa, @as(u64, x.model) << 32 | x.key);
+            const found = try self.bodies.getOrPut(self.gpa, @as(u64, x.model) << 32 | x.key);
             if (!found.found_existing) {
-                errdefer _ = p.bodies.remove(@as(u64, x.model) << 32 | x.key);
-                const new = try p.gpa.create(Body);
-                errdefer p.gpa.destroy(new);
-                new.* = try .init(p.gpa, m);
+                errdefer _ = self.bodies.remove(@as(u64, x.model) << 32 | x.key);
+                const new = try self.gpa.create(Body);
+                errdefer self.gpa.destroy(new);
+                new.* = try .init(self.gpa, m);
                 found.value_ptr.* = new;
             }
             const b = found.value_ptr.*;
@@ -113,25 +114,26 @@ pub const People = struct {
                 .soft_count = @intCast(soft),
                 .picture = doll.picture,
             };
-            p.shown[p.shown_count] = .{ .doll = doll, .at = to.address.plus(used).as(gpu.Cast) };
-            p.shown_count += 1;
+            self.shown[self.shown_count] = .{ .doll = doll, .at = to.address.plus(used).as(gpu.Cast) };
+            self.shown_count += 1;
             used = end;
         }
-        if (count % 256 == 0) p.forget(count);
+        if (count % 256 == 0) self.forget(count);
     }
+
     /// Forgets those nobody has drawn for some seconds.
-    fn forget(p: *People, count: u64) void {
+    fn forget(self: *People, count: u64) void {
         var gone: [64]u64 = undefined;
         var n: usize = 0;
-        var each = p.bodies.iterator();
+        var each = self.bodies.iterator();
         while (each.next()) |e| if (e.value_ptr.*.last_used + 600 < count and n < gone.len) {
             gone[n] = e.key_ptr.*;
             n += 1;
         };
         for (gone[0..n]) |k| {
-            const b = p.bodies.fetchRemove(k).?.value;
-            b.free(p.gpa);
-            p.gpa.destroy(b);
+            const b = self.bodies.fetchRemove(k).?.value;
+            b.free(self.gpa);
+            self.gpa.destroy(b);
         }
     }
 

@@ -18,18 +18,18 @@ pub const Window = struct {
     old: bool = true,
 
     /// Makes the images again, in the size the window has now. There are none while it is hidden.
-    pub fn make(w: *Window, g: *vk.Gpu) !void {
+    pub fn make(self: *Window, g: *vk.Gpu) !void {
         _ = dev.DeviceWaitIdle(g.device);
-        w.free(g);
+        self.free(g);
         var caps: c.VkSurfaceCapabilitiesKHR = undefined;
         try vk.check(vk.in.GetPhysicalDeviceSurfaceCapabilitiesKHR(g.physical, g.surface, &caps));
         var wide: c_int = 0;
         var high: c_int = 0;
-        _ = c.SDL_GetWindowSizeInPixels(w.sdl, &wide, &high);
+        _ = c.SDL_GetWindowSizeInPixels(self.sdl, &wide, &high);
         const any_size = caps.currentExtent.width == std.math.maxInt(u32);
-        w.width = if (any_size) std.math.clamp(@as(u32, @intCast(wide)), caps.minImageExtent.width, caps.maxImageExtent.width) else caps.currentExtent.width;
-        w.height = if (any_size) std.math.clamp(@as(u32, @intCast(high)), caps.minImageExtent.height, caps.maxImageExtent.height) else caps.currentExtent.height;
-        if (w.width == 0 or w.height == 0) return;
+        self.width = if (any_size) std.math.clamp(@as(u32, @intCast(wide)), caps.minImageExtent.width, caps.maxImageExtent.width) else caps.currentExtent.width;
+        self.height = if (any_size) std.math.clamp(@as(u32, @intCast(high)), caps.minImageExtent.height, caps.maxImageExtent.height) else caps.currentExtent.height;
+        if (self.width == 0 or self.height == 0) return;
 
         var formats: [64]c.VkSurfaceFormatKHR = undefined;
         var n: u32 = formats.len;
@@ -43,10 +43,10 @@ pub const Window = struct {
         n = modes.len;
         _ = vk.in.GetPhysicalDeviceSurfacePresentModesKHR(g.physical, g.surface, &n, &modes);
         var mode: c.VkPresentModeKHR = c.VK_PRESENT_MODE_FIFO_KHR;
-        if (!w.vsync) for (modes[0..n]) |m| if (m == c.VK_PRESENT_MODE_MAILBOX_KHR) {
+        if (!self.vsync) for (modes[0..n]) |m| if (m == c.VK_PRESENT_MODE_MAILBOX_KHR) {
             mode = m;
         };
-        w.format = format.format;
+        self.format = format.format;
         const most = if (caps.maxImageCount == 0) 8 else @min(8, caps.maxImageCount);
         try vk.check(vk.win.CreateSwapchainKHR(g.device, &.{
             .sType = c.VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
@@ -54,43 +54,45 @@ pub const Window = struct {
             .minImageCount = @min(most, @max(3, caps.minImageCount)),
             .imageFormat = format.format,
             .imageColorSpace = format.colorSpace,
-            .imageExtent = .{ .width = w.width, .height = w.height },
+            .imageExtent = .{ .width = self.width, .height = self.height },
             .imageArrayLayers = 1,
             .imageUsage = c.VK_IMAGE_USAGE_TRANSFER_DST_BIT,
             .preTransform = caps.currentTransform,
             .compositeAlpha = c.VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
             .presentMode = mode,
             .clipped = 1,
-        }, null, &w.chain));
-        n = w.images.len;
-        try vk.check(vk.win.GetSwapchainImagesKHR(g.device, w.chain, &n, &w.images));
-        for (w.ready[0..n]) |*s| s.* = try g.semaphore();
-        w.old = false;
+        }, null, &self.chain));
+        n = self.images.len;
+        try vk.check(vk.win.GetSwapchainImagesKHR(g.device, self.chain, &n, &self.images));
+        for (self.ready[0..n]) |*s| s.* = try g.semaphore();
+        self.old = false;
     }
-    pub fn free(w: *Window, g: *vk.Gpu) void {
-        for (&w.ready) |*s| {
+
+    pub fn free(self: *Window, g: *vk.Gpu) void {
+        for (&self.ready) |*s| {
             if (s.* != null) dev.DestroySemaphore(g.device, s.*, null);
             s.* = null;
         }
-        if (w.chain != null) vk.win.DestroySwapchainKHR(g.device, w.chain, null);
-        w.chain = null;
+        if (self.chain != null) vk.win.DestroySwapchainKHR(g.device, self.chain, null);
+        self.chain = null;
     }
 
     /// Which image to draw to next, or null when they are outdated. `free_again` says when it is no longer shown.
-    pub fn next(w: *Window, g: *vk.Gpu, free_again: c.VkSemaphore) !?u32 {
+    pub fn next(self: *Window, g: *vk.Gpu, free_again: c.VkSemaphore) !?u32 {
         var which: u32 = 0;
-        vk.check(vk.win.AcquireNextImageKHR(g.device, w.chain, std.math.maxInt(u64), free_again, null, &which)) catch |e| {
+        vk.check(vk.win.AcquireNextImageKHR(g.device, self.chain, std.math.maxInt(u64), free_again, null, &which)) catch |e| {
             if (e != error.OutOfDate) return e;
-            w.old = true;
+            self.old = true;
             return null;
         };
         return which;
     }
+
     /// Copies the finished picture to the window's image `which`.
-    pub fn copy(w: *const Window, cmd: c.VkCommandBuffer, from: vk.Image, which: u32) void {
-        const to = w.images[which];
+    pub fn copy(self: *const Window, cmd: c.VkCommandBuffer, from: vk.Image, which: u32) void {
+        const to = self.images[which];
         const writing = c.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        vk.barrier(cmd, to, w.format, c.VK_IMAGE_LAYOUT_UNDEFINED, writing);
+        vk.barrier(cmd, to, self.format, c.VK_IMAGE_LAYOUT_UNDEFINED, writing);
         const area = [2]c.VkOffset3D{ .{}, .{ .x = @intCast(from.width), .y = @intCast(from.height), .z = 1 } };
         const layer = c.VkImageSubresourceLayers{ .aspectMask = c.VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1 };
         const region = c.VkImageBlit2{
@@ -109,19 +111,20 @@ pub const Window = struct {
             .regionCount = 1,
             .pRegions = &region,
         });
-        vk.barrier(cmd, to, w.format, writing, c.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        vk.barrier(cmd, to, self.format, writing, c.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     }
-    pub fn show(w: *Window, g: *vk.Gpu, which: u32) !void {
+
+    pub fn show(self: *Window, g: *vk.Gpu, which: u32) !void {
         vk.check(vk.win.QueuePresentKHR(g.queue, &.{
             .sType = c.VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
             .waitSemaphoreCount = 1,
-            .pWaitSemaphores = &w.ready[which],
+            .pWaitSemaphores = &self.ready[which],
             .swapchainCount = 1,
-            .pSwapchains = &w.chain,
+            .pSwapchains = &self.chain,
             .pImageIndices = &which,
         })) catch |e| {
             if (e != error.OutOfDate) return e;
-            w.old = true;
+            self.old = true;
         };
     }
 };

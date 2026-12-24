@@ -12,12 +12,13 @@ pub fn At(comptime T: type) type {
         pub const Item = T;
 
         /// The place `n` items further on.
-        pub fn plus(at: @This(), n: usize) @This() {
-            return @fromBackingInt(@backingInt(at) + n * @sizeOf(T));
+        pub fn plus(self: @This(), n: usize) @This() {
+            return @fromBackingInt(@backingInt(self) + n * @sizeOf(T));
         }
+
         /// The same place, to be read as something else.
-        pub fn as(at: @This(), comptime Other: type) At(Other) {
-            return @fromBackingInt(@backingInt(at));
+        pub fn as(self: @This(), comptime Other: type) At(Other) {
+            return @fromBackingInt(@backingInt(self));
         }
     };
 }
@@ -57,11 +58,12 @@ pub const Kind = extern struct {
     unused: [3]u32 = @splat(0),
 
     /// Light and eyes go through.
-    pub fn clear(k: Kind) bool {
-        return k.surface == .glass or k.surface == .water;
+    pub fn clear(self: Kind) bool {
+        return self.surface == .glass or self.surface == .water;
     }
-    pub fn solid(k: Kind) bool {
-        return k.surface != .water;
+
+    pub fn solid(self: Kind) bool {
+        return self.surface != .water;
     }
 };
 
@@ -78,6 +80,7 @@ pub const Box = extern struct {
     pitch: f32 = 0,
     unused: [3]f32 = @splat(0),
 };
+
 pub const Vertex = extern struct {
     position: [3]f32,
     color: u32,
@@ -91,6 +94,7 @@ pub const Vertex = extern struct {
 pub const Node = extern struct { low: [3]f32, first: u32, high: [3]f32, count: u32 };
 /// A corner, the two edges from it, and the material.
 pub const Triangle = extern struct { corner: [3]f32, material: u32, u: [3]f32, unused0: u32 = 0, v: [3]f32, unused1: u32 = 0 };
+
 /// One side of one block.
 pub const Face = extern struct {
     /// x, y and z of the block, 8 bits each, then which side.
@@ -188,6 +192,7 @@ pub const Frame = extern struct {
     /// The part of the picture that is used.
     drawn: [2]u32 = @splat(0),
 };
+
 /// What changes from one thing to the next while drawing.
 pub const Push = extern struct {
     frame: At(Frame),
@@ -220,6 +225,7 @@ pub const Cast = extern struct {
 pub const Bone = extern struct { x: [4]f32, y: [4]f32, z: [4]f32 };
 /// How far an expression moves one point.
 pub const Soft = extern struct { position: [3]f32, unused0: f32 = 0, normal: [3]f32, unused1: f32 = 0 };
+
 /// A material as MToon 1.0 describes it. Each `_map` is the number of a picture, or -1.
 pub const Toon = extern struct {
     base: [4]f32,
@@ -261,10 +267,12 @@ pub const Toon = extern struct {
         /// 0 for none, 1 as wide as the world says, 2 as wide as the screen says.
         line: u27,
     };
-    pub fn clear(t: Toon) bool {
-        return t.mode.see == .clear;
+
+    pub fn clear(self: Toon) bool {
+        return self.mode.see == .clear;
     }
-    pub fn outlined(t: Toon) bool {
-        return t.mode.line != 0 and t.outline_width > 0 and !t.clear();
+
+    pub fn outlined(self: Toon) bool {
+        return self.mode.line != 0 and self.outline_width > 0 and !self.clear();
     }
 };

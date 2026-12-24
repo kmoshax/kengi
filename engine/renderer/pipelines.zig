@@ -65,8 +65,9 @@ pub const Pipelines = struct {
         p.finish = try make.compute("finish");
         return p;
     }
-    pub fn free(p: Pipelines, d: c.VkDevice) void {
-        inline for (comptime std.meta.fieldNames(Pipelines)) |name| dev.DestroyPipeline(d, @field(p, name), null);
+
+    pub fn free(self: Pipelines, d: c.VkDevice) void {
+        inline for (comptime std.meta.fieldNames(Pipelines)) |name| dev.DestroyPipeline(d, @field(self, name), null);
     }
 };
 
@@ -88,23 +89,25 @@ const Maker = struct {
     samples: u32,
     module: c.VkShaderModule,
 
-    fn stage(m: Maker, name: [*:0]const u8, which: u32) c.VkPipelineShaderStageCreateInfo {
-        return .{ .sType = c.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = which, .module = m.module, .pName = name };
+    fn stage(self: Maker, name: [*:0]const u8, which: u32) c.VkPipelineShaderStageCreateInfo {
+        return .{ .sType = c.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = which, .module = self.module, .pName = name };
     }
-    fn compute(m: Maker, name: [*:0]const u8) !c.VkPipeline {
+
+    fn compute(self: Maker, name: [*:0]const u8) !c.VkPipeline {
         const info = c.VkComputePipelineCreateInfo{
             .sType = c.VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-            .stage = m.stage(name, c.VK_SHADER_STAGE_COMPUTE_BIT),
-            .layout = m.layout,
+            .stage = self.stage(name, c.VK_SHADER_STAGE_COMPUTE_BIT),
+            .layout = self.layout,
         };
         var p: c.VkPipeline = null;
-        try vk.check(dev.CreateComputePipelines(m.device, null, 1, &info, null, &p));
+        try vk.check(dev.CreateComputePipelines(self.device, null, 1, &info, null, &p));
         return p;
     }
-    fn raster(m: Maker, w: Raster) !c.VkPipeline {
+
+    fn raster(self: Maker, w: Raster) !c.VkPipeline {
         const stages = [_]c.VkPipelineShaderStageCreateInfo{
-            m.stage(w.vertex, c.VK_SHADER_STAGE_VERTEX_BIT),
-            m.stage(w.pixel orelse w.vertex, c.VK_SHADER_STAGE_FRAGMENT_BIT),
+            self.stage(w.vertex, c.VK_SHADER_STAGE_VERTEX_BIT),
+            self.stage(w.pixel orelse w.vertex, c.VK_SHADER_STAGE_FRAGMENT_BIT),
         };
         const empty = c.VkPipelineVertexInputStateCreateInfo{ .sType = c.VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
         const triangles = c.VkPipelineInputAssemblyStateCreateInfo{
@@ -126,7 +129,7 @@ const Maker = struct {
         };
         const many = c.VkPipelineMultisampleStateCreateInfo{
             .sType = c.VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-            .rasterizationSamples = if (w.shadow) 1 else m.samples,
+            .rasterizationSamples = if (w.shadow) 1 else self.samples,
         };
         const test_depth = c.VkPipelineDepthStencilStateCreateInfo{
             .sType = c.VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
@@ -173,10 +176,10 @@ const Maker = struct {
             .pDepthStencilState = &test_depth,
             .pColorBlendState = &blend,
             .pDynamicState = &dynamic,
-            .layout = m.layout,
+            .layout = self.layout,
         };
         var p: c.VkPipeline = null;
-        try vk.check(dev.CreateGraphicsPipelines(m.device, null, 1, &info, null, &p));
+        try vk.check(dev.CreateGraphicsPipelines(self.device, null, 1, &info, null, &p));
         return p;
     }
 };

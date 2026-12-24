@@ -1,13 +1,16 @@
-//! The memory that the engine and the game program share, and a way to wait for each other without burning the CPU.
-//! Linux only for now. Windows needs `create`, `open`, `wait` and `wake` with a named section and events.
+//! The memory that the engine and the game program share.
 const std = @import("std");
 const math = @import("math");
 const gpu = @import("shaders");
 const pack = @import("scene");
 const Cells = @import("blocks").Cells;
 const input = @import("input");
-const linux = std.os.linux;
 const V3 = math.V3;
+
+pub const create = @import("memory.zig").create;
+pub const open = @import("memory.zig").open;
+pub const wait = @import("memory.zig").wait;
+pub const wake = @import("memory.zig").wake;
 
 pub const max_players = 64;
 pub const max_boxes = 131_072;
@@ -154,16 +157,19 @@ pub const Shared = extern struct {
     world: [8 * 1024 * 1024]u8 align(64),
 
     pub fn blocks(self: *Shared) Cells {
-        return .{ .size = .{ @intCast(self.grid[0]), @intCast(self.grid[1]), @intCast(self.grid[2]) }, .kinds = &self.kinds, .at = &self.cells };
+        const size: @Vector(3, i32) = @intCast(@as(@Vector(3, u32), self.grid));
+        return .{ .size = size, .kinds = &self.kinds, .at = &self.cells };
     }
 
     /// Changes one block, in a way that others can follow.
     pub fn setCell(self: *Shared, cell: u32, kind: u8) void {
-        if (cell >= self.grid[0] * self.grid[1] * self.grid[2] or kind >= max_kinds or self.cells[cell] == kind) return;
+        const cell_count = self.grid[0] * self.grid[1] * self.grid[2];
+        if (cell >= cell_count or kind >= max_kinds or self.cells[cell] == kind) return;
         if (self.change_count == max_changes) {
             self.dropped += 1;
             return;
         }
+
         self.changes[self.change_count] = .{ .cell = cell, .now = kind, .before = self.cells[cell] };
         self.cells[cell] = kind;
         @atomicStore(u32, &self.change_count, self.change_count + 1, .release);
@@ -175,36 +181,10 @@ pub const Shared = extern struct {
         self.box_count += 1;
     }
 };
+
 /// As 0xBBGGRR.
 pub fn rgb(color: V3) u32 {
-    const c: @Vector(3, u32) = @intFromFloat(@min(@max(color, @as(V3, @splat(0))), @as(V3, @splat(1))) * @as(V3, @splat(255)));
-    return c[0] | c[1] << 8 | c[2] << 16;
-}
-
-// ---- the operating system --------------------------------------------------------------------------------------------
-
-pub fn create() !struct { file: std.posix.fd_t, shared: *Shared } {
-    const file = try std.posix.memfd_create("kengi", 0);
-    if (linux.errno(linux.ftruncate(file, @sizeOf(Shared))) != .SUCCESS) return error.OutOfMemory;
-    return .{ .file = file, .shared = try open(file) };
-}
-
-pub fn open(file: std.posix.fd_t) !*Shared {
-    const bytes = try std.posix.mmap(null, @sizeOf(Shared), .{ .READ = true, .WRITE = true }, .{ .TYPE = .SHARED }, file, 0);
-    return @ptrCast(@alignCast(bytes.ptr));
-}
-
-/// Returns when `word` is no longer `old`, or after about `ms` milliseconds.
-pub fn wait(word: *const u32, old: u32, ms: u32) void {
-    // Most answers arrive within microseconds, sooner than sleeping and waking would take.
-    for (0..2000) |_| {
-        if (@atomicLoad(u32, word, .acquire) != old) return;
-        std.atomic.spinLoopHint();
-    }
-    const time: linux.timespec = .{ .sec = ms / 1000, .nsec = @as(isize, ms % 1000) * 1_000_000 };
-    _ = linux.futex_4arg(word, .{ .cmd = .WAIT, .private = false }, old, &time);
-}
-
-pub fn wake(word: *const u32) void {
-    _ = linux.futex_3arg(word, .{ .cmd = .WAKE, .private = false }, 1);
+    const shown = std.math.clamp(color, math.splat(0), math.splat(1)) * math.splat(255);
+    const bytes: @Vector(3, u32) = @intFromFloat(shown);
+    return bytes[0] | bytes[1] << 8 | bytes[2] << 16;
 }

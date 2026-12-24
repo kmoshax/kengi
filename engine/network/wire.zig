@@ -1,4 +1,3 @@
-//! Sends and receives packets.
 const std = @import("std");
 const packet = @import("packet.zig");
 pub const Address = std.Io.net.IpAddress;
@@ -21,30 +20,37 @@ pub const Wire = struct {
         const any: Address = .{ .ip4 = .unspecified(port) };
         return .{ .gpa = gpa, .io = io, .socket = try any.bind(io, .{ .mode = .dgram }) };
     }
-    pub fn deinit(w: *Wire) void {
-        w.socket.close(w.io);
-        w.waiting.deinit(w.gpa);
+
+    pub fn deinit(self: *Wire) void {
+        self.socket.close(self.io);
+        self.waiting.deinit(self.gpa);
     }
-    pub fn send(w: *Wire, to: Address, data: []const u8) void {
-        w.sent += data.len + 28;
-        if (w.loss > 0 and w.random.random().float(f32) < w.loss) return;
+
+    pub fn send(self: *Wire, to: Address, data: []const u8) void {
+        self.sent += data.len + 28;
+        if (self.loss > 0 and self.random.random().float(f32) < self.loss) return;
         // A packet that cannot be sent counts as lost. Everything here copes with that.
-        if (w.delay <= 0) return w.socket.send(w.io, &to, data) catch {};
-        var late: Late = .{ .due = now(w.io) + @as(i96, @intFromFloat(w.delay * 1e6)), .to = to, .len = @intCast(data.len), .data = undefined };
+        if (self.delay <= 0) return self.socket.send(self.io, &to, data) catch {};
+
+        const delay: i96 = @intFromFloat(self.delay * std.time.ns_per_ms);
+        var late: Late = .{ .due = now(self.io) + delay, .to = to, .len = @intCast(data.len), .data = undefined };
         @memcpy(late.data[0..data.len], data);
-        w.waiting.append(w.gpa, late) catch {};
+        self.waiting.append(self.gpa, late) catch {};
     }
-    pub fn receive(w: *Wire, buffer: []u8) ?struct { from: Address, data: []const u8 } {
-        const time = now(w.io);
-        while (w.waiting.items.len > 0 and w.waiting.items[0].due <= time) {
-            const l = w.waiting.orderedRemove(0);
-            w.socket.send(w.io, &l.to, l.data[0..l.len]) catch {};
+
+    pub fn receive(self: *Wire, buffer: []u8) ?struct { from: Address, data: []const u8 } {
+        const time = now(self.io);
+        while (self.waiting.items.len > 0 and self.waiting.items[0].due <= time) {
+            const late = self.waiting.orderedRemove(0);
+            self.socket.send(self.io, &late.to, late.data[0..late.len]) catch {};
         }
         // An error here is about one earlier packet, for example to a player who has left.
-        const m = w.socket.receiveTimeout(w.io, buffer, .{ .duration = .{ .raw = .zero, .clock = .awake } }) catch return null;
-        return .{ .from = m.from, .data = m.data };
+        const at_once: std.Io.Timeout = .{ .duration = .{ .raw = .zero, .clock = .awake } };
+        const message = self.socket.receiveTimeout(self.io, buffer, at_once) catch return null;
+        return .{ .from = message.from, .data = message.data };
     }
 };
+
 pub fn now(io: std.Io) i96 {
     return std.Io.Clock.awake.now(io).nanoseconds;
 }

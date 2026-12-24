@@ -1,46 +1,47 @@
 //! The engine program: reads the options, then plays, serves or checks.
 const std = @import("std");
-const draw = @import("renderer");
 const Model = @import("characters").Model;
-const pack = @import("scene");
+const scene = @import("scene");
 const vrm = @import("vrm");
 const check = @import("check.zig");
-const options = @import("options.zig");
-const Options = options.Options;
+const help = @import("options.zig").help;
 const Match = @import("match.zig").Match;
+const Options = @import("options.zig").Options;
 const play = @import("window.zig").play;
+
+const mistake = 2;
 
 pub fn main(init: std.process.Init) !u8 {
     const arena = init.arena.allocator();
-    const args = try init.minimal.args.toSlice(arena);
-    var o = Options.read(args) catch {
-        std.debug.print("{s}", .{options.help});
-        return 2;
+    var options = Options.read(try init.minimal.args.toSlice(arena)) catch {
+        std.debug.print("{s}", .{help});
+        return mistake;
     };
-    if (o.map.len > 0) o.world = try pack.readMap(arena, init.io, o.map);
-    if (o.mode != .serve) o.models = readCharacters(arena, init.gpa, init.io, o) catch return 2;
-    switch (o.mode) {
-        .serve => {
-            var match: Match = undefined;
-            try match.start(init.gpa, init.io, o);
-            std.log.info("waiting for players on port {d}", .{o.port});
-            match.thread.join();
-        },
-        .join => try play(init.gpa, init.io, o),
+    if (options.map.len > 0) options.world = try scene.readMap(arena, init.io, options.map);
+    if (options.mode != .serve) options.models = readCharacters(arena, init.gpa, init.io, options) catch return mistake;
+
+    switch (options.mode) {
+        .join => try play(init.gpa, init.io, options),
         .play => {
             var match: Match = undefined;
-            try match.start(init.gpa, init.io, o);
+            try match.start(init.gpa, init.io, options);
             defer match.end();
-            try play(init.gpa, init.io, o);
+            try play(init.gpa, init.io, options);
         },
-        .check => return check.run(init.gpa, init.io, o),
+        .serve => {
+            var match: Match = undefined;
+            try match.start(init.gpa, init.io, options);
+            std.log.info("waiting for players on port {d}", .{options.port});
+            match.thread.join();
+        },
+        .check => return check.run(init.gpa, init.io, options),
     }
     return 0;
 }
 
-fn readCharacters(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, o: Options) ![]const Model {
-    const models = try arena.alloc(Model, o.characterCount());
-    var files = o.characterFiles();
+fn readCharacters(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, options: Options) ![]const Model {
+    const models = try arena.alloc(Model, options.characterCount());
+    var files = options.characterFiles();
     for (models) |*model| {
         const path = files.next().?;
         model.* = readCharacter(arena, gpa, io, path) catch |reason| {

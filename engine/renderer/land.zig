@@ -24,6 +24,7 @@ pub const max_lamps = 24;
 /// In `Face.look`: no corner is in the shade.
 const all_open = 0xff00;
 const Page = struct { index: u32, count: u32 };
+
 const Part = struct {
     solid: std.ArrayList(Page) = .empty,
     clear: std.ArrayList(Page) = .empty,
@@ -65,69 +66,71 @@ pub const Land = struct {
         for (0..max_pages) |i| l.free_pages.appendAssumeCapacity(@intCast(max_pages - 1 - i));
         return l;
     }
-    pub fn free(l: *Land, g: *vk.Gpu) void {
-        inline for (.{ l.faces, l.cells, l.kinds }) |b| g.freeBuffer(b);
-        for (l.parts) |*p| {
-            p.solid.deinit(l.gpa);
-            p.clear.deinit(l.gpa);
-            p.lamps.deinit(l.gpa);
+
+    pub fn free(self: *Land, g: *vk.Gpu) void {
+        inline for (.{ self.faces, self.cells, self.kinds }) |b| g.freeBuffer(b);
+        for (self.parts) |*p| {
+            p.solid.deinit(self.gpa);
+            p.clear.deinit(self.gpa);
+            p.lamps.deinit(self.gpa);
         }
-        l.gpa.free(l.parts);
-        l.free_pages.deinit(l.gpa);
-        l.resting.deinit(l.gpa);
+        self.gpa.free(self.parts);
+        self.free_pages.deinit(self.gpa);
+        self.resting.deinit(self.gpa);
     }
 
     /// Follows what the game did. `frame` counts pictures.
-    pub fn update(l: *Land, s: *Shared, frame: u64) !void {
+    pub fn update(self: *Land, s: *Shared, frame: u64) !void {
         const world = s.blocks();
-        @memcpy(l.kinds.items, &s.kinds);
+        @memcpy(self.kinds.items, &s.kinds);
         const count = @atomicLoad(u32, &s.change_count, .acquire);
-        if (l.version != s.grid_version or count < l.seen) {
-            l.version = s.grid_version;
-            @memcpy(l.cells.items[0..world.total()], s.cells[0..world.total()]);
-            for (l.parts) |*p| p.dirty = true;
-            l.changed = frame;
-            try l.makeSea(world);
-        } else for (s.changes[l.seen..count]) |x| {
-            l.cells.items[x.cell] = x.now;
+        if (self.version != s.grid_version or count < self.seen) {
+            self.version = s.grid_version;
+            @memcpy(self.cells.items[0..world.total()], s.cells[0..world.total()]);
+            for (self.parts) |*p| p.dirty = true;
+            self.changed = frame;
+            try self.makeSea(world);
+        } else for (s.changes[self.seen..count]) |x| {
+            self.cells.items[x.cell] = x.now;
             const y: i32 = @intCast(x.cell % s.grid[1]);
             const rest = x.cell / s.grid[1];
             // Faces and shaded corners of the neighbours change too.
             for ([_]i32{ -1, 1 }) |dx| for ([_]i32{ -1, 1 }) |dy| for ([_]i32{ -1, 1 }) |dz| {
                 const at = [3]i32{ @as(i32, @intCast(rest % s.grid[0])) + dx, y + dy, @as(i32, @intCast(rest / s.grid[0])) + dz };
-                if (world.holds(at[0], at[1], at[2])) l.parts[l.partOf(at)].dirty = true;
+                if (world.holds(at[0], at[1], at[2])) self.parts[self.partOf(at)].dirty = true;
             };
-            l.changed = frame;
+            self.changed = frame;
         }
-        l.seen = count;
+        self.seen = count;
         var i: usize = 0;
-        while (i < l.resting.items.len) {
-            if (l.resting.items[i].until < frame) l.free_pages.appendAssumeCapacity(l.resting.swapRemove(i).page) else i += 1;
+        while (i < self.resting.items.len) {
+            if (self.resting.items[i].until < frame) self.free_pages.appendAssumeCapacity(self.resting.swapRemove(i).page) else i += 1;
         }
-        for (l.parts, 0..) |*p, n| if (p.dirty) {
+        for (self.parts, 0..) |*p, n| if (p.dirty) {
             p.dirty = false;
             for ([_]*std.ArrayList(Page){ &p.solid, &p.clear }) |list| {
-                for (list.items) |old| try l.resting.append(l.gpa, .{ .page = old.index, .until = frame + 3 });
+                for (list.items) |old| try self.resting.append(self.gpa, .{ .page = old.index, .until = frame + 3 });
                 list.clearRetainingCapacity();
             }
             p.lamps.clearRetainingCapacity();
-            try l.make(world, p, l.cornerOf(n));
+            try self.make(world, p, self.cornerOf(n));
         };
     }
+
     /// If there is water at the corner of the world, it goes on forever.
-    fn makeSea(l: *Land, world: Cells) !void {
-        if (l.sea) |old| try l.resting.append(l.gpa, .{ .page = old, .until = 0 });
-        l.sea = null;
+    fn makeSea(self: *Land, world: Cells) !void {
+        if (self.sea) |old| try self.resting.append(self.gpa, .{ .page = old, .until = 0 });
+        self.sea = null;
         var y = world.size[1];
         while (y > 0) {
             y -= 1;
             const k = world.get(0, y, 0);
             if (k == 0) continue;
             if (world.kinds[k].surface != .water) return;
-            l.sea = l.free_pages.pop() orelse return;
+            self.sea = self.free_pages.pop() orelse return;
             // Four large pieces around the world.
             for (0..4) |i| {
-                l.faces.items[@as(usize, l.sea.?) * page_faces + i] = .{
+                self.faces.items[@as(usize, self.sea.?) * page_faces + i] = .{
                     .place = @as(u32, @intCast(i)) | @as(u32, @intCast(y)) << 8 | Face.sea << 24,
                     .look = @as(u32, k) | all_open,
                 };
@@ -135,15 +138,17 @@ pub const Land = struct {
             return;
         }
     }
-    fn partOf(l: *const Land, at: [3]i32) usize {
+
+    fn partOf(self: *const Land, at: [3]i32) usize {
         const p = [3]usize{ @intCast(@divTrunc(at[0], side)), @intCast(@divTrunc(at[1], side)), @intCast(@divTrunc(at[2], side)) };
-        return p[0] + l.counts[0] * (p[1] + l.counts[1] * p[2]);
-    }
-    fn cornerOf(l: *const Land, n: usize) [3]i32 {
-        return .{ @intCast(n % l.counts[0] * side), @intCast(n / l.counts[0] % l.counts[1] * side), @intCast(n / l.counts[0] / l.counts[1] * side) };
+        return p[0] + self.counts[0] * (p[1] + self.counts[1] * p[2]);
     }
 
-    fn make(l: *Land, world: Cells, part: *Part, from: [3]i32) !void {
+    fn cornerOf(self: *const Land, n: usize) [3]i32 {
+        return .{ @intCast(n % self.counts[0] * side), @intCast(n / self.counts[0] % self.counts[1] * side), @intCast(n / self.counts[0] / self.counts[1] * side) };
+    }
+
+    fn make(self: *Land, world: Cells, part: *Part, from: [3]i32) !void {
         var z = from[2];
         while (z < from[2] + side) : (z += 1) {
             var x = from[0];
@@ -153,7 +158,7 @@ pub const Land = struct {
                     const k = world.at[world.index(x, y, z)];
                     if (k == 0) continue;
                     const clear = world.kinds[k].clear();
-                    if (world.kinds[k].glow > 0) try part.lamps.append(l.gpa, world.corner() + V3{
+                    if (world.kinds[k].glow > 0) try part.lamps.append(self.gpa, world.corner() + V3{
                         @as(f32, @floatFromInt(x)) + 0.5,
                         @as(f32, @floatFromInt(y)) + 0.5,
                         @as(f32, @floatFromInt(z)) + 0.5,
@@ -168,7 +173,7 @@ pub const Land = struct {
                         if (n != 0 and (n == k or !world.kinds[n].clear())) continue;
                         const look = if (clear and world.kinds[k].glow == 0) @as(u32, k) | all_open else shade(world, .{ x, y, z }, front, axis) | k;
                         // A lamp is glass that shines, and is drawn like a solid block.
-                        try l.add(if (clear and world.kinds[k].glow == 0) &part.clear else &part.solid, .{
+                        try self.add(if (clear and world.kinds[k].glow == 0) &part.clear else &part.solid, .{
                             .place = @as(u32, @intCast(x)) | @as(u32, @intCast(y)) << 8 | @as(u32, @intCast(z)) << 16 | @as(u32, @intCast(d)) << 24,
                             .look = look,
                         });
@@ -177,10 +182,12 @@ pub const Land = struct {
             }
         }
     }
+
     /// How much of the sky each corner sees past its neighbours, and which edges stick out.
     fn shade(world: Cells, at: [3]i32, front: [3]i32, axis: usize) u32 {
         const u = (axis + 1) % 3;
         const v = (axis + 2) % 3;
+
         const full = struct {
             fn full(cells: Cells, p: [3]i32, a: usize, da: i32, b: usize, db: i32) bool {
                 var q = p;
@@ -204,21 +211,22 @@ pub const Land = struct {
         }
         return out;
     }
-    fn add(l: *Land, list: *std.ArrayList(Page), f: Face) !void {
+
+    fn add(self: *Land, list: *std.ArrayList(Page), f: Face) !void {
         if (list.items.len == 0 or list.items[list.items.len - 1].count == page_faces) {
-            const page = l.free_pages.pop() orelse return;
-            try list.append(l.gpa, .{ .index = page, .count = 0 });
+            const page = self.free_pages.pop() orelse return;
+            try list.append(self.gpa, .{ .index = page, .count = 0 });
         }
         const last = &list.items[list.items.len - 1];
-        l.faces.items[@as(usize, last.index) * page_faces + last.count] = f;
+        self.faces.items[@as(usize, last.index) * page_faces + last.count] = f;
         last.count += 1;
     }
 
     /// The lamps nearest to the eye.
-    pub fn nearLamps(l: *const Land, eye: V3, out: *[max_lamps]gpu.Lamp) u32 {
+    pub fn nearLamps(self: *const Land, eye: V3, out: *[max_lamps]gpu.Lamp) u32 {
         var n: u32 = 0;
         var far: [max_lamps]f32 = undefined;
-        for (l.parts) |p| for (p.lamps.items) |lamp| {
+        for (self.parts) |p| for (p.lamps.items) |lamp| {
             const d = math.length(@as(V3, lamp) - eye);
             if (d > 70) continue;
             var i: usize = n;
@@ -237,13 +245,14 @@ pub const Land = struct {
     }
 
     /// Tells the shaders where it is.
-    pub fn describe(l: *const Land, frame: *gpu.Frame) void {
-        frame.cells = l.cells.address.as(u32);
-        frame.kinds = l.kinds.address;
-        frame.faces = l.faces.address;
+    pub fn describe(self: *const Land, frame: *gpu.Frame) void {
+        frame.cells = self.cells.address.as(u32);
+        frame.kinds = self.kinds.address;
+        frame.faces = self.faces.address;
     }
+
     /// Draws every page that can be seen, near ones first, but what is see-through from far to near.
-    pub fn draw(l: *const Land, cmd: c.VkCommandBuffer, pipelines: *const Pipelines, frame: *const gpu.Frame, which: enum { shadow, solid, clear }) void {
+    pub fn draw(self: *const Land, cmd: c.VkCommandBuffer, pipelines: *const Pipelines, frame: *const gpu.Frame, which: enum { shadow, solid, clear }) void {
         vk.use(cmd, switch (which) {
             .shadow => pipelines.land_shadow,
             .solid => pipelines.land,
@@ -251,9 +260,11 @@ pub const Land = struct {
         });
         const view: View = .{ .frame = frame, .shadow = which == .shadow };
         const clear = which == .clear;
+
         const Near = struct {
             far: f32,
             part: u16,
+
             fn before(_: void, a: @This(), b: @This()) bool {
                 return a.far < b.far;
             }
@@ -262,22 +273,23 @@ pub const Land = struct {
         var n: usize = 0;
         const half: V3 = @splat(side * 0.5);
         const corner = V3{ @as(f32, @floatFromInt(frame.size[0])) * -0.5, 0, @as(f32, @floatFromInt(frame.size[2])) * -0.5 };
-        for (l.parts, 0..) |p, i| {
+        for (self.parts, 0..) |p, i| {
             const list = if (clear) p.clear else p.solid;
             if (list.items.len == 0 or n == order.len) continue;
-            const at = l.cornerOf(i);
+            const at = self.cornerOf(i);
             const middle = V3{ @floatFromInt(at[0]), @floatFromInt(at[1]), @floatFromInt(at[2]) } + half + corner;
             const far = view.sees(middle, math.length(half)) orelse continue;
             order[n] = .{ .far = if (clear) -far else far, .part = @intCast(i) };
             n += 1;
         }
-        if (clear) if (l.sea) |page| drawFaces(cmd, page, 4);
+        if (clear) if (self.sea) |page| drawFaces(cmd, page, 4);
         std.sort.pdq(Near, order[0..n], {}, Near.before);
         for (order[0..n]) |o| {
-            const p = &l.parts[o.part];
+            const p = &self.parts[o.part];
             for ((if (clear) p.clear else p.solid).items) |page| drawFaces(cmd, page.index, page.count);
         }
     }
+
     /// Six corners for each face.
     fn drawFaces(cmd: c.VkCommandBuffer, page: u32, count: u32) void {
         dev.CmdDraw(cmd, count * 6, 1, page * page_faces * 6, 0);

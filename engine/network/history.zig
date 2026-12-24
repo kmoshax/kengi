@@ -1,31 +1,40 @@
-//! Remembers snapshots, because each new one is sent as what changed since an older one.
 const std = @import("std");
-const memory = @import("bridge");
+const bridge = @import("bridge");
 const net = @import("network.zig");
 
-/// The last snapshots, by tick.
+/// The last snapshots, by tick, because each new one is sent as what changed since an older one.
 pub const History = struct {
     size: usize = 0,
     layout: u64 = 0,
     bytes: []u8,
     ticks: [net.kept]u32 = @splat(0),
+
     pub fn init(gpa: std.mem.Allocator) !History {
-        return .{ .bytes = try gpa.alloc(u8, net.kept * memory.max_message) };
+        return .{ .bytes = try gpa.alloc(u8, net.kept * bridge.max_message) };
     }
+
     /// New code may change what is in a snapshot. Older ones are then useless, and the next is sent whole.
     /// Call it after `save`.
-    pub fn follow(r: *History, s: *const memory.Shared) void {
-        if (r.layout == s.layout) return;
-        r.* = .{ .bytes = r.bytes, .size = s.message_len, .layout = s.layout };
+    pub fn follow(self: *History, shared: *const bridge.Shared) void {
+        if (self.layout == shared.layout) return;
+        self.* = .{ .bytes = self.bytes, .size = shared.message_len, .layout = shared.layout };
     }
-    pub fn place(r: *History, tick: u32) []u8 {
-        const i = tick / net.every % net.kept;
-        r.ticks[i] = tick;
-        return r.bytes[i * memory.max_message ..][0..r.size];
+
+    pub fn place(self: *History, tick: u32) []u8 {
+        self.ticks[slotOf(tick)] = tick;
+        return self.bytesOf(tick);
     }
-    pub fn find(r: *History, tick: u32) ?[]u8 {
-        const i = tick / net.every % net.kept;
-        if (tick == 0 or r.ticks[i] != tick) return null;
-        return r.bytes[i * memory.max_message ..][0..r.size];
+
+    pub fn find(self: *History, tick: u32) ?[]u8 {
+        const known = tick != 0 and self.ticks[slotOf(tick)] == tick;
+        return if (known) self.bytesOf(tick) else null;
+    }
+
+    fn slotOf(tick: u32) usize {
+        return tick / net.every % net.kept;
+    }
+
+    fn bytesOf(self: *History, tick: u32) []u8 {
+        return self.bytes[slotOf(tick) * bridge.max_message ..][0..self.size];
     }
 };

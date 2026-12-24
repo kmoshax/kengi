@@ -30,43 +30,51 @@ pub const Tree = struct {
         try split(gpa, &nodes, triangles.items, 0, 0, @intCast(triangles.items.len));
         return .{ .nodes = try nodes.toOwnedSlice(gpa), .triangles = try triangles.toOwnedSlice(gpa) };
     }
-    pub fn free(t: Tree, gpa: std.mem.Allocator) void {
-        gpa.free(t.nodes);
-        gpa.free(t.triangles);
+
+    pub fn free(self: Tree, gpa: std.mem.Allocator) void {
+        gpa.free(self.nodes);
+        gpa.free(self.triangles);
     }
 
     const slots = 12;
+
     const Bin = struct {
         low: V3 = @splat(std.math.inf(f32)),
         high: V3 = @splat(-std.math.inf(f32)),
         count: u32 = 0,
-        fn add(b: *Bin, t: Triangle) void {
+
+        fn add(self: *Bin, t: Triangle) void {
             const a: V3 = t.corner;
             inline for (.{ a, a + @as(V3, t.u), a + @as(V3, t.v) }) |x| {
-                b.low = @min(b.low, x);
-                b.high = @max(b.high, x);
+                self.low = @min(self.low, x);
+                self.high = @max(self.high, x);
             }
-            b.count += 1;
+            self.count += 1;
         }
-        fn join(b: *Bin, o: Bin) void {
-            b.low = @min(b.low, o.low);
-            b.high = @max(b.high, o.high);
-            b.count += o.count;
+
+        fn join(self: *Bin, o: Bin) void {
+            self.low = @min(self.low, o.low);
+            self.high = @max(self.high, o.high);
+            self.count += o.count;
         }
+
         /// How likely a ray is to come here, times what it has to look at.
-        fn cost(b: Bin) f32 {
-            if (b.count == 0) return 0;
-            const d = b.high - b.low;
-            return (d[0] * d[1] + d[1] * d[2] + d[2] * d[0]) * @as(f32, @floatFromInt(b.count));
+        fn cost(self: Bin) f32 {
+            if (self.count == 0) return 0;
+            const d = self.high - self.low;
+            return (d[0] * d[1] + d[1] * d[2] + d[2] * d[0]) * @as(f32, @floatFromInt(self.count));
         }
     };
-    fn slot(t: Triangle, axis: usize, start: f32, wide: f32) usize {
-        const m: [3]f32 = middle(t);
+
+    fn slot(self: Triangle, axis: usize, start: f32, wide: f32) usize {
+        const m: [3]f32 = middle(self);
         return @min(slots - 1, @as(usize, @intFromFloat(@max(0, (m[axis] - start) / wide * slots))));
     }
-    fn middle(t: Triangle) V3 {
-        return @as(V3, t.corner) + (@as(V3, t.u) + @as(V3, t.v)) * @as(V3, @splat(1.0 / 3.0));
+
+    fn middle(self: Triangle) V3 {
+        return @as(V3, self.corner) + (@as(V3, self.u) + @as(V3, self.v)) * @as(V3, @splat(1.0 / 3.0));
     }
+
     fn split(gpa: std.mem.Allocator, nodes: *std.ArrayList(Node), all: []Triangle, node: u32, from: u32, to: u32) !void {
         var low: V3 = @splat(std.math.inf(f32));
         var high: V3 = @splat(-std.math.inf(f32));

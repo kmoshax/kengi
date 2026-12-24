@@ -173,10 +173,10 @@ pub const Gpu = struct {
         return g;
     }
 
-    fn choose(g: *Gpu, wanted: []const u8) !void {
+    fn choose(self: *Gpu, wanted: []const u8) !void {
         var list: [16]c.VkPhysicalDevice = undefined;
         var n: u32 = list.len;
-        try check(in.EnumeratePhysicalDevices(g.instance, &n, &list));
+        try check(in.EnumeratePhysicalDevices(self.instance, &n, &list));
         var best: i32 = -1;
         for (list[0..n]) |p| {
             var props = c.VkPhysicalDeviceProperties2{ .sType = c.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
@@ -189,19 +189,20 @@ pub const Gpu = struct {
             };
             if (props.properties.apiVersion < c.VK_API_VERSION_1_3) continue;
             if (wanted.len > 0) score = if (std.ascii.findIgnoreCase(name, wanted) != null) 10 else continue;
-            const family = g.familyOf(p) orelse continue;
+            const family = self.familyOf(p) orelse continue;
             if (score <= best) continue;
             best = score;
-            g.physical = p;
-            g.family = family;
-            g.strong = props.properties.deviceType == c.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
-            g.clock = props.properties.limits.timestampPeriod;
-            g.name = @splat(0);
-            @memcpy(g.name[0..name.len], name);
+            self.physical = p;
+            self.family = family;
+            self.strong = props.properties.deviceType == c.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+            self.clock = props.properties.limits.timestampPeriod;
+            self.name = @splat(0);
+            @memcpy(self.name[0..name.len], name);
         }
         if (best < 0) return error.NoSuitableGpu;
     }
-    fn familyOf(g: *Gpu, p: c.VkPhysicalDevice) ?u32 {
+
+    fn familyOf(self: *Gpu, p: c.VkPhysicalDevice) ?u32 {
         var list: [32]c.VkQueueFamilyProperties = undefined;
         var n: u32 = list.len;
         in.GetPhysicalDeviceQueueFamilyProperties(p, &n, &list);
@@ -209,23 +210,24 @@ pub const Gpu = struct {
         for (list[0..n], 0..) |f, i| {
             if (f.queueFlags & need != need) continue;
             var can_show: c.VkBool32 = 1;
-            if (g.surface != null) _ = in.GetPhysicalDeviceSurfaceSupportKHR(p, @intCast(i), g.surface, &can_show);
+            if (self.surface != null) _ = in.GetPhysicalDeviceSurfaceSupportKHR(p, @intCast(i), self.surface, &can_show);
             if (can_show != 0) return @intCast(i);
         }
         return null;
     }
 
-    fn open(g: *Gpu, windowed: bool) !void {
+    fn open(self: *Gpu, windowed: bool) !void {
         var found: [512]c.VkExtensionProperties = undefined;
         var n: u32 = found.len;
-        _ = in.EnumerateDeviceExtensionProperties(g.physical, null, &n, &found);
+        _ = in.EnumerateDeviceExtensionProperties(self.physical, null, &n, &found);
+
         const Has = struct {
             fn has(list: []c.VkExtensionProperties, name: []const u8) bool {
                 for (list) |*e| if (std.mem.eql(u8, std.mem.sliceTo(&e.extensionName, 0), name)) return true;
                 return false;
             }
         };
-        g.ray_queries = Has.has(found[0..n], "VK_KHR_ray_query") and Has.has(found[0..n], "VK_KHR_acceleration_structure");
+        self.ray_queries = Has.has(found[0..n], "VK_KHR_ray_query") and Has.has(found[0..n], "VK_KHR_acceleration_structure");
 
         var v13 = c.VkPhysicalDeviceVulkan13Features{
             .sType = c.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
@@ -264,35 +266,36 @@ pub const Gpu = struct {
         const priority: f32 = 1;
         const queue = c.VkDeviceQueueCreateInfo{
             .sType = c.VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
-            .queueFamilyIndex = g.family,
+            .queueFamilyIndex = self.family,
             .queueCount = 1,
             .pQueuePriorities = &priority,
         };
-        try check(in.CreateDevice(g.physical, &.{
+        try check(in.CreateDevice(self.physical, &.{
             .sType = c.VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
             .pNext = &features,
             .queueCreateInfoCount = 1,
             .pQueueCreateInfos = &queue,
             .enabledExtensionCount = if (windowed) 1 else 0,
             .ppEnabledExtensionNames = &names,
-        }, null, &g.device));
-        inline for (device_names) |f| @field(dev, f) = @ptrCast(in.GetDeviceProcAddr(g.device, "vk" ++ f) orelse return error.OldDriver);
+        }, null, &self.device));
+        inline for (device_names) |f| @field(dev, f) = @ptrCast(in.GetDeviceProcAddr(self.device, "vk" ++ f) orelse return error.OldDriver);
         if (windowed) inline for (window_names) |f| {
-            @field(win, f) = @ptrCast(in.GetDeviceProcAddr(g.device, "vk" ++ f) orelse return error.OldDriver);
+            @field(win, f) = @ptrCast(in.GetDeviceProcAddr(self.device, "vk" ++ f) orelse return error.OldDriver);
         };
-        dev.GetDeviceQueue(g.device, g.family, 0, &g.queue);
-        in.GetPhysicalDeviceMemoryProperties(g.physical, &g.memory);
-        g.pool, g.cmd = try g.commands();
+        dev.GetDeviceQueue(self.device, self.family, 0, &self.queue);
+        in.GetPhysicalDeviceMemoryProperties(self.physical, &self.memory);
+        self.pool, self.cmd = try self.commands();
     }
+
     /// A place for commands, and the one list of commands in it.
-    pub fn commands(g: *Gpu) !struct { c.VkCommandPool, c.VkCommandBuffer } {
+    pub fn commands(self: *Gpu) !struct { c.VkCommandPool, c.VkCommandBuffer } {
         var pool: c.VkCommandPool = null;
-        try check(dev.CreateCommandPool(g.device, &.{
+        try check(dev.CreateCommandPool(self.device, &.{
             .sType = c.VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
-            .queueFamilyIndex = g.family,
+            .queueFamilyIndex = self.family,
         }, null, &pool));
         var cmd: c.VkCommandBuffer = null;
-        try check(dev.AllocateCommandBuffers(g.device, &.{
+        try check(dev.AllocateCommandBuffers(self.device, &.{
             .sType = c.VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
             .commandPool = pool,
             .level = c.VK_COMMAND_BUFFER_LEVEL_PRIMARY,
@@ -300,48 +303,50 @@ pub const Gpu = struct {
         }, &cmd));
         return .{ pool, cmd };
     }
-    pub fn semaphore(g: *Gpu) !c.VkSemaphore {
+
+    pub fn semaphore(self: *Gpu) !c.VkSemaphore {
         var s: c.VkSemaphore = null;
-        try check(dev.CreateSemaphore(g.device, &.{ .sType = c.VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO }, null, &s));
+        try check(dev.CreateSemaphore(self.device, &.{ .sType = c.VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO }, null, &s));
         return s;
     }
 
     /// Commands that run on their own, once the GPU has nothing else to do. `finish` runs them.
-    pub fn alone(g: *Gpu) !c.VkCommandBuffer {
-        _ = dev.DeviceWaitIdle(g.device);
-        try check(dev.ResetCommandPool(g.device, g.pool, 0));
-        try check(dev.BeginCommandBuffer(g.cmd, &.{ .sType = c.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO }));
-        return g.cmd;
+    pub fn alone(self: *Gpu) !c.VkCommandBuffer {
+        _ = dev.DeviceWaitIdle(self.device);
+        try check(dev.ResetCommandPool(self.device, self.pool, 0));
+        try check(dev.BeginCommandBuffer(self.cmd, &.{ .sType = c.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO }));
+        return self.cmd;
     }
+
     /// Runs what was given to `alone`, and returns when the GPU is done.
-    pub fn finish(g: *Gpu) !void {
-        try check(dev.EndCommandBuffer(g.cmd));
-        const work = c.VkCommandBufferSubmitInfo{ .sType = c.VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = g.cmd };
-        try check(dev.QueueSubmit2(g.queue, 1, &.{
+    pub fn finish(self: *Gpu) !void {
+        try check(dev.EndCommandBuffer(self.cmd));
+        const work = c.VkCommandBufferSubmitInfo{ .sType = c.VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = self.cmd };
+        try check(dev.QueueSubmit2(self.queue, 1, &.{
             .sType = c.VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
             .commandBufferInfoCount = 1,
             .pCommandBufferInfos = &work,
         }, null));
-        _ = dev.DeviceWaitIdle(g.device);
+        _ = dev.DeviceWaitIdle(self.device);
     }
 
-    pub fn deinit(g: *Gpu) void {
-        _ = dev.DeviceWaitIdle(g.device);
-        dev.DestroyCommandPool(g.device, g.pool, null);
-        dev.DestroyDevice(g.device, null);
-        if (g.surface != null) in.DestroySurfaceKHR(g.instance, g.surface, null);
-        in.DestroyInstance(g.instance, null);
+    pub fn deinit(self: *Gpu) void {
+        _ = dev.DeviceWaitIdle(self.device);
+        dev.DestroyCommandPool(self.device, self.pool, null);
+        dev.DestroyDevice(self.device, null);
+        if (self.surface != null) in.DestroySurfaceKHR(self.instance, self.surface, null);
+        in.DestroyInstance(self.instance, null);
     }
 
-    fn allocate(g: *Gpu, need: c.VkMemoryRequirements, wishes: []const u32) !c.VkDeviceMemory {
-        for (wishes) |wish| for (g.memory.memoryTypes[0..g.memory.memoryTypeCount], 0..) |t, i| {
+    fn allocate(self: *Gpu, need: c.VkMemoryRequirements, wishes: []const u32) !c.VkDeviceMemory {
+        for (wishes) |wish| for (self.memory.memoryTypes[0..self.memory.memoryTypeCount], 0..) |t, i| {
             if (need.memoryTypeBits >> @intCast(i) & 1 == 0 or t.propertyFlags & wish != wish) continue;
             const flags = c.VkMemoryAllocateFlagsInfo{
                 .sType = c.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
                 .flags = c.VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT,
             };
             var m: c.VkDeviceMemory = null;
-            if (dev.AllocateMemory(g.device, &.{
+            if (dev.AllocateMemory(self.device, &.{
                 .sType = c.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
                 .pNext = &flags,
                 .allocationSize = need.size,
@@ -352,39 +357,42 @@ pub const Gpu = struct {
     }
 
     /// Room for `count` items that the CPU writes and the GPU reads, or the other way round when `reading`.
-    pub fn buffer(g: *Gpu, comptime T: type, count: usize, reading: bool) !Buffer(T) {
+    pub fn buffer(self: *Gpu, comptime T: type, count: usize, reading: bool) !Buffer(T) {
         var b: Buffer(T) = undefined;
         const size = count * @sizeOf(T);
         const usage = c.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | c.VK_BUFFER_USAGE_INDEX_BUFFER_BIT | c.VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | c.VK_BUFFER_USAGE_TRANSFER_DST_BIT | c.VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-        try check(dev.CreateBuffer(g.device, &.{ .sType = c.VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size, .usage = usage }, null, &b.handle));
+        try check(dev.CreateBuffer(self.device, &.{ .sType = c.VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size, .usage = usage }, null, &b.handle));
         var need: c.VkMemoryRequirements = undefined;
-        dev.GetBufferMemoryRequirements(g.device, b.handle, &need);
+        dev.GetBufferMemoryRequirements(self.device, b.handle, &need);
         const both = c.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | c.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-        b.memory = try g.allocate(need, if (reading) &.{ both | c.VK_MEMORY_PROPERTY_HOST_CACHED_BIT, both } else &.{ both | c.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, both });
-        try check(dev.BindBufferMemory(g.device, b.handle, b.memory, 0));
+        b.memory = try self.allocate(need, if (reading) &.{ both | c.VK_MEMORY_PROPERTY_HOST_CACHED_BIT, both } else &.{ both | c.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, both });
+        try check(dev.BindBufferMemory(self.device, b.handle, b.memory, 0));
         var p: ?*anyopaque = null;
-        try check(dev.MapMemory(g.device, b.memory, 0, size, 0, &p));
+        try check(dev.MapMemory(self.device, b.memory, 0, size, 0, &p));
         b.items = @as([*]T, @ptrCast(@alignCast(p.?)))[0..count];
-        b.address = @fromBackingInt(dev.GetBufferDeviceAddress(g.device, &.{ .sType = c.VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = b.handle }));
+        b.address = @fromBackingInt(dev.GetBufferDeviceAddress(self.device, &.{ .sType = c.VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = b.handle }));
         return b;
     }
+
     /// A buffer that holds `items` from the start. There is always room for one, because Vulkan has no empty buffers.
-    pub fn upload(g: *Gpu, comptime T: type, items: []const T) !Buffer(T) {
-        const b = try g.buffer(T, @max(1, items.len), false);
+    pub fn upload(self: *Gpu, comptime T: type, items: []const T) !Buffer(T) {
+        const b = try self.buffer(T, @max(1, items.len), false);
         @memcpy(b.items[0..items.len], items);
         return b;
     }
-    pub fn freeBuffer(g: *Gpu, b: anytype) void {
-        dev.DestroyBuffer(g.device, b.handle, null);
-        dev.FreeMemory(g.device, b.memory, null);
+
+    pub fn freeBuffer(self: *Gpu, b: anytype) void {
+        dev.DestroyBuffer(self.device, b.handle, null);
+        dev.FreeMemory(self.device, b.memory, null);
     }
 
-    pub fn image(g: *Gpu, width: u32, height: u32, format: c.VkFormat, usage: u32, samples: u32) !Image {
-        return g.imageWith(width, height, format, usage, samples, 1);
+    pub fn image(self: *Gpu, width: u32, height: u32, format: c.VkFormat, usage: u32, samples: u32) !Image {
+        return self.imageWith(width, height, format, usage, samples, 1);
     }
-    pub fn imageWith(g: *Gpu, width: u32, height: u32, format: c.VkFormat, usage: u32, samples: u32, levels: u32) !Image {
+
+    pub fn imageWith(self: *Gpu, width: u32, height: u32, format: c.VkFormat, usage: u32, samples: u32, levels: u32) !Image {
         var i: Image = .{ .handle = null, .memory = null, .view = null, .width = width, .height = height, .format = format };
-        try check(dev.CreateImage(g.device, &.{
+        try check(dev.CreateImage(self.device, &.{
             .sType = c.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
             .imageType = c.VK_IMAGE_TYPE_2D,
             .format = format,
@@ -396,10 +404,10 @@ pub const Gpu = struct {
             .usage = usage,
         }, null, &i.handle));
         var need: c.VkMemoryRequirements = undefined;
-        dev.GetImageMemoryRequirements(g.device, i.handle, &need);
-        i.memory = try g.allocate(need, &.{c.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
-        try check(dev.BindImageMemory(g.device, i.handle, i.memory, 0));
-        try check(dev.CreateImageView(g.device, &.{
+        dev.GetImageMemoryRequirements(self.device, i.handle, &need);
+        i.memory = try self.allocate(need, &.{c.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
+        try check(dev.BindImageMemory(self.device, i.handle, i.memory, 0));
+        try check(dev.CreateImageView(self.device, &.{
             .sType = c.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
             .image = i.handle,
             .viewType = c.VK_IMAGE_VIEW_TYPE_2D,
@@ -408,10 +416,11 @@ pub const Gpu = struct {
         }, null, &i.view));
         return i;
     }
-    pub fn freeImage(g: *Gpu, i: Image) void {
-        dev.DestroyImageView(g.device, i.view, null);
-        dev.DestroyImage(g.device, i.handle, null);
-        dev.FreeMemory(g.device, i.memory, null);
+
+    pub fn freeImage(self: *Gpu, i: Image) void {
+        dev.DestroyImageView(self.device, i.view, null);
+        dev.DestroyImage(self.device, i.handle, null);
+        dev.FreeMemory(self.device, i.memory, null);
     }
 };
 
@@ -446,6 +455,7 @@ pub fn barrier(cmd: c.VkCommandBuffer, handle: c.VkImage, format: c.VkFormat, fr
 pub fn ready(cmd: c.VkCommandBuffer, i: Image) void {
     barrier(cmd, i.handle, i.format, general, general);
 }
+
 /// The image is about to be drawn from scratch.
 pub fn forget(cmd: c.VkCommandBuffer, i: Image) void {
     barrier(cmd, i.handle, i.format, c.VK_IMAGE_LAYOUT_UNDEFINED, general);
@@ -469,6 +479,7 @@ pub fn compute(cmd: c.VkCommandBuffer, pipeline: c.VkPipeline, x: u32, y: u32) v
     dev.CmdDispatch(cmd, x, y, 1);
     sync(cmd);
 }
+
 /// What is drawn next uses this.
 pub fn use(cmd: c.VkCommandBuffer, pipeline: c.VkPipeline) void {
     dev.CmdBindPipeline(cmd, c.VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);

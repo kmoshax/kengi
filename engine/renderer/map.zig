@@ -42,25 +42,27 @@ pub const Map = struct {
             .lamps = try g.upload(gpu.Lamp, lamps),
         };
     }
-    pub fn free(m: Map, g: *vk.Gpu) void {
-        inline for (.{ m.vertices, m.indices, m.materials, m.nodes, m.triangles, m.lamps }) |b| g.freeBuffer(b);
+
+    pub fn free(self: Map, g: *vk.Gpu) void {
+        inline for (.{ self.vertices, self.indices, self.materials, self.nodes, self.triangles, self.lamps }) |b| g.freeBuffer(b);
     }
 
     /// Tells the shaders where it is.
-    pub fn describe(m: *const Map, frame: *gpu.Frame) void {
-        frame.vertices = m.vertices.address;
-        frame.materials = m.materials.address;
-        frame.nodes = m.nodes.address;
-        frame.triangles = m.triangles.address;
-        frame.lamps = m.lamps.address;
-        frame.lamp_count = m.lamp_count;
+    pub fn describe(self: *const Map, frame: *gpu.Frame) void {
+        frame.vertices = self.vertices.address;
+        frame.materials = self.materials.address;
+        frame.nodes = self.nodes.address;
+        frame.triangles = self.triangles.address;
+        frame.lamps = self.lamps.address;
+        frame.lamp_count = self.lamp_count;
     }
+
     /// Wire fences have holes, so they are left out when only depth is drawn, and cast no shadow yet.
-    pub fn draw(m: *const Map, cmd: c.VkCommandBuffer, pipeline: c.VkPipeline, fences: enum { with_fences, no_fences }) void {
+    pub fn draw(self: *const Map, cmd: c.VkCommandBuffer, pipeline: c.VkPipeline, fences: enum { with_fences, no_fences }) void {
         vk.use(cmd, pipeline);
-        dev.CmdBindIndexBuffer(cmd, m.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
-        for (m.parts) |p| {
-            if (fences == .no_fences and m.looks[p.material].kind == .fence) continue;
+        dev.CmdBindIndexBuffer(cmd, self.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
+        for (self.parts) |p| {
+            if (fences == .no_fences and self.looks[p.material].kind == .fence) continue;
             // The shader finds the material through the instance number.
             dev.CmdDrawIndexed(cmd, p.count, 1, p.first, 0, p.material);
         }

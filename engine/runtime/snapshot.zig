@@ -4,88 +4,106 @@
 //! equal, and the engine sends only the bytes that differ.
 const std = @import("std");
 const Shared = @import("bridge").Shared;
-const World = @import("world.zig").World;
-const isLocal = @import("world.zig").isLocal;
+const worlds = @import("world.zig");
 
-pub fn Snapshot(comptime g: type) type {
+/// Before each entity: whether it is alive, and its version.
+const Head = extern struct {
+    alive: u8,
+    version: [2]u8,
+};
+
+pub fn Snapshot(comptime game: type) type {
     return struct {
-        const W = World(g);
+        const World = worlds.World(game);
 
-        pub const size = blk: {
-            var n: usize = 0;
-            for (g.entities) |T| n += (sentSize(T) + 3) * T.capacity;
-            break :blk n;
+        pub const size = total: {
+            var sum: usize = 0;
+            for (game.entities) |T| sum += (@sizeOf(Head) + sentSize(T)) * T.capacity;
+            break :total sum;
         };
-        fn sentSize(comptime T: type) usize {
-            var n: usize = 0;
-            const info = @typeInfo(T).@"struct";
-            for (info.field_names, info.field_types) |name, F| if (!isLocal(T, name)) {
-                n += @sizeOf(F);
-            };
-            return n;
-        }
-        pub fn save(s: *Shared, w: *W) void {
-            var at: usize = 0;
-            inline for (g.entities) |T| {
-                const pool = w.pool(T);
-                const info = @typeInfo(T).@"struct";
-                for (0..T.capacity) |i| {
-                    s.message[at] = @intFromBool(pool.alive[i]);
-                    @memcpy(s.message[at + 1 ..][0..2], std.mem.asBytes(&pool.version[i]));
-                    at += 3;
-                    if (!pool.alive[i]) @memset(s.message[at..][0..comptime sentSize(T)], 0);
-                    inline for (info.field_names, info.field_types) |name, F| if (comptime !isLocal(T, name)) {
-                        if (pool.alive[i]) @memcpy(s.message[at..][0..@sizeOf(F)], std.mem.asBytes(&@field(pool.items[i], name)));
-                        at += @sizeOf(F);
-                    };
+
+        pub fn save(shared: *Shared, world: *World) void {
+            var rest: []u8 = shared.message[0..size];
+            inline for (game.entities) |T| {
+                const pool = world.pool(T);
+                for (pool.alive, pool.version, &pool.items) |alive, version, *item| {
+                    const head: Head = .{ .alive = @intFromBool(alive), .version = @bitCast(version) };
+                    @memcpy(take(&rest, @sizeOf(Head)), std.mem.asBytes(&head));
+                    inline for (comptime sentFields(T)) |name| {
+                        const bytes = std.mem.asBytes(&@field(item, name));
+                        const out = take(&rest, bytes.len);
+                        if (alive) @memcpy(out, bytes) else @memset(out, 0);
+                    }
                 }
             }
-            s.message_len = @intCast(at);
+            shared.message_len = size;
         }
+
         /// The engine only passes on messages from a server with the same `layout`, but bytes from a network are
         /// never trusted: a value that is not possible for its type leaves the field as it was.
-        pub fn load(s: *Shared, into: *W) void {
-            if (s.message_len != size) return;
-            var at: usize = 0;
-            inline for (g.entities) |T| {
-                const pool = into.pool(T);
-                const info = @typeInfo(T).@"struct";
-                for (0..T.capacity) |i| {
-                    const version = std.mem.bytesToValue(u16, s.message[at + 1 ..][0..2]);
-                    const alive = s.message[at] == 1;
-                    if (alive and !(pool.alive[i] and pool.version[i] == version)) pool.items[i] = .{};
-                    pool.alive[i] = alive;
-                    pool.version[i] = version;
-                    at += 3;
-                    inline for (info.field_names, info.field_types) |name, F| if (comptime !isLocal(T, name)) {
-                        if (alive) take(F, &@field(pool.items[i], name), s.message[at..][0..@sizeOf(F)]);
-                        at += @sizeOf(F);
-                    };
+        pub fn load(shared: *Shared, world: *World) void {
+            if (shared.message_len != size) return;
+            var rest: []u8 = shared.message[0..size];
+            inline for (game.entities) |T| {
+                const pool = world.pool(T);
+                for (&pool.alive, &pool.version, &pool.items) |*alive, *version, *item| {
+                    const head = std.mem.bytesToValue(Head, take(&rest, @sizeOf(Head)));
+                    const now_alive = head.alive == 1;
+                    const now_version: u16 = @bitCast(head.version);
+                    const is_the_same = alive.* and version.* == now_version;
+                    if (now_alive and !is_the_same) item.* = .{};
+                    alive.* = now_alive;
+                    version.* = now_version;
+
+                    inline for (comptime sentFields(T)) |name| {
+                        const field = &@field(item, name);
+                        const bytes = take(&rest, @sizeOf(@TypeOf(field.*)));
+                        if (now_alive and isPossible(@TypeOf(field.*), bytes)) @memcpy(std.mem.asBytes(field), bytes);
+                    }
                 }
             }
-        }
-        fn take(comptime F: type, to: *F, bytes: *const [@sizeOf(F)]u8) void {
-            if (possible(F, bytes)) @memcpy(std.mem.asBytes(to), bytes);
         }
     };
 }
 
-/// Whether these bytes are a value that `F` can have.
-fn possible(comptime F: type, bytes: *const [@sizeOf(F)]u8) bool {
-    switch (@typeInfo(F)) {
+fn take(rest: *[]u8, comptime amount: usize) *[amount]u8 {
+    defer rest.* = rest.*[amount..];
+    return rest.*[0..amount];
+}
+
+fn sentFields(comptime T: type) []const []const u8 {
+    var names: []const []const u8 = &.{};
+    for (@typeInfo(T).@"struct".field_names) |name| {
+        if (!worlds.isLocal(T, name)) names = names ++ &[_][]const u8{name};
+    }
+    return names;
+}
+
+fn sentSize(comptime T: type) usize {
+    var sum: usize = 0;
+    for (sentFields(T)) |name| sum += @sizeOf(@FieldType(T, name));
+    return sum;
+}
+
+/// Whether these bytes are a value that `T` can have.
+fn isPossible(comptime T: type, bytes: *const [@sizeOf(T)]u8) bool {
+    switch (@typeInfo(T)) {
         .bool => return bytes[0] <= 1,
-        .@"enum" => |e| {
-            const n = std.mem.bytesToValue(e.tag_type, bytes);
-            inline for (e.field_names) |name| if (n == @backingInt(@field(F, name))) return true;
+        .@"enum" => |info| {
+            const number = std.mem.bytesToValue(info.tag_type, bytes);
+            inline for (info.field_names) |name| if (number == @backingInt(@field(T, name))) return true;
             return false;
         },
-        .float => return std.math.isFinite(std.mem.bytesToValue(F, bytes)),
-        .array => |a| {
-            for (0..a.len) |i| if (!possible(a.child, bytes[i * @sizeOf(a.child) ..][0..@sizeOf(a.child)])) return false;
+        .float => return std.math.isFinite(std.mem.bytesToValue(T, bytes)),
+        .array => |info| {
+            const item_size = @sizeOf(info.child);
+            for (0..info.len) |i| if (!isPossible(info.child, bytes[i * item_size ..][0..item_size])) return false;
             return true;
         },
-        .@"struct" => |st| {
-            inline for (st.field_names, st.field_types) |name, T| if (!possible(T, bytes[@offsetOf(F, name)..][0..@sizeOf(T)])) return false;
+        .@"struct" => |info| {
+            inline for (info.field_names, info.field_types) |name, Field| {
+                if (!isPossible(Field, bytes[@offsetOf(T, name)..][0..@sizeOf(Field)])) return false;
+            }
             return true;
         },
         else => return true,

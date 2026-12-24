@@ -1,7 +1,7 @@
 //! What can be asked for on the command line.
 const std = @import("std");
 const net = @import("network");
-const pack = @import("scene");
+const scene = @import("scene");
 const Camera = @import("bridge").Camera;
 const Model = @import("characters").Model;
 
@@ -24,100 +24,108 @@ pub const help =
     \\
 ;
 
+/// Options that are one word and one value, by the name of their field.
+const simple = .{ "game", "shaders", "map", "characters", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "picture", "pose" };
+
 pub const Options = struct {
-    mode: enum { play, serve, join, check },
+    mode: Mode,
     address: []const u8 = "127.0.0.1",
     game: []const u8 = "",
     shaders: []const u8 = "",
+    port: u16 = net.default_port,
+    bots: u32 = 0,
+
     map: []const u8 = "",
-    world: ?pack.Map = null,
+    world: ?scene.Map = null,
     characters: []const u8 = "",
     /// Read from those files, wherever there is a picture to draw.
     models: []const Model = &.{},
-    port: u16 = net.default_port,
-    bots: u32 = 0,
+
     gpu: []const u8 = "",
     width: u32 = 1920,
     height: u32 = 1080,
     fast: bool = false,
+
     delay: f32 = 0,
     loss: f32 = 0,
-    seconds: f32 = 8,
     /// Seconds added to the game's clock, to look at another time of day.
     clock: f32 = 0,
+
+    seconds: f32 = 8,
     picture: []const u8 = "",
     eye: ?Camera = null,
     pose: []const u8 = "",
 
-    pub fn read(args: []const [:0]const u8) !Options {
-        if (args.len < 2) return error.Help;
-        var o: Options = .{ .mode = std.meta.stringToEnum(@FieldType(Options, "mode"), args[1]) orelse return error.Help };
-        var i: usize = 2;
-        while (i < args.len) : (i += 1) {
-            const a = args[i];
-            if (!std.mem.startsWith(u8, a, "--")) {
-                o.address = a;
+    const Mode = enum { play, serve, join, check };
+
+    pub fn read(arguments: []const [:0]const u8) !Options {
+        if (arguments.len < 2) return error.UnknownOption;
+        var options: Options = .{ .mode = std.meta.stringToEnum(Mode, arguments[1]) orelse return error.UnknownOption };
+
+        var next: usize = 2;
+        while (next < arguments.len) {
+            const argument = arguments[next];
+            next += 1;
+            if (!std.mem.startsWith(u8, argument, "--")) {
+                options.address = argument;
                 continue;
             }
-            if (std.mem.eql(u8, a, "--fast")) {
-                o.fast = true;
+            if (std.mem.eql(u8, argument, "--fast")) {
+                options.fast = true;
                 continue;
             }
-            i += 1;
-            if (i == args.len) return error.Help;
-            const v = args[i];
-            if (std.mem.eql(u8, a, "--size")) {
-                const x = std.mem.findScalar(u8, v, 'x') orelse return error.Help;
-                o.width = try std.fmt.parseInt(u32, v[0..x], 10);
-                o.height = try std.fmt.parseInt(u32, v[x + 1 ..], 10);
-                continue;
-            }
-            if (std.mem.eql(u8, a, "--eye")) {
-                var n: [5]f32 = @splat(0);
-                var parts = std.mem.splitScalar(u8, v, ',');
-                for (&n) |*x| x.* = try std.fmt.parseFloat(f32, parts.next() orelse break);
-                o.eye = .{ .position = n[0..3].*, .yaw = n[3], .pitch = n[4] };
-                continue;
-            }
-            inline for (.{
-                "game",
-                "shaders",
-                "map",
-                "characters",
-                "port",
-                "bots",
-                "gpu",
-                "delay",
-                "loss",
-                "seconds",
-                "clock",
-                "picture",
-                "pose",
-            }) |name| {
-                if (std.mem.eql(u8, a[2..], name)) {
-                    const T = @FieldType(Options, name);
-                    @field(o, name) = switch (@typeInfo(T)) {
-                        .int => try std.fmt.parseInt(T, v, 10),
-                        .float => try std.fmt.parseFloat(T, v),
-                        else => v,
-                    };
-                    break;
-                }
-            } else return error.Help;
+            if (next == arguments.len) return error.UnknownOption;
+            try options.set(argument[2..], arguments[next]);
+            next += 1;
         }
-        return o;
+        return options;
     }
-    pub fn characterFiles(o: Options) std.mem.TokenIterator(u8, .scalar) {
-        return std.mem.tokenizeScalar(u8, o.characters, ',');
+
+    fn set(self: *Options, name: []const u8, value: []const u8) !void {
+        if (std.mem.eql(u8, name, "size")) return self.setSize(value);
+        if (std.mem.eql(u8, name, "eye")) return self.setEye(value);
+
+        inline for (simple) |field| {
+            if (std.mem.eql(u8, name, field)) {
+                const Value = @FieldType(Options, field);
+                @field(self, field) = switch (@typeInfo(Value)) {
+                    .int => try std.fmt.parseInt(Value, value, 10),
+                    .float => try std.fmt.parseFloat(Value, value),
+                    else => value,
+                };
+                return;
+            }
+        }
+        return error.UnknownOption;
     }
-    pub fn characterCount(o: Options) u32 {
-        var files = o.characterFiles();
+
+    fn setSize(self: *Options, value: []const u8) !void {
+        const width, const height = std.mem.cutScalar(u8, value, 'x') orelse return error.UnknownOption;
+        self.width = try std.fmt.parseInt(u32, width, 10);
+        self.height = try std.fmt.parseInt(u32, height, 10);
+    }
+
+    fn setEye(self: *Options, value: []const u8) !void {
+        var numbers: [5]f32 = @splat(0);
+        var texts = std.mem.splitScalar(u8, value, ',');
+        for (&numbers) |*number| number.* = try std.fmt.parseFloat(f32, texts.next() orelse break);
+        const x, const y, const z, const yaw, const pitch = numbers;
+        self.eye = .{ .position = .{ x, y, z }, .yaw = yaw, .pitch = pitch };
+    }
+
+    pub fn characterFiles(self: Options) std.mem.TokenIterator(u8, .scalar) {
+        return std.mem.tokenizeScalar(u8, self.characters, ',');
+    }
+
+    pub fn characterCount(self: Options) u32 {
+        var files = self.characterFiles();
         var count: u32 = 0;
         while (files.next()) |_| count += 1;
         return count;
     }
-    pub fn spoil(o: Options, wire: *net.Wire) void {
-        wire.delay = o.delay / 2;
-        wire.loss = o.loss / 100;
+
+    pub fn makeWorse(self: Options, wire: *net.Wire) void {
+        wire.delay = self.delay / 2;
+        wire.loss = self.loss / 100;
     }
 };

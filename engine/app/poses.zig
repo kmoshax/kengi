@@ -1,0 +1,66 @@
+const std = @import("std");
+const math = @import("math");
+const bridge = @import("bridge");
+const Expression = @import("characters").Expression;
+const DrawBody = bridge.DrawBody;
+const Shared = bridge.Shared;
+const V3 = math.V3;
+const splat = math.splat;
+
+/// Puts one of each character in front of the camera, to look at them closely. They stand 1.45 m below the eye.
+pub fn lineUp(shared: *Shared, eye: bridge.Camera, pose: []const u8) void {
+    const mood = std.meta.stringToEnum(Expression, pose);
+    const near: f32 = if (mood != null) 1.1 else 2.9;
+    const gap: f32 = if (mood != null) 0.5 else 1.05;
+    const forward = math.aim(eye.yaw, 0);
+    const right = math.cross(forward, .{ 0, 1, 0 });
+
+    shared.body_count = shared.model_count;
+    for (shared.bodies[0..shared.model_count], 0..) |*body, i| {
+        const aside = (@as(f32, @floatFromInt(i)) - @as(f32, @floatFromInt(shared.model_count - 1)) * 0.5) * gap;
+        body.* = posed(pose, eye.yaw);
+        body.feet = @as(V3, eye.position) + forward * splat(near) + right * splat(aside) - V3{ 0, 1.45, 0 };
+        body.key = 1 << 24 | @as(u32, @intCast(i));
+        body.model = @intCast(i);
+        if (mood) |expression| body.mood = @backingInt(expression);
+        if (body.holds_bar) holdStick(shared, body);
+    }
+}
+
+/// Facing the camera, unless the pose is better seen from another side.
+fn posed(pose: []const u8, camera_yaw: f32) DrawBody {
+    const Pose = enum { back, run, hold, bend, fall, lie };
+    var body: DrawBody = .{
+        .feet = @splat(0),
+        .yaw = camera_yaw + std.math.pi,
+        .velocity = @splat(0),
+        .pitch = 0,
+        .key = 0,
+        .model = 0,
+    };
+    switch (std.meta.stringToEnum(Pose, pose) orelse return body) {
+        .back => body.yaw = camera_yaw,
+        .run => {
+            body.yaw = camera_yaw + 1.9;
+            body.velocity = math.aim(body.yaw, 0) * splat(6);
+        },
+        .hold => body.holds_bar = true,
+        .bend => {
+            body.holds_bar = true;
+            body.bent = 1;
+        },
+        .fall => body.grounded = false,
+        .lie => body.lying = 1,
+    }
+    return body;
+}
+
+fn holdStick(shared: *Shared, body: *DrawBody) void {
+    const ahead = math.aim(body.yaw, 0);
+    const right = math.cross(ahead, .{ 0, 1, 0 });
+    const begin = @as(V3, body.feet) + V3{ 0, 1.41 - 0.6 * body.bent, 0 } + right * splat(0.13);
+    body.bar = begin;
+    body.right_hand = 0.22;
+    body.left_hand = 0.5;
+    shared.box(begin + ahead * splat(0.45), .{ 0.04, 0.06, 0.9 }, body.yaw, 0, .{ 0.25, 0.13, 0.06 });
+}

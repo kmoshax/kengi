@@ -128,3 +128,10 @@ export function sections(kind: string): Field[] {
     return { name, type: typeOf(file, type) };
   });
 }
+
+/** The names of an enum, with their numbers. */
+export function namesOf(file: string, name: string): Map<string, number> {
+  const type = typeOf(file, name);
+  if (type.kind !== "enum") throw new Error(`${name} is not an enum`);
+  return type.names;
+}

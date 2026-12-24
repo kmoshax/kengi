@@ -1,0 +1,47 @@
+const std = @import("std");
+const net = @import("network");
+const Camera = @import("bridge").Camera;
+const Host = @import("host").Host;
+const Input = @import("input").Input;
+const Renderer = @import("renderer").Renderer;
+const Options = @import("options.zig").Options;
+
+/// Someone who plays, here or on another computer: its own copy of the game, and its connection.
+pub const Player = struct {
+    host: Host,
+    client: net.Client,
+    /// Ticks of time that has passed and was not played yet, less than one.
+    ahead: f32 = 0,
+
+    /// It must stay where it is until `end`.
+    pub fn start(self: *Player, gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
+        self.* = .{
+            .host = try .init(gpa, io, options.game, options.world, options.characterCount()),
+            .client = undefined,
+        };
+        errdefer self.host.deinit();
+        self.host.shared.clock_from = options.clock;
+
+        self.client = try .init(gpa, &self.host, try .parse(options.address, options.port));
+        options.makeWorse(&self.client.wire);
+    }
+
+    pub fn end(self: *Player) void {
+        self.client.deinit();
+        self.host.deinit();
+    }
+
+    /// Everything between two pictures. `dt` is real time in seconds.
+    pub fn advance(self: *Player, input: Input, dt: f32) void {
+        self.host.refresh();
+        self.client.receive();
+        self.ahead += @min(dt, 0.25) * net.rate * self.client.pace();
+        while (self.ahead >= 1) : (self.ahead -= 1) self.client.tick(input);
+        self.client.show(dt, self.ahead);
+        self.host.call(.view);
+    }
+
+    pub fn draw(self: *Player, renderer: *Renderer, eye: ?Camera, time: f32) !void {
+        try renderer.draw(eye orelse self.host.shared.camera, self.host.shared, time);
+    }
+};

@@ -5,16 +5,16 @@ const Input = @import("input").Input;
 
 /// Walks and turns, the same way every time, and presses each button now and then.
 pub fn wander(who: u32, time: f32, button_count: u32) Input {
-    const t = time + @as(f32, @floatFromInt(who)) * 7.3;
+    const own_time = time + @as(f32, @floatFromInt(who)) * 7.3;
     var input: Input = .{
-        .move = .{ @sin(t * 0.9) * 0.6, 1 },
-        .yaw = t * 0.9 + @sin(t * 0.7) * 1.5,
-        .pitch = @sin(t * 0.3) * 0.15,
+        .move = .{ @sin(own_time * 0.9) * 0.6, 1 },
+        .yaw = own_time * 0.9 + @sin(own_time * 0.7) * 1.5,
+        .pitch = @sin(own_time * 0.3) * 0.15,
         .pick = @floatFromInt(who % 9),
     };
     for (0..button_count) |button| {
         const pause = 1.7 + 0.9 * @as(f32, @floatFromInt(button));
-        if (@mod(t, pause) < 0.15) input.press(@intCast(button));
+        if (@mod(own_time, pause) < 0.15) input.press(@intCast(button));
     }
     return input;
 }

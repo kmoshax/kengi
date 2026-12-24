@@ -27,25 +27,29 @@ pub fn File(comptime Sections: type) type {
             }
             return f;
         }
-        pub fn free(f: Self, gpa: std.mem.Allocator) void {
-            gpa.free(f.bytes);
+
+        pub fn free(self: Self, gpa: std.mem.Allocator) void {
+            gpa.free(self.bytes);
         }
 
         fn Item(comptime s: Section) type {
             return @FieldType(Sections, @tagName(s));
         }
-        fn entries(f: Self) []const Entry {
-            const n = std.mem.readInt(u32, f.bytes[8..12], .little);
-            return @as([*]const Entry, @ptrCast(f.bytes[16..].ptr))[0..n];
+
+        fn entries(self: Self) []const Entry {
+            const n = std.mem.readInt(u32, self.bytes[8..12], .little);
+            return @as([*]const Entry, @ptrCast(self.bytes[16..].ptr))[0..n];
         }
-        fn find(f: Self, s: Section) ?Entry {
-            for (f.entries()) |*e| if (std.mem.eql(u8, std.mem.sliceTo(&e.name, 0), @tagName(s))) return e.*;
+
+        fn find(self: Self, s: Section) ?Entry {
+            for (self.entries()) |*e| if (std.mem.eql(u8, std.mem.sliceTo(&e.name, 0), @tagName(s))) return e.*;
             return null;
         }
+
         /// Empty when the file has no such section.
-        pub fn list(f: Self, comptime s: Section) []const Item(s) {
-            const e = f.find(s) orelse return &.{};
-            const bytes = f.bytes[e.at..][0..e.size];
+        pub fn list(self: Self, comptime s: Section) []const Item(s) {
+            const e = self.find(s) orelse return &.{};
+            const bytes = self.bytes[e.at..][0..e.size];
             return @as([*]const Item(s), @ptrCast(@alignCast(bytes.ptr)))[0 .. bytes.len / @sizeOf(Item(s))];
         }
     };
@@ -68,6 +72,7 @@ pub const Map = File(struct {
 });
 /// Triangles that share a material.
 pub const Part = extern struct { first: u32, count: u32, material: u32, unused: u32 };
+
 /// A solid shape without dents: everything behind all of its planes.
 pub const Solid = extern struct {
     low: [3]f32,

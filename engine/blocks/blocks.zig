@@ -9,37 +9,43 @@ pub const Cells = struct {
     kinds: [*]const gpu.Kind = undefined,
     at: [*]u8 = undefined,
 
-    pub fn total(c: Cells) usize {
-        return @intCast(c.size[0] * c.size[1] * c.size[2]);
+    pub fn total(self: Cells) usize {
+        return @intCast(self.size[0] * self.size[1] * self.size[2]);
     }
+
     /// Columns lie in one piece, because most work goes up or down.
-    pub fn index(c: Cells, x: i32, y: i32, z: i32) u32 {
-        return @intCast(y + c.size[1] * (x + c.size[0] * z));
+    pub fn index(self: Cells, x: i32, y: i32, z: i32) u32 {
+        return @intCast(y + self.size[1] * (x + self.size[0] * z));
     }
-    pub fn holds(c: Cells, x: i32, y: i32, z: i32) bool {
-        return x >= 0 and y >= 0 and z >= 0 and x < c.size[0] and y < c.size[1] and z < c.size[2];
+
+    pub fn holds(self: Cells, x: i32, y: i32, z: i32) bool {
+        return x >= 0 and y >= 0 and z >= 0 and x < self.size[0] and y < self.size[1] and z < self.size[2];
     }
+
     /// Outside the world everything is air.
-    pub fn get(c: Cells, x: i32, y: i32, z: i32) u8 {
-        return if (c.holds(x, y, z)) c.at[c.index(x, y, z)] else 0;
+    pub fn get(self: Cells, x: i32, y: i32, z: i32) u8 {
+        return if (self.holds(x, y, z)) self.at[self.index(x, y, z)] else 0;
     }
+
     /// For walking. Nobody falls out of the world, and nobody walks out of it.
-    pub fn wall(c: Cells, x: i32, y: i32, z: i32) bool {
-        if (y >= c.size[1]) return false;
-        if (!c.holds(x, y, z)) return true;
-        const k = c.at[c.index(x, y, z)];
-        return k != 0 and c.kinds[k].solid();
+    pub fn wall(self: Cells, x: i32, y: i32, z: i32) bool {
+        if (y >= self.size[1]) return false;
+        if (!self.holds(x, y, z)) return true;
+        return self.isSolid(self.at[self.index(x, y, z)]);
     }
-    pub fn corner(c: Cells) V3 {
-        return .{ @as(f32, @floatFromInt(c.size[0])) * -0.5, 0, @as(f32, @floatFromInt(c.size[2])) * -0.5 };
+
+    pub fn corner(self: Cells) V3 {
+        return .{ @as(f32, @floatFromInt(self.size[0])) * -0.5, 0, @as(f32, @floatFromInt(self.size[2])) * -0.5 };
     }
+
     /// Which block a point is in.
-    pub fn place(c: Cells, p: V3) [3]i32 {
-        const q = @floor(std.math.clamp(p - c.corner(), math.splat(-1e6), math.splat(1e6)));
-        return .{ @intFromFloat(q[0]), @intFromFloat(q[1]), @intFromFloat(q[2]) };
+    pub fn place(self: Cells, point: V3) [3]i32 {
+        const inside = std.math.clamp(point - self.corner(), math.splat(-1e6), math.splat(1e6));
+        return @as(@Vector(3, i32), @intFromFloat(@floor(inside)));
     }
-    pub fn middle(c: Cells, at: [3]i32) V3 {
-        return c.corner() + V3{ @floatFromInt(at[0]), @floatFromInt(at[1]), @floatFromInt(at[2]) } + math.splat(0.5);
+
+    pub fn middle(self: Cells, at: [3]i32) V3 {
+        return self.corner() + V3{ @floatFromInt(at[0]), @floatFromInt(at[1]), @floatFromInt(at[2]) } + math.splat(0.5);
     }
 
     pub const Hit = struct {
@@ -48,29 +54,39 @@ pub const Cells = struct {
         /// The block the ray was in before it.
         before: [3]i32,
     };
+
     /// The first solid block along a ray: goes from one block to the next.
-    pub fn ray(c: Cells, from: V3, direction: V3, reach: f32) ?Hit {
-        var at = c.place(from);
-        var before = at;
-        const start: [3]f32 = from - c.corner();
+    pub fn ray(self: Cells, from: V3, direction: V3, reach: f32) ?Hit {
+        const start: [3]f32 = from - self.corner();
         const way: [3]f32 = direction;
-        var next: [3]f32 = undefined;
-        var each: [3]f32 = undefined;
-        for (0..3) |i| {
-            each[i] = if (@abs(way[i]) < 1e-9) std.math.inf(f32) else 1 / @abs(way[i]);
-            const inside = start[i] - @floor(start[i]);
-            next[i] = if (@abs(way[i]) < 1e-9) std.math.inf(f32) else (if (way[i] > 0) 1 - inside else inside) * each[i];
+
+        // How far along the ray the next border is on each axis, and how far apart borders are.
+        var next: [3]f32 = @splat(std.math.inf(f32));
+        var between: [3]f32 = @splat(std.math.inf(f32));
+        for (0..3) |axis| {
+            if (@abs(way[axis]) < 1e-9) continue;
+            const inside = start[axis] - @floor(start[axis]);
+            const to_border = if (way[axis] > 0) 1 - inside else inside;
+            between[axis] = 1 / @abs(way[axis]);
+            next[axis] = to_border * between[axis];
         }
+
+        var at = self.place(from);
+        var before = at;
         var far: f32 = 0;
         while (far <= reach) {
-            const k = c.get(at[0], at[1], at[2]);
-            if (k != 0 and c.kinds[k].solid()) return .{ .far = far, .at = at, .before = before };
+            if (self.isSolid(self.get(at[0], at[1], at[2]))) return .{ .far = far, .at = at, .before = before };
+
             const axis: usize = if (next[0] < next[1] and next[0] < next[2]) 0 else if (next[1] < next[2]) 1 else 2;
             before = at;
             far = next[axis];
-            next[axis] += each[axis];
+            next[axis] += between[axis];
             at[axis] += if (way[axis] > 0) 1 else -1;
         }
         return null;
+    }
+
+    fn isSolid(self: Cells, kind: u8) bool {
+        return kind != 0 and self.kinds[kind].solid();
     }
 };

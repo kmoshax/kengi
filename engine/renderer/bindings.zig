@@ -8,6 +8,7 @@ const dev = &vk.dev;
 
 const places = gpu.picture_places;
 const max_pictures = 1024;
+
 /// Numbered as in shaders/frame.slang.
 const slot = struct {
     const read = 0;
@@ -141,27 +142,29 @@ pub const Bindings = struct {
         }, null, &b.layout));
         return b;
     }
-    pub fn free(b: *Bindings, gpa: std.mem.Allocator, g: *vk.Gpu) void {
-        for (b.pictures.items) |i| g.freeImage(i);
-        b.pictures.deinit(gpa);
-        dev.DestroyPipelineLayout(g.device, b.layout, null);
-        dev.DestroyDescriptorPool(g.device, b.pool, null);
-        dev.DestroyDescriptorSetLayout(g.device, b.set_layout, null);
+
+    pub fn free(self: *Bindings, gpa: std.mem.Allocator, g: *vk.Gpu) void {
+        for (self.pictures.items) |i| g.freeImage(i);
+        self.pictures.deinit(gpa);
+        dev.DestroyPipelineLayout(g.device, self.layout, null);
+        dev.DestroyDescriptorPool(g.device, self.pool, null);
+        dev.DestroyDescriptorSetLayout(g.device, self.set_layout, null);
     }
 
     /// For everything that `cmd` draws and computes.
-    pub fn bind(b: *const Bindings, cmd: c.VkCommandBuffer) void {
+    pub fn bind(self: *const Bindings, cmd: c.VkCommandBuffer) void {
         for ([_]u32{
             c.VK_PIPELINE_BIND_POINT_GRAPHICS,
             c.VK_PIPELINE_BIND_POINT_COMPUTE,
-        }) |point| dev.CmdBindDescriptorSets(cmd, point, b.layout, 0, 1, &b.set, 0, null);
+        }) |point| dev.CmdBindDescriptorSets(cmd, point, self.layout, 0, 1, &self.set, 0, null);
     }
-    pub fn push(b: *const Bindings, cmd: c.VkCommandBuffer, what: gpu.Push) void {
-        dev.CmdPushConstants(cmd, b.layout, c.VK_SHADER_STAGE_ALL, 0, @sizeOf(gpu.Push), &what);
+
+    pub fn push(self: *const Bindings, cmd: c.VkCommandBuffer, what: gpu.Push) void {
+        dev.CmdPushConstants(cmd, self.layout, c.VK_SHADER_STAGE_ALL, 0, @sizeOf(gpu.Push), &what);
     }
 
     /// Which image each number stands for. Places without a name of their own get the first one.
-    pub fn setImages(b: *Bindings, g: *vk.Gpu, read: std.enums.EnumArray(gpu.Read, vk.Image), written: std.enums.EnumArray(gpu.Written, vk.Image)) void {
+    pub fn setImages(self: *Bindings, g: *vk.Gpu, read: std.enums.EnumArray(gpu.Read, vk.Image), written: std.enums.EnumArray(gpu.Written, vk.Image)) void {
         var info: [2 * places]c.VkDescriptorImageInfo = undefined;
         var writes: [2 * places]c.VkWriteDescriptorSet = undefined;
         for (0..2 * places) |i| {
@@ -171,7 +174,7 @@ pub const Bindings = struct {
             info[i] = .{ .imageView = image.view, .imageLayout = vk.general };
             writes[i] = .{
                 .sType = c.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet = b.set,
+                .dstSet = self.set,
                 .dstBinding = if (reads) slot.read else slot.written,
                 .dstArrayElement = @intCast(n),
                 .descriptorCount = 1,
@@ -181,9 +184,10 @@ pub const Bindings = struct {
         }
         dev.UpdateDescriptorSets(g.device, writes.len, &writes, 0, null);
     }
+
     /// The shaders find it at the next number.
-    pub fn addPicture(b: *Bindings, gpa: std.mem.Allocator, g: *vk.Gpu, t: Picture) !void {
-        if (b.pictures.items.len == max_pictures) return error.TooManyPictures;
+    pub fn addPicture(self: *Bindings, gpa: std.mem.Allocator, g: *vk.Gpu, t: Picture) !void {
+        if (self.pictures.items.len == max_pictures) return error.TooManyPictures;
         const pixels = try g.upload(u8, t.bytes);
         defer g.freeBuffer(pixels);
 
@@ -216,13 +220,13 @@ pub const Bindings = struct {
         });
         vk.ready(cmd, image);
         try g.finish();
-        try b.pictures.append(gpa, image);
+        try self.pictures.append(gpa, image);
         const info = c.VkDescriptorImageInfo{ .imageView = image.view, .imageLayout = vk.general };
         dev.UpdateDescriptorSets(g.device, 1, &.{
             .sType = c.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = b.set,
+            .dstSet = self.set,
             .dstBinding = slot.pictures,
-            .dstArrayElement = @intCast(b.pictures.items.len - 1),
+            .dstArrayElement = @intCast(self.pictures.items.len - 1),
             .descriptorCount = 1,
             .descriptorType = c.VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
             .pImageInfo = &info,

@@ -1,418 +1,303 @@
-//! Runs compiled game code: calls each entity, delivers events, and draws what is between two ticks. It is compiled
-//! into the game program, together with the generated `game.zig`.
+//! Runs a compiled game: calls each entity, delivers events, and draws what is between two ticks. It is compiled into the
+//! game program, together with the `game.zig` that was made from the game.
 const std = @import("std");
 const kit = @import("kit");
-const memory = @import("bridge");
-const math = @import("math");
+const bridge = @import("bridge");
 const physics = @import("physics");
 const worlds = @import("world.zig");
+pub const Context = @import("context.zig").Context;
 const Layout = @import("layout.zig").Layout;
 const Snapshot = @import("snapshot.zig").Snapshot;
-const Shared = memory.Shared;
-const World = worlds.World;
-const Event = worlds.Event;
-const indexOf = worlds.indexOf;
-const listed = worlds.listed;
+const between = @import("blend.zig").between;
+const Shared = bridge.Shared;
 
-/// What a single entity function may use.
-pub fn Context(comptime g: type) type {
-    return struct {
-        const Self = @This();
-        world: *World(g),
-        shared: *Shared,
-        slot: u16,
-        me: bool = false,
-        input: kit.Input = .{},
-        /// Different for every entity.
-        key: u32 = 0,
-        /// Predicting on a player's own computer: nobody else may be changed.
-        quiet: bool = false,
-        removed: bool = false,
-        /// What the player saw when pressing the keys. Reading others looks here, so a shot that was on target
-        /// on the player's screen is on target on the server too.
-        seen: *World(g),
-
-        pub fn id(c: *const Self, comptime T: type) kit.Id(T) {
-            return c.world.pool(T).idOf(c.slot);
-        }
-        pub fn read(c: *const Self, comptime T: type, which: kit.Id(T)) ?*const T {
-            return c.seen.pool(T).get(which);
-        }
-        pub fn all(c: *const Self, comptime T: type) Iterator(T) {
-            return .{ .pool = c.seen.pool(T) };
-        }
-        pub fn send(c: *Self, comptime T: type, to: kit.Id(T), event: anytype) void {
-            if (c.quiet) return;
-            const E = @TypeOf(event);
-            comptime std.debug.assert(@sizeOf(E) <= worlds.event_bytes);
-            const queue = &c.world.events;
-            if (queue.count == worlds.max_events) {
-                queue.lost += 1;
-                return;
-            }
-            var e: Event = .{
-                .data = @splat(0),
-                .kind = indexOf(g.events, E),
-                .to_kind = indexOf(g.entities, T),
-                .slot = to.slot,
-                .version = to.version,
-            };
-            @memcpy(e.data[0..@sizeOf(E)], std.mem.asBytes(&event));
-            queue.push(e);
-        }
-        pub fn spawn(c: *Self, value: anytype) void {
-            if (c.quiet) return;
-            if (c.world.pool(@TypeOf(value)).spawn(value) == null) c.shared.dropped += 1;
-        }
-        pub fn remove(c: *Self) void {
-            c.removed = true;
-        }
-        /// The places that the map marks, going round.
-        pub fn place(c: *const Self, n: f32) math.V3 {
-            const which: usize = @intFromFloat(@max(0, n));
-            const places = c.shared.places[0..c.shared.place_count];
-            if (places.len > 0) return places[which % places.len].position;
-            if (g.places.len == 0) return .{ 0, 2, 0 };
-            return g.places[which % g.places.len];
-        }
-        pub fn camera(c: *Self, position: math.V3, yaw: f32, pitch: f32) void {
-            c.shared.camera = .{ .position = position, .yaw = yaw, .pitch = pitch };
-        }
-        /// How many characters were loaded. With none, the game draws something simpler.
-        pub fn characters(c: *const Self) f32 {
-            return @floatFromInt(c.shared.model_count);
-        }
-        pub fn character(
-            c: *Self,
-            model: f32,
-            feet: math.V3,
-            yaw: f32,
-            pitch: f32,
-            velocity: math.V3,
-            grounded: bool,
-            bent: f32,
-            lying: f32,
-        ) void {
-            const s = c.shared;
-            if (s.model_count == 0 or s.body_count == memory.max_bodies) return;
-            s.bodies[s.body_count] = .{
-                .feet = feet,
-                .yaw = yaw,
-                .velocity = velocity,
-                .pitch = pitch,
-                .key = c.key,
-                .model = @as(u32, @intFromFloat(@max(0, model))) % s.model_count,
-                .grounded = grounded,
-                .bent = math.clamp(bent, 0, 1),
-                .lying = math.clamp(lying, 0, 1),
-            };
-            s.body_count += 1;
-        }
-        /// Gives the character drawn last something long to hold.
-        pub fn characterHolds(c: *Self, bar: math.V3, right_hand: f32, left_hand: f32) void {
-            const s = c.shared;
-            if (s.body_count == 0) return;
-            const body = &s.bodies[s.body_count - 1];
-            body.holds_bar = true;
-            body.bar = bar;
-            body.right_hand = right_hand;
-            body.left_hand = left_hand;
-        }
-        pub fn putBlock(c: *Self, position: math.V3, kind: anytype) void {
-            // Our own computer only guesses where we walk. Blocks change when the server says so.
-            if (c.quiet) return;
-            const at = physics.cells.place(position);
-            if (physics.cells.holds(at[0], at[1], at[2])) c.shared.setCell(physics.cells.index(at[0], at[1], at[2]), @backingInt(kind));
-        }
-        pub fn clock(c: *const Self) f32 {
-            return c.shared.clock + c.shared.clock_from;
-        }
-        pub fn sky(c: *Self, yaw: f32, height: f32, dust: f32) void {
-            c.shared.sky = .{ yaw, height, math.clamp(dust, 0, 1) };
-        }
-        pub fn panel(c: *Self, center: math.V2, size: math.V2, color: math.V3) void {
-            const s = c.shared;
-            if (s.panel_count == memory.max_panels) return;
-            s.panels[s.panel_count] = .{ .center = center, .size = size, .color = color };
-            s.panel_count += 1;
-        }
-        pub fn box(c: *Self, center: math.V3, size: math.V3, yaw: f32, color: math.V3) void {
-            c.shared.box(center, size, yaw, 0, color);
-        }
-        pub fn boxAimed(c: *Self, center: math.V3, size: math.V3, yaw: f32, pitch: f32, color: math.V3) void {
-            c.shared.box(center, size, yaw, pitch, color);
-        }
-    };
-}
+/// How many ticks back the server can look.
+const history_ticks = 24;
 
 /// Whether a person or a bot steers this kind of entity.
 fn controlled(comptime T: type) bool {
     return @hasDecl(T, "controlled") and T.controlled;
 }
 
-fn Iterator(comptime T: type) type {
+pub fn Game(comptime game: type) type {
     return struct {
-        pool: *kit.Pool(T, T.capacity),
-        at: usize = 0,
-        pub fn next(self: *@This()) ?struct { id: kit.Id(T), it: *const T } {
-            while (self.at < T.capacity) {
-                const i = self.at;
-                self.at += 1;
-                if (self.pool.alive[i]) return .{ .id = self.pool.idOf(i), .it = &self.pool.items[i] };
-            }
-            return null;
-        }
-    };
-}
-
-pub fn Game(comptime g: type) type {
-    return struct {
-        const W = World(g);
-        const Ctx = Context(g);
-        const Fields = Layout(g);
-        const Message = Snapshot(g);
+        const World = worlds.World(game);
+        const Ctx = Context(game);
+        const Fields = Layout(game);
+        const Message = Snapshot(game);
         comptime {
-            if (W.size > @sizeOf(@FieldType(Shared, "world"))) @compileError("the world is too big");
-            if (Message.size > memory.max_message) @compileError("the networked world is too big for one message");
+            if (World.size > @sizeOf(@FieldType(Shared, "world"))) @compileError("the world is too big");
+            if (Message.size > bridge.max_message) @compileError("the networked world is too big for one message");
         }
 
-        /// The world without its event queue.
-        const State = [W.size - W.start]u8;
-        fn stateOf(w: *W) *State {
-            const bytes: [*]align(64) u8 = @ptrCast(@alignCast(w));
-            return bytes[W.start..W.size];
-        }
+        /// The world without its events.
         const Copy = struct {
-            bytes: [W.size]u8 align(64) = @splat(0),
-            fn world(self: *@This()) *W {
+            bytes: [World.size]u8 align(64) = @splat(0),
+
+            fn world(self: *Copy) *World {
                 return @ptrCast(@alignCast(&self.bytes));
             }
-            fn keep(self: *@This(), w: *W) void {
-                stateOf(self.world()).* = stateOf(w).*;
+
+            fn keep(self: *Copy, from: *World) void {
+                self.world().state().* = from.state().*;
             }
         };
+        const Past = struct { tick: u32 = 0, copy: Copy = .{} };
+
         /// One tick ago.
         var before: Copy = .{};
-        /// On a player's computer, others are drawn between these two worlds from the server.
-        var others: [2]Copy = .{ .{}, .{} };
-        var from_server = false;
         /// The last ticks, so the server can look at the world as a player with a slow connection saw it.
-        const history_ticks = 24;
-        var history: [history_ticks]Copy = @splat(.{});
-        var history_tick: [history_ticks]u32 = @splat(0);
+        var history: [history_ticks]Past = @splat(.{});
+        /// On a player's computer, others are drawn between these two worlds from the server.
+        var others: struct { from: Copy = .{}, to: Copy = .{}, known: bool = false } = .{};
 
-        fn worldOf(s: *Shared) *W {
-            return @ptrCast(@alignCast(&s.world));
+        fn worldOf(shared: *Shared) *World {
+            return @ptrCast(@alignCast(&shared.world));
         }
 
         /// Called once when the game program starts, also after a code change.
-        pub fn attach(s: *Shared) void {
-            readKinds(s);
-            readButtons(s);
-            physics.map = .{ .solids = s.solids[0..s.solid_count], .planes = s.planes[0..s.plane_count] };
-            if (s.field_count == 0 or !(Fields.same(s) or Fields.adopt(s))) start(s);
+        pub fn attach(shared: *Shared) void {
+            readKinds(shared);
+            readButtons(shared);
+            physics.map = .{ .solids = shared.solids[0..shared.solid_count], .planes = shared.planes[0..shared.plane_count] };
+
+            const has_world = shared.field_count != 0 and (Fields.same(shared) or Fields.adopt(shared));
+            if (!has_world) start(shared);
             // Events of a tick that crashed halfway must not arrive a second time.
-            worldOf(s).events.count = 0;
-            s.state_start = W.start;
-            s.state_size = W.size - W.start;
-            Fields.write(s);
-            before.keep(worldOf(s));
-            writeLevel(s);
+            worldOf(shared).events.count = 0;
+
+            shared.state_start = World.start;
+            shared.state_size = World.size - World.start;
+            Fields.write(shared);
+            before.keep(worldOf(shared));
+            writeLevel(shared);
         }
 
-        pub fn run(s: *Shared) void {
-            switch (s.command) {
-                .start => start(s),
+        pub fn run(shared: *Shared) void {
+            switch (shared.command) {
+                .start => start(shared),
                 .tick => {
-                    before.keep(worldOf(s));
-                    // The world as it is now is the result of the tick before this one.
-                    const place = (s.tick -% 1) % history_ticks;
-                    history[place].keep(worldOf(s));
-                    history_tick[place] = s.tick -% 1;
-                    tick(s);
+                    remember(shared);
+                    tick(shared);
                 },
-                .predict => predict(s),
-                .view => view(s),
-                .save => Message.save(s, worldOf(s)),
-                .load => Message.load(s, worldOf(s)),
+                .predict => predict(shared),
+                .view => view(shared),
+                .save => Message.save(shared, worldOf(shared)),
+                .load => Message.load(shared, worldOf(shared)),
                 .show => {
-                    from_server = true;
-                    others[0].keep(others[1].world());
-                    Message.load(s, others[1].world());
+                    others.known = true;
+                    others.from.keep(others.to.world());
+                    Message.load(shared, others.to.world());
                 },
-                .join => join(s),
-                .leave => leave(s),
+                .join => join(shared),
+                .leave => leave(shared),
             }
         }
 
-        fn start(s: *Shared) void {
-            @memset(s.world[0..W.size], 0);
+        fn start(shared: *Shared) void {
+            @memset(shared.world[0..World.size], 0);
             before = .{};
-            history_tick = @splat(0);
-            from_server = false;
-            s.dropped = 0;
-            build(s);
-            writeLevel(s);
+            for (&history) |*past| past.tick = 0;
+            others.known = false;
+            shared.dropped = 0;
+            buildBlocks(shared);
+            writeLevel(shared);
         }
-        fn readButtons(s: *Shared) void {
-            s.button_count = g.buttons.len;
-            @memcpy(s.buttons[0..g.buttons.len], &g.buttons);
+
+        fn readButtons(shared: *Shared) void {
+            shared.button_count = game.buttons.len;
+            @memcpy(shared.buttons[0..game.buttons.len], &game.buttons);
         }
-        fn readKinds(s: *Shared) void {
-            if (!@hasDecl(g, "blocks")) return;
-            s.kinds[0] = .{ .color = @splat(0), .glow = 0, .surface = .plaster };
-            for (g.blocks.kinds, s.kinds[1..][0..g.blocks.kinds.len]) |k, *to| to.* = k;
-            if (s.field_count != 0 and !std.mem.eql(u32, &s.grid, &g.blocks.size)) build(s);
-            physics.cells = s.blocks();
+
+        fn readKinds(shared: *Shared) void {
+            if (!@hasDecl(game, "blocks")) return;
+            shared.kinds[0] = .{ .color = @splat(0), .glow = 0, .surface = .plaster };
+            for (game.blocks.kinds, shared.kinds[1..][0..game.blocks.kinds.len]) |kind, *to| to.* = kind;
+
+            const has_world = shared.field_count != 0;
+            const has_other_size = !std.mem.eql(u32, &shared.grid, &game.blocks.size);
+            if (has_world and has_other_size) buildBlocks(shared);
+            physics.cells = shared.blocks();
         }
+
         /// Makes the world of blocks, with a few threads.
-        fn build(s: *Shared) void {
-            if (!@hasDecl(g, "blocks")) return;
-            s.grid = g.blocks.size;
-            physics.cells = s.blocks();
-            @memset(s.cells[0..physics.cells.total()], 0);
-            var threads: [4]?std.Thread = @splat(null);
-            for (&threads, 0..) |*t, i| t.* = std.Thread.spawn(.{}, buildPart, .{ s, i, threads.len }) catch blk: {
-                buildPart(s, i, threads.len);
-                break :blk null;
-            };
-            for (threads) |t| if (t) |x| x.join();
-            s.change_count = 0;
-            s.grid_hash = std.hash.Wyhash.hash(0, s.cells[0..physics.cells.total()]);
-            s.grid_version += 1;
+        fn buildBlocks(shared: *Shared) void {
+            if (!@hasDecl(game, "blocks")) return;
+            shared.grid = game.blocks.size;
+            physics.cells = shared.blocks();
+            const cells = shared.cells[0..physics.cells.total()];
+            @memset(cells, 0);
+
+            const thread_count = 4;
+            var threads: [thread_count]?std.Thread = @splat(null);
+            for (&threads, 0..) |*thread, part| {
+                thread.* = std.Thread.spawn(.{}, buildRows, .{ shared, part, thread_count }) catch null;
+                if (thread.* == null) buildRows(shared, part, thread_count);
+            }
+            for (threads) |thread| if (thread) |running| running.join();
+
+            shared.change_count = 0;
+            shared.grid_hash = std.hash.Wyhash.hash(0, cells);
+            shared.grid_version += 1;
         }
-        fn buildPart(s: *Shared, first: usize, every: usize) void {
-            const high = s.grid[1];
+
+        fn buildRows(shared: *Shared, first: usize, every: usize) void {
+            const wide, const high, const deep = shared.grid;
             var z = first;
-            while (z < s.grid[2]) : (z += every) for (0..s.grid[0]) |x| {
-                kit.blocks.column = s.cells[high * (x + s.grid[0] * z) ..][0..high];
-                g.blocks.column(@as(f32, @floatFromInt(x)) - @as(f32, @floatFromInt(s.grid[0] / 2)) + 0.5, @as(f32, @floatFromInt(z)) - @as(f32, @floatFromInt(s.grid[2] / 2)) + 0.5);
+            while (z < deep) : (z += every) for (0..wide) |x| {
+                kit.blocks.column = shared.cells[high * (x + wide * z) ..][0..high];
+                game.blocks.column(fromMiddle(x, wide), fromMiddle(z, deep));
             };
         }
-        fn writeLevel(s: *Shared) void {
-            s.box_count = 0;
-            if (s.solid_count == 0) for (g.level) |b| s.box(b.center, b.size, 0, 0, b.color);
-            s.level_count = s.box_count;
+
+        fn fromMiddle(cell: usize, size: u32) f32 {
+            return @as(f32, @floatFromInt(cell)) - @as(f32, @floatFromInt(size / 2)) + 0.5;
         }
 
-        fn join(s: *Shared) void {
-            const w = worldOf(s);
-            inline for (g.entities) |T| if (controlled(T) and s.me < T.capacity) {
-                const pool = w.pool(T);
-                pool.place(s.me, .{});
-                var c: Ctx = .{ .world = w, .seen = w, .shared = s, .slot = @intCast(s.me) };
-                if (@hasDecl(T, "join")) pool.items[s.me].join(&c);
+        fn writeLevel(shared: *Shared) void {
+            shared.box_count = 0;
+            const has_map = shared.solid_count > 0;
+            if (!has_map) for (game.level) |box| shared.box(box.center, box.size, 0, 0, box.color);
+            shared.level_count = shared.box_count;
+        }
+
+        fn join(shared: *Shared) void {
+            const world = worldOf(shared);
+            inline for (game.entities) |T| if (controlled(T) and shared.me < T.capacity) {
+                const pool = world.pool(T);
+                pool.place(shared.me, .{});
+                var context: Ctx = .{ .world = world, .seen = world, .shared = shared, .slot = @intCast(shared.me) };
+                if (@hasDecl(T, "join")) pool.items[shared.me].join(&context);
             };
         }
-        fn leave(s: *Shared) void {
-            inline for (g.entities) |T| if (controlled(T) and s.me < T.capacity) worldOf(s).pool(T).remove(s.me);
+
+        fn leave(shared: *Shared) void {
+            inline for (game.entities) |T| {
+                if (controlled(T) and shared.me < T.capacity) worldOf(shared).pool(T).remove(shared.me);
+            }
         }
 
-        fn update(s: *Shared, comptime T: type, slot: usize, quiet: bool) void {
-            if (!@hasDecl(T, "update")) return;
-            const w = worldOf(s);
-            const pool = w.pool(T);
-            const player = comptime controlled(T);
-            var c: Ctx = .{ .world = w, .seen = w, .shared = s, .slot = @intCast(slot), .quiet = quiet, .me = player and slot == s.me };
-            if (player) {
-                c.input = s.inputs[slot];
-                if (!quiet and c.input.seen != 0) c.seen = past(s, c.input.seen);
+        fn tick(shared: *Shared) void {
+            inline for (game.entities) |T| {
+                // Entities that appear during this tick start on the next one.
+                const alive = worldOf(shared).pool(T).alive;
+                for (alive, 0..) |is_alive, slot| if (is_alive) update(shared, T, slot, false);
             }
-            pool.items[slot].update(&c, s.dt);
-            if (c.removed and !quiet) pool.remove(slot);
+            deliver(shared);
         }
-        fn tick(s: *Shared) void {
-            inline for (g.entities) |T| {
-                // Entities spawned during this tick start on the next one.
-                const alive = worldOf(s).pool(T).alive;
-                for (alive, 0..) |a, i| if (a) update(s, T, i, false);
-            }
-            deliver(s);
-        }
-        /// The world after tick `wanted`. A slower connection than we remember gets the oldest world we have.
-        fn past(s: *Shared, wanted: u32) *W {
-            const newest = s.tick -% 1;
-            var t = std.math.clamp(wanted, newest -| (history_ticks - 1), newest);
-            while (t < newest) : (t += 1) if (history_tick[t % history_ticks] == t) return history[t % history_ticks].world();
-            return worldOf(s);
-        }
-        fn predict(s: *Shared) void {
-            inline for (g.entities) |T| if (controlled(T) and s.me < T.capacity) {
-                const pool = worldOf(s).pool(T);
+
+        /// Runs our own player ahead of the server. Nobody else changes.
+        fn predict(shared: *Shared) void {
+            inline for (game.entities) |T| if (controlled(T) and shared.me < T.capacity) {
+                const pool = worldOf(shared).pool(T);
                 const old = before.world().pool(T);
-                old.items[s.me] = pool.items[s.me];
-                old.alive[s.me] = pool.alive[s.me];
-                old.version[s.me] = pool.version[s.me];
-                if (pool.alive[s.me]) update(s, T, s.me, true);
+                old.items[shared.me] = pool.items[shared.me];
+                old.alive[shared.me] = pool.alive[shared.me];
+                old.version[shared.me] = pool.version[shared.me];
+                if (pool.alive[shared.me]) update(shared, T, shared.me, true);
             };
         }
 
-        /// Handlers may send more events. Those are delivered too, until the queue has been emptied or is full.
-        fn deliver(s: *Shared) void {
-            const w = worldOf(s);
-            var at: usize = 0;
-            while (at < w.events.count) : (at += 1) {
-                const e = w.events.items[at];
-                inline for (g.entities, 0..) |T, ti| if (e.to_kind == ti) {
-                    inline for (g.events, 0..) |E, ei| if (e.kind == ei) {
-                        const handler = "on_" ++ comptime worlds.shortName(E);
-                        if (@hasDecl(T, handler)) {
-                            const pool = w.pool(T);
-                            if (pool.get(.{ .slot = e.slot, .version = e.version })) |it| {
-                                var c: Ctx = .{ .world = w, .seen = w, .shared = s, .slot = e.slot };
-                                @field(T, handler)(it, &c, std.mem.bytesToValue(E, e.data[0..@sizeOf(E)]));
-                                if (c.removed) pool.remove(e.slot);
-                            }
-                        }
-                    };
+        fn update(shared: *Shared, comptime T: type, slot: usize, quiet: bool) void {
+            if (!@hasDecl(T, "update")) return;
+            const world = worldOf(shared);
+            const pool = world.pool(T);
+            var context: Ctx = .{ .world = world, .seen = world, .shared = shared, .slot = @intCast(slot), .quiet = quiet };
+
+            if (comptime controlled(T)) {
+                context.me = slot == shared.me;
+                context.input = shared.inputs[slot];
+                if (!quiet and context.input.seen != 0) context.seen = worldAt(shared, context.input.seen);
+            }
+            pool.items[slot].update(&context, shared.dt);
+            if (context.removed and !quiet) pool.remove(slot);
+        }
+
+        /// The world as it is now is the result of the tick before this one.
+        fn remember(shared: *Shared) void {
+            const world = worldOf(shared);
+            const last_tick = shared.tick -% 1;
+            before.keep(world);
+            history[last_tick % history_ticks].tick = last_tick;
+            history[last_tick % history_ticks].copy.keep(world);
+        }
+
+        /// The world after tick `wanted`. A slower connection than we remember gets the oldest world we have.
+        fn worldAt(shared: *Shared, wanted: u32) *World {
+            const newest = shared.tick -% 1;
+            var number = std.math.clamp(wanted, newest -| (history_ticks - 1), newest);
+            while (number < newest) : (number += 1) {
+                const past = &history[number % history_ticks];
+                if (past.tick == number) return past.copy.world();
+            }
+            return worldOf(shared);
+        }
+
+        /// Those who receive events may send more. They are delivered too, until none is left or there is no room.
+        fn deliver(shared: *Shared) void {
+            const events = &worldOf(shared).events;
+            var next: usize = 0;
+            while (next < events.count) : (next += 1) {
+                const event = events.items[next];
+                inline for (game.entities, 0..) |T, entity_number| if (event.to_kind == entity_number) {
+                    inline for (game.events, 0..) |Sent, event_number| {
+                        if (event.kind == event_number) handle(shared, T, Sent, event);
+                    }
                 };
             }
-            s.dropped += w.events.lost;
-            w.events.count = 0;
-            w.events.lost = 0;
+            shared.dropped += events.lost;
+            events.count = 0;
+            events.lost = 0;
         }
 
-        // ---- drawing ---------------------------------------------------------------------------------
+        fn handle(shared: *Shared, comptime T: type, comptime Sent: type, event: worlds.Event) void {
+            const handler = "on_" ++ comptime worlds.shortName(Sent);
+            if (!@hasDecl(T, handler)) return;
 
-        fn view(s: *Shared) void {
-            const w = worldOf(s);
-            s.box_count = s.level_count;
-            s.body_count = 0;
-            s.panel_count = 0;
-            s.sky = .{ 0, 9, 1 };
-            inline for (g.entities, 0..) |T, ti| if (@hasDecl(T, "view")) {
-                const player = comptime controlled(T);
-                for (0..T.capacity) |i| {
-                    const me = player and i == s.me;
-                    const remote = from_server and !me;
-                    const now = (if (remote) others[1].world() else w).pool(T);
-                    const then = (if (remote) others[0].world() else before.world()).pool(T);
-                    if (!now.alive[i]) continue;
-                    const steady = then.alive[i] and then.version[i] == now.version[i];
-                    const shown = if (steady) between(T, &then.items[i], &now.items[i], if (remote) s.blend_others else s.blend) else now.items[i];
-                    var c: Ctx = .{ .world = w, .seen = w, .shared = s, .slot = @intCast(i), .quiet = true, .me = me, .key = @intCast(ti << 16 | i) };
-                    shown.view(&c);
+            const world = worldOf(shared);
+            const pool = world.pool(T);
+            const receiver = pool.get(.{ .slot = event.slot, .version = event.version }) orelse return;
+            const value = std.mem.bytesToValue(Sent, event.data[0..@sizeOf(Sent)]);
+
+            var context: Ctx = .{ .world = world, .seen = world, .shared = shared, .slot = event.slot };
+            @field(T, handler)(receiver, &context, value);
+            if (context.removed) pool.remove(event.slot);
+        }
+
+        fn view(shared: *Shared) void {
+            shared.box_count = shared.level_count;
+            shared.body_count = 0;
+            shared.panel_count = 0;
+            shared.sky = .{ 0, 9, 1 };
+
+            inline for (game.entities, 0..) |T, entity_number| if (@hasDecl(T, "view")) {
+                for (0..T.capacity) |slot| {
+                    const me = controlled(T) and slot == shared.me;
+                    const shown = shownNow(shared, T, slot, me) orelse continue;
+                    var context: Ctx = .{
+                        .world = worldOf(shared),
+                        .seen = worldOf(shared),
+                        .shared = shared,
+                        .slot = @intCast(slot),
+                        .quiet = true,
+                        .me = me,
+                        .key = @intCast(entity_number << 16 | slot),
+                    };
+                    shown.view(&context);
                 }
             };
         }
-        /// Positions and angles glide between two ticks. Anything that jumps far, such as a respawn, does not.
-        fn between(comptime T: type, a: *const T, b: *const T, t: f32) T {
-            var out = b.*;
-            const info = @typeInfo(T).@"struct";
-            inline for (info.field_names, info.field_types) |name, F| {
-                const x = @field(a, name);
-                const y = @field(b, name);
-                if (F == f32 and comptime listed(T, "angle_fields", name)) {
-                    const turn = @mod(y - x + std.math.pi, 2 * std.math.pi) - std.math.pi;
-                    @field(out, name) = x + turn * t;
-                } else if (F == [3]f32 or F == [2]f32) {
-                    const V = @Vector(@typeInfo(F).array.len, f32);
-                    const from: V = x;
-                    const to: V = y;
-                    if (math.length(to - from) < 3) @field(out, name) = from + (to - from) * @as(V, @splat(t));
-                }
-            }
-            return out;
+
+        /// Our own player is ahead of the server. Everything else is where the server last said.
+        fn shownNow(shared: *Shared, comptime T: type, slot: usize, me: bool) ?T {
+            const from_server = others.known and !me;
+            const now = (if (from_server) others.to.world() else worldOf(shared)).pool(T);
+            const then = (if (from_server) others.from.world() else before.world()).pool(T);
+            const part = if (from_server) shared.blend_others else shared.blend;
+
+            if (!now.alive[slot]) return null;
+            const was_there = then.alive[slot] and then.version[slot] == now.version[slot];
+            return if (was_there) between(T, &then.items[slot], &now.items[slot], part) else now.items[slot];
         }
     };
 }

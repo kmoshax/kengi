@@ -29,6 +29,7 @@ pub const Grid = struct {
         high[1] += 2;
         return between(low, high, number);
     }
+
     /// Between two corners, as fine as the number of probes allows.
     pub fn between(low: V3, high: V3, number: u64) Grid {
         var g: Grid = .{ .level = number };
@@ -41,24 +42,27 @@ pub const Grid = struct {
         g.corner = (low + high) * splat(0.5) - (n - splat(1)) * splat(0.5 * g.spacing);
         return g;
     }
+
     /// In a world of blocks the probes stand around the eye, between the blocks.
     pub fn forBlocks(corner: V3, strong: bool) Grid {
         const between_blocks = corner + splat(0.75);
         if (!strong) return .{ .level = 2, .spacing = 3.2, .count = .{ 22, 12, 22 }, .corner = between_blocks };
         return .{ .level = 2, .spacing = 2.5, .count = .{ 36, 18, 36 }, .corner = between_blocks };
     }
+
     /// The first probe in each direction, for an eye that moves through a world of this size. Moves in whole steps.
-    pub fn around(g: Grid, eye: V3, size: [3]i32) [3]i32 {
-        const at: [3]f32 = (eye - g.corner) / splat(g.spacing);
+    pub fn around(self: Grid, eye: V3, size: [3]i32) [3]i32 {
+        const at: [3]f32 = (eye - self.corner) / splat(self.spacing);
         var first: [3]i32 = undefined;
-        for (&first, at, g.count, 0..) |*f, x, count, i| {
+        for (&first, at, self.count, 0..) |*f, x, count, i| {
             f.* = @as(i32, @intFromFloat(@floor(std.math.clamp(x, -1e6, 1e6)))) - @divTrunc(count, 2);
             if (i == 1) f.* = std.math.clamp(f.*, 0, @max(0, @divTrunc(size[1], 2) - count));
         }
         return first;
     }
-    pub fn total(g: Grid) u32 {
-        return @intCast(g.count[0] * g.count[1] * g.count[2]);
+
+    pub fn total(self: Grid) u32 {
+        return @intCast(self.count[0] * self.count[1] * self.count[2]);
     }
 };
 
@@ -66,13 +70,14 @@ pub const Grid = struct {
 pub const View = struct {
     frame: *const gpu.Frame,
     shadow: bool,
+
     /// How far a ball is from the eye, or null when it cannot be seen.
-    pub fn sees(v: View, middle: V3, radius: f32) ?f32 {
-        const f = v.frame;
+    pub fn sees(self: View, middle: V3, radius: f32) ?f32 {
+        const f = self.frame;
         const d = middle - @as(V3, f.eye);
         const far = math.length(d);
         // Shadows come from up to this far away, along the light.
-        if (v.shadow) return if (far < radius + 75) far else null;
+        if (self.shadow) return if (far < radius + 75) far else null;
         const z = math.dot(d, f.forward);
         if (z < -radius) return null;
         if (@abs(math.dot(d, f.right)) > z * f.tan_x + radius * @sqrt(1 + f.tan_x * f.tan_x)) return null;
