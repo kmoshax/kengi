@@ -24,7 +24,10 @@ pub fn main(init: std.process.Init) !u8 {
         .arena = arena,
         .io = init.io,
         .out = &out.interface,
-        .home = try std.fs.path.resolve(arena, &.{ try std.process.executableDirPathAlloc(init.io, arena), "../.." }),
+        .home = try findHome(arena, init.io) orelse {
+            std.debug.print("the folder library/ of kaflang is nowhere above {s}\n", .{args[0]});
+            return 2;
+        },
     };
     if (name) |known| switch (known) {
         .self => return checkLanguage(command, has_path and std.mem.eql(u8, args[2], "--write")),
@@ -35,6 +38,18 @@ pub fn main(init: std.process.Init) !u8 {
 
     std.debug.print(help, .{});
     return 2;
+}
+
+/// The nearest folder around this program that has the libraries in it.
+fn findHome(arena: std.mem.Allocator, io: std.Io) !?[]const u8 {
+    const start: []const u8 = try std.process.executableDirPathAlloc(io, arena);
+    var folder: ?[]const u8 = start;
+    while (folder) |home| : (folder = std.fs.path.dirname(home)) {
+        const core = try std.fs.path.join(arena, &.{ home, "library", "core" });
+        std.Io.Dir.cwd().access(io, core, .{}) catch continue;
+        return home;
+    }
+    return null;
 }
 
 fn checkLanguage(command: Command, write: bool) !u8 {
