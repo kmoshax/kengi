@@ -1,0 +1,73 @@
+import engine.*
+
+enum Team(coat: Color) {
+    allies(#5C6B40)
+    axis(#595E6B)
+}
+
+entity Player(max: 64) {
+    using body = Walker(run: 6m/s, jump: 6.4m/s)
+    team: Team = .allies
+    kills = 0
+    deaths = 0
+
+    on join {
+        team = slot % 2 == 0 ? .allies : .axis
+        position = spawnPoint(slot)
+    }
+
+    state alive {
+        health = 100
+        trigger = Timer()
+
+        on update(input, dt) {
+            walk(input, dt)
+            if input.fire && trigger.done {
+                trigger.start(0.6s)
+                shoot()
+            }
+        }
+
+        on hurt(damage: int, from: Player) {
+            health -= damage
+            if health > 0 { return }
+
+            deaths += 1
+            send from.scored()
+            state = .dead(killer: from)
+        }
+    }
+
+    state dead(killer: Player?) {
+        on after(3s) {
+            position = spawnPoint(slot + deaths)
+            velocity = 0
+            state = .alive
+        }
+    }
+
+    on scored {
+        kills += 1
+    }
+
+    fn shoot() {
+        let hit = ray(eye, look.forward, reach: 200m) ?? return
+        let victim = hit.entity as? Player ?? return
+        send victim.hurt(40, from: self)
+    }
+
+    on view {
+        if !isLocal {
+            character(slot, at: feet, facing: look, velocity, dead: state == .dead)
+            if state == .alive { draw(rifle, at: eye + look.flat * (0.13, -0.24, 0)m, facing: look) }
+            return
+        }
+        // The dead watch whoever shot them.
+        let watched = dead?.killer ?? self
+        camera(watched.eye, watched.look)
+        if let me = alive {
+            draw(rifle, at: eye + look * (0.17, -0.17, 0.12)m, facing: look)
+            text("{me.health}", at: .bottomLeft)
+        }
+    }
+}

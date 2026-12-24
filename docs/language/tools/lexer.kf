@@ -1,0 +1,78 @@
+import file
+
+enum Token {
+    number(value: float, unit: string)
+    name(text: string)
+    text(inside: string)
+    sign(letters: string)
+}
+
+enum Mistake: Error {
+    strange(letter: char, line: int)
+    openText(line: int)
+
+    message: string => match self {
+        strange(letter, line) => "{line}: cannot read '{letter}'"
+        openText(line) => "{line}: a text is never closed"
+    }
+}
+
+/// Reads kaflang itself, for the day its compiler is written in it.
+struct Lexer {
+    source: [char]
+    at = 0
+    line = 1
+
+    current: char? => at < source.count ? source[at] : null
+
+    fn next() -> Token?!Mistake {
+        while let letter = current {
+            if letter == '\n' {
+                line += 1
+            } else if letter != ' ' {
+                break
+            }
+            at += 1
+        }
+
+        let first = current ?? return null
+        return match first {
+            'a'..='z', 'A'..='Z', '_' => .name(take(isWord))
+            '0'..='9' => .number(try take(isDigit).toFloat(), unit: take(isWord))
+            '"' => .text(try inside())
+            '(', ')', '{', '}', '+', '-', '*', '/', '=', '.', ',', ':' => .sign(take(isSign))
+            else => fail .strange(first, line)
+        }
+    }
+
+    fn inside() -> string!Mistake {
+        at += 1
+        let text = take(letter => letter != '"' && letter != '\n')
+        if current != '"' { fail .openText(line) }
+
+        at += 1
+        return text
+    }
+
+    fn take(wanted: fn(char) -> bool) -> string {
+        let start = at
+        while let letter = current {
+            if !wanted(letter) { break }
+            at += 1
+        }
+        return string(source[start..<at])
+    }
+}
+
+fn isDigit(letter: char) => letter >= '0' && letter <= '9' || letter == '.'
+fn isWord(letter: char) => letter.isLetter || letter == '_'
+fn isSign(letter: char) => "()\{\}+-*/=.,:".contains(letter)
+
+fn main(args: [string]) -> void! {
+    for path in args {
+        var lexer = Lexer(try file.read(path).letters)
+        while let token = try lexer.next() {
+            print("{path}:{lexer.line} {token}")
+        }
+    }
+}

@@ -1,0 +1,23 @@
+import text.*
+
+language Arabic(.ar) {
+    rooms = "القنوات"
+    newRoom = "قناة جديدة"
+
+    fn members(count: int) => plural(
+        count,
+        zero: "مفيش أعضاء",
+        one: "عضو واحد",
+        two: "عضوين",
+        few: "{count} أعضاء",
+        many: "{count} عضو",
+        other: "{count} عضو",
+    )
+}
+
+language English(.en) {
+    rooms = "Rooms"
+    newRoom = "New room"
+
+    fn members(count: int) => plural(count, one: "1 member", other: "{count} members")
+}

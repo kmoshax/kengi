@@ -1,0 +1,16 @@
+import file
+
+/// Counts the words in the given files, most common first.
+fn main(args: [string]) -> void! {
+    var counts: [string: int] = [:]
+    for path in args {
+        let text = try file.read(path)
+        for word in text.lowercased().words() {
+            counts[word, default: 0] += 1
+        }
+    }
+
+    for word, count in counts.sorted(.descending, by: (_, count) => count).first(20) {
+        print("{count}  {word}")
+    }
+}

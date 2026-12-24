@@ -1,0 +1,16 @@
+import engine.*
+
+const wood = #3B1F0F
+const steel = #0D0D0E
+
+/// Measured from the end of the stock: right, up, forward.
+const rifle = Model([
+    Box((0, -0.045, 0.10), size: (0.042, 0.115, 0.22), wood),
+    Box((0, -0.030, 0.26), size: (0.036, 0.055, 0.16), wood, tilt: 0.2rad),
+    Box((0, -0.012, 0.56), size: (0.046, 0.050, 0.50), wood),
+    Box((0, 0.020, 0.36), size: (0.034, 0.034, 0.20), steel),
+    Box((0, 0.022, 0.68), size: (0.018, 0.018, 0.68), steel),
+    Box((0, 0.042, 1.00), size: (0.006, 0.026, 0.012), steel),
+    Box((0, 0.044, 0.42), size: (0.016, 0.014, 0.05), steel),
+    Box((0.04, 0.015, 0.34), size: (0.05, 0.012, 0.012), steel),
+])

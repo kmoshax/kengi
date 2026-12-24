@@ -1,0 +1,11 @@
+import ui.*
+
+look Qantara(seed: Color) {
+    colors = tones(seed)
+
+    on button(piece: Button, area: Area) {
+        area.round(.full)
+        area.fill(piece.isMain ? colors.primary : colors.quiet)
+        piece.words.color(piece.isMain ? colors.onPrimary : colors.onQuiet)
+    }
+}

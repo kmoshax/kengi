@@ -1,0 +1,100 @@
+import engine.*
+
+const size = (0.6, 1.75, 0.6)m
+/// What the number keys and the mouse wheel choose from.
+const choices: [Land] = [.sandstone, .limestone, .mudbrick, .planks, .tiles, .trunk, .grass, .glass, .lamp]
+
+entity Builder(max: 64) {
+    position: vec3<m> = 0
+    velocity: vec3<m/s> = 0
+    look = Look()
+    grounded = false
+    held = 0
+    hand = Timer()
+
+    eye => position + up * 0.72m
+    wet => Waha.at(position) == .water
+    target => Waha.ray(eye, look.forward, reach: 5m)
+
+    on join {
+        // Around the lake, on whatever is there.
+        let angle = slot * 2.4rad
+        let high = (cos(angle) * 27, 62, sin(angle) * 27)m
+        let ground = Waha.ray(high, -up, reach: 62m)?.at ?? high
+        position = ground + up * 0.9m
+    }
+
+    on update(input, dt) {
+        look = input.look
+        held = input.pick % choices.count
+        move(input, dt)
+        if hand.done { build(input) }
+    }
+
+    fn move(input: Input, dt: s) {
+        let speed = wet ? 3m/s : 5m/s
+        let grip = wet || grounded ? 50m/s/s : 14m/s/s
+        let flat = approach(velocity.flat, to: input.wish * speed, grip * dt)
+        let rise = match {
+            wet => swim(input, dt)
+            grounded && input.jump => 7.6m/s
+            else => velocity.y - 22m/s/s * dt
+        }
+        position, velocity, grounded = slide(position, flat + up * rise, dt, size, step: 0m)
+    }
+
+    fn swim(input: Input, dt: s) -> m/s {
+        // At the surface, enough to climb out.
+        if input.jump && Waha.at(position + up * 0.9m) != .water { return 6m/s }
+
+        let goal = match {
+            input.jump => 3m/s
+            input.crouch => -3m/s
+            else => -0.6m/s
+        }
+        return approach(velocity.y, to: goal, 30m/s/s * dt)
+    }
+
+    fn build(input: Input) {
+        let hit = target ?? return
+        if input.fire {
+            // Water runs in from the sides and from above.
+            let floods = (sides + [up]).any(side => Waha.at(hit.place + side) == .water)
+            Waha.put(hit.place, floods ? .water : .air)
+            hand.start(0.22s)
+        } else if input.use && isFree(hit.before) {
+            Waha.put(hit.before, choices[held])
+            hand.start(0.22s)
+        }
+    }
+
+    /// Nobody may be walled in.
+    fn isFree(place: vec3<m>) -> bool {
+        for other in Builder.all {
+            let gap = (other.position - place).abs()
+            if gap.x < 0.8m && gap.z < 0.8m && gap.y < 1.37m { return false }
+        }
+        return true
+    }
+
+    on view {
+        if !isLocal {
+            character(slot, at: position - up * size.y / 2, facing: look, velocity)
+            return
+        }
+        // A day takes eight minutes, and the match begins in the morning.
+        let hour = 0.55rad + clock / 76s * 1rad
+        sky(sun: (hour * 0.35 - 0.9rad, sin(hour) * 1.05rad), dust: 0.15)
+        camera(eye, look)
+        box(at: eye + look * (0.40, -0.32, 0.55)m, size: 0.16m, choices[held].swatch, facing: look)
+        if let hit = target { outline(at: hit.place, size: 1.01m, #050505) }
+
+        // What can be placed, with the chosen one raised.
+        for i, land in choices.indexed() {
+            let chosen = i == held
+            let place = ((i - 4) * 0.062, chosen ? -0.425 : -0.435)
+            panel(place, size: 0.056, chosen ? #FFFFFF : #14120F)
+            panel(place, size: 0.046, land.swatch)
+        }
+    }
+}

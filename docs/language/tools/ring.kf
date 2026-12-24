@@ -1,0 +1,45 @@
+import file
+
+/// The newest N items. Old ones are overwritten, and nothing is ever allocated.
+pub struct Ring<T, N: int> {
+    items: [T?; N] = null
+    written = 0
+
+    pub fn push(item: T) {
+        items[written % N] = item
+        written += 1
+    }
+
+    /// 0 is the newest.
+    pub fn get(age: int) -> T? {
+        if age >= min(written, N) { return null }
+
+        return items[(written - 1 - age) % N]
+    }
+}
+
+/// FNV-1a.
+pub fn hash(bytes: [u8]) -> u64 {
+    var h: u64 = 0xcbf29ce484222325
+    for byte in bytes {
+        h = (h ^ byte) *% 0x100000001b3
+    }
+    return h
+}
+
+pub fn copy(from: string, to: string) -> u64! {
+    let input = try file.open(from)
+    defer input.close()
+    let output = try file.create(to)
+    defer output.close()
+
+    var buffer: [u8; 65536] = 0
+    var total: u64 = 0
+    while true {
+        let count = try input.read(&buffer)
+        if count == 0 { return total }
+
+        try output.write(buffer[0..<count])
+        total += count
+    }
+}

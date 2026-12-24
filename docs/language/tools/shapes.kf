@@ -1,0 +1,36 @@
+/// What every shape can answer. A struct says that it follows this, and forgetting a part does not compile.
+interface Shape {
+    area: float
+    name: string => "shape"
+}
+
+struct Circle: Shape {
+    radius: float
+
+    area => pi * radius * radius
+    name => "circle"
+}
+
+struct Sheet: Shape {
+    width: float
+    height: float
+
+    area => width * height
+
+    fn *(times: float) -> Sheet => Sheet(width: width * times, height: height * times)
+}
+
+fn largest<T: Shape>(shapes: [T]) -> T? {
+    var best: T? = null
+    for shape in shapes {
+        if shape.area > (best?.area ?? 0) { best = shape }
+    }
+    return best
+}
+
+fn main() {
+    let shapes: [Shape] = [Circle(2), Sheet(width: 3, height: 4) * 1.5]
+    if let found = largest(shapes) {
+        print("The largest is a {found.name} of {found.area}")
+    }
+}

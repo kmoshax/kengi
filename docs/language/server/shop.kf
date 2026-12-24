@@ -1,0 +1,44 @@
+import bank
+import store
+import web
+
+/// Money is counted in whole piastres, so adding it up is always exact.
+unit piastre: int
+unit egp = 100piastre
+
+enum Payment {
+    cash
+    card(number: string)
+    wallet(phone: string)
+}
+
+struct Item {
+    name: string
+    price: egp
+    count = 1
+}
+
+struct Order {
+    items: [Item]
+    total: egp
+    receipt: bank.Receipt
+}
+
+service Shop(port: 8081) {
+    orders: store.Table<Order>
+
+    on post("/orders", items: [Item], payment: Payment) -> Order! {
+        let total = items.sum(i => i.price * i.count) + 50egp
+        let order = Order(items, total, receipt: try wait pay(total, payment))
+        try orders.insert(order)
+        return order
+    }
+
+    fn pay(total: egp, payment: Payment) -> bank.Receipt! {
+        return match payment {
+            cash => bank.Receipt(total)
+            card(number) => try wait bank.charge(number, total)
+            wallet(phone) => try wait bank.request(phone, total)
+        }
+    }
+}

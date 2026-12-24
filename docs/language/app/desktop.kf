@@ -1,0 +1,7 @@
+import desktop.*
+
+window Main(title: "مجلس", width: 900, height: 640) {
+    var room = Room.first()
+
+    RoomView(room)
+}

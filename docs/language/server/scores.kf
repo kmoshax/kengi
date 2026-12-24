@@ -1,0 +1,42 @@
+import web
+import store
+
+struct Score {
+    player: string
+    kills: int
+    at = now
+}
+
+struct Report {
+    player: string
+    games: int
+    kills: int
+}
+
+service Scores(port: 8080) {
+    scores: store.Table<Score>
+
+    on get("/top") -> [Score] {
+        return scores.sorted(.descending, by: score => score.kills).first(10)
+    }
+
+    on get("/players/{name}", name: string) -> Report! {
+        let games = scores.where(score => score.player == name)
+        if games.isEmpty {
+            fail web.notFound("No player called {name}")
+        }
+        return Report(name, games: games.count, kills: games.sum(game => game.kills))
+    }
+
+    on post("/scores", score: Score) -> Score! {
+        if score.kills < 0 {
+            fail web.badRequest("Kills cannot be negative")
+        }
+        try scores.insert(score)
+        return score
+    }
+
+    on every(1h) {
+        log.info("{scores.count} scores")
+    }
+}

@@ -1,0 +1,127 @@
+import engine.*
+
+/// How each kind of block looks in the world, and in the hand.
+enum Land(color: Color, surface: Surface, glow = 0) {
+    air(#000000, .nothing)
+    sand(#CC9E61, .sand)
+    sandstone(#B57340, .rock)
+    soil(#52331F, .soil)
+    grass(#3D611A, .grass)
+    limestone(#C7BA9E, .concrete)
+    mudbrick(#9E663D, .brick)
+    trunk(#5C3D24, .bark)
+    frond(#215212, .leaves)
+    planks(#80522B, .planks)
+    tiles(#1A6B75, .tiles)
+    glass(#40BFCC, .glass)
+    lamp(#FF9E40, .glass, glow: 9)
+    water(#0D4D52, .water)
+
+    swatch => color.lighter(0.4)
+}
+
+const sea = 12
+const lake = 20
+const temple = (x: 44, z: -31)
+const terrace = 22
+
+const plains = Noise(wide: 77, tall: 6)
+const hills = Noise(wide: 25, tall: 3.5)
+const bumps = Noise(wide: 8, tall: 1.2)
+const cliffs = Noise(wide: 48)
+const cracks = Noise(wide: 20, tall: 0.25)
+const caves = Noise(wide: 14, tall: 0.7)
+const holes = Noise(wide: 6, tall: 0.3)
+const decay = Noise(wide: 4.5)
+
+/// The island of Waha: sandstone cliffs around a green lake, palms, caves, and what is left of an old temple.
+world Waha(land: Land, size: (256, 64, 256)) {
+    on column(place) {
+        let top = height(place).floor()
+        fill(0..<top, .sandstone)
+        if top - sea < 3 && place.length < lake + 16 {
+            fill(top - 3 ..< top, .soil)
+            if top > sea { fill(top - 1 ..< top, .grass) }
+        } else if steepness(place) < 2.2 {
+            // Sand gathers on flat ground, and the cliffs stay bare.
+            fill(top - 2 ..< top, .sand)
+        }
+        fill(top..<sea, .water)
+
+        // Caves, only where there is enough rock above.
+        for y in 5 ..< top - 4 {
+            let open = caves.at(place, y) + holes.at(place, y)
+            if open > 0.66 && top > sea + 5 { fill(y..=y, .air) }
+        }
+
+        ruin(place - temple, column)
+        for i in -1..=1 {
+            for j in -1..=1 { palm(place, square: place / 8 + (i, j), column) }
+        }
+    }
+
+    /// A floor, two rows of columns, a broken wall behind them, and a roof that has mostly fallen in.
+    fn ruin(place: vec2, using column: Column) {
+        let side = abs(place.x)
+        let along = abs(place.z)
+        if side > 10.1 || along > 14.1 { return }
+
+        let path = side < 1.1 || (side + along) % 6 == 0
+        fill(terrace - 4 ..< terrace, .limestone)
+        fill(terrace - 1 ..< terrace, path ? .tiles : .limestone)
+        fill(terrace..<63, .air)
+
+        let broken = decay.at(place)
+        if (side == 5 || side == 9) && along % 4 == 0 && along < 13 {
+            fill(terrace ..< terrace + 7 - (broken * 6).floor(), .limestone)
+            if broken < 0.5 { fill(terrace + 6 ..< terrace + 7, .tiles) }
+        }
+        if broken < 0.47 && side > 3 && side < 10 { fill(terrace + 7 ..< terrace + 8, .limestone) }
+        if place.z < -12 { fill(terrace ..< terrace + 8 - (broken * 7).floor(), .mudbrick) }
+        if side == 3 && place.z == -11 { fill(terrace + 3 ..< terrace + 4, .lamp) }
+        if side == 5 && along == 8 { fill(terrace + 5 ..< terrace + 6, .lamp) }
+    }
+
+    /// At most one palm in every square of 8 by 8, more of them near the lake.
+    fn palm(place: Place, square: Place, using column: Column) {
+        let chance = salt => noise((square.x, 200 + salt, square.z))
+        let root = square * 8 + (2 + (chance(0) * 4).floor(), 2 + (chance(1) * 4).floor())
+        let ground = height(root).floor()
+        let wanted = root.length < lake + 14 ? 0.75 : 0.12
+        if chance(2) > wanted || ground <= sea || ground > sea + 14 { return }
+
+        let top = ground + 6 + (chance(3) * 4).floor()
+        let away = (place - root).abs()
+        let far = away.x == away.z ? away.x + 1 : away.x + away.z
+        if away == 0 {
+            fill(ground..<top, .trunk)
+            fill(top..=top, .frond)
+        } else if far < 5 && (away.x == 0 || away.z == 0 || away.x == away.z) {
+            // Long leaves that bend down at their ends.
+            let bend = max(far - 2, 0)
+            fill(top - bend ..= top - bend, .frond)
+        }
+    }
+
+    fn steepness(place: Place) -> float {
+        let across = height(place + (1, 0)) - height(place - (1, 0))
+        let along = height(place + (0, 1)) - height(place - (0, 1))
+        return abs(across) + abs(along)
+    }
+}
+
+fn height(place: vec2) -> float {
+    let far = place.length
+    let hill = hills.at(place)
+    let rough = cliffs.at(place) + cracks.at(place)
+
+    // Table mountains: flat on top, in two steps.
+    let steps = ramp(rough, from: 0.66, to: 0.73) * 9 + ramp(rough, from: 0.80, to: 0.86) * 10
+    let mountains = steps * ramp(far, from: lake + 8, to: lake + 18)
+    let land = 14 + plains.at(place) + hill + bumps.at(place) + mountains
+
+    // Down to the sea outside and to the lake in the middle, and flat around the temple.
+    let shore = mix(land, to: 5, ramp(far, from: 78, to: 122).squared())
+    let ground = mix(8, to: shore, ramp(far + hill * 2, from: lake, to: lake + 12))
+    return mix(terrace, to: ground, ramp((place - temple).length, from: 15, to: 24))
+}

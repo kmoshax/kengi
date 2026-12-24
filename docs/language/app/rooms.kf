@@ -1,0 +1,30 @@
+import data.*
+
+model Room {
+    name: string
+    members: [User]
+    messages: [Message] = []
+
+    fn visible(to: User) => members.contains(to)
+
+    on post(text: string) -> Message! {
+        if text.trimmed().isEmpty {
+            fail invalid("اكتب حاجة الأول")
+        }
+        let message = Message(from: caller, text: text.trimmed())
+        messages.add(message)
+        return message
+    }
+}
+
+model Cart {
+    owner: User
+    items: [Item]
+
+    total => items.sum(item => item.price * item.count)
+
+    on pay(card: Card) -> Order! {
+        let receipt = try wait bank.charge(card, total)
+        return Order(owner, items, receipt)
+    }
+}

@@ -1,0 +1,21 @@
+import material.*
+import ui.*
+
+const app = App(
+    name: "مجلس",
+    look: Material(seed: #5E1233),
+    languages: [Arabic, English],
+)
+
+view Home(rooms: [Room], editing: &bool) {
+    Scaffold(words.rooms) {
+        list(rooms) {
+            for room in rooms {
+                ListItem(room.name, detail: words.members(room.members.count), icon: .group)
+            }
+        }
+        Fab(words.newRoom, icon: .add) {
+            on press { editing = true }
+        }
+    }
+}

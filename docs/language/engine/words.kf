@@ -1,0 +1,46 @@
+pub unit m, kg, rad
+pub unit deg = 0.017453293rad
+
+/// What a game may write after `entity`. The language itself does not know the word.
+pub kind entity(max: int = 256) {
+    on join
+    on update(input: Input, dt: s)
+    on after(time: s)
+    on every(time: s)
+    on view(using canvas: Canvas)
+}
+
+/// A world of blocks. `column` runs once for every place on the ground.
+pub kind world(land: Enum, size: (int, int, int)) {
+    on column(place: Place, using column: Column)
+}
+
+pub struct Hit {
+    pub at: vec3<m>
+    pub entity: Entity?
+}
+
+/// These are the engine's own, written in Zig.
+pub native clock: s
+pub native fn noise(point: vec3) -> float
+pub native fn ray(from: vec3<m>, along: vec3, reach: m) -> Hit?
+pub native fn slide(from: vec3<m>, speed: vec3<m/s>, dt: s, size: vec3<m>, step: m) -> (vec3<m>, vec3<m/s>, bool)
+
+/// Hills of a certain size, always the same for the same place.
+pub struct Noise {
+    wide: float
+    tall = 1.0
+
+    pub fn at(place: vec2, y = 0.0) -> float => noise((place.x, y, place.z) / wide) * tall
+}
+
+/// Done again some time after it was started.
+pub struct Timer {
+    end = 0s
+
+    pub done: bool => clock >= end
+
+    pub fn start(time: s) {
+        end = clock + time
+    }
+}
