@@ -1,0 +1,47 @@
+const std = @import("std");
+const shaders = @import("shaders");
+const vk = @import("vulkan");
+const Model = @import("characters").Model;
+const Texture = @import("images").Texture;
+const Bindings = @import("bindings.zig").Bindings;
+const Picture = @import("picture.zig").Picture;
+
+/// A character model on the GPU. Its pictures start at `picture` in the list of all pictures.
+pub const Doll = struct {
+    model: *const Model,
+    vertices: vk.Buffer(shaders.Vertex),
+    indices: vk.Buffer(u32),
+    toons: vk.Buffer(shaders.Toon),
+    picture: u32,
+
+    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, model: *const Model) !Doll {
+        const first_picture = bindings.pictures.items.len;
+        for (model.parts.textures) |texture| try bindings.addPicture(gpa, gpu, pictureOf(texture));
+        return .{
+            .model = model,
+            .vertices = try .with(gpu, model.parts.vertices),
+            .indices = try .with(gpu, model.parts.indices),
+            .toons = try .with(gpu, model.parts.materials),
+            .picture = @intCast(first_picture),
+        };
+    }
+
+    pub fn free(self: Doll, gpu: *vk.Gpu) void {
+        self.vertices.free(gpu);
+        self.indices.free(gpu);
+        self.toons.free(gpu);
+    }
+};
+
+fn pictureOf(texture: Texture) Picture {
+    return .{
+        .width = texture.width,
+        .height = texture.height,
+        .levels = texture.levels,
+        .format = switch (texture.holds) {
+            .colors => .packed_colors,
+            .numbers => .packed_numbers,
+        },
+        .bytes = texture.bytes,
+    };
+}

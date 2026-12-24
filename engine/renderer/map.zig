@@ -1,54 +1,52 @@
-//! A map on the GPU: its triangles to draw, and the tree over them that light travels through.
 const std = @import("std");
-const gpu = @import("shaders");
-const pack = @import("scene");
+const shaders = @import("shaders");
+const scene = @import("scene");
 const vk = @import("vulkan");
+const Grid = @import("grid.zig").Grid;
 const Tree = @import("tree.zig").Tree;
-const Grid = @import("view.zig").Grid;
 const c = vk.c;
-const dev = &vk.dev;
+const device = vk.device;
 
+/// A map on the GPU: its triangles to draw, and the tree over them that light travels through.
 pub const Map = struct {
     /// Lists in the file, which stays in memory.
-    parts: []const pack.Part,
-    looks: []const gpu.Material,
-    lamp_count: u32,
+    parts: []const scene.Part,
+    looks: []const shaders.Material,
     /// Where light is measured.
     grid: Grid,
 
-    vertices: vk.Buffer(gpu.Vertex),
+    vertices: vk.Buffer(shaders.Vertex),
     indices: vk.Buffer(u32),
-    materials: vk.Buffer(gpu.Material),
-    nodes: vk.Buffer(gpu.Node),
-    triangles: vk.Buffer(gpu.Triangle),
-    lamps: vk.Buffer(gpu.Lamp),
+    materials: vk.Buffer(shaders.Material),
+    nodes: vk.Buffer(shaders.Node),
+    triangles: vk.Buffer(shaders.Triangle),
+    lamps: vk.Buffer(shaders.Lamp),
+    lamp_count: u32,
 
-    pub fn init(gpa: std.mem.Allocator, g: *vk.Gpu, file: pack.Map) !Map {
+    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map) !Map {
         const tree: Tree = try .build(gpa, file);
         defer tree.free(gpa);
-        const top = tree.nodes[0];
-        const looks = file.list(.material);
-        const lamps = file.list(.lamps);
+        const root = tree.nodes[0];
         return .{
             .parts = file.list(.parts),
-            .looks = looks,
-            .lamp_count = @intCast(lamps.len),
-            .grid = .between(top.low, top.high, 1),
-            .vertices = try g.upload(gpu.Vertex, file.list(.vertices)),
-            .indices = try g.upload(u32, file.list(.indices)),
-            .materials = try g.upload(gpu.Material, looks),
-            .nodes = try g.upload(gpu.Node, tree.nodes),
-            .triangles = try g.upload(gpu.Triangle, tree.triangles),
-            .lamps = try g.upload(gpu.Lamp, lamps),
+            .looks = file.list(.material),
+            .grid = .between(root.low, root.high, Grid.map_level),
+            .vertices = try .with(gpu, file.list(.vertices)),
+            .indices = try .with(gpu, file.list(.indices)),
+            .materials = try .with(gpu, file.list(.material)),
+            .nodes = try .with(gpu, tree.nodes),
+            .triangles = try .with(gpu, tree.triangles),
+            .lamps = try .with(gpu, file.list(.lamps)),
+            .lamp_count = @intCast(file.list(.lamps).len),
         };
     }
 
-    pub fn free(self: Map, g: *vk.Gpu) void {
-        inline for (.{ self.vertices, self.indices, self.materials, self.nodes, self.triangles, self.lamps }) |b| g.freeBuffer(b);
+    pub fn free(self: Map, gpu: *vk.Gpu) void {
+        inline for (.{ self.vertices, self.indices, self.materials, self.nodes, self.triangles, self.lamps }) |buffer| buffer.free(gpu);
     }
 
     /// Tells the shaders where it is.
-    pub fn describe(self: *const Map, frame: *gpu.Frame) void {
+    pub fn describe(self: *const Map, frame: *shaders.Frame) void {
         frame.vertices = self.vertices.address;
         frame.materials = self.materials.address;
         frame.nodes = self.nodes.address;
@@ -58,13 +56,14 @@ pub const Map = struct {
     }
 
     /// Wire fences have holes, so they are left out when only depth is drawn, and cast no shadow yet.
-    pub fn draw(self: *const Map, cmd: c.VkCommandBuffer, pipeline: c.VkPipeline, fences: enum { with_fences, no_fences }) void {
-        vk.use(cmd, pipeline);
-        dev.CmdBindIndexBuffer(cmd, self.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
-        for (self.parts) |p| {
-            if (fences == .no_fences and self.looks[p.material].kind == .fence) continue;
+    pub fn draw(self: *const Map, commands: c.VkCommandBuffer, pipeline: c.VkPipeline, fences: enum { with_fences, without_fences }) void {
+        vk.use(commands, pipeline);
+        device.CmdBindIndexBuffer(commands, self.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
+        for (self.parts) |part| {
+            const is_fence = self.looks[part.material].kind == .fence;
+            if (is_fence and fences == .without_fences) continue;
             // The shader finds the material through the instance number.
-            dev.CmdDrawIndexed(cmd, p.count, 1, p.first, 0, p.material);
+            device.CmdDrawIndexed(commands, part.count, 1, part.first, 0, part.material);
         }
     }
 };

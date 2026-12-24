@@ -1,149 +1,122 @@
-//! Where the eye is and what light there is: everything about one picture that the shaders need to know.
+//! Where the eye is and what light there is.
 const std = @import("std");
 const math = @import("math");
-const gpu = @import("shaders");
+const shaders = @import("shaders");
 const Camera = @import("bridge").Camera;
 const V3 = math.V3;
 const splat = math.splat;
 
-/// The most light probes a grid may have.
-pub const max_probes = 32768;
+/// Metres from the eye to the edge of the shadow map, and how deep the map is.
+const shadow_reach = 34;
+const shadow_depth = 100;
 
-/// Where the light probes stand: an even grid over the whole level.
-pub const Grid = struct {
-    count: [3]i32 = .{ 1, 1, 1 },
-    spacing: f32 = 1,
-    corner: V3 = @splat(0),
-    level: u64 = 0,
-
-    pub fn over(level: []const gpu.Box, number: u64) Grid {
-        if (level.len == 0) return .{ .level = number };
-        var low: V3 = @splat(std.math.inf(f32));
-        var high: V3 = @splat(-std.math.inf(f32));
-        for (level) |b| {
-            const half = @as(V3, b.size) * splat(0.5);
-            low = @min(low, @as(V3, b.center) - half);
-            high = @max(high, @as(V3, b.center) + half);
-        }
-        // Room for people on top of the highest thing.
-        high[1] += 2;
-        return between(low, high, number);
-    }
-
-    /// Between two corners, as fine as the number of probes allows.
-    pub fn between(low: V3, high: V3, number: u64) Grid {
-        var g: Grid = .{ .level = number };
-        while (true) : (g.spacing *= 1.15) {
-            const n: @Vector(3, i32) = @intFromFloat(@ceil((high - low) / splat(g.spacing)));
-            g.count = @max(n, @as(@Vector(3, i32), @splat(1)));
-            if (@as(i64, g.count[0]) * g.count[1] * g.count[2] <= max_probes) break;
-        }
-        const n: V3 = @floatFromInt(@as(@Vector(3, i32), g.count));
-        g.corner = (low + high) * splat(0.5) - (n - splat(1)) * splat(0.5 * g.spacing);
-        return g;
-    }
-
-    /// In a world of blocks the probes stand around the eye, between the blocks.
-    pub fn forBlocks(corner: V3, strong: bool) Grid {
-        const between_blocks = corner + splat(0.75);
-        if (!strong) return .{ .level = 2, .spacing = 3.2, .count = .{ 22, 12, 22 }, .corner = between_blocks };
-        return .{ .level = 2, .spacing = 2.5, .count = .{ 36, 18, 36 }, .corner = between_blocks };
-    }
-
-    /// The first probe in each direction, for an eye that moves through a world of this size. Moves in whole steps.
-    pub fn around(self: Grid, eye: V3, size: [3]i32) [3]i32 {
-        const at: [3]f32 = (eye - self.corner) / splat(self.spacing);
-        var first: [3]i32 = undefined;
-        for (&first, at, self.count, 0..) |*f, x, count, i| {
-            f.* = @as(i32, @intFromFloat(@floor(std.math.clamp(x, -1e6, 1e6)))) - @divTrunc(count, 2);
-            if (i == 1) f.* = std.math.clamp(f.*, 0, @max(0, @divTrunc(size[1], 2) - count));
-        }
-        return first;
-    }
-
-    pub fn total(self: Grid) u32 {
-        return @intCast(self.count[0] * self.count[1] * self.count[2]);
-    }
-};
-
-/// What a list of things to draw is chosen for: the eye, or the shadow map.
+/// Decides what to draw, for the eye or for the shadow map.
 pub const View = struct {
-    frame: *const gpu.Frame,
+    frame: *const shaders.Frame,
     shadow: bool,
 
     /// How far a ball is from the eye, or null when it cannot be seen.
     pub fn sees(self: View, middle: V3, radius: f32) ?f32 {
-        const f = self.frame;
-        const d = middle - @as(V3, f.eye);
-        const far = math.length(d);
+        const frame = self.frame;
+        const way = middle - @as(V3, frame.eye);
+        const distance = math.length(way);
         // Shadows come from up to this far away, along the light.
-        if (self.shadow) return if (far < radius + 75) far else null;
-        const z = math.dot(d, f.forward);
-        if (z < -radius) return null;
-        if (@abs(math.dot(d, f.right)) > z * f.tan_x + radius * @sqrt(1 + f.tan_x * f.tan_x)) return null;
-        if (@abs(math.dot(d, f.up)) > z * f.tan_y + radius * @sqrt(1 + f.tan_y * f.tan_y)) return null;
-        return far;
+        if (self.shadow) return if (distance < radius + 75) distance else null;
+
+        const ahead = math.dot(way, frame.forward);
+        const aside = @abs(math.dot(way, frame.right));
+        const above = @abs(math.dot(way, frame.up));
+        const is_seen = ahead >= -radius and
+            aside <= ahead * frame.tan_x + radius * @sqrt(1 + frame.tan_x * frame.tan_x) and
+            above <= ahead * frame.tan_y + radius * @sqrt(1 + frame.tan_y * frame.tan_y);
+        return if (is_seen) distance else null;
     }
 };
 
-/// What the eye sees and the light at this time of day. The rest is filled in by renderer.zig.
-pub fn look(camera: Camera, wide: f32, sky: [3]f32, shadow_size: u32, time: f32) gpu.Frame {
+/// The start of what the shaders need to know. The rest is filled in by whoever has it.
+pub fn look(camera: Camera, shape: f32, sky: [3]f32, shadow_size: u32, time: f32) shaders.Frame {
+    const eye: V3 = camera.position;
     const forward = math.aim(camera.yaw, camera.pitch);
     const right = math.normalize(math.cross(forward, .{ 0, 1, 0 }));
     const up = math.cross(right, forward);
-    const eye: V3 = camera.position;
     const tan_y = @tan(camera.view * 0.5);
-    const tan_x = tan_y * wide;
+    const tan_x = tan_y * shape;
     // Depth is 1 at the near plane and falls toward 0 far away, which keeps precision where it is needed.
     const near = 0.05;
-    const view = rows(.{ right / splat(tan_x), up / splat(-tan_y), splat(0), forward }, .{ 0, 0, near, 0 }, eye);
 
-    // At night the light comes from the moon, opposite the sun. Near the horizon both are too weak to matter.
-    const real = if (sky[1] > 8) math.normalize(V3{ 0.55, 0.62, 0.40 }) else math.aim(sky[0], sky[1]);
-    const day = real[1];
-    var sun = if (day >= 0) real else -real;
-    // A light from the very side would need an endless shadow map.
-    sun = math.normalize(V3{ sun[0], @max(sun[1], 0.12), sun[2] });
-    const air = splat(1 / (@max(day, 0) + 0.04));
-    const shining = if (day >= 0)
-        @exp(-V3{ 0.06, 0.14, 0.30 } * air) * splat(5.4 * std.math.clamp(day / 0.05, 0, 1))
-    else
-        V3{ 0.10, 0.14, 0.24 } * splat(std.math.clamp((-day - 0.05) / 0.2, 0, 1));
-    const side = math.normalize(math.cross(sun, .{ 0, 1, 0 }));
-    const top = math.cross(side, sun);
-    // The shadow map follows the player in whole texels, so shadow edges do not shimmer.
-    const reach = 34;
-    const size: f32 = @floatFromInt(shadow_size);
-    const texel = 2.0 * @as(f32, reach) / size;
-    const middle = side * splat(@round(math.dot(eye, side) / texel) * texel) + top * splat(@round(math.dot(eye, top) / texel) * texel);
-    const depth = 100;
-    const sun_view = rows(.{ side / splat(reach), top / splat(reach), sun / splat(-depth), splat(0) }, .{ 0, 0, 0.5, 1 }, middle);
+    const sun_yaw, const sun_height, const dust = sky;
+    const light: Light = .at(sun_yaw, sun_height);
     return .{
-        .view = view,
-        .sun = sun_view,
+        .view = matrix(.{ right / splat(tan_x), up / splat(-tan_y), splat(0), forward }, .{ 0, 0, near, 0 }, eye),
+        .sun = shadowMatrix(light.direction, eye, shadow_size),
         .eye = eye,
         .time = time,
-        .sun_direction = sun,
-        .day = day,
-        .sun_light = shining,
-        .dust = sky[2],
-        .haze = 0.0015 + 0.0045 * sky[2],
+        .sun_direction = light.direction,
+        .day = light.day,
+        .sun_light = light.color,
+        .dust = dust,
+        .haze = 0.0015 + 0.0045 * dust,
         .right = right,
         .tan_x = tan_x,
         .up = up,
         .tan_y = tan_y,
         .forward = forward,
-        .shadow_texel = 1.0 / size,
+        .shadow_texel = 1 / @as(f32, @floatFromInt(shadow_size)),
     };
 }
 
-/// A matrix from four rows and what is added to each, applied to positions relative to `origin`.
-fn rows(r: [4]V3, add: [4]f32, origin: V3) [16]f32 {
-    var m: [16]f32 = undefined;
-    for (0..4) |i| {
-        const row: [3]f32 = r[i];
-        for (0..3) |k| m[k * 4 + i] = row[k];
-        m[12 + i] = add[i] - math.dot(r[i], origin);
+/// At night the light comes from the moon, opposite the sun. Near the horizon both are too weak to matter.
+const Light = struct {
+    direction: V3,
+    color: V3,
+    /// How high the sun is, from -1 to 1.
+    day: f32,
+
+    fn at(yaw: f32, height: f32) Light {
+        const nobody_chose = height > 8;
+        const sun = if (nobody_chose) math.normalize(V3{ 0.55, 0.62, 0.40 }) else math.aim(yaw, height);
+        const day = sun[1];
+        const toward = if (day >= 0) sun else -sun;
+        return .{
+            // A light from the very side would need an endless shadow map.
+            .direction = math.normalize(V3{ toward[0], @max(toward[1], 0.12), toward[2] }),
+            .color = if (day >= 0) sunlight(day) else moonlight(-day),
+            .day = day,
+        };
     }
-    return m;
+
+    /// The lower the sun, the more air its light goes through, which takes away blue first.
+    fn sunlight(height: f32) V3 {
+        const air = 1 / (height + 0.04);
+        const left = @exp(-V3{ 0.06, 0.14, 0.30 } * splat(air));
+        return left * splat(5.4 * std.math.clamp(height / 0.05, 0, 1));
+    }
+
+    fn moonlight(height: f32) V3 {
+        return V3{ 0.10, 0.14, 0.24 } * splat(std.math.clamp((height - 0.05) / 0.2, 0, 1));
+    }
+};
+
+/// The shadow map follows the eye in whole texels, so that the edges of shadows do not shimmer.
+fn shadowMatrix(toward_light: V3, eye: V3, size: u32) [16]f32 {
+    const side = math.normalize(math.cross(toward_light, .{ 0, 1, 0 }));
+    const top = math.cross(side, toward_light);
+    const texel = 2 * @as(f32, shadow_reach) / @as(f32, @floatFromInt(size));
+    const aside = @round(math.dot(eye, side) / texel) * texel;
+    const above = @round(math.dot(eye, top) / texel) * texel;
+
+    const middle = side * splat(aside) + top * splat(above);
+    const axes = [4]V3{ side / splat(shadow_reach), top / splat(shadow_reach), toward_light / splat(-shadow_depth), splat(0) };
+    return matrix(axes, .{ 0, 0, 0.5, 1 }, middle);
+}
+
+/// From four rows and what is added to each, applied to positions relative to `origin`.
+fn matrix(rows: [4]V3, add: [4]f32, origin: V3) [16]f32 {
+    var out: [16]f32 = undefined;
+    for (rows, add, 0..) |row, extra, i| {
+        const numbers: [3]f32 = row;
+        for (numbers, 0..) |number, column| out[column * 4 + i] = number;
+        out[12 + i] = extra - math.dot(row, origin);
+    }
+    return out;
 }

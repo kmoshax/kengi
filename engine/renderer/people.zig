@@ -1,186 +1,198 @@
 //! Everyone in the picture: the models on the GPU, and where each body is right now.
 const std = @import("std");
 const math = @import("math");
-const gpu = @import("shaders");
-const memory = @import("bridge");
+const shaders = @import("shaders");
+const bridge = @import("bridge");
 const vk = @import("vulkan");
 const Body = @import("characters").Body;
 const Model = @import("characters").Model;
-const Texture = @import("images").Texture;
 const Bindings = @import("bindings.zig").Bindings;
+const Doll = @import("doll.zig").Doll;
 const Pipelines = @import("pipelines.zig").Pipelines;
-const Which = @import("pipelines.zig").Which;
-const DrawBody = memory.DrawBody;
+const DrawBody = bridge.DrawBody;
 const V3 = math.V3;
 const c = vk.c;
-const dev = &vk.dev;
+const device = vk.device;
 
 /// For the bones and faces of everyone in one picture.
 pub const bytes = 12 * 1024 * 1024;
 /// Faces only move this near, in metres. Further away nobody can tell.
 const face_reach = 14;
+/// A body that was not drawn for so many pictures is forgotten.
+const patience = 600;
 
-/// A character model on the GPU. Its pictures start at `picture` in the list of all pictures.
-const Doll = struct {
-    model: *const Model,
-    vertices: vk.Buffer(gpu.Vertex),
-    indices: vk.Buffer(u32),
-    toons: vk.Buffer(gpu.Toon),
-    picture: u32,
-    /// Whether anything on it is see-through, or has an outline.
-    clear: bool,
-    outlined: bool,
-};
+const What = enum { shadow, solid, line, clear };
 
 pub const People = struct {
     gpa: std.mem.Allocator,
-    dolls: []Doll = &.{},
-    /// Everyone who was drawn lately, by key.
-    bodies: std.AutoHashMapUnmanaged(u64, *Body) = .empty,
+    dolls: []Doll,
+    /// Everyone who was drawn lately.
+    bodies: std.AutoHashMapUnmanaged(Key, *Body) = .empty,
     /// Who to draw now.
-    shown: [memory.max_bodies]struct { doll: *const Doll, at: gpu.At(gpu.Cast) } = undefined,
+    shown: [bridge.max_bodies]Shown = undefined,
     shown_count: usize = 0,
 
+    const Key = struct { model: u32, key: u32 };
+    const Shown = struct { doll: *const Doll, cast: shaders.At(shaders.Cast) };
+
     /// The models must live as long as this does.
-    pub fn init(gpa: std.mem.Allocator, g: *vk.Gpu, bindings: *Bindings, models: []const Model) !People {
+    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model) !People {
         const dolls = try gpa.alloc(Doll, models.len);
-        for (models, dolls) |*m, *d| {
-            d.* = .{
-                .model = m,
-                .vertices = try g.upload(gpu.Vertex, m.parts.vertices),
-                .indices = try g.upload(u32, m.parts.indices),
-                .toons = try g.upload(gpu.Toon, m.parts.materials),
-                .picture = @intCast(bindings.pictures.items.len),
-                .clear = false,
-                .outlined = false,
-            };
-            for (m.parts.materials) |t| {
-                d.clear = d.clear or t.clear();
-                d.outlined = d.outlined or t.outlined();
-            }
-            for (m.parts.textures) |texture| try addTexture(gpa, g, bindings, texture);
-        }
+        for (models, dolls) |*model, *doll| doll.* = try .init(gpa, gpu, bindings, model);
         return .{ .gpa = gpa, .dolls = dolls };
     }
 
-    pub fn free(self: *People, g: *vk.Gpu) void {
-        for (self.dolls) |x| inline for (.{ x.vertices, x.indices, x.toons }) |b| g.freeBuffer(b);
+    pub fn free(self: *People, gpu: *vk.Gpu) void {
+        for (self.dolls) |doll| doll.free(gpu);
         self.gpa.free(self.dolls);
         var each = self.bodies.valueIterator();
-        while (each.next()) |b| {
-            b.*.free(self.gpa);
-            self.gpa.destroy(b.*);
-        }
+        while (each.next()) |body| self.freeBody(body.*);
         self.bodies.deinit(self.gpa);
     }
 
-    /// Moves everyone and writes their bones for the GPU. `to` belongs to this picture, and `count` is its numbep.
+    fn freeBody(self: *People, body: *Body) void {
+        body.free(self.gpa);
+        self.gpa.destroy(body);
+    }
+
+    /// Moves everyone and writes their bones for the GPU. `to` belongs to this picture, and `count` is its number.
     pub fn animate(self: *People, to: vk.Buffer(u8), looks: []const DrawBody, eye: V3, dt: f32, count: u64) !void {
         self.shown_count = 0;
-        if (self.dolls.len == 0) return;
-        var used: usize = 0;
-        for (looks) |x| {
-            if (x.model >= self.dolls.len) continue;
-            const doll = &self.dolls[x.model];
-            const m = doll.model;
-            const found = try self.bodies.getOrPut(self.gpa, @as(u64, x.model) << 32 | x.key);
-            if (!found.found_existing) {
-                errdefer _ = self.bodies.remove(@as(u64, x.model) << 32 | x.key);
-                const new = try self.gpa.create(Body);
-                errdefer self.gpa.destroy(new);
-                new.* = try .init(self.gpa, m);
-                found.value_ptr.* = new;
-            }
-            const b = found.value_ptr.*;
-            b.last_used = count;
-            b.step(x, eye, dt);
-            const soft: usize = if (math.length(@as(V3, x.feet) - eye) < face_reach) m.soft_count else 0;
-            // Up close every character has materials of its own, because expressions may change them.
-            const toons: usize = if (soft > 0) m.parts.materials.len else 0;
-            const toons_at = used + @sizeOf(gpu.Cast);
-            const joints_at = std.mem.alignForward(usize, toons_at + toons * @sizeOf(gpu.Toon), 16);
-            const soft_at = joints_at + m.parts.joints.len * @sizeOf(gpu.Bone);
-            const end = std.mem.alignForward(usize, soft_at + soft * @sizeOf(gpu.Soft), 16);
-            if (end > to.items.len) break;
-            b.writeJoints(part(gpu.Bone, to, joints_at, m.parts.joints.len));
-            if (toons > 0) b.face.writeMaterials(b, part(gpu.Toon, to, toons_at, toons));
-            if (soft > 0) b.face.writePoints(b, part(gpu.Soft, to, soft_at, soft));
-            part(gpu.Cast, to, used, 1)[0] = .{
-                .vertices = doll.vertices.address,
-                .toons = if (toons > 0) to.address.plus(toons_at).as(gpu.Toon) else doll.toons.address,
-                .joints = to.address.plus(joints_at).as(gpu.Bone),
-                .soft = to.address.plus(soft_at).as(gpu.Soft),
-                .soft_first = m.first_soft,
-                .soft_count = @intCast(soft),
-                .picture = doll.picture,
-            };
-            self.shown[self.shown_count] = .{ .doll = doll, .at = to.address.plus(used).as(gpu.Cast) };
+        var room: Room = .{ .buffer = to };
+        for (looks) |look| {
+            if (look.model >= self.dolls.len) continue;
+            const doll = &self.dolls[look.model];
+            const body = try self.bodyOf(.{ .model = look.model, .key = look.key }, doll.model);
+            body.last_used = count;
+            body.step(look, eye, dt);
+
+            const is_near = math.length(@as(V3, look.feet) - eye) < face_reach;
+            const cast = write(&room, doll, body, is_near) orelse break;
+            self.shown[self.shown_count] = .{ .doll = doll, .cast = cast };
             self.shown_count += 1;
-            used = end;
         }
-        if (count % 256 == 0) self.forget(count);
+        if (count % 256 == 0) self.forgetOld(count);
     }
 
-    /// Forgets those nobody has drawn for some seconds.
-    fn forget(self: *People, count: u64) void {
-        var gone: [64]u64 = undefined;
-        var n: usize = 0;
-        var each = self.bodies.iterator();
-        while (each.next()) |e| if (e.value_ptr.*.last_used + 600 < count and n < gone.len) {
-            gone[n] = e.key_ptr.*;
-            n += 1;
+    fn bodyOf(self: *People, key: Key, model: *const Model) !*Body {
+        if (self.bodies.get(key)) |known| return known;
+        try self.bodies.ensureUnusedCapacity(self.gpa, 1);
+        const body = try self.gpa.create(Body);
+        errdefer self.gpa.destroy(body);
+        body.* = try .init(self.gpa, model);
+        self.bodies.putAssumeCapacity(key, body);
+        return body;
+    }
+
+    /// Nothing when there is no room left.
+    fn write(room: *Room, doll: *const Doll, body: *const Body, is_near: bool) ?shaders.At(shaders.Cast) {
+        const model = doll.model;
+        const has_face = is_near and model.soft_count > 0;
+        const cast = room.take(shaders.Cast, 1) orelse return null;
+        const joints = room.take(shaders.Bone, model.parts.joints.len) orelse return null;
+        const soft = room.take(shaders.Soft, if (has_face) model.soft_count else 0) orelse return null;
+        // Up close every character has materials of its own, because expressions may change them.
+        const toons = room.take(shaders.Toon, if (has_face) model.parts.materials.len else 0) orelse return null;
+
+        body.writeJoints(joints.items);
+        if (has_face) {
+            body.face.writeMaterials(body, toons.items);
+            body.face.writePoints(body, soft.items);
+        }
+        cast.items[0] = .{
+            .vertices = doll.vertices.address,
+            .toons = if (has_face) toons.address else doll.toons.address,
+            .joints = joints.address,
+            .soft = soft.address,
+            .soft_first = model.first_soft,
+            .soft_count = @intCast(soft.items.len),
+            .picture = doll.picture,
         };
-        for (gone[0..n]) |k| {
-            const b = self.bodies.fetchRemove(k).?.value;
-            b.free(self.gpa);
-            self.gpa.destroy(b);
-        }
+        return cast.address;
     }
 
-    pub fn draw(p: *const People, cmd: c.VkCommandBuffer, bindings: *const Bindings, pipelines: *const Pipelines, frame: gpu.At(gpu.Frame), which: Which) void {
-        if (p.shown_count == 0) return;
-        vk.use(cmd, switch (which) {
+    fn forgetOld(self: *People, count: u64) void {
+        var old: [64]Key = undefined;
+        var old_count: usize = 0;
+        var each = self.bodies.iterator();
+        while (each.next()) |entry| {
+            const is_old = entry.value_ptr.*.last_used + patience < count;
+            if (!is_old or old_count == old.len) continue;
+            old[old_count] = entry.key_ptr.*;
+            old_count += 1;
+        }
+        for (old[0..old_count]) |key| self.freeBody(self.bodies.fetchRemove(key).?.value);
+    }
+
+    pub fn draw(
+        self: *const People,
+        commands: c.VkCommandBuffer,
+        bindings: *const Bindings,
+        pipelines: *const Pipelines,
+        frame: shaders.At(shaders.Frame),
+        what: What,
+    ) void {
+        if (self.shown_count == 0) return;
+        vk.use(commands, switch (what) {
             .shadow => pipelines.doll_shadow,
             .solid => pipelines.doll,
             .line => pipelines.doll_line,
             .clear => pipelines.doll_clear,
         });
-        for (p.shown[0..p.shown_count]) |s| {
-            const d = s.doll;
-            if ((which == .clear and !d.clear) or (which == .line and !d.outlined)) continue;
-            dev.CmdBindIndexBuffer(cmd, d.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
-            for (d.model.parts.pieces) |x| {
-                const toon = d.model.parts.materials[x.material];
-                // Parts made only for looking out of the character's own eyes.
-                if (x.seen_by == .self) continue;
-                switch (which) {
-                    .shadow, .solid => if (toon.clear()) continue,
-                    .line => if (!toon.outlined()) continue,
-                    .clear => if (!toon.clear()) continue,
-                }
-                const both = toon.mode.both_sides or which == .shadow;
-                dev.CmdSetCullMode(cmd, if (which == .line) c.VK_CULL_MODE_FRONT_BIT else if (both) c.VK_CULL_MODE_NONE else c.VK_CULL_MODE_BACK_BIT);
-                bindings.push(cmd, .{ .frame = frame, .cast = s.at, .first_joint = x.first_joint, .toon_index = x.material });
-                dev.CmdDrawIndexed(cmd, x.count, 1, x.first, 0, 0);
+
+        for (self.shown[0..self.shown_count]) |shown| {
+            const parts = shown.doll.model.parts;
+            device.CmdBindIndexBuffer(commands, shown.doll.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
+            for (parts.pieces) |piece| {
+                const toon = parts.materials[piece.material];
+                const only_for_own_eyes = piece.seen_by == .self;
+                if (only_for_own_eyes or !belongs(toon, what)) continue;
+
+                device.CmdSetCullMode(commands, hiddenSide(toon, what));
+                bindings.push(commands, .{
+                    .frame = frame,
+                    .cast = shown.cast,
+                    .first_joint = piece.first_joint,
+                    .toon_index = piece.material,
+                });
+                device.CmdDrawIndexed(commands, piece.count, 1, piece.first, 0, 0);
             }
         }
     }
 };
 
-fn addTexture(gpa: std.mem.Allocator, g: *vk.Gpu, bindings: *Bindings, texture: Texture) !void {
-    try bindings.addPicture(gpa, g, .{
-        .width = texture.width,
-        .height = texture.height,
-        .levels = texture.levels,
-        .format = switch (texture.holds) {
-            .colors => .packed_colors,
-            .numbers => .packed_numbers,
-        },
-        .bytes = texture.bytes,
-    });
+fn belongs(toon: shaders.Toon, what: What) bool {
+    return switch (what) {
+        .shadow, .solid => !toon.clear(),
+        .line => toon.outlined(),
+        .clear => toon.clear(),
+    };
 }
 
-/// `count` items that start `at` bytes into the buffer.
-fn part(comptime T: type, of: vk.Buffer(u8), at: usize, count: usize) []T {
-    return @as([*]T, @ptrCast(@alignCast(of.items[at..].ptr)))[0..count];
+/// An outline is the inside of a slightly larger body.
+fn hiddenSide(toon: shaders.Toon, what: What) u32 {
+    if (what == .line) return c.VK_CULL_MODE_FRONT_BIT;
+    const shows_both = toon.mode.both_sides or what == .shadow;
+    return if (shows_both) c.VK_CULL_MODE_NONE else c.VK_CULL_MODE_BACK_BIT;
 }
+
+/// Hands out pieces of a buffer, one after the other.
+const Room = struct {
+    buffer: vk.Buffer(u8),
+    used: usize = 0,
+
+    fn List(comptime T: type) type {
+        return struct { items: []T, address: shaders.At(T) };
+    }
+
+    fn take(self: *Room, comptime T: type, count: usize) ?List(T) {
+        const start = std.mem.alignForward(usize, self.used, 16);
+        const end = start + count * @sizeOf(T);
+        if (end > self.buffer.items.len) return null;
+        self.used = end;
+        return .{
+            .items = @ptrCast(@alignCast(self.buffer.items[start..end])),
+            .address = self.buffer.address.plus(start).as(T),
+        };
+    }
+};

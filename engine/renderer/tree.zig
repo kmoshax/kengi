@@ -1,138 +1,183 @@
-//! Sorts a map's triangles into a tree of boxes, so that a ray looks at a few dozen of them instead of all.
 const std = @import("std");
-const gpu = @import("shaders");
-const pack = @import("scene");
+const shaders = @import("shaders");
+const scene = @import("scene");
 const V3 = @import("math").V3;
-const Node = gpu.Node;
-const Triangle = gpu.Triangle;
+const Node = shaders.Node;
+const Triangle = shaders.Triangle;
 
+/// A box with this few triangles is not divided any further.
+const few = 4;
+/// How many places along each axis are tried for dividing a box.
+const slot_count = 12;
+
+/// Boxes in boxes around a map's triangles, so that a ray looks at a few dozen of them instead of all.
 pub const Tree = struct {
     nodes: []Node,
     triangles: []Triangle,
 
-    pub fn build(gpa: std.mem.Allocator, m: pack.Map) !Tree {
-        const points = m.list(.vertices);
-        const order = m.list(.indices);
-        var triangles: std.ArrayList(Triangle) = .empty;
-        errdefer triangles.deinit(gpa);
-        for (m.list(.parts)) |part| {
-            var i = part.first;
-            while (i + 2 < part.first + part.count) : (i += 3) {
-                const a: V3 = points[order[i]].position;
-                const b: V3 = points[order[i + 1]].position;
-                const d: V3 = points[order[i + 2]].position;
-                try triangles.append(gpa, .{ .corner = a, .u = b - a, .v = d - a, .material = part.material });
-            }
-        }
-        var nodes: std.ArrayList(Node) = .empty;
-        errdefer nodes.deinit(gpa);
-        try nodes.append(gpa, undefined);
-        try split(gpa, &nodes, triangles.items, 0, 0, @intCast(triangles.items.len));
-        return .{ .nodes = try nodes.toOwnedSlice(gpa), .triangles = try triangles.toOwnedSlice(gpa) };
+    pub fn build(gpa: std.mem.Allocator, map: scene.Map) !Tree {
+        const triangles = try readTriangles(gpa, map);
+        errdefer gpa.free(triangles);
+
+        var builder: Builder = .{ .gpa = gpa, .triangles = triangles };
+        errdefer builder.nodes.deinit(gpa);
+        try builder.nodes.append(gpa, undefined);
+        try builder.divide(0, 0, triangles.len);
+        return .{ .nodes = try builder.nodes.toOwnedSlice(gpa), .triangles = triangles };
     }
 
     pub fn free(self: Tree, gpa: std.mem.Allocator) void {
         gpa.free(self.nodes);
         gpa.free(self.triangles);
     }
+};
 
-    const slots = 12;
+fn readTriangles(gpa: std.mem.Allocator, map: scene.Map) ![]Triangle {
+    const vertices = map.list(.vertices);
+    var triangles: std.ArrayList(Triangle) = .empty;
+    errdefer triangles.deinit(gpa);
 
-    const Bin = struct {
-        low: V3 = @splat(std.math.inf(f32)),
-        high: V3 = @splat(-std.math.inf(f32)),
-        count: u32 = 0,
-
-        fn add(self: *Bin, t: Triangle) void {
-            const a: V3 = t.corner;
-            inline for (.{ a, a + @as(V3, t.u), a + @as(V3, t.v) }) |x| {
-                self.low = @min(self.low, x);
-                self.high = @max(self.high, x);
-            }
-            self.count += 1;
+    for (map.list(.parts)) |part| {
+        const indices = map.list(.indices)[part.first..][0 .. part.count / 3 * 3];
+        var i: usize = 0;
+        while (i < indices.len) : (i += 3) {
+            const corner: V3 = vertices[indices[i]].position;
+            const second: V3 = vertices[indices[i + 1]].position;
+            const third: V3 = vertices[indices[i + 2]].position;
+            try triangles.append(gpa, .{ .corner = corner, .u = second - corner, .v = third - corner, .material = part.material });
         }
+    }
+    return triangles.toOwnedSlice(gpa);
+}
 
-        fn join(self: *Bin, o: Bin) void {
-            self.low = @min(self.low, o.low);
-            self.high = @max(self.high, o.high);
-            self.count += o.count;
-        }
+const Bounds = struct {
+    low: V3 = @splat(std.math.inf(f32)),
+    high: V3 = @splat(-std.math.inf(f32)),
+    count: usize = 0,
 
-        /// How likely a ray is to come here, times what it has to look at.
-        fn cost(self: Bin) f32 {
-            if (self.count == 0) return 0;
-            const d = self.high - self.low;
-            return (d[0] * d[1] + d[1] * d[2] + d[2] * d[0]) * @as(f32, @floatFromInt(self.count));
-        }
-    };
-
-    fn slot(self: Triangle, axis: usize, start: f32, wide: f32) usize {
-        const m: [3]f32 = middle(self);
-        return @min(slots - 1, @as(usize, @intFromFloat(@max(0, (m[axis] - start) / wide * slots))));
+    fn addPoint(self: *Bounds, point: V3) void {
+        self.low = @min(self.low, point);
+        self.high = @max(self.high, point);
     }
 
-    fn middle(self: Triangle) V3 {
-        return @as(V3, self.corner) + (@as(V3, self.u) + @as(V3, self.v)) * @as(V3, @splat(1.0 / 3.0));
+    fn add(self: *Bounds, triangle: Triangle) void {
+        const corner: V3 = triangle.corner;
+        self.addPoint(corner);
+        self.addPoint(corner + @as(V3, triangle.u));
+        self.addPoint(corner + @as(V3, triangle.v));
+        self.count += 1;
     }
 
-    fn split(gpa: std.mem.Allocator, nodes: *std.ArrayList(Node), all: []Triangle, node: u32, from: u32, to: u32) !void {
-        var low: V3 = @splat(std.math.inf(f32));
-        var high: V3 = @splat(-std.math.inf(f32));
-        var near = low;
-        var far = high;
-        for (all[from..to]) |t| {
-            const a: V3 = t.corner;
-            inline for (.{ a, a + @as(V3, t.u), a + @as(V3, t.v) }) |x| {
-                low = @min(low, x);
-                high = @max(high, x);
-            }
-            near = @min(near, middle(t));
-            far = @max(far, middle(t));
+    fn join(self: *Bounds, other: Bounds) void {
+        self.low = @min(self.low, other.low);
+        self.high = @max(self.high, other.high);
+        self.count += other.count;
+    }
+
+    /// How likely a ray is to come here, times what it has to look at.
+    fn cost(self: Bounds) f32 {
+        if (self.count == 0) return 0;
+        const size = self.high - self.low;
+        const surface = size[0] * size[1] + size[1] * size[2] + size[2] * size[0];
+        return surface * @as(f32, @floatFromInt(self.count));
+    }
+};
+
+/// Cuts a box along one axis. Triangles are told apart by their middles.
+const Cut = struct {
+    axis: usize,
+    start: f32,
+    length: f32,
+    /// The last slot on the near side.
+    slot: usize = 0,
+    cost: f32 = std.math.inf(f32),
+
+    fn slotOf(self: Cut, triangle: Triangle) usize {
+        const middle: [3]f32 = middleOf(triangle);
+        const part = (middle[self.axis] - self.start) / self.length;
+        return @min(slot_count - 1, @as(usize, @intFromFloat(@max(0, part * slot_count))));
+    }
+};
+
+fn middleOf(triangle: Triangle) V3 {
+    return @as(V3, triangle.corner) + (@as(V3, triangle.u) + @as(V3, triangle.v)) * @as(V3, @splat(1.0 / 3.0));
+}
+
+const Builder = struct {
+    gpa: std.mem.Allocator,
+    triangles: []Triangle,
+    nodes: std.ArrayList(Node) = .empty,
+
+    /// Fills in a node for the triangles from `first` to `end`, and all nodes below it.
+    fn divide(self: *Builder, node: usize, first: usize, end: usize) !void {
+        const inside = self.triangles[first..end];
+        var bounds: Bounds = .{};
+        for (inside) |triangle| bounds.add(triangle);
+        self.nodes.items[node] = .{ .low = bounds.low, .high = bounds.high, .first = @intCast(first), .count = @intCast(inside.len) };
+        if (inside.len <= few) return;
+
+        const half = first + (if (bestCut(inside)) |cut| sort(inside, cut) else inside.len / 2);
+        const children = self.nodes.items.len;
+        try self.nodes.appendNTimes(self.gpa, undefined, 2);
+        self.nodes.items[node].first = @intCast(children);
+        self.nodes.items[node].count = 0;
+        try self.divide(children, first, half);
+        try self.divide(children + 1, half, end);
+    }
+
+    /// The cut after which a ray would have the least to look at.
+    fn bestCut(triangles: []const Triangle) ?Cut {
+        var middles: Bounds = .{};
+        for (triangles) |triangle| middles.addPoint(middleOf(triangle));
+        const start: [3]f32 = middles.low;
+        const length: [3]f32 = middles.high - middles.low;
+
+        var best: ?Cut = null;
+        for (0..3) |axis| {
+            if (length[axis] < 1e-5) continue;
+            const cut = bestAlong(triangles, .{ .axis = axis, .start = start[axis], .length = length[axis] });
+            const is_better = cut.cost < if (best) |known| known.cost else std.math.inf(f32);
+            if (is_better) best = cut;
         }
-        nodes.items[node] = .{ .low = low, .high = high, .first = from, .count = to - from };
-        if (to - from <= 4) return;
-        // Try 12 places along each axis, and take the one where a ray would have the least to look at.
-        const wide: [3]f32 = far - near;
-        const start: [3]f32 = near;
-        var best: f32 = std.math.inf(f32);
-        var axis: usize = 0;
-        var at: usize = 0;
-        for (0..3) |k| {
-            if (wide[k] < 1e-5) continue;
-            var bins: [slots]Bin = @splat(.{});
-            for (all[from..to]) |t| bins[slot(t, k, start[k], wide[k])].add(t);
-            var right: [slots]f32 = undefined;
-            var sum: Bin = .{};
-            var i: usize = slots;
-            while (i > 0) {
-                i -= 1;
-                sum.join(bins[i]);
-                right[i] = sum.cost();
-            }
-            sum = .{};
-            for (0..slots - 1) |j| {
-                sum.join(bins[j]);
-                const cost = sum.cost() + right[j + 1];
-                if (sum.count > 0 and sum.count < to - from and cost < best) {
-                    best = cost;
-                    axis = k;
-                    at = j;
-                }
-            }
+        return best;
+    }
+
+    fn bestAlong(triangles: []const Triangle, along: Cut) Cut {
+        var slots: [slot_count]Bounds = @splat(.{});
+        for (triangles) |triangle| slots[along.slotOf(triangle)].add(triangle);
+
+        // What everything from each slot on costs.
+        var cost_from: [slot_count]f32 = undefined;
+        var far: Bounds = .{};
+        var slot: usize = slot_count;
+        while (slot > 0) {
+            slot -= 1;
+            far.join(slots[slot]);
+            cost_from[slot] = far.cost();
         }
-        var half = from + (to - from) / 2;
-        if (best < std.math.inf(f32)) {
-            half = from;
-            for (from..to) |i| if (slot(all[i], axis, start[axis], wide[axis]) <= at) {
-                std.mem.swap(Triangle, &all[i], &all[half]);
-                half += 1;
-            };
+
+        var best = along;
+        var near: Bounds = .{};
+        for (slots[0 .. slot_count - 1], 0..) |bounds, last| {
+            near.join(bounds);
+            const divides = near.count > 0 and near.count < triangles.len;
+            const cost = near.cost() + cost_from[last + 1];
+            if (!divides or cost >= best.cost) continue;
+            best.cost = cost;
+            best.slot = last;
         }
-        const children: u32 = @intCast(nodes.items.len);
-        try nodes.appendNTimes(gpa, undefined, 2);
-        nodes.items[node].first = children;
-        nodes.items[node].count = 0;
-        try split(gpa, nodes, all, children, from, half);
-        try split(gpa, nodes, all, children + 1, half, to);
+        return best;
+    }
+
+    /// Brings the triangles on the near side to the front, and counts them.
+    fn sort(triangles: []Triangle, cut: Cut) usize {
+        var count: usize = 0;
+        for (triangles) |*triangle| {
+            const is_near = cut.slotOf(triangle.*) <= cut.slot;
+            if (!is_near) continue;
+            std.mem.swap(Triangle, triangle, &triangles[count]);
+            count += 1;
+        }
+        return count;
     }
 };

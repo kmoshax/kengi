@@ -18,6 +18,13 @@ pub const Cells = struct {
         return @intCast(y + self.size[1] * (x + self.size[0] * z));
     }
 
+    /// The other way round.
+    pub fn placeOf(self: Cells, cell: u32) [3]i32 {
+        const number: i32 = @intCast(cell);
+        const column = @divTrunc(number, self.size[1]);
+        return .{ @mod(column, self.size[0]), @mod(number, self.size[1]), @divTrunc(column, self.size[0]) };
+    }
+
     pub fn holds(self: Cells, x: i32, y: i32, z: i32) bool {
         return x >= 0 and y >= 0 and z >= 0 and x < self.size[0] and y < self.size[1] and z < self.size[2];
     }

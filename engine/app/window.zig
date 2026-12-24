@@ -74,7 +74,7 @@ const Title = struct {
         var text: [320]u8 = undefined;
         const line = try std.fmt.bufPrintSentinel(&text, "kengi   {d:.0} fps   GPU {d:.2} ms   {s}", .{
             @as(f32, @floatFromInt(self.pictures)) / seconds(time - self.since),
-            renderer.gpu_ms,
+            renderer.times.total,
             std.mem.sliceTo(&renderer.gpu.name, 0),
         }, 0);
         _ = c.SDL_SetWindowTitle(self.window, line.ptr);

@@ -48,7 +48,7 @@ void adapt() {
 /// What shines spreads a little, as in an eye or a lens. Each picture is a quarter the size of the one before.
 [shader("compute")] [numthreads(8, 8, 1)]
 void glow(uint3 id : SV_DispatchThreadID) {
-    uint level = first_joint, w, h, from_w, from_h;
+    uint level = glow_level, w, h, from_w, from_h;
     images[glow_written + level].GetDimensions(w, h);
     if (id.x >= w || id.y >= h) return;
     int from = level == 0 ? hdr : glow_read + level - 1;

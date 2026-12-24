@@ -199,6 +199,8 @@ pub const Push = extern struct {
     cast: At(Cast) = .nowhere,
     first_joint: u32 = 0,
     toon_index: u32 = 0,
+    /// Which of the pictures of what shines is made.
+    glow_level: u32 = 0,
 };
 /// Pictures the shaders read, by number.
 pub const Read = enum(u32) { hdr, shadow_map, depth, air_read, glow_read, glow_wide_read, glow_widest_read };

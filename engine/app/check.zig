@@ -31,7 +31,7 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: Options) !u8 {
     var renderer = try startRenderer(gpa, io, options, &shaders, null);
     defer renderer.deinit();
     // Measurements on a strong GPU are compared with each other. A weak one is checked the way it will be played on.
-    renderer.steady = renderer.gpu.strong;
+    renderer.resolution.steady = renderer.gpu.strong;
 
     var session: Session = .{ .gpa = gpa, .io = io, .options = options, .players = &players, .renderer = &renderer };
     try session.play();
@@ -114,7 +114,7 @@ const Session = struct {
         if (self.pictures <= settling) return;
 
         self.timed_pictures += 1;
-        self.gpu_ms += self.renderer.gpu_ms;
+        self.gpu_ms += self.renderer.times.total;
         self.longest_gap_ms = @max(self.longest_gap_ms, dt * 1000);
     }
 
@@ -129,7 +129,7 @@ const Session = struct {
         var name: [512]u8 = undefined;
         const without_ending = if (std.mem.endsWith(u8, path, ".png")) path[0 .. path.len - 4] else path;
         const file = if (pose.len == 0) path else try std.fmt.bufPrint(&name, "{s}-{s}.png", .{ without_ending, pose });
-        try png.write(self.gpa, self.io, file, pixels, self.renderer.width, self.renderer.height);
+        try png.write(self.gpa, self.io, file, pixels, self.renderer.targets.width, self.renderer.targets.height);
 
         const spent = net.now(self.io) - before;
         self.began += spent;
@@ -186,7 +186,7 @@ const Report = struct {
     fn writeDrawing(self: *Report) !void {
         const renderer = self.session.renderer;
         try self.out.print("drawing: {s}, {d}x{d} drawn at {d}x{d}, ", .{
-            std.mem.sliceTo(&renderer.gpu.name, 0), renderer.width, renderer.height, renderer.drawn[0], renderer.drawn[1],
+            std.mem.sliceTo(&renderer.gpu.name, 0), renderer.targets.width, renderer.targets.height, renderer.drawn[0], renderer.drawn[1],
         });
         try self.out.print("GPU {d:.2} ms average, worst gap between pictures {d:.1} ms\n", .{
             self.session.gpu_ms / atLeastOne(self.session.timed_pictures), self.session.longest_gap_ms,
@@ -210,7 +210,8 @@ const Report = struct {
     }
 
     fn writeParts(self: *Report) !void {
-        for (draw.parts, self.session.renderer.part_ms) |name, ms| try self.out.print("  {s} {d:.2} ms", .{ name, ms });
+        const times = &self.session.renderer.times;
+        for (std.enums.values(draw.Part)) |part| try self.out.print("  {t} {d:.2} ms", .{ part, times.parts.get(part) });
         try self.out.writeAll("   (last picture)\n");
     }
 };
