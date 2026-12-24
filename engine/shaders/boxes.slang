@@ -1,37 +1,55 @@
 // Plain boxes, for a level without a map and for things the game draws.
 
-float3 turn(float3 v, float yaw) {
-    float s = sin(yaw), c = cos(yaw);
-    return float3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+float3 turn(float3 vector, float yaw) {
+    float sine = sin(yaw);
+    float cosine = cos(yaw);
+    return float3(cosine * vector.x + sine * vector.z, vector.y, -sine * vector.x + cosine * vector.z);
 }
 
-float3 tilt(float3 v, float pitch) {
-    float s = sin(pitch), c = cos(pitch);
-    return float3(v.x, c * v.y - s * v.z, s * v.y + c * v.z);
+float3 tilt(float3 vector, float pitch) {
+    float sine = sin(pitch);
+    float cosine = cos(pitch);
+    return float3(vector.x, cosine * vector.y - sine * vector.z, sine * vector.y + cosine * vector.z);
 }
-/// From the box to the world, and back.
-float3 outOf(Box b, float3 v) { return turn(tilt(v, b.pitch), b.yaw); }
-float3 into(Box b, float3 v) { return tilt(turn(v, -b.yaw), -b.pitch); }
 
-struct Corner { float3 position; float3 normal; };
+float3 fromBoxToWorld(Box box, float3 vector) {
+    return turn(tilt(vector, box.pitch), box.yaw);
+}
 
-/// Only the three sides that face `from` can be seen, so a box costs 18 vertices instead of 36.
-Corner corner(Box b, uint vertex, float3 toward) {
-    static const float2 quad[6] = { float2(-1,-1), float2(1,-1), float2(1,1), float2(-1,-1), float2(1,1), float2(-1,1) };
+float3 fromWorldToBox(Box box, float3 vector) {
+    return tilt(turn(vector, -box.yaw), -box.pitch);
+}
+
+struct Corner {
+    float3 position;
+    float3 normal;
+};
+
+/// Only the three sides that face `toward` can be seen, so a box costs 18 vertices instead of 36.
+Corner boxCorner(Box box, uint vertex, float3 toward) {
+    static const float2 quad[6] = {
+        float2(-1, -1), float2(1, -1), float2(1, 1),
+        float2(-1, -1), float2(1, 1), float2(-1, 1),
+    };
+
     uint axis = vertex / 6;
-    float3 local = into(b, toward);
-    float side = local[axis] >= 0 ? 1 : -1;
-    float3 n = 0; n[axis] = side;
-    float3 p = n;
-    p[(axis + 1) % 3] = quad[vertex % 6].x;
-    p[(axis + 2) % 3] = quad[vertex % 6].y;
-    Corner o;
-    o.position = b.center + outOf(b, p * b.size * 0.5);
-    o.normal = outOf(b, n);
-    return o;
+    float3 toward_in_box = fromWorldToBox(box, toward);
+    float side = toward_in_box[axis] >= 0 ? 1 : -1;
+
+    float3 normal = 0;
+    normal[axis] = side;
+
+    float3 position = normal;
+    position[(axis + 1) % 3] = quad[vertex % 6].x;
+    position[(axis + 2) % 3] = quad[vertex % 6].y;
+
+    Corner corner;
+    corner.position = box.center + fromBoxToWorld(box, position * box.size * 0.5);
+    corner.normal = fromBoxToWorld(box, normal);
+    return corner;
 }
 
-struct Point {
+struct BoxPoint {
     float4 place : SV_Position;
     float3 world : WORLD;
     nointerpolation float3 normal : NORMAL;
@@ -39,34 +57,37 @@ struct Point {
 };
 
 [shader("vertex")]
-Point boxVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) {
-    Box b = frame.boxes[which];
-    Corner c = corner(b, vertex, frame.eye - b.center);
-    Point o;
-    o.place = mul(frame.view, float4(c.position, 1));
-    o.world = c.position;
-    o.normal = c.normal;
-    o.color = paint(b.color);
-    return o;
+BoxPoint boxVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) {
+    Box box = frame.boxes[which];
+    Corner corner = boxCorner(box, vertex, frame.eye - box.center);
+
+    BoxPoint output;
+    output.place = mul(frame.view, float4(corner.position, 1));
+    output.world = corner.position;
+    output.normal = corner.normal;
+    output.color = paint(box.color);
+    return output;
 }
 
 [shader("vertex")]
 float4 boxShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) : SV_Position {
-    Corner c = corner(frame.boxes[which], vertex, frame.sun_direction);
-    return mul(frame.sun, float4(c.position, 1));
+    Corner corner = boxCorner(frame.boxes[which], vertex, frame.sun_direction);
+    return mul(frame.sun, float4(corner.position, 1));
 }
 
 [shader("fragment")]
-float4 boxPixel(Point p) : SV_Target {
-    float3 n = p.normal;
+float4 boxPixel(BoxPoint input) : SV_Target {
+    float3 normal = input.normal;
     // Uneven plaster and dirt until there are real materials.
-    float rough = noise(p.world * 1.7) * 0.5 + noise(p.world * 7) * 0.3 + noise(p.world * 31) * 0.2;
-    float3 albedo = p.color * lerp(0.72, 1.18, rough);
-    float light = saturate(dot(n, frame.sun_direction));
-    float3 c = 0;
-    if (light > 0) c += albedo * frame.sun_light * light * sunlit(p.world, n, p.place.xy);
-    c += albedo * bounced(p.world, n);
-    float3 d = p.world - frame.eye;
-    float far = length(d);
-    return float4(hazy(c, d / far, far), 1);
+    float uneven = noise(input.world * 1.7) * 0.5 + noise(input.world * 7) * 0.3 + noise(input.world * 31) * 0.2;
+    float3 surface_color = input.color * lerp(0.72, 1.18, uneven);
+
+    float light = saturate(dot(normal, frame.sun_direction));
+    float3 color = 0;
+    if (light > 0) color += surface_color * frame.sun_light * light * sunlit(input.world, normal, input.place.xy);
+    color += surface_color * bounced(input.world, normal);
+
+    float3 from_eye = input.world - frame.eye;
+    float far = length(from_eye);
+    return float4(hazy(color, from_eye / far, far), 1);
 }

@@ -1,140 +1,242 @@
 // A world of blocks, its water and glass.
 
+/// Sides go by twos along x, y and z: first the one that looks ahead, then the one that looks back.
+static const uint top_side = 2;
+/// Instead of a side: a large piece of the water around the world. See Face in layout.zig.
+static const uint sea_side = 7;
+
+uint sideOf(Face face) {
+    return face.place >> 24;
+}
+
+Kind kindOf(Face face) {
+    return frame.kinds[face.look & 255];
+}
+
+float3 sideNormal(uint side) {
+    float3 normal = 0;
+    normal[side / 2] = side % 2 == 0 ? 1 : -1;
+    return normal;
+}
+
+static const float2 land_quad[6] = {
+    float2(0, 0), float2(1, 0), float2(1, 1),
+    float2(0, 0), float2(1, 1), float2(0, 1),
+};
+
+/// The sea around the world: before and behind it, then at its sides.
+float3 seaPoint(Face face, uint vertex, out float3 normal) {
+    static const float far = 1500;
+
+    uint which = face.place & 255;
+    float2 half_size = float2(frame.size.xz) / 2;
+    float2 low = -far;
+    float2 high = far;
+    if (which == 0) high.y = -half_size.y;
+    if (which == 1) low.y = half_size.y;
+    if (which >= 2) {
+        low.y = -half_size.y;
+        high.y = half_size.y;
+    }
+    if (which == 2) high.x = -half_size.x;
+    if (which == 3) low.x = half_size.x;
+
+    float2 position = lerp(low, high, land_quad[vertex % 6]);
+    normal = float3(0, 1, 0);
+    return float3(position.x, (face.place >> 8 & 255) + 0.87, position.y);
+}
+
+float3 landPoint(uint vertex, out float3 normal) {
+    Face face = frame.faces[vertex / 6];
+    if (sideOf(face) == sea_side) return seaPoint(face, vertex, normal);
+
+    uint axis = sideOf(face) / 2;
+    bool looks_ahead = sideOf(face) % 2 == 0;
+    float2 on_side = land_quad[vertex % 6];
+    float3 position = float3(face.place & 255, face.place >> 8 & 255, face.place >> 16 & 255);
+    position[axis] += looks_ahead ? 1 : 0;
+    position[(axis + 1) % 3] += on_side.x;
+    position[(axis + 2) % 3] += on_side.y;
+    normal = sideNormal(sideOf(face));
+
+    // Water is not quite as high as a block.
+    if (sideOf(face) == top_side && kindOf(face).surface == water) position.y -= 0.13;
+    return position + landCorner();
+}
+
 struct LandPoint {
     float4 place : SV_Position;
     float3 world : WORLD;
     nointerpolation uint which : WHICH;
 };
-static const float2 land_quad[6] = { float2(0,0), float2(1,0), float2(1,1), float2(0,0), float2(1,1), float2(0,1) };
-float3 landPoint(uint vertex, out float3 n) {
-    Face f = frame.faces[vertex / 6];
-    if ((f.place >> 24) == 7) {
-        // The sea around the world: before and behind it, then at its sides.
-        uint which = f.place & 255;
-        float2 half = float2(frame.size.xz) / 2, far = 1500, low = -far, high = far;
-        if (which == 0) high.y = -half.y;
-        if (which == 1) low.y = half.y;
-        if (which >= 2) { low.y = -half.y; high.y = half.y; }
-        if (which == 2) high.x = -half.x;
-        if (which == 3) low.x = half.x;
-        float2 at = lerp(low, high, land_quad[vertex % 6]);
-        n = float3(0, 1, 0);
-        return float3(at.x, (f.place >> 8 & 255) + 0.87, at.y);
-    }
-    uint axis = (f.place >> 24) / 2, up = (f.place >> 24) % 2;
-    float2 q = land_quad[vertex % 6];
-    float3 p = float3(f.place & 255, f.place >> 8 & 255, f.place >> 16 & 255);
-    p[axis] += up == 0 ? 1 : 0;
-    p[(axis + 1) % 3] += q.x;
-    p[(axis + 2) % 3] += q.y;
-    n = 0; n[axis] = up == 0 ? 1 : -1;
-    if ((f.place >> 24) == 2 && frame.kinds[f.look & 255].surface == water) p.y -= 0.13;
-    return p + landCorner();
-}
+
 [shader("vertex")]
 LandPoint landVertex(uint vertex : SV_VulkanVertexID) {
-    LandPoint o;
-    float3 n;
-    o.world = landPoint(vertex, n);
-    o.which = vertex / 6;
+    LandPoint output;
+    float3 normal;
+    output.world = landPoint(vertex, normal);
+    output.which = vertex / 6;
     // Sides that look away are never seen, so they shrink to nothing.
-    o.place = dot(frame.eye - o.world, n) > 0 ? mul(frame.view, float4(o.world, 1)) : float4(0);
-    return o;
+    output.place = dot(frame.eye - output.world, normal) > 0 ? mul(frame.view, float4(output.world, 1)) : float4(0);
+    return output;
 }
+
 [shader("vertex")]
 float4 landShadowVertex(uint vertex : SV_VulkanVertexID) : SV_Position {
-    float3 n, p = landPoint(vertex, n);
-    return dot(frame.sun_direction, n) > 0 ? mul(frame.sun, float4(p, 1)) : float4(0);
+    float3 normal;
+    float3 position = landPoint(vertex, normal);
+    return dot(frame.sun_direction, normal) > 0 ? mul(frame.sun, float4(position, 1)) : float4(0);
+}
+
+/// A lamp: bright in the middle, with a dark frame. `on_side` goes from 0 to 1 over the side of the block.
+float3 lampColor(Kind kind, float2 on_side, float pixel_size) {
+    float2 to_edge = 0.5 - abs(on_side - 0.5);
+    float inside = smoothstep(0.06, 0.09 + pixel_size, min(to_edge.x, to_edge.y));
+    return lerp(float3(0.05, 0.035, 0.02), kind.color * kind.glow * (0.35 + 1.2 * min(to_edge.x, to_edge.y)), inside);
+}
+
+/// Grass hangs over the soil below it.
+void showSoilBelowGrass(float height, float2 uv, float pixel_size, inout Surface surface) {
+    float above_edge = frac(height) - 0.62 - 0.35 * (softNoise(float2(uv.x * 7, 0.5), pixel_size * 7) - 0.5);
+    Material soil_material = { float3(0.32, 0.20, 0.12), soil };
+    Surface below = surfaceOf(soil_material, uv, pixel_size);
+    if (above_edge < 0) {
+        surface = below;
+        surface.color *= lerp(0.6, 1, saturate(-above_edge * 6));
+    }
+}
+
+/// Edges that stick out are worn round, so they catch the light. `across` and `along` are the two axes of the side.
+float3 wornRound(float3 normal, Face face, float2 on_side, uint across, uint along, float2 uv, float pixel_size) {
+    float width = 0.055 + 0.05 * softNoise(uv * 2, pixel_size * 2);
+    uint round_edges = face.look >> 16;
+    if ((round_edges & 1) != 0) normal[across] -= pow(saturate(1 - on_side.x / width), 2);
+    if ((round_edges & 2) != 0) normal[across] += pow(saturate(1 - (1 - on_side.x) / width), 2);
+    if ((round_edges & 4) != 0) normal[along] -= pow(saturate(1 - on_side.y / width), 2);
+    if ((round_edges & 8) != 0) normal[along] += pow(saturate(1 - (1 - on_side.y) / width), 2);
+    return normalize(normal);
+}
+
+/// How little is in the way of the sky, between the four corners of the side.
+float openness(Face face, float2 on_side) {
+    float4 corners = float4(face.look >> 8 & 3, face.look >> 10 & 3, face.look >> 12 & 3, face.look >> 14 & 3) / 3;
+    return lerp(lerp(corners.x, corners.y, on_side.x), lerp(corners.z, corners.w, on_side.x), on_side.y);
 }
 
 [shader("fragment")]
-float4 landPixel(LandPoint p) : SV_Target {
-    Face f = frame.faces[p.which];
-    Kind kind = frame.kinds[f.look & 255];
-    uint axis = (f.place >> 24) / 2, u = (axis + 1) % 3, w = (axis + 2) % 3;
-    float3 flat = 0; flat[axis] = (f.place >> 24) % 2 == 0 ? 1 : -1;
-    float3 at = p.world - landCorner(), to_eye = frame.eye - p.world;
+float4 landPixel(LandPoint input) : SV_Target {
+    Face face = frame.faces[input.which];
+    Kind kind = kindOf(face);
+    uint axis = sideOf(face) / 2;
+    uint across = (axis + 1) % 3;
+    uint along = (axis + 2) % 3;
+    float3 flat_normal = sideNormal(sideOf(face));
+
+    float3 in_land = input.world - landCorner();
+    float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);
-    float3 v = to_eye / far;
-    float2 q = saturate(float2(at[u], at[w]) - float2((f.place >> (8 * u)) & 255, (f.place >> (8 * w)) & 255));
-    float2 uv = axis == 0 ? float2(at.z, at.y) : axis == 1 ? at.xz : at.xy;
-    float pixel = max(length(ddx(uv)), length(ddy(uv)));
-    if (kind.glow > 0) {
-        // A lamp: bright in the middle, with a dark frame.
-        float2 e = 0.5 - abs(q - 0.5);
-        float inside = smoothstep(0.06, 0.09 + pixel, min(e.x, e.y));
-        return float4(hazy(lerp(float3(0.05, 0.035, 0.02), kind.color * kind.glow * (0.35 + 1.2 * min(e.x, e.y)), inside), -v, far), 1);
-    }
-    Material m = { kind.color, kind.surface };
-    Surface s = surfaceOf(m, uv, pixel);
-    if (kind.surface == grass && axis != 1) {
-        // Grass hangs over the soil below it.
-        float edge = frac(at.y) - 0.62 - 0.35 * (cloud(float2(uv.x * 7, 0.5), pixel * 7) - 0.5);
-        Material under = { float3(0.32, 0.20, 0.12), soil };
-        Surface below = surfaceOf(under, uv, pixel);
-        if (edge < 0) { s = below; s.color *= lerp(0.6, 1, saturate(-edge * 6)); }
-    }
-    float3 n = lerp(bumped(p.world, flat, s.height), flat, saturate(far / 45));
-    // Edges that stick out are worn round, so they catch the light.
-    float worn = 0.055 + 0.05 * cloud(uv * 2, pixel * 2);
-    uint round = f.look >> 16;
-    if ((round & 1) != 0) n[u] -= pow(saturate(1 - q.x / worn), 2);
-    if ((round & 2) != 0) n[u] += pow(saturate(1 - (1 - q.x) / worn), 2);
-    if ((round & 4) != 0) n[w] -= pow(saturate(1 - q.y / worn), 2);
-    if ((round & 8) != 0) n[w] += pow(saturate(1 - (1 - q.y) / worn), 2);
-    n = normalize(n);
-    float4 open = float4(f.look >> 8 & 3, f.look >> 10 & 3, f.look >> 12 & 3, f.look >> 14 & 3) / 3;
-    float free = lerp(lerp(open.x, open.y, q.x), lerp(open.z, open.w, q.x), q.y);
-    return float4(hazy(lit(p.world, flat, n, v, s, p.place.xy, lerp(0.35, 1, free)), -v, far), 1);
+    to_eye /= far;
+
+    float2 block = float2((face.place >> (8 * across)) & 255, (face.place >> (8 * along)) & 255);
+    float2 on_side = saturate(float2(in_land[across], in_land[along]) - block);
+    float2 uv = axis == 0 ? float2(in_land.z, in_land.y) : axis == 1 ? in_land.xz : in_land.xy;
+    float pixel_size = max(length(ddx(uv)), length(ddy(uv)));
+    if (kind.glow > 0) return float4(hazy(lampColor(kind, on_side, pixel_size), -to_eye, far), 1);
+
+    Material material = { kind.color, kind.surface };
+    Surface surface = surfaceOf(material, uv, pixel_size);
+    if (kind.surface == grass && axis != 1) showSoilBelowGrass(in_land.y, uv, pixel_size, surface);
+
+    float3 normal = lerp(bumped(input.world, flat_normal, surface.height), flat_normal, saturate(far / 45));
+    normal = wornRound(normal, face, on_side, across, along, uv, pixel_size);
+    float open = lerp(0.35, 1, openness(face, on_side));
+    return float4(hazy(lit(input.world, flat_normal, normal, to_eye, surface, input.place.xy, open), -to_eye, far), 1);
 }
 
 /// What a mirror would show in this direction.
-float3 mirrored(float3 p, float3 d) {
-    if (frame.strong == 0) return lerp(bounced(p, d), sky(d), saturate(d.y * 3));
-    Hit h = { 150, float3(0), 0 };
-    traceLand(p, d, h);
-    if (h.color == 0) return heaven(d);
-    float3 at = p + d * h.far + h.normal * 0.02;
-    float sun = saturate(dot(h.normal, frame.sun_direction));
-    if (sun > 0) sun *= sunlit(at, h.normal, float2(0));
-    return hazy(paint(h.color) * (frame.sun_light * sun + bounced(at, h.normal)), d, h.far);
+float3 mirrored(float3 position, float3 direction) {
+    if (frame.strong == 0) return lerp(bounced(position, direction), sky(direction), saturate(direction.y * 3));
+
+    Hit hit = nothingWithin(150);
+    traceLand(position, direction, hit);
+    if (hit.color == 0) return heaven(direction);
+
+    float3 hit_position = position + direction * hit.far + hit.normal * 0.02;
+    float sun = saturate(dot(hit.normal, frame.sun_direction));
+    if (sun > 0) sun *= sunlit(hit_position, hit.normal, float2(0));
+    return hazy(paint(hit.color) * (frame.sun_light * sun + bounced(hit_position, hit.normal)), direction, hit.far);
 }
+
+float waveHeight(float2 large, float2 small, float pixel_size) {
+    return softNoise(large, pixel_size) + 0.5 * softNoise(small, pixel_size);
+}
+
+float3 waveNormal(float2 position, float up, float pixel_size, float far) {
+    float time = frame.time;
+    // Far away the waves lie flat, so they do not flicker.
+    float strength = exp(-far * 0.02);
+    float2 large = position * 0.55 + float2(time * 0.06, time * 0.045);
+    float2 small = position * 1.3 - float2(time * 0.09, -time * 0.05);
+
+    float here = waveHeight(large, small, pixel_size);
+    float beside_x = waveHeight(large + float2(0.05, 0), small + float2(0.12, 0), pixel_size);
+    float beside_z = waveHeight(large + float2(0, 0.05), small + float2(0, 0.12), pixel_size);
+    return normalize(float3((here - beside_x) * 0.9 * strength, up, (here - beside_z) * 0.9 * strength));
+}
+
+float4 waterColor(LandPoint input, Kind kind, float3 flat_normal, bool is_level, float3 in_land, float3 to_eye, float far) {
+    float pixel_size = far * 0.002;
+    float3 normal = flat_normal;
+    if (is_level) normal = waveNormal(in_land.xz, flat_normal.y, pixel_size, far);
+
+    // Look down through it: the deeper, the more colour. 0.75 is how much light bends from air into water.
+    float3 down = refract(-to_eye, normal, 0.75);
+    Hit ground = nothingWithin(14);
+    traceLand(input.world + down * 0.02, down, ground);
+    float depth_color = 1 - exp(-ground.far * 0.42);
+    float mirror_share = 0.02 + 0.98 * grazing(normal, to_eye);
+    float3 light = bounced(input.world, float3(0, 1, 0)) + frame.sun_light * 0.35 * sunlit(input.world, flat_normal, input.place.xy);
+
+    float3 mirror = reflect(-to_eye, normal);
+    mirror.y = max(mirror.y, 0.02);
+    float3 shown = mirrored(input.world + normal * 0.02, normalize(mirror))
+        + 6 * shine(normal, to_eye, frame.sun_direction, 0.12, float3(0.02)) * frame.sun_light * saturate(dot(normal, frame.sun_direction));
+
+    // Foam where it gets shallow.
+    float foam = saturate(1 - ground.far * 1.6) * smoothstep(0.45, 0.7, softNoise(in_land.xz * 3 + frame.time * 0.15, pixel_size * 3));
+    float3 color = lerp(kind.color * light, shown, mirror_share) + foam * light * 0.35;
+    float cover = lerp(depth_color * 0.92, 1, mirror_share);
+    return float4(hazy(color, -to_eye, far), saturate(cover + foam * 0.5));
+}
+
+/// Glass mirrors a little, and has a rim that nothing shines through.
+float4 glassColor(LandPoint input, Kind kind, float3 normal, float2 uv, float3 to_eye, float far) {
+    float2 to_edge = 0.5 - abs(frac(uv) - 0.5);
+    float rim = 1 - smoothstep(0.03, 0.05, min(to_edge.x, to_edge.y));
+    float mirror_share = 0.05 + 0.95 * grazing(normal, to_eye);
+
+    float3 shown = mirrored(input.world + normal * 0.02, reflect(-to_eye, normal));
+    float3 color = lerp(kind.color * bounced(input.world, normal), shown, saturate(mirror_share * 1.5));
+
+    float3 sun = frame.sun_light * saturate(dot(normal, frame.sun_direction)) * sunlit(input.world, normal, input.place.xy);
+    color = lerp(color, kind.color * 0.6 * (bounced(input.world, normal) + sun), rim);
+    return float4(hazy(color, -to_eye, far), lerp(saturate(0.25 + mirror_share), 1, rim));
+}
+
 [shader("fragment")]
-float4 landClearPixel(LandPoint p) : SV_Target {
-    Face f = frame.faces[p.which];
-    Kind kind = frame.kinds[f.look & 255];
-    uint side = (f.place >> 24) == 7 ? 2 : f.place >> 24, axis = side / 2;
-    float3 flat = 0; flat[axis] = side % 2 == 0 ? 1 : -1;
-    float3 to_eye = frame.eye - p.world, at = p.world - landCorner();
+float4 landClearPixel(LandPoint input) : SV_Target {
+    Face face = frame.faces[input.which];
+    Kind kind = kindOf(face);
+    uint side = sideOf(face) == sea_side ? top_side : sideOf(face);
+    uint axis = side / 2;
+    float3 normal = sideNormal(side);
+
+    float3 to_eye = frame.eye - input.world;
+    float3 in_land = input.world - landCorner();
     float far = length(to_eye);
-    float3 v = to_eye / far, n = flat;
-    if (kind.surface == water) {
-        float t = frame.time, keep = exp(-far * 0.02);
-        float2 a = at.xz * 0.55 + float2(t * 0.06, t * 0.045), b = at.xz * 1.3 - float2(t * 0.09, -t * 0.05);
-        float pixel = far * 0.002;
-        float h0 = cloud(a, pixel) + 0.5 * cloud(b, pixel);
-        float hx = cloud(a + float2(0.05, 0), pixel) + 0.5 * cloud(b + float2(0.12, 0), pixel);
-        float hz = cloud(a + float2(0, 0.05), pixel) + 0.5 * cloud(b + float2(0, 0.12), pixel);
-        if (axis == 1) n = normalize(float3((h0 - hx) * 0.9 * keep, flat.y, (h0 - hz) * 0.9 * keep));
-        // Look down through it: the deeper, the more colour.
-        float3 down = refract(-v, n, 0.75);
-        Hit floor = { 14, float3(0), 0 };
-        traceLand(p.world + down * 0.02, down, floor);
-        float depth = 1 - exp(-floor.far * 0.42), bend = 0.02 + 0.98 * pow(1 - saturate(dot(n, v)), 5);
-        float3 light = bounced(p.world, float3(0, 1, 0)) + frame.sun_light * 0.35 * sunlit(p.world, flat, p.place.xy);
-        float3 mirror = reflect(-v, n);
-        mirror.y = max(mirror.y, 0.02);
-        float3 shown = mirrored(p.world + n * 0.02, normalize(mirror))
-            + 6 * shine(n, v, frame.sun_direction, 0.12, float3(0.02)) * frame.sun_light * saturate(dot(n, frame.sun_direction));
-        // Foam where it gets shallow.
-        float foam = saturate(1 - floor.far * 1.6) * smoothstep(0.45, 0.7, cloud(at.xz * 3 + t * 0.15, pixel * 3));
-        float3 c = lerp(kind.color * light, shown, bend) + foam * light * 0.35;
-        float cover = lerp(depth * 0.92, 1, bend);
-        return float4(hazy(c, -v, far), saturate(cover + foam * 0.5));
-    }
-    float2 uv = axis == 0 ? at.zy : axis == 1 ? at.xz : at.xy, e = 0.5 - abs(frac(uv) - 0.5);
-    float rim = 1 - smoothstep(0.03, 0.05, min(e.x, e.y)), bend = 0.05 + 0.95 * pow(1 - saturate(dot(n, v)), 5);
-    float3 c = lerp(kind.color * bounced(p.world, n), mirrored(p.world + n * 0.02, reflect(-v, n)), saturate(bend * 1.5));
-    c = lerp(c, kind.color * 0.6 * (bounced(p.world, n) + frame.sun_light * saturate(dot(n, frame.sun_direction)) * sunlit(p.world, n, p.place.xy)), rim);
-    return float4(hazy(c, -v, far), lerp(saturate(0.25 + bend), 1, rim));
+    to_eye /= far;
+    if (kind.surface == water) return waterColor(input, kind, normal, axis == 1, in_land, to_eye, far);
+
+    float2 uv = axis == 0 ? in_land.zy : axis == 1 ? in_land.xz : in_land.xy;
+    return glassColor(input, kind, normal, uv, to_eye, far);
 }
