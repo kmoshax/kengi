@@ -1,0 +1,130 @@
+const std = @import("std");
+const shaders = @import("shaders/generate.zig");
+
+const Module = std.Build.Module;
+const Mode = std.lang.OptimizeMode;
+
+/// Every package, and the packages that it may use. A package cannot reach anything else.
+const packages = .{
+    .math = .{ "math/math.zig", .{} },
+    .shaders = .{ "shaders/layout.zig", .{} },
+    .images = .{ "images/images.zig", .{} },
+    .scene = .{ "scene/scene.zig", .{.shaders} },
+    .blocks = .{ "blocks/blocks.zig", .{ .math, .shaders } },
+    .bridge = .{ "bridge/bridge.zig", .{ .math, .shaders, .scene, .blocks } },
+    .host = .{ "host/host.zig", .{ .bridge, .scene } },
+    .network = .{ "network/network.zig", .{ .math, .bridge, .host } },
+    .characters = .{ "characters/characters.zig", .{ .math, .shaders, .scene, .bridge } },
+    .vulkan = .{ "vulkan/vulkan.zig", .{ .shaders, .c } },
+    .renderer = .{ "renderer/renderer.zig", .{ .math, .shaders, .scene, .blocks, .bridge, .characters, .vulkan } },
+    .physics = .{ "physics/physics.zig", .{ .math, .scene, .blocks } },
+    .kit = .{ "runtime/kit.zig", .{ .math, .shaders, .bridge, .physics } },
+    .play = .{ "runtime/play.zig", .{ .math, .bridge, .physics, .kit } },
+    .app = .{ "app/main.zig", .{ .math, .images, .scene, .bridge, .host, .network, .characters, .vulkan, .renderer } },
+};
+const Package = std.meta.FieldEnum(@TypeOf(packages));
+
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const engine_mode = b.option(Mode, "engine", "How to compile the engine (default: safe)") orelse .safe;
+    const game_mode = b.option(Mode, "game", "How to compile the game (default: debug, the quickest to rebuild)") orelse .debug;
+    const code = b.option([]const u8, "code", "The game.zig that was made from a game");
+
+    buildEngine(.{ .b = b, .target = target, .mode = engine_mode });
+    if (code) |path| buildGame(.{ .b = b, .target = target, .mode = game_mode }, path);
+    buildShaders(b);
+}
+
+const Maker = struct {
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    mode: Mode,
+    made: std.EnumArray(Package, ?*Module) = .initFill(null),
+
+    fn module(self: *Maker, comptime package: Package) *Module {
+        if (self.made.get(package)) |known| return known;
+
+        const path, const uses = @field(packages, @tagName(package));
+        const new = self.b.createModule(.{
+            .root_source_file = self.b.path(path),
+            .target = self.target,
+            .optimize = self.mode,
+        });
+        self.made.set(package, new);
+
+        inline for (uses) |used| new.addImport(@tagName(used), if (used == .c) self.headers() else self.module(used));
+        return new;
+    }
+
+    fn withGame(self: *Maker, path: []const u8, code: []const u8) *Module {
+        const game = self.b.createModule(.{
+            .root_source_file = .{ .cwd_relative = code },
+            .target = self.target,
+            .optimize = self.mode,
+        });
+        const program = self.b.createModule(.{
+            .root_source_file = self.b.path(path),
+            .target = self.target,
+            .optimize = self.mode,
+        });
+
+        game.addImport("kit", self.module(.kit));
+        game.addImport("play", self.module(.play));
+        program.addImport("play", self.module(.play));
+        program.addImport("bridge", self.module(.bridge));
+        program.addImport("game", game);
+        return program;
+    }
+
+    fn headers(self: *Maker) *Module {
+        return self.b.addTranslateC(.{
+            .root_source_file = self.b.path("vulkan/c.h"),
+            .target = self.target,
+            .optimize = self.mode,
+        }).createModule();
+    }
+};
+
+fn buildEngine(settings: Maker) void {
+    var maker = settings;
+    const b = maker.b;
+
+    const app = maker.module(.app);
+    app.link_libc = true;
+    app.linkSystemLibrary("SDL3", .{});
+
+    const engine = b.addExecutable(.{ .name = "kengi", .root_module = app });
+    b.step("engine", "Compile the engine").dependOn(&b.addInstallArtifact(engine, .{}).step);
+}
+
+/// The game is a program of its own, so that it can be replaced while the engine runs.
+fn buildGame(settings: Maker, code: []const u8) void {
+    var maker = settings;
+    const b = maker.b;
+
+    const program = b.addExecutable(.{ .name = "game", .root_module = maker.withGame("runtime/program.zig", code) });
+    b.step("game", "Compile the game").dependOn(&b.addInstallArtifact(program, .{}).step);
+
+    const trial = b.addExecutable(.{ .name = "trial", .root_module = maker.withGame("script/testing/harness.zig", code) });
+    b.step("trial", "Compile a program that plays ten ticks and prints the world").dependOn(&b.addInstallArtifact(trial, .{}).step);
+
+    const everything = b.addObject(.{ .name = "everything", .root_module = maker.withGame("script/testing/check.zig", code) });
+    b.step("inspect", "Look at every function of the game, also those that nothing calls").dependOn(&everything.step);
+}
+
+/// All shaders in one file. slangc reports which files it read, so a change in any of them is noticed.
+fn buildShaders(b: *std.Build) void {
+    const generated = b.addWriteFiles();
+    _ = generated.add("gpu.slang", shaders.text);
+
+    const compile = b.addSystemCommand(&.{ "slangc", "-Wno-41012", "-target", "spirv", "-profile", "spirv_1_6" });
+    compile.addArgs(&.{ "-fvk-use-entrypoint-name", "-matrix-layout-column-major", "-O2" });
+    compile.addPrefixedDirectoryArg("-I", generated.getDirectory());
+    compile.addFileArg(b.path("shaders/all.slang"));
+    compile.addArg("-depfile");
+    _ = compile.addDepFileOutputArg("shaders.d");
+    compile.addArg("-o");
+    const spirv = compile.addOutputFileArg("shaders.spv");
+
+    b.step("shaders", "Compile the shaders").dependOn(&b.addInstallFile(spirv, "shaders.spv").step);
+}

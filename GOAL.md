@@ -1,7 +1,7 @@
 # kengi: what we are proving
 
-kengi is a game engine with no editor. The engine is written in Zig, shaders in Slang, and games in our own
-small language, which compiles to Zig.
+kengi is a game engine with no editor. The engine is written in Zig, with its shaders in Slang. It knows no game: what follows is how we
+prove it. Games are written in a small language of our own, and later in kaflang, which is a project of its own.
 
 **The test:** a private re-creation of the multiplayer gameplay of Medal of Honor: Allied Assault (2002), with
 modern graphics. When every line under "Done means" is true, the engine is complete enough for real games.

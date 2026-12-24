@@ -1,9 +1,10 @@
 //! The parts of a running match: a server on its own thread, a player, and the shaders that draw it.
 const std = @import("std");
-const net = @import("net");
-const draw = @import("draw");
-const memory = @import("shared").memory;
-const Host = net.Host;
+const net = @import("network");
+const draw = @import("renderer");
+const vulkan = @import("vulkan");
+const memory = @import("bridge");
+const Host = @import("host").Host;
 const Renderer = draw.Renderer;
 const Options = @import("options.zig").Options;
 
@@ -75,7 +76,7 @@ pub const Shaders = struct {
 };
 
 /// Without a window it only draws to images.
-pub fn renderer(gpa: std.mem.Allocator, io: std.Io, o: Options, shaders: *Shaders, window: ?*draw.c.SDL_Window) !Renderer {
+pub fn renderer(gpa: std.mem.Allocator, io: std.Io, o: Options, shaders: *Shaders, window: ?*vulkan.c.SDL_Window) !Renderer {
     const code = try shaders.read(gpa, io) orelse return error.NoShaders;
     defer gpa.free(code);
     return .init(gpa, .{

@@ -53,7 +53,7 @@ Installed Slang 2026.18.2: a small test using `DescriptorHandle<Texture2D>` comp
 ### 2. Bindless and memory
 - **[R]** niagara puts all textures in one descriptor heap of 65,536 entries and falls back to an ordinary bindless set. Its memory code is a sample: one allocation per resource and waits on upload. Do not copy that part.
 - **[R]** Wicked indexes everything with integers, frees slots only after the frames in flight finish, and writes straight to GPU memory on shared-memory chips: [wiGraphicsDevice_Vulkan.cpp](https://github.com/turanszkij/WickedEngine/blob/810308b42b433ff5f7525ddf731dcbb179caafc8/WickedEngine/wiGraphicsDevice_Vulkan.cpp), [globals.hlsli](https://github.com/turanszkij/WickedEngine/blob/810308b42b433ff5f7525ddf731dcbb179caafc8/WickedEngine/shaders/globals.hlsli).
-- **[I]** Buffers by pointer only, from one `Frame*` push constant (`engine/draw/shaders/` already does this). Textures through `DescriptorHandle`, so moving to the heap later is a compiler flag plus host code, not a shader rewrite.
+- **[I]** Buffers by pointer only, from one `Frame*` push constant (`engine/shaders/` already does this). Textures through `DescriptorHandle`, so moving to the heap later is a compiler flag plus host code, not a shader rewrite.
 - **Build first:** a few large memory blocks, a per-frame upload ring, and a list of things to free two frames later. Entry 0 is a visible "missing" texture.
 
 ### 3. GPU culling and drawing
@@ -140,7 +140,7 @@ The address `github.com/WickedEngine/WickedEngine` does not exist; the project i
 
 ## Build list
 
-Each step ends in something you can see. `engine/draw/shaders/` already has code for the start: boxes, one sun shadow map, painted sky, distance fog, film curve.
+Each step ends in something you can see. `engine/shaders/` already has code for the start: boxes, one sun shadow map, painted sky, distance fog, film curve.
 
 1. **Numbers on screen:** GPU time per pass, on both GPUs. Every later step is judged by it.
 2. **G-buffer and compute lighting:** same picture, plus keys to view colour, normal, depth and motion.

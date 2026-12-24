@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 // Turns a VRM character, version 0.x or 1.0, into a .kengi model:  bun convert/vrm.ts <in.vrm> <out.kengi>
 // Both versions come out the same: facing -z, with MToon 1.0 materials, springs, constraints, expressions and look-at.
-import { namesOf } from "./layout.ts";
-import { corner, Pack, type V3 } from "./pack.ts";
+import { namesOf } from "../engine/scene/authoring/layout.ts";
+import { corner, Pack, type V3 } from "../engine/scene/authoring/pack.ts";
 import { readPng } from "./png.ts";
 import { bc7, half } from "./texture.ts";
 
@@ -109,7 +109,7 @@ for (const n of order) {
   if (matrix) throw new Error("nodes with a matrix are not supported");
   pack.add("nodes", { position: translation, parent: at(parentOf.get(n)), rotation, scale });
 }
-for (const bone of namesOf("shared/pack.zig", "Bone").keys()) pack.add("human", at(humanNodes[bone]));
+for (const bone of namesOf("characters/parts.zig", "Bone").keys()) pack.add("human", at(humanNodes[bone]));
 
 // ---- pictures ----
 
@@ -338,7 +338,7 @@ for (const n of order) {
 
 // ---- expressions: each one is a list of points that move ----
 
-const EXPRESSIONS = [...namesOf("shared/pack.zig", "Expression").keys()];
+const EXPRESSIONS = [...namesOf("characters/parts.zig", "Expression").keys()];
 const FROM_OLD: Record<string, string> = {
   joy: "happy",
   fun: "relaxed",

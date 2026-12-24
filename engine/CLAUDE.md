@@ -1,0 +1,32 @@
+# The engine
+
+Every folder is a package. `build.zig` lists them all with the packages each may use, and Zig refuses anything else.
+
+| Package | What |
+|---|---|
+| `math` | vectors, rotations, noise |
+| `shaders` | all Slang shaders, and `layout.zig`: every struct and number that the GPU reads, written once |
+| `images` | pictures in files |
+| `scene` | `.kengi` files. `authoring/` writes them from levels made as TypeScript |
+| `blocks` | a world of blocks |
+| `physics` | what stops movement and rays |
+| `characters` | people: their skeleton, faces, hair and clothes, and how they move |
+| `vulkan` | a thin layer over Vulkan, and the window |
+| `renderer` | one picture, from what the bridge holds. `record` in `renderer.zig` is the order |
+| `bridge` | the memory that the engine and the game program share |
+| `host` | starts the game program, replaces it when its code changes, and goes back after a crash |
+| `network` | the server decides, the client predicts its own player and draws others 6 ticks in the past |
+| `runtime` | what runs inside the game program: entities, events, snapshots, and `kit.zig`, which game code calls |
+| `script` | the compiler for `.game` files, until kaflang takes its place |
+| `app` | the program: options, the window, `check` |
+
+Two programs run: the engine, and the game. They share the memory in `bridge`, so the game can be replaced while the match goes on.
+
+## Working on it
+- `engine/kengi play|serve|join|check|build <game folder>` compiles what changed and runs it. While playing, saved code and shaders
+  appear by themselves. A file with a mistake is used as it was before, so it holds up nobody else.
+- Run `check` on both games after every change, with `--bots 20 --delay 100 --loss 2`, and another `--port` when several run at once.
+  After a change to drawing look at the picture. `--eye x,y,z,yaw,pitch` takes it from a fixed place, `--clock 290` at night in `waha`.
+- `bun engine/script/testing/run.ts` checks the language.
+- A new built-in needs three things: `runtime/kit.zig` or `runtime/play.zig`, `script/`, and a line in `script/SPEC.md`.
+- `shaders/generate.zig` turns `layout.zig` into Slang while building, and `scene/authoring/layout.ts` reads the same file.

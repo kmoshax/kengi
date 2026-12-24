@@ -1,11 +1,11 @@
 //! `kengi check`: plays by itself without a window, takes pictures, and reports what is wrong.
 const std = @import("std");
-const net = @import("net");
-const draw = @import("draw");
-const math = @import("shared").math;
-const memory = @import("shared").memory;
-const Expression = @import("shared").pack.Expression;
-const png = @import("png.zig");
+const net = @import("network");
+const draw = @import("renderer");
+const math = @import("math");
+const memory = @import("bridge");
+const Expression = @import("characters").Expression;
+const png = @import("images").png;
 const Options = @import("options.zig").Options;
 const running = @import("match.zig");
 const Renderer = draw.Renderer;
@@ -188,7 +188,7 @@ fn lineUp(s: *Shared, eye: memory.Camera, pose: []const u8) void {
             .armed = armed,
         };
         if (!armed) continue;
-        // Something long, where lang/SPEC.md says the hands are.
+        // Something long, where script/SPEC.md says the hands are.
         const ahead = math.aim(yaw, 0);
         const eyes: f32 = if (is(pose, "crouch")) 1.05 else 1.65;
         const shoulder = @as(V3, b.feet) + V3{ 0, eyes - 0.24, 0 } + math.cross(ahead, .{ 0, 1, 0 }) * splat(0.13);

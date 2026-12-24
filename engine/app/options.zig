@@ -1,9 +1,9 @@
 //! What can be asked for on the command line.
 const std = @import("std");
-const net = @import("net");
-const pack = @import("shared").pack;
-const Camera = @import("shared").memory.Camera;
-const Model = @import("draw").Model;
+const net = @import("network");
+const pack = @import("scene");
+const Camera = @import("bridge").Camera;
+const Model = @import("characters").Model;
 
 pub const help =
     \\kengi play              start a match and join it
@@ -12,7 +12,7 @@ pub const help =
     \\kengi check             play by itself without a window, then report
     \\
     \\  --game <file>  --shaders <file>    what to run
-    \\  --map <file>                       a .kengi map to play in, made by convert/map.ts or a .ts file next to a game
+    \\  --map <file>                       a .kengi map to play in
     \\  --characters <files>               .kengi characters with commas between, made by convert/vrm.ts
     \\  --port <n>     --bots <n>          the match
     \\  --gpu <name>   --size <w>x<h>      the picture, and --fast to not wait for the screen

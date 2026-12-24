@@ -1,0 +1,175 @@
+//! Everyone in the picture: the models on the GPU, and where each body is right now.
+const std = @import("std");
+const math = @import("math");
+const gpu = @import("shaders");
+const memory = @import("bridge");
+const vk = @import("vulkan");
+const Body = @import("characters").Body;
+const Model = @import("characters").Model;
+const Bindings = @import("bindings.zig").Bindings;
+const Pipelines = @import("pipelines.zig").Pipelines;
+const Which = @import("pipelines.zig").Which;
+const DrawBody = memory.DrawBody;
+const V3 = math.V3;
+const c = vk.c;
+const dev = &vk.dev;
+
+/// For the bones and faces of everyone in one picture.
+pub const bytes = 12 * 1024 * 1024;
+/// Faces only move this near, in metres. Further away nobody can tell.
+const face_reach = 14;
+
+/// A character model on the GPU. Its pictures start at `picture` in the list of all pictures.
+const Doll = struct {
+    model: *const Model,
+    vertices: vk.Buffer(gpu.Vertex),
+    indices: vk.Buffer(u32),
+    toons: vk.Buffer(gpu.Toon),
+    picture: u32,
+    /// Whether anything on it is see-through, or has an outline.
+    clear: bool,
+    outlined: bool,
+};
+
+pub const People = struct {
+    gpa: std.mem.Allocator,
+    dolls: []Doll = &.{},
+    /// Everyone who was drawn lately, by key.
+    bodies: std.AutoHashMapUnmanaged(u64, *Body) = .empty,
+    /// Who to draw now.
+    shown: [memory.max_bodies]struct { doll: *const Doll, at: gpu.At(gpu.Cast) } = undefined,
+    shown_count: usize = 0,
+
+    /// The models must live as long as this does.
+    pub fn init(gpa: std.mem.Allocator, g: *vk.Gpu, bindings: *Bindings, models: []const Model) !People {
+        const dolls = try gpa.alloc(Doll, models.len);
+        for (models, dolls) |*m, *d| {
+            d.* = .{
+                .model = m,
+                .vertices = try g.upload(gpu.Vertex, m.file.list(.vertices)),
+                .indices = try g.upload(u32, m.file.list(.indices)),
+                .toons = try g.upload(gpu.Toon, m.toons),
+                .picture = @intCast(bindings.pictures.items.len),
+                .clear = false,
+                .outlined = false,
+            };
+            for (m.toons) |t| {
+                d.clear = d.clear or t.clear();
+                d.outlined = d.outlined or t.outlined();
+            }
+            const pixels = try g.upload(u8, m.file.list(.pixels));
+            defer g.freeBuffer(pixels);
+            for (m.file.list(.textures)) |t| {
+                const format: c.VkFormat = if (t.color != 0) c.VK_FORMAT_BC7_SRGB_BLOCK else c.VK_FORMAT_BC7_UNORM_BLOCK;
+                try bindings.addPicture(gpa, g, t, format, 4, 16, pixels);
+            }
+        }
+        return .{ .gpa = gpa, .dolls = dolls };
+    }
+    pub fn free(p: *People, g: *vk.Gpu) void {
+        for (p.dolls) |x| inline for (.{ x.vertices, x.indices, x.toons }) |b| g.freeBuffer(b);
+        p.gpa.free(p.dolls);
+        var each = p.bodies.valueIterator();
+        while (each.next()) |b| {
+            b.*.free(p.gpa);
+            p.gpa.destroy(b.*);
+        }
+        p.bodies.deinit(p.gpa);
+    }
+
+    /// Moves everyone and writes their bones for the GPU. `to` belongs to this picture, and `count` is its numbep.
+    pub fn animate(p: *People, to: vk.Buffer(u8), looks: []const DrawBody, eye: V3, dt: f32, count: u64) !void {
+        p.shown_count = 0;
+        if (p.dolls.len == 0) return;
+        var used: usize = 0;
+        for (looks) |x| {
+            if (x.model >= p.dolls.len) continue;
+            const doll = &p.dolls[x.model];
+            const m = doll.model;
+            const found = try p.bodies.getOrPut(p.gpa, @as(u64, x.model) << 32 | x.key);
+            if (!found.found_existing) {
+                errdefer _ = p.bodies.remove(@as(u64, x.model) << 32 | x.key);
+                const new = try p.gpa.create(Body);
+                errdefer p.gpa.destroy(new);
+                new.* = try .init(p.gpa, m);
+                found.value_ptr.* = new;
+            }
+            const b = found.value_ptr.*;
+            b.last_used = count;
+            b.step(x, eye, dt);
+            const soft: usize = if (math.length(@as(V3, x.feet) - eye) < face_reach) m.soft_count else 0;
+            // Up close every character has materials of its own, because expressions may change them.
+            const toons: usize = if (soft > 0 and m.changes.len > 0) m.toons.len else 0;
+            const toons_at = used + @sizeOf(gpu.Cast);
+            const joints_at = std.mem.alignForward(usize, toons_at + toons * @sizeOf(gpu.Toon), 16);
+            const soft_at = joints_at + m.joints.len * @sizeOf(gpu.Bone);
+            const end = std.mem.alignForward(usize, soft_at + soft * @sizeOf(gpu.Soft), 16);
+            if (end > to.items.len) break;
+            b.write(part(gpu.Bone, to, joints_at, m.joints.len));
+            if (toons > 0) b.writeToons(part(gpu.Toon, to, toons_at, toons));
+            if (soft > 0) b.writeFace(part(gpu.Soft, to, soft_at, soft));
+            part(gpu.Cast, to, used, 1)[0] = .{
+                .vertices = doll.vertices.address,
+                .toons = if (toons > 0) to.address.plus(toons_at).as(gpu.Toon) else doll.toons.address,
+                .joints = to.address.plus(joints_at).as(gpu.Bone),
+                .soft = to.address.plus(soft_at).as(gpu.Soft),
+                .soft_first = m.soft_first,
+                .soft_count = @intCast(soft),
+                .picture = doll.picture,
+            };
+            p.shown[p.shown_count] = .{ .doll = doll, .at = to.address.plus(used).as(gpu.Cast) };
+            p.shown_count += 1;
+            used = end;
+        }
+        if (count % 256 == 0) p.forget(count);
+    }
+    /// Forgets those nobody has drawn for some seconds.
+    fn forget(p: *People, count: u64) void {
+        var gone: [64]u64 = undefined;
+        var n: usize = 0;
+        var each = p.bodies.iterator();
+        while (each.next()) |e| if (e.value_ptr.*.last_used + 600 < count and n < gone.len) {
+            gone[n] = e.key_ptr.*;
+            n += 1;
+        };
+        for (gone[0..n]) |k| {
+            const b = p.bodies.fetchRemove(k).?.value;
+            b.free(p.gpa);
+            p.gpa.destroy(b);
+        }
+    }
+
+    pub fn draw(p: *const People, cmd: c.VkCommandBuffer, bindings: *const Bindings, pipelines: *const Pipelines, frame: gpu.At(gpu.Frame), which: Which) void {
+        if (p.shown_count == 0) return;
+        vk.use(cmd, switch (which) {
+            .shadow => pipelines.doll_shadow,
+            .solid => pipelines.doll,
+            .line => pipelines.doll_line,
+            .clear => pipelines.doll_clear,
+        });
+        for (p.shown[0..p.shown_count]) |s| {
+            const d = s.doll;
+            if ((which == .clear and !d.clear) or (which == .line and !d.outlined)) continue;
+            dev.CmdBindIndexBuffer(cmd, d.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
+            for (d.model.parts) |x| {
+                const toon = d.model.toons[x.material];
+                // Parts made only for looking out of the character's own eyes.
+                if (x.view == .only_self) continue;
+                switch (which) {
+                    .shadow, .solid => if (toon.clear()) continue,
+                    .line => if (!toon.outlined()) continue,
+                    .clear => if (!toon.clear()) continue,
+                }
+                const both = toon.mode.both_sides or which == .shadow;
+                dev.CmdSetCullMode(cmd, if (which == .line) c.VK_CULL_MODE_FRONT_BIT else if (both) c.VK_CULL_MODE_NONE else c.VK_CULL_MODE_BACK_BIT);
+                bindings.push(cmd, .{ .frame = frame, .cast = s.at, .first_joint = x.joints, .toon_index = x.material });
+                dev.CmdDrawIndexed(cmd, x.count, 1, x.first, 0, 0);
+            }
+        }
+    }
+};
+
+/// `count` items that start `at` bytes into the buffer.
+fn part(comptime T: type, of: vk.Buffer(u8), at: usize, count: usize) []T {
+    return @as([*]T, @ptrCast(@alignCast(of.items[at..].ptr)))[0..count];
+}

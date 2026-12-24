@@ -1,14 +1,15 @@
 //! Playing in a window, with the keyboard and the mouse.
 const std = @import("std");
-const net = @import("net");
-const draw = @import("draw");
-const Input = @import("shared").memory.Input;
+const net = @import("network");
+const draw = @import("renderer");
+const vulkan = @import("vulkan");
+const Input = @import("bridge").Input;
 const Options = @import("options.zig").Options;
 const running = @import("match.zig");
 const Player = running.Player;
 const Shaders = running.Shaders;
 const seconds = running.seconds;
-const c = draw.c;
+const c = vulkan.c;
 
 pub fn play(gpa: std.mem.Allocator, io: std.Io, o: Options) !void {
     if (!c.SDL_Init(c.SDL_INIT_VIDEO)) return error.NoWindow;

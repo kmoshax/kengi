@@ -1,8 +1,9 @@
 # Made from the source
 .zig-cache/
 zig-out/
-gen/
+.made/
 
 # Stays on this machine: converted levels and characters, and where the original game is installed
 local/
 local.json
+games/*/characters

@@ -1,7 +1,8 @@
 //! The engine program: reads the options, then plays, serves or checks.
 const std = @import("std");
-const draw = @import("draw");
-const pack = @import("shared").pack;
+const draw = @import("renderer");
+const Model = @import("characters").Model;
+const pack = @import("scene");
 const check = @import("check.zig");
 const options = @import("options.zig");
 const Options = options.Options;
@@ -17,9 +18,9 @@ pub fn main(init: std.process.Init) !u8 {
     };
     if (o.map.len > 0) o.world = try pack.readMap(arena, init.io, o.map);
     if (o.characters.len > 0) {
-        var list: std.ArrayList(draw.Model) = .empty;
+        var list: std.ArrayList(Model) = .empty;
         var names = std.mem.tokenizeScalar(u8, o.characters, ',');
-        while (names.next()) |name| try list.append(arena, draw.Model.read(arena, init.io, name) catch |e| {
+        while (names.next()) |name| try list.append(arena, Model.read(arena, init.io, name) catch |e| {
             std.log.err("cannot use the character {s}: {t}", .{ name, e });
             return 2;
         });

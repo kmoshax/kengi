@@ -1,6 +1,6 @@
 // Qantara Station: our own first map. An old railway station with a sunken track, a tunnel below it, a market on the south side.
-// ./kengi makes it when it is needed. By hand: bun games/shooter/station.ts <out.kengi>
-import { Level, look } from "../../convert/shapes.ts";
+// engine/kengi makes it when it is needed. By hand: bun games/shooter/station.ts <out.kengi>
+import { Level, look } from "../../engine/scene/authoring/shapes.ts";
 
 const sand = look("soil", 0.62, 0.49, 0.33),
   ballast = look("gravel", 0.36, 0.33, 0.3),

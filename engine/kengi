@@ -1,0 +1,93 @@
+#!/usr/bin/env bun
+// Builds a game with the engine and runs it. While playing, saved game code and shaders show up in the running match.
+//   engine/kengi play|serve|join|check|build <game folder> [options]     add --help for all options
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { spawn, type Subprocess } from "bun";
+
+const [mode = "", folder = "", ...options] = process.argv.slice(2);
+const engine = import.meta.dir;
+const made = `${folder}/.made`;
+const inherit = { stdin: "ignore", stdout: "inherit", stderr: "inherit" } as const;
+
+function stop(why: string): never {
+  console.error(why);
+  process.exit(1);
+}
+
+if (!["play", "serve", "join", "check", "build"].includes(mode)) stop("engine/kengi play|serve|join|check|build <game folder> [options]");
+if (!existsSync(folder) || !readdirSync(folder).some(file => file.endsWith(".game"))) stop(`there is no game in "${folder}"`);
+
+const live = mode !== "check" || options.includes("--live");
+const engineOptions = options.filter(option => option !== "--live");
+
+const compileCode = ["bun", `${engine}/script/compile.ts`, folder, `${made}/code`];
+const zigBuild = ["zig", "build", "--build-file", `${engine}/build.zig`];
+const buildGame = [...zigBuild, "game", "-p", made, `-Dcode=${process.cwd()}/${made}/code/game.zig`, `-Dgame=${live ? "debug" : "safe"}`];
+
+await need([compileCode]);
+await need([buildGame, [...zigBuild, "engine", "shaders"], ...outdatedMaps()]);
+if (mode === "build") process.exit(0);
+
+const running: Subprocess[] = [];
+process.on("exit", () => running.forEach(end));
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(1));
+
+if (live) {
+  const watching = ["--watch", "-fincremental", "--debounce", "5", "--summary", "none"];
+  running.push(spawn([...compileCode, "--watch"], { ...inherit, detached: true }));
+  running.push(spawn([...buildGame, ...watching], { ...inherit, detached: true }));
+  running.push(spawn([...zigBuild, "shaders", ...watching], { ...inherit, detached: true }));
+}
+
+const files = ["--game", `${made}/bin/game`, "--shaders", `${engine}/zig-out/shaders.spv`, ...foundMap(), ...foundCharacters()];
+const match = spawn([`${engine}/zig-out/bin/kengi`, mode, ...files, ...engineOptions], { ...inherit, stdin: "inherit" });
+running.push(match);
+process.exit(await match.exited);
+
+/** Runs commands side by side, and stops here when one of them fails. */
+async function need(commands: string[][]): Promise<void> {
+  const codes = await Promise.all(commands.map(command => spawn(command, inherit).exited));
+  if (codes.some(code => code !== 0)) process.exit(1);
+}
+
+/** The compilers that watch have programs of their own, so their whole group ends. */
+function end(program: Subprocess): void {
+  try {
+    process.kill(-program.pid, "SIGTERM");
+  } catch {
+    program.kill();
+  }
+}
+
+function mapSources(): string[] {
+  return readdirSync(folder).filter(file => file.endsWith(".ts"));
+}
+function mapFile(source: string): string {
+  return `${made}/${source.replace(".ts", ".kengi")}`;
+}
+
+function outdatedMaps(): string[][] {
+  const changed = (file: string) => (existsSync(file) ? statSync(file).mtimeMs : 0);
+  const authoring = `${engine}/scene/authoring`;
+  const tools = Math.max(...readdirSync(authoring).map(file => changed(`${authoring}/${file}`)), changed(`${engine}/scene/scene.zig`));
+
+  return mapSources()
+    .filter(source => changed(mapFile(source)) < Math.max(tools, changed(`${folder}/${source}`)))
+    .map(source => ["bun", `${folder}/${source}`, mapFile(source)]);
+}
+
+function foundMap(): string[] {
+  const [first] = mapSources();
+  return first ? ["--map", mapFile(first)] : [];
+}
+
+function foundCharacters(): string[] {
+  const characters = `${folder}/characters`;
+  if (!existsSync(characters)) return [];
+
+  const models = readdirSync(characters)
+    .filter(file => file.endsWith(".kengi"))
+    .sort()
+    .map(file => `${characters}/${file}`);
+  return models.length > 0 ? ["--characters", models.join(",")] : [];
+}

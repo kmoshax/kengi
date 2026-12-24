@@ -8,7 +8,7 @@ Studied 2026-12-24 by reading source, never by running it. Rendering is left out
 ## 1. Main recommendations
 
 **kengi's design holds up. Nothing I read argues for changing the language, the server's authority or the event rule.**
-Name-matched migration, rewinding and "no events while predicting" are already in `engine/game/play.zig`, and are simpler than what the big engines do.
+Name-matched migration, rewinding and "no events while predicting" are already in `engine/runtime/play.zig`, and are simpler than what the big engines do.
 
 Fix first, all found by reading `engine/` [K], none reproduced by running:
 
@@ -160,4 +160,4 @@ Read from each project's licence file at the linked commit. This is not legal ad
 - Nothing was built, run or measured. Sizes and times marked [I] are arithmetic.
 - s&box's animation and physics cores are closed, so only the code around them was read.
 - "Not found" means a text search in the files I fetched, not proof of absence.
-- `lang/compile.ts` did not yet implement `DESIGN.md` 0.2, so the kengi findings come from the engine side alone.
+- `engine/script/compile.ts` did not yet implement `DESIGN.md` 0.2, so the kengi findings come from the engine side alone.
