@@ -29,6 +29,7 @@ pub fn read(arena: std.mem.Allocator, source: *const Source, mistakes: *Mistakes
 }
 
 fn one(r: *Reader, imports: *std.ArrayList(tree.Import), list: *std.ArrayList(tree.Item)) Error!void {
+    r.start = r.i;
     if (r.at(.import)) try imports.append(r.arena, try items.import(r)) else try list.append(r.arena, try items.item(r));
     if (r.now().tag != .end and !r.now().first) return r.fail("wanted a new line");
 }
@@ -43,6 +44,8 @@ pub const Reader = struct {
     deep: u32 = 0,
     /// Between `if` and its `{`, which belongs to the `if` and to nothing else.
     head: bool = false,
+    /// Where the declaration or statement that is being read begins.
+    start: usize = 0,
 
     pub fn init(arena: std.mem.Allocator, source: *const Source, within: Span, mistakes: *Mistakes) Error!Reader {
         return .{ .arena = arena, .source = source, .mistakes = mistakes, .tokens = try tokens.cut(arena, source, within, mistakes) };
@@ -152,6 +155,7 @@ pub const Reader = struct {
         var out: std.ArrayList(T) = .empty;
         while (!r.eat(.@"}")) {
             if (r.at(.end)) return r.mistakes.fail(r.source, open.span, "this {{ is never closed", .{});
+            r.start = r.i;
             try out.append(r.arena, try each(r));
             if (!r.now().first and !r.at(.@"}")) return r.fail("wanted a new line");
         }
@@ -165,7 +169,7 @@ pub const Reader = struct {
         const token = r.now();
         if (token.tag == .end) return r.mistakes.fail(r.source, r.lastSpan(), "{s}, but the file ends here", .{what});
         if (token.tag == .@";") return r.mistakes.fail(r.source, token.span, "a line ends by itself, without ;", .{});
-        if (token.first and r.deep == 0 and r.i > 0) {
+        if (token.first and r.deep == 0 and r.i != r.start) {
             const end = r.lastSpan().to;
             return r.mistakes.fail(r.source, .{ .from = end, .to = end + 1 }, "{s}, but the line ends here", .{what});
         }

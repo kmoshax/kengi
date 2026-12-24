@@ -121,7 +121,7 @@ fn f() {
         .a => b()
     }
 }
--- 2:14 a case is written without a dot here, but the line ends here
+-- 3:9 a case is written without a dot here, found .
 
 == sendvalue
 fn f() {
@@ -182,7 +182,7 @@ fn f() {
 struct A {
     Size: int
 }
--- 1:11 only a type begins with a capital letter, but the line ends here
+-- 2:5 only a type begins with a capital letter, found Size
 
 == global
 var count = 3
