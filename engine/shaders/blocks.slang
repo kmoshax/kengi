@@ -1,9 +1,12 @@
 // A world of blocks, its water and glass.
 
-/// Sides go by twos along x, y and z: first the one that looks ahead, then the one that looks back.
-static const uint top_side = 2;
 /// Instead of a side: a large piece of the water around the world. See Face in layout.zig.
 static const uint sea_side = 7;
+/// Sides go by twos along x, y and z: first the one that looks ahead, then the one that looks back.
+static const uint top_side = 2;
+
+/// Water is not quite as high as a block.
+static const float water_height = 0.87;
 
 uint sideOf(Face face) {
     return face.place >> 24;
@@ -43,7 +46,12 @@ float3 seaPoint(Face face, uint vertex, out float3 normal) {
 
     float2 position = lerp(low, high, land_quad[vertex % 6]);
     normal = float3(0, 1, 0);
-    return float3(position.x, (face.place >> 8 & 255) + 0.87, position.y);
+    return float3(position.x, (face.place >> 8 & 255) + water_height, position.y);
+}
+
+/// Whether this is water with something else above it.
+bool isWaterSurface(Face face, int3 block) {
+    return kindOf(face).surface == water && cellAt(block + int3(0, 1, 0)) != (face.look & 255);
 }
 
 float3 landPoint(uint vertex, out float3 normal) {
@@ -53,14 +61,15 @@ float3 landPoint(uint vertex, out float3 normal) {
     uint axis = sideOf(face) / 2;
     bool looks_ahead = sideOf(face) % 2 == 0;
     float2 on_side = land_quad[vertex % 6];
-    float3 position = float3(face.place & 255, face.place >> 8 & 255, face.place >> 16 & 255);
+    int3 block = int3(face.place & 255, face.place >> 8 & 255, face.place >> 16 & 255);
+    float3 position = block;
     position[axis] += looks_ahead ? 1 : 0;
     position[(axis + 1) % 3] += on_side.x;
     position[(axis + 2) % 3] += on_side.y;
     normal = sideNormal(sideOf(face));
 
-    // Water is not quite as high as a block.
-    if (sideOf(face) == top_side && kindOf(face).surface == water) position.y -= 0.13;
+    bool at_top = position.y > block.y;
+    if (at_top && isWaterSurface(face, block)) position.y = block.y + water_height;
     return position + landCorner();
 }
 
