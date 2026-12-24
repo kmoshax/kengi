@@ -3,7 +3,6 @@ import type {
   Condition,
   ConstItem,
   EntityItem,
-  
   Expr,
   FieldNode,
   FnItem,

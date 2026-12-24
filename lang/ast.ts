@@ -117,7 +117,7 @@ export type FnItem = ItemBase & {
   fills?: boolean;
 };
 /** One kind of block. The `value` is filled in by the checker. */
-export type BlockKind = { name: string; pos: number; color: Expr; surface: number; glow?: Expr; value?: { color: number[]; glow: number } };
+export type BlockKind = { name: string; pos: number; color: Expr; surface: string; glow?: Expr; value?: { color: number[]; glow: number } };
 /** `blocks Land size (x, y, z) { }` is an enum of its kinds, with the world they make up. */
 export type World = { size: Expr; kinds: BlockKind[]; column: FnItem; cells: number[] };
 export type EnumItem = ItemBase & { k: "enum"; cases: string[]; blocks?: World };

@@ -522,13 +522,12 @@ export function parse(source: Source): Parsed {
       if (cases.includes(token.text))
         throw new Mistake(token.pos, token.text === "air" ? "`air` is always there" : `\`${token.text}\` is here twice`);
       need("color", "a kind is `sand color (0.8, 0.7, 0.5) surface sand`");
-      const kind: BlockKind = { name: token.text, pos: token.pos, color: expression(), surface: 0 };
+      const kind: BlockKind = { name: token.text, pos: token.pos, color: expression(), surface: "plaster" };
       if (eat("surface")) {
         const surface = name("a surface");
-        const number = SURFACES[surface.text];
-        if (number === undefined)
-          throw new Mistake(surface.pos, `there is no surface called \`${surface.text}\``, `there are ${Object.keys(SURFACES).join(", ")}`);
-        kind.surface = number;
+        if (!SURFACES.includes(surface.text))
+          throw new Mistake(surface.pos, `there is no surface called \`${surface.text}\``, `there are ${SURFACES.join(", ")}`);
+        kind.surface = surface.text;
       }
       if (eat("glow")) kind.glow = expression();
       cases.push(token.text);

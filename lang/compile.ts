@@ -91,7 +91,7 @@ function build(folder: string, out: string): boolean {
 }
 
 if (import.meta.main) {
-  const [folder = "game", out = `gen/${folder}`, mode] = process.argv.slice(2);
+  const [folder = "games/shooter", out = `gen/${folder.split("/").at(-1)}`, mode] = process.argv.slice(2);
   if (!existsSync(folder)) {
     console.log(`there is no folder ${folder}`);
     process.exit(1);

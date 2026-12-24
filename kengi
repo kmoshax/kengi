@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // Builds what changed and runs it. While playing, saved game code and shaders show up in the running match.
 //   ./kengi play | join <address> | serve | check | build     add --help for the engine's own options
-//   --game <folder>     which game: `game` is the shooter, `waha` the block world
+//   --game <name>     a folder in games/: `shooter` if nothing is said, or `waha`, the block world
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { spawn, spawnSync, type Subprocess } from "bun";
 
@@ -12,10 +12,11 @@ function take(name: string): string | undefined {
   const at = options.indexOf(name);
   return at < 0 ? undefined : options.splice(at, 2)[1];
 }
-/** The folder with the game's code. */
-const folder = take("--game") ?? "game";
-if (!/^[a-z][a-z0-9_]*$/.test(folder) || !existsSync(folder)) {
-  console.error(`there is no game in a folder called ${folder}`);
+const game = take("--game") ?? "shooter";
+const code = `games/${game}`,
+  made = `gen/${game}`;
+if (!/^[a-z][a-z0-9_]*$/.test(game) || !existsSync(code)) {
+  console.error(`there is no game called ${game}. There are ${readdirSync("games").join(", ")}`);
   process.exit(1);
 }
 // `check --live` also follows code changes, to test exactly that.
@@ -39,15 +40,17 @@ const inherit = { stdin: "ignore", stdout: "inherit", stderr: "inherit" } as con
 function need(command: string[]) {
   if (spawnSync(command, inherit).exitCode !== 0) process.exit(1);
 }
-need(["bun", "lang/compile.ts", folder, `gen/${folder}`]);
-need(["zig", "build", "engine", "game", "shaders", `-Dfolder=${folder}`, "-Dgame=" + (live ? "debug" : "safe")]);
+need(["bun", "lang/compile.ts", code, made]);
+need(["zig", "build", "engine", "game", "shaders", `-Dname=${game}`, "-Dgame=" + (live ? "debug" : "safe")]);
 
-// The shooter's map, made again when its source is newer.
-const map = "maps/station.kengi";
+// Maps are written as code next to the game, and made again when that or a converter is newer.
 const age = (file: string) => (existsSync(file) ? statSync(file).mtimeMs : 0);
-const sources = ["maps/station.ts", ...readdirSync("tools").map(f => `tools/${f}`)];
-if (folder === "game" && age(map) < Math.max(...sources.map(age))) need(["bun", "maps/station.ts"]);
-if (folder === "game" && !rest.includes("--map")) rest.push("--map", map);
+const converters = Math.max(...readdirSync("convert").map(f => age(`convert/${f}`)));
+const maps = readdirSync(code).filter(f => f.endsWith(".ts"));
+const mapFile = (source: string) => `${made}/${source.replace(".ts", ".kengi")}`;
+for (const source of maps)
+  if (age(mapFile(source)) < Math.max(converters, age(`${code}/${source}`))) need(["bun", `${code}/${source}`, mapFile(source)]);
+if (maps[0] && !rest.includes("--map")) rest.push("--map", mapFile(maps[0]));
 // Characters are not part of this folder. Without any, the games draw simple ones.
 const people = "local/characters";
 if (!rest.includes("--characters") && existsSync(people)) {
@@ -60,16 +63,16 @@ if (!rest.includes("--characters") && existsSync(people)) {
 if (mode === "build") process.exit(0);
 
 if (live) {
-  helpers.push(spawn(["bun", "lang/compile.ts", folder, `gen/${folder}`, "--watch"], inherit));
+  helpers.push(spawn(["bun", "lang/compile.ts", code, made, "--watch"], inherit));
   // Only what changed inside the game is compiled again, which takes about a tenth of a second.
   helpers.push(
-    spawn(["zig", "build", "game", "shaders", `-Dfolder=${folder}`, "--watch", "-fincremental", "--debounce", "5", "--summary", "none"], {
+    spawn(["zig", "build", "game", "shaders", `-Dname=${game}`, "--watch", "-fincremental", "--debounce", "5", "--summary", "none"], {
       ...inherit,
       detached: true,
     }),
   );
 }
-const engine = spawn([`${out}/bin/kengi`, mode, "--game", `${out}/bin/${folder}-game`, "--shaders", `${out}/room.spv`, ...rest], {
+const engine = spawn([`${out}/bin/kengi`, mode, "--game", `${out}/bin/${game}-game`, "--shaders", `${out}/shaders.spv`, ...rest], {
   stdin: "inherit",
   stdout: "inherit",
   stderr: "inherit",

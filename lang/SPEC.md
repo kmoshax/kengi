@@ -178,5 +178,5 @@ blocks Land size (256, 64, 256) {
 
 ## The Zig it makes
 Each `.game` file becomes a `.zig` file with the same names, and `game.zig` lists them all. The functions generated code
-calls are in `engine/kit.zig` and in `Context` in `engine/play.zig`. If there is any mistake, no file is written.
+calls are in `engine/game/kit.zig` and in `Context` in `engine/game/play.zig`. If there is any mistake, no file is written.
 Test the compiler with `bun lang/testing/run.ts`.

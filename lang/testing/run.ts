@@ -6,7 +6,6 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { Source } from "../ast.ts";
-import { MAX_CELLS, MAX_EVENT_BYTES, MAX_KINDS, MAX_MESSAGE, MAX_PLAYERS } from "../limits.ts";
 import { compile, explain, position, readSources, save } from "../compile.ts";
 
 const root = `${import.meta.dirname}/../..`;
@@ -66,6 +65,8 @@ const modules = (main: string, gen: string) => [
   "play",
   "--dep",
   "kit",
+  "--dep",
+  "shared",
   `-Mroot=lang/testing/${main}`,
   "--dep",
   "kit",
@@ -74,8 +75,13 @@ const modules = (main: string, gen: string) => [
   `-Mgame=${gen}/game.zig`,
   "--dep",
   "kit",
-  "-Mplay=engine/play.zig",
-  "-Mkit=engine/kit.zig",
+  "--dep",
+  "shared",
+  "-Mplay=engine/game/play.zig",
+  "--dep",
+  "shared",
+  "-Mkit=engine/game/kit.zig",
+  "-Mshared=engine/shared/shared.zig",
 ];
 async function testZig(folder: string): Promise<void> {
   const gen = await toZig(folder);
@@ -120,32 +126,15 @@ async function testPrograms(folder: string): Promise<number> {
 /** Rounds every number, so 9.5798 and 9.58 are the same. */
 const tidy = (value: string) => value.replace(/-?\d+(\.\d+)?/g, n => String(Number(Number(n).toFixed(2))));
 
-/** The compiler knows a few limits of the engine. */
-function testLimits(): void {
-  const engine = readFileSync(`${root}/engine/kit.zig`, "utf8") + readFileSync(`${root}/engine/play.zig`, "utf8");
-  for (const [name, value] of [
-    ["max_players", MAX_PLAYERS],
-    ["max_message", MAX_MESSAGE],
-    ["event_bytes", MAX_EVENT_BYTES],
-    ["max_cells", MAX_CELLS],
-    ["max_kinds", MAX_KINDS],
-  ] as const) {
-    const text = engine.match(new RegExp(`const ${name} = ([\\d_* ]+);`))?.[1] ?? "";
-    const found = text.split("*").reduce((product: number, n: string) => product * Number(n.replaceAll("_", "")), 1);
-    expectSame(`${name} is the same in lang/limits.ts and engine/`, String(value), String(found));
-  }
-}
-
 const start = performance.now();
 try {
-  testLimits();
   const errors = testErrors();
   // Each of these waits for the Zig compiler, so they run side by side.
   const [first, second] = await Promise.all([
     testPrograms("programs"),
     testPrograms("blocks"),
-    testZig("game"),
-    testZig("waha"),
+    testZig("games/shooter"),
+    testZig("games/waha"),
     testZig("lang/examples"),
     testSpec(),
   ]);

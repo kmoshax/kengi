@@ -1,9 +1,9 @@
 //! Runs the test programs with the real engine code, then prints every field of every living entity.
 const std = @import("std");
-const kit = @import("kit");
+const memory = @import("shared").memory;
 const game = @import("play").Game(@import("game"));
 
-var shared: kit.Shared = undefined;
+var shared: memory.Shared = undefined;
 
 pub fn main() void {
     const s = &shared;
@@ -41,7 +41,7 @@ pub fn main() void {
         }
     };
 }
-fn ask(s: *kit.Shared, command: kit.Command) void {
+fn ask(s: *memory.Shared, command: memory.Command) void {
     s.command = command;
     game.run(s);
 }

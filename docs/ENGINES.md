@@ -8,7 +8,7 @@ Studied 2026-12-24 by reading source, never by running it. Rendering is left out
 ## 1. Main recommendations
 
 **kengi's design holds up. Nothing I read argues for changing the language, the server's authority or the event rule.**
-Name-matched migration, rewinding and "no events while predicting" are already in `engine/play.zig`, and are simpler than what the big engines do.
+Name-matched migration, rewinding and "no events while predicting" are already in `engine/game/play.zig`, and are simpler than what the big engines do.
 
 Fix first, all found by reading `engine/` [K], none reproduced by running:
 
@@ -38,7 +38,7 @@ Then build, in this order:
 - **Take:** nothing new is needed. One namespace over all `.game` files, with `game.zig` generated, already beats all four [K].
 - **Take from O3DE:** say per field who receives it and whether it is predicted. kengi has `local`. The next word to add is one for "only the owner receives this" (ammunition, `wait`) [I].
 - **Avoid:** manifests, plugin systems and project files until there is a second game.
-- **First version:** folders `game/*.game` and `game/assets/`. No configuration file.
+- **First version:** a folder in `games/` for each game, with its `.game` files and `assets/`. No configuration file.
 
 ## 3. Hot reload and live state
 

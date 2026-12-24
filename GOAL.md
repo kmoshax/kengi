@@ -10,7 +10,7 @@ modern graphics. When every line under "Done means" is true, the engine is compl
 vehicles, people, weather, streaming. The full list, taken from its code, is in `docs/PARITY.md`. It comes after the
 first test, because it needs the same base (network, animation, materials, sound) plus much more.
 
-**A small game on the way:** `waha/`, an island of blocks where players dig and build together. It tries out the engine and the
+**A small game on the way:** `games/waha/`, an island of blocks where players dig and build together. It tries out the engine and the
 language while the original game is not here yet. It has its own name, look and world, and copies nobody's.
 
 What we learned from Godot, Wicked, O3DE, s&box, Stride and others is in `docs/RENDERING.md` and `docs/ENGINES.md`.

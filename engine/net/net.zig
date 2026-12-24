@@ -1,0 +1,26 @@
+//! Multiplayer over UDP. The server runs the real world. Each player's computer sends only keys and aim, runs its
+//! own player ahead without waiting, and corrects itself when the server's answer differs.
+//!
+//! The engine never looks inside the world: a snapshot is a row of bytes made by the game, and only the bytes
+//! that changed since the last snapshot a player confirmed are sent.
+const std = @import("std");
+
+pub const Server = @import("server.zig").Server;
+pub const Client = @import("client.zig").Client;
+pub const Wire = @import("wire.zig").Wire;
+pub const Host = @import("host.zig").Host;
+pub const bots = @import("bots.zig");
+pub const now = @import("wire.zig").now;
+
+pub const default_port = 27960;
+/// Ticks in a second, and seconds in a tick.
+pub const rate = 60;
+pub const step: f32 = 1.0 / @as(f32, rate);
+/// Ticks between snapshots.
+pub const every = 2;
+/// Others are drawn this many ticks in the past, so that one lost snapshot goes unnoticed.
+pub const behind = 6;
+/// How many snapshots and inputs are remembered.
+pub const kept = 64;
+/// How many of the last inputs go into each packet, so one lost packet changes nothing.
+pub const resend = 10;

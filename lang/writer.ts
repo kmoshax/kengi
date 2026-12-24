@@ -610,7 +610,7 @@ export function write(items: Item[]): Map<string, string> {
   }
   function world(name: string, of: World): string {
     const kinds = of.kinds.map(
-      k => `        .{ .color = ${vector(k.value!.color)}, .glow = ${rounded(k.value!.glow)}, .surface = ${k.surface} },\n`,
+      k => `        .{ .color = ${vector(k.value!.color)}, .glow = ${rounded(k.value!.glow)}, .surface = .${k.surface} },\n`,
     );
     const column = new FnWriter(of.column, helpers, fieldsOf).write({ ...of.column, name: "column" });
     return `pub const ${part(`${name}_blocks`)} = struct {\n    pub const size: [3]u32 = ${vector(of.cells)};\n    pub const kinds = [_]kit.Kind{\n${kinds.join("")}    };\n\n${column.replace(/^(?=.)/gm, "    ")}};\n`;
