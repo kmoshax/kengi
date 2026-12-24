@@ -60,6 +60,8 @@ pub const Field = struct {
     using: bool = false,
     /// `_ a: T` never has to be named.
     unnamed: bool = false,
+    /// `native count: int` is worked out in Zig.
+    native: bool = false,
 };
 
 pub const Generic = struct { name: Name, type: ?*const Type };
@@ -73,6 +75,8 @@ pub const Function = struct {
     /// Missing in an interface and when it is `native`.
     body: ?Body,
     native: bool = false,
+    /// `(&self, ...)`. Only a native one has to say so.
+    changes_self: bool = false,
     public: bool = false,
 };
 
@@ -84,6 +88,8 @@ pub const Body = union(enum) {
 
 pub const Struct = struct {
     name: Name,
+    /// Written in Zig.
+    native: bool = false,
     generics: []const Generic,
     follows: []const *const Type,
     members: []const Member,

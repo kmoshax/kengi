@@ -10,7 +10,7 @@ fn main(args: [string]) -> void! {
         }
     }
 
-    for word, count in counts.sorted(.descending, by: (_, count) => count).first(20) {
+    for word, count in counts.sorted(.descending, by: (_, count) => count).take(20) {
         print("{count}  {word}")
     }
 }

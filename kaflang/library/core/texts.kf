@@ -1,0 +1,25 @@
+pub native struct Text {
+    pub native letters: [char]
+    pub native bytes: [u8]
+    pub isEmpty: bool => bytes.isEmpty
+
+    pub native fn contains(_ part: string) -> bool
+    pub native fn startsWith(_ part: string) -> bool
+    pub native fn endsWith(_ part: string) -> bool
+
+    /// What stands between spaces and signs.
+    pub native fn words() -> [string]
+    pub native fn split(_ between: string) -> [string]
+    pub native fn trimmed() -> string
+    pub native fn lowercased() -> string
+    pub native fn uppercased() -> string
+
+    pub native fn toInt() -> int?
+    pub native fn toFloat() -> float?
+}
+
+pub native struct Letter {
+    pub native isLetter: bool
+    pub isDigit: bool => self >= '0' && self <= '9'
+    pub isSpace: bool => self == ' ' || self == '\n' || self == '\t' || self == '\r'
+}

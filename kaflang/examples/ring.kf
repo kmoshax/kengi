@@ -27,14 +27,14 @@ pub fn hash(bytes: [u8]) -> u64 {
     return h
 }
 
-pub fn copy(from: string, to: string) -> u64! {
+pub fn copy(from: string, to: string) -> int! {
     let input = try file.open(from)
     defer input.close()
     let output = try file.create(to)
     defer output.close()
 
     var buffer: [u8; 65536] = 0
-    var total: u64 = 0
+    var total = 0
     while true {
         let count = try input.read(&buffer)
         if count == 0 { return total }

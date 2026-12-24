@@ -1,0 +1,133 @@
+//! What functions do, once it is understood.
+const tree = @import("../tree.zig");
+const program = @import("program.zig");
+const Constant = program.Constant;
+const Function = program.Function;
+const Local = program.Local;
+const Type = @import("types.zig").Type;
+
+pub const Block = struct {
+    statements: []const Statement,
+    /// What the block is worth, if anything.
+    value: ?*const Expr = null,
+    /// The end is never reached.
+    leaves: bool = false,
+};
+
+pub const Statement = union(enum) {
+    /// `let name, age = split(line)` has two.
+    local: struct { locals: []const *Local, value: *const Expr },
+    /// All values are worked out before anything changes.
+    change: struct { to: []const *const Expr, value: *const Expr },
+    do: *const Expr,
+    /// `defer`
+    later: *const Expr,
+    choice: struct { condition: Condition, then: Block, otherwise: Block },
+    repeat: struct { condition: Condition, body: Block },
+    /// `for i in 0..<10`
+    count: struct { local: *Local, range: Range, body: Block },
+    each: struct { locals: []const *Local, of: *const Expr, lent: bool, body: Block },
+    leave: Leave,
+};
+
+pub const Condition = struct {
+    /// `if let`: filled when the value is there.
+    local: ?*Local = null,
+    value: *const Expr,
+};
+
+pub const Leave = union(enum) { @"break", @"continue", @"return": ?*const Expr, fail: *const Expr };
+
+pub const Range = struct { from: *const Expr, to: *const Expr, reached: bool };
+
+pub const Expr = struct {
+    type: *const Type,
+    is: Is,
+
+    pub const Is = union(enum) {
+        whole: i128,
+        decimal: f64,
+        text: []const u8,
+        letter: u21,
+        boolean: bool,
+        null,
+        /// Pieces of a text put together.
+        join: []const *const Expr,
+
+        local: *Local,
+        /// What the place that is being changed holds until then: `a` in `a += 1`.
+        before,
+        constant: *Constant,
+        /// A function that is used as a value.
+        named: *Function,
+        /// Of a struct or a tuple.
+        field: struct { of: *const Expr, index: usize },
+        /// What every case of an enum has.
+        case_field: struct { of: *const Expr, index: usize },
+        /// Inside a list or an array.
+        item: struct { of: *const Expr, at: *const Expr },
+        /// Some of a list, still belonging to it.
+        some: struct { of: *const Expr, range: Range },
+        /// `counts[word]`, and what it is when nobody put anything there.
+        entry: struct { of: *const Expr, key: *const Expr, default: ?*const Expr },
+
+        call: struct { function: *Function, self: ?*const Expr, values: []const *const Expr },
+        call_value: struct { of: *const Expr, values: []const *const Expr },
+        /// Through an interface.
+        ask: struct { of: *const Expr, promise: usize, values: []const *const Expr },
+        crash: *const Expr,
+
+        /// A struct or a tuple: one value for each field.
+        make: []const *const Expr,
+        case: struct { index: usize, carries: []const *const Expr },
+        list: []const *const Expr,
+        /// The same value everywhere in an array.
+        fill: *const Expr,
+        map: []const [2]*const Expr,
+        range: Range,
+        function: struct { receives: []const *Local, body: Block, uses: []const *Local },
+
+        two: struct { operator: tree.Operator, left: *const Expr, right: *const Expr },
+        not: *const Expr,
+        minus: *const Expr,
+        flip: *const Expr,
+        lend: *const Expr,
+        round: struct { how: enum { floor, ceil, round }, value: *const Expr },
+        /// Into the type of this expression.
+        convert: *const Expr,
+        /// `shape as? Circle`: into what may be missing here.
+        as: *const Expr,
+
+        choice: struct { condition: *const Expr, yes: *const Expr, no: *const Expr },
+        /// `a ?? b`
+        missing: struct { of: *const Expr, then: Block },
+        /// `a?.name`: `local` is `a` when it is there.
+        there: struct { of: *const Expr, local: *Local, then: *const Expr },
+        /// `a catch mistake { ... }`
+        failed: struct { of: *const Expr, mistake: ?*Local, then: Block },
+        /// Hands the mistake on.
+        attempt: *const Expr,
+        match: Match,
+        /// `match` without a value.
+        questions: []const Question,
+        leave: Leave,
+    };
+
+    /// `else` asks nothing.
+    pub const Question = struct { asked: ?*const Expr, body: Block };
+};
+
+pub const Match = struct {
+    of: *const Expr,
+    arms: []const Arm,
+
+    /// `else` has no patterns.
+    pub const Arm = struct { patterns: []const Pattern, body: Block };
+
+    pub const Pattern = union(enum) {
+        /// A carried value that is not used is missing here.
+        case: struct { index: usize, carries: []const ?*Local },
+        value: *const Expr,
+        range: Range,
+    };
+};

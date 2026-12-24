@@ -12,6 +12,9 @@ pub fn member(reader: *Reader) Error!tree.Member {
     const public = reader.eat(.@"pub");
     if (reader.at(.@"fn")) return .{ .function = try function(reader, public, .must) };
 
+    if (reader.atWord("native", &.{.@"fn"})) return .{ .function = try nativeFunction(reader, public) };
+    if (reader.atWord("native", &.{.name})) return .{ .field = try nativeField(reader, public) };
+
     const open = public and reader.eat(.@"var");
     const using = reader.atWord("using", &.{.name});
     if (using) _ = reader.take();
@@ -35,6 +38,21 @@ pub fn member(reader: *Reader) Error!tree.Member {
         return reader.fail("a field has a type or a value");
     }
     return .{ .statement = try code.statement(reader) };
+}
+
+pub fn nativeFunction(reader: *Reader, public: bool) Error!tree.Function {
+    _ = reader.take();
+    var found = try function(reader, public, .never);
+    found.native = true;
+    return found;
+}
+
+fn nativeField(reader: *Reader, public: bool) Error!tree.Field {
+    _ = reader.take();
+    var found = try field(reader);
+    found.native = true;
+    found.public = public;
+    return found;
 }
 
 fn atField(reader: *const Reader) bool {
@@ -135,6 +153,12 @@ pub fn function(reader: *Reader, public: bool, has_body: HasBody) Error!tree.Fun
         .public = public,
     };
     try reader.need(.@"(");
+    const lends_self = has_body == .never and reader.at(.@"&") and reader.next().tag == .self;
+    if (lends_self) {
+        found.changes_self = true;
+        reader.position += 2;
+        if (!reader.at(.@")")) try reader.need(.@",");
+    }
     found.receives = try reader.list(tree.Field, .@")", field);
     if (reader.eat(.@"->")) found.gives = try types.full(reader);
     if (has_body == .never) return found;

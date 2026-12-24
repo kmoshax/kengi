@@ -38,7 +38,7 @@ struct Lexer {
         let first = current ?? return null
         return match first {
             'a'..='z', 'A'..='Z', '_' => .name(take(isWord))
-            '0'..='9' => .number(try take(isDigit).toFloat(), unit: take(isWord))
+            '0'..='9' => .number(take(isDigit).toFloat() ?? fail .strange(first, line), unit: take(isWord))
             '"' => .text(try inside())
             '(', ')', '{', '}', '+', '-', '*', '/', '=', '.', ',', ':' => .sign(take(isSign))
             else => fail .strange(first, line)

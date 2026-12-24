@@ -1,0 +1,146 @@
+//! What functions receive and give, and the way into their bodies.
+const std = @import("std");
+const tree = @import("../tree.zig");
+const constants = @import("constants.zig");
+const names = @import("names.zig");
+const program = @import("program.zig");
+const statements = @import("statements.zig");
+const values = @import("values.zig");
+const Block = @import("code.zig").Block;
+const Body = @import("body.zig").Body;
+const Checker = @import("checker.zig").Checker;
+const Error = @import("checker.zig").Error;
+const Function = program.Function;
+const Local = program.Local;
+const Scope = program.Scope;
+const Type = @import("types.zig").Type;
+
+/// `scope` already holds everything the function is given, also by the type it belongs to.
+pub fn functionOf(checker: *Checker, declared: Function.Declared, scope: Scope, owner: ?*const Type) Error!*Function {
+    const place: *const anyopaque, const name = switch (declared) {
+        inline else => |declaration| .{ declaration, declaration.name },
+    };
+    const entry = try checker.functions_made.getOrPut(checker.arena, try checker.keyOf(place, owner, scope.given));
+    if (entry.found_existing) {
+        const known = entry.value_ptr.*;
+        return switch (known.progress) {
+            .ready => known,
+            .started => checker.fail(scope, name.span, "say what {s} gives, because it needs itself", .{name.text}),
+            .untouched, .broken => error.Mistake,
+        };
+    }
+
+    const function = try checker.new(Function{
+        .name = name.text,
+        .id = checker.newId(),
+        .declared = declared,
+        .scope = scope,
+        .progress = .started,
+        .owner = owner,
+    });
+    entry.value_ptr.* = function;
+    errdefer function.progress = .broken;
+
+    if (owner) |type_| function.self = try checker.new(Local{ .name = "self", .id = checker.newId(), .type = type_, .span = name.span, .lent = true });
+    switch (declared) {
+        .function => |written| try readSignature(checker, function, written),
+        .value => |field| {
+            function.native = field.native;
+            try readGives(checker, function, field.type, if (field.worked_out) |value| .{ .value = value } else null);
+        },
+    }
+    function.progress = .ready;
+    try checker.program.functions.append(checker.arena, function);
+    if (function.body == null and !function.native) try checker.waiting.append(checker.arena, function);
+
+    const is_main = owner == null and std.mem.eql(u8, name.text, "main") and scope.module != checker.core;
+    if (is_main) checker.program.main = function;
+    return function;
+}
+
+fn readSignature(checker: *Checker, function: *Function, written: *const tree.Function) Error!void {
+    const scope = function.scope;
+    function.native = written.native;
+    function.changes_self = written.changes_self;
+
+    const receives = try checker.arena.alloc(Function.Received, written.receives.len);
+    for (written.receives, receives) |field, *to| {
+        const type_ = if (field.type) |shown| try names.typeOf(checker, scope, shown) else blk: {
+            const value = field.value orelse return checker.fail(scope, field.name.span, "{s} needs a type here", .{field.name.text});
+            break :blk (try constants.inScope(checker, scope, value, null)).type;
+        };
+        const local = try checker.new(Local{
+            .name = field.name.text,
+            .id = checker.newId(),
+            .type = type_,
+            .span = field.name.span,
+            .lent = field.type != null and field.type.?.lent,
+        });
+        to.* = .{ .local = local, .default = field.value, .unnamed = field.unnamed };
+    }
+    function.receives = receives;
+    try readGives(checker, function, written.gives, written.body);
+}
+
+/// `=> value` shows what it gives. A block without a type gives nothing.
+fn readGives(checker: *Checker, function: *Function, written: ?*const tree.Type, body: ?tree.Body) Error!void {
+    if (written) |type_| {
+        function.gives = try names.typeOf(checker, function.scope, type_);
+        return;
+    }
+    const shows_type = body != null and body.? == .value;
+    if (!shows_type) {
+        function.gives = try checker.types.of(.nothing);
+        return;
+    }
+
+    var inside = try enter(checker, function);
+    const value = try values.settled(&inside, body.?.value, null);
+    function.gives = value.type;
+    function.body = .{ .statements = &.{}, .value = value };
+}
+
+fn enter(checker: *Checker, function: *Function) Error!Body {
+    var body: Body = .{ .checker = checker, .scope = function.scope, .function = function };
+    for (function.receives) |received| try body.addLocal(received.local);
+    return body;
+}
+
+pub fn checkBody(checker: *Checker, function: *Function) Error!void {
+    var body = try enter(checker, function);
+    body.gives = function.gives;
+
+    const written: tree.Body = switch (function.declared) {
+        .function => |declared| declared.body.?,
+        .value => |field| .{ .value = field.worked_out.? },
+    };
+    switch (written) {
+        .block => |list| {
+            const block = try statements.block(&body, list);
+            const gives_nothing = body.valueWanted().?.is == .nothing;
+            if (!gives_nothing and !block.leaves) {
+                return checker.fail(function.scope, nameOf(function).span, "{s} can end without a value", .{function.name});
+            }
+            function.body = block;
+        },
+        .value => |value| function.body = try valueBody(&body, value),
+    }
+}
+
+fn nameOf(function: *const Function) tree.Name {
+    return switch (function.declared) {
+        inline else => |declared| declared.name,
+    };
+}
+
+/// The value of `=> value`. When nothing is wanted it is only done.
+pub fn valueBody(body: *Body, value: *const tree.Expr) Error!Block {
+    const wanted = body.valueWanted();
+    if (wanted != null and wanted.?.is == .nothing) {
+        const done = try values.done(body, value);
+        const list = try body.checker.arena.dupe(@import("code.zig").Statement, &.{.{ .do = done }});
+        return .{ .statements = list, .leaves = done.type.is == .never };
+    }
+    const found = try values.settled(body, value, wanted);
+    return .{ .statements = &.{}, .value = found, .leaves = found.type.is == .never };
+}

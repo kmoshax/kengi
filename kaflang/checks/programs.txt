@@ -1,0 +1,578 @@
+What the checker says about whole programs: line, column, words.
+
+== numbers fit by themselves
+fn f() -> float {
+    let whole = 3
+    let bytes: u8 = 200
+    return whole * 1.5 + bytes
+}
+-- nothing was said
+
+== number too big
+fn f() {
+    let small: u8 = 300
+}
+-- 2:21 300 does not fit into u8
+
+== way back from float
+fn f(x: float) -> int => x
+-- 1:26 wanted int, found float
+
+== rounded back
+fn f(x: float) -> int => floor(x) + round(x * 2)
+-- nothing was said
+
+== floor of a whole number
+fn f(x: int) -> int => floor(x)
+-- 1:30 int is whole already
+
+== different sizes
+fn f(a: u32, b: i32) => a + b
+-- 1:29 u32 and i32 do not go together. Turn one into the other first
+
+== text plus number
+fn f(a: string) => a + 1
+-- 1:20 string has no +
+
+== letter into text
+fn f(a: string) => a + '!'
+-- nothing was said
+
+== units
+unit m
+unit s
+unit km = 1000m
+fn speed(way: m, time: s) -> m/s => way / time
+fn g() -> m/s => speed(2km, 5s)
+-- nothing was said
+
+== wrong unit
+unit m
+unit s
+fn f(way: m, time: s) => way + time
+-- 3:32 wanted m, found s
+
+== missing unit
+unit m
+fn walk(way: m) { }
+fn f() { walk(5) }
+-- 3:15 wanted m, so this needs a unit
+
+== zero needs no unit
+unit m
+fn walk(way: m) { }
+fn f() { walk(0) }
+-- nothing was said
+
+== counted unit
+unit piastre: int
+unit egp = 100piastre
+fn total() -> piastre => 3egp + 50piastre
+-- nothing was said
+
+== part of a counted unit
+unit piastre: int
+unit egp = 100piastre
+fn total() -> piastre => 0.005egp
+-- 3:26 piastre is only counted whole
+
+== unknown name
+fn f() => nothingHere
+-- 1:11 there is no nothingHere here
+
+== unknown type
+fn f(a: Thing) { }
+-- 1:9 there is no type called Thing
+
+== unknown member
+struct A {
+    x: int
+}
+fn f(a: A) => a.y
+-- 4:17 A has no y
+
+== hidden name
+fn f(a: int) {
+    let a = 3
+}
+-- 2:9 there is already a a
+
+== hidden function
+fn g() { }
+fn f() {
+    let g = 3
+}
+-- 3:9 there is already a g
+
+== two of the same name
+fn g() { }
+fn g() { }
+-- 2:4 there is already a g, in :1
+
+== two members of the same name
+struct A {
+    x: int
+    x: float
+}
+-- 3:5 there is already a x
+
+== change a let
+fn f() {
+    let a = 1
+    a = 2
+}
+-- 3:5 a cannot change. Make it with var, or receive it as &
+
+== change a var
+fn f() {
+    var a = 1
+    a += 2
+}
+-- nothing was said
+
+== change what is received
+fn f(list: [int]) { list.append(1) }
+-- 1:26 list cannot change. Make it with var, or receive it as &
+
+== change what is lent
+fn f(list: &[int]) { list.append(1) }
+fn g() {
+    var all: [int] = []
+    f(&all)
+}
+-- nothing was said
+
+== lend a let
+fn f(list: &[int]) { list.append(1) }
+fn g() {
+    let all: [int] = []
+    f(&all)
+}
+-- 4:7 all cannot change. Make it with var, or receive it as &
+
+== forgotten &
+fn f(list: &[int]) { list.append(1) }
+fn g() {
+    var all: [int] = []
+    f(all)
+}
+-- 4:7 this is changed by the function, so lend it with &
+
+== change through a function
+struct Counter {
+    count = 0
+
+    fn twice() { once() }
+    fn once() { count += 1 }
+}
+fn f() {
+    let counter = Counter()
+    counter.twice()
+}
+-- 9:13 counter cannot change. Make it with var, or receive it as &
+
+== the item of a loop
+fn f() {
+    var all = [1, 2]
+    for item in all { item += 1 }
+    for &item in all { item += 1 }
+}
+-- 3:23 item cannot change. Make it with var, or receive it as &
+
+== arguments that can be swapped
+fn copy(from: string, to: string) { }
+fn f(a: string, to: string) {
+    copy(a, to)
+    copy(from: a, to: to)
+    copy(a, a)
+}
+-- 5:13 the one before is string as well, so write to: before this
+
+== argument missing
+fn copy(from: string, to: int) { }
+fn f() { copy("a") }
+-- 2:10 to is missing
+
+== one argument too many
+fn g(a: int) { }
+fn f() { g(1, 2) }
+-- 2:15 this is one too many
+
+== argument with a wrong name
+fn g(a: int) { }
+fn f() { g(b: 1) }
+-- 2:12 there is no b to give
+
+== usual arguments
+fn g(a: int, loud = false, name: string = "x") { }
+fn f() {
+    g(1)
+    g(1, name: "y")
+}
+-- nothing was said
+
+== maybe missing
+fn find(id: int) -> string? => id == 1 ? "one" : null
+fn f() -> string => find(2)
+-- 2:21 wanted string, found string?
+
+== missing and handled
+fn find(id: int) -> string? => id == 1 ? "one" : null
+fn f() -> string {
+    if let name = find(1) { return name }
+    let other = find(2) ?? return "none"
+    return find(3) ?? other
+}
+-- nothing was said
+
+== member of what may be missing
+struct A {
+    name: string
+}
+fn f(a: A?) => a.name
+-- 4:18 A? may be missing. Write ?.name
+
+== never missing
+fn f(a: int) => a ?? 3
+-- 1:17 int is never missing
+
+== may fail
+fn load() -> int! { fail Broken() }
+struct Broken: Error {
+    message => "broken"
+}
+fn f() { let a = load() }
+-- 5:18 this may fail. Put try before it or catch after it
+
+== try hands on
+fn load() -> int! { fail Broken() }
+struct Broken: Error {
+    message => "broken"
+}
+fn f() -> int! => try load() + load()
+-- nothing was said
+
+== nothing to try
+fn f() -> int! => try 3
+-- 1:19 nothing here may fail
+
+== try where nothing may fail
+fn load() -> int! { fail Broken() }
+struct Broken: Error {
+    message => "broken"
+}
+fn f() -> int => try load()
+-- 5:18 try hands a mistake on, so this function has to give int!
+
+== caught
+fn load() -> int! { fail Broken() }
+struct Broken: Error {
+    message => "broken"
+}
+fn f() -> int => load() catch 0
+fn g() -> int {
+    return load() catch why {
+        print(why.message)
+        return 1
+    }
+}
+-- nothing was said
+
+== nothing to catch
+fn f() => 3 catch 4
+-- 1:11 this never fails
+
+== another mistake
+enum Bad: Error {
+    one
+    message => "bad"
+}
+enum Sad: Error {
+    two
+    message => "sad"
+}
+fn a() -> int!Bad { fail .one }
+fn b() -> int!Sad => try a()
+-- 10:22 this fails with Bad, and the function only with Sad
+
+== fail where nothing may fail
+fn f() { fail "x" }
+-- 1:10 only a function that gives void! can fail
+
+== every case
+enum Light {
+    red
+    green
+}
+fn f(light: Light) -> int => match light {
+    red => 1
+    green => 2
+}
+-- nothing was said
+
+== case without an answer
+enum Light {
+    red
+    green
+}
+fn f(light: Light) -> int => match light {
+    red => 1
+}
+-- 5:30 green has no answer
+
+== match needs else
+fn f(a: int) -> int => match a {
+    1 => 1
+}
+-- 1:24 not every int has an answer, so this needs else
+
+== carried values
+enum Shape {
+    circle(radius: float)
+    square(side: float)
+    nothing
+}
+fn area(shape: Shape) -> float => match shape {
+    circle(r) => pi * r * r
+    square(side) => side * side
+    nothing => 0
+}
+fn f() => area(.circle(2))
+-- nothing was said
+
+== case that is not there
+enum Light {
+    red
+}
+fn f() -> Light => .blue
+-- 4:20 Light has no .blue
+
+== case of nothing known
+fn f() {
+    let a = .red
+}
+-- 2:13 nothing here says which type .red belongs to
+
+== follows without keeping
+interface Shape {
+    area: float
+}
+struct Dot: Shape {
+    x: int
+}
+-- 4:8 Dot is a Shape, but has no area
+
+== keeps it differently
+interface Shape {
+    area: float
+}
+struct Dot: Shape {
+    area => "none"
+}
+-- 4:8 Dot.area is not what Shape promises
+
+== no such shape
+interface Shape {
+    area: float
+}
+fn f(shape: Shape) { }
+fn g() { f(3) }
+-- 5:12 wanted Shape, found int
+
+== back from an interface
+interface Shape {
+    area: float
+}
+struct Dot: Shape {
+    area => 0.0
+}
+fn f(shape: Shape) -> bool {
+    if let dot = shape as? Dot { return dot.area == 0 }
+    return false
+}
+-- nothing was said
+
+== generic
+fn twice<T>(value: T) -> [T] => [value, value]
+fn f() -> [string] => twice("a")
+fn g() -> [int] => twice(3)
+-- nothing was said
+
+== generic of nothing known
+fn none<T>() -> [T] => []
+fn f() { let a = none() }
+-- 2:18 nothing here says what T is. Say what is wanted, such as let a: ... =
+
+== generic known from what is wanted
+fn none<T>() -> [T] => []
+fn f() -> [int] => none()
+-- nothing was said
+
+== generic that does not follow
+interface Shape {
+    area: float
+}
+fn f<T: Shape>(shape: T) => shape.area
+fn g() { print(f(3)) }
+-- 5:16 int is no Shape
+
+== functions as values
+fn f() -> [int] {
+    let limit = 2
+    return [1, 2, 3].filter(n => n > limit).map(n => n * n)
+}
+-- nothing was said
+
+== function with a wrong count
+fn f() => [1, 2, 3].map((a, b) => a)
+-- 1:25 wanted a function that receives 1, found one that receives 2
+
+== empty list
+fn f() {
+    let a = []
+}
+-- 2:13 say what is in this list, such as let a: [int] = []
+
+== mixed list
+fn f() {
+    let a = [1, "b"]
+}
+-- 2:17 wanted int, found string
+
+== maps
+fn f() -> int {
+    var ages = ["mona": 30]
+    ages["omar"] = 25
+    ages["mona", default: 0] += 1
+    return ages["mona"] ?? 0
+}
+-- nothing was said
+
+== text has no place
+fn f(name: string) => name[0]
+-- 1:23 write .letters or .bytes to say what is meant
+
+== end without a value
+fn f(a: bool) -> int {
+    if a { return 1 }
+}
+-- 1:4 f can end without a value
+
+== every way gives
+fn f(a: bool) -> int {
+    if a { return 1 } else { return 2 }
+}
+-- nothing was said
+
+== nothing gets there
+fn f() -> int {
+    return 1
+    print("x")
+}
+-- 3:5 nothing gets here
+
+== break outside
+fn f() { break }
+-- 1:10 there is no loop here
+
+== forever
+fn f() -> int {
+    while true {
+        if min(1, 2) == 1 { return 3 }
+    }
+}
+-- nothing was said
+
+== tuples
+fn split(line: string) -> (string, int) => (line, 3)
+fn f() -> int {
+    let name, age = split("a")
+    return age
+}
+-- nothing was said
+
+== tuple with too few names
+fn f() {
+    let a, b, c = (1, 2)
+}
+-- 2:19 (int, int) has 2 parts, not 3
+
+== own operators
+struct Pair {
+    a: int
+    b: int
+
+    fn +(other: Pair) => Pair(a: a + other.a, b: b + other.b)
+}
+fn f() => Pair(1, b: 2) + Pair(3, b: 4)
+fn g() => Pair(1, b: 2) - Pair(3, b: 4)
+-- 8:11 Pair has no -
+
+== holds itself
+struct Node {
+    next: Node?
+}
+-- 1:8 a Node would hold itself, and never end. Put the inner ones in a list
+
+== holds itself in a list
+struct Node {
+    children: [Node]
+}
+-- nothing was said
+
+== needs itself
+const a = b
+const b = a
+-- 1:7 a needs itself
+
+== says what it gives
+fn count(n: int) => n == 0 ? 0 : count(n - 1)
+-- 1:4 say what count gives, because it needs itself
+
+== only its own library
+import file
+fn f() { let a = file.File() }
+-- 2:18 only its own library makes a File
+
+== no such library
+import nothing
+-- 1:8 there is no library called nothing
+
+== not public
+import file
+fn f() { file.close() }
+-- 2:15 file has nothing called close
+
+== two mistakes
+fn f() -> int => "a"
+fn g() -> string => 3
+-- 1:18 wanted int, found string
+-- 2:21 wanted string, found int
+
+== condition is a number
+fn f(a: int) { if a { } }
+-- 1:19 wanted bool, found int
+
+== swap
+fn f() {
+    var a = 1
+    var b = 2
+    a, b = (b, a)
+}
+-- nothing was said
+
+== range of texts
+fn f() { for a in "a"..<"b" { } }
+-- 1:19 a range counts whole numbers or letters, not string
+
+== prints anything
+struct A {
+    x: int
+}
+fn f() { print("{A(1)} {[1, 2]} {'a'} {1.5}") }
+-- nothing was said
+
+== prints nothing
+fn g() { }
+fn f() { print("{g()}") }
+-- 2:18 void cannot be printed

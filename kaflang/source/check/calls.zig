@@ -1,0 +1,308 @@
+//! Everything that is written with brackets behind it.
+const std = @import("std");
+const tree = @import("../tree.zig");
+const arguments = @import("arguments.zig");
+const changes = @import("changes.zig");
+const constants = @import("constants.zig");
+const declarations = @import("declarations.zig");
+const functions = @import("functions.zig");
+const generics = @import("generics.zig");
+const members = @import("members.zig");
+const names = @import("names.zig");
+const program = @import("program.zig");
+const values = @import("values.zig");
+const Body = @import("body.zig").Body;
+const Error = @import("checker.zig").Error;
+const Expr = @import("code.zig").Expr;
+const Module = @import("modules.zig").Module;
+const Number = @import("number.zig").Number;
+const Place = arguments.Place;
+const Scope = program.Scope;
+const Span = @import("../source.zig").Span;
+const Type = @import("types.zig").Type;
+
+const Call = @FieldType(tree.Expr.Is, "call");
+const Arguments = []const tree.Argument;
+
+pub fn call(body: *Body, written: Call, wanted: ?*const Type, span: Span) Error!*const Expr {
+    if (written.contents != null) return body.fail(span, "the compiler cannot give contents to a call yet", .{});
+    return switch (written.of.is) {
+        .case => |name| shortCase(body, name, written.values, wanted, span),
+        .name => |name| byName(body, name, written.values, wanted, written.of.span, span),
+        .member => byMember(body, written, wanted, span),
+        else => onFunctionValue(body, try values.settled(body, written.of, null), written.values, span),
+    };
+}
+
+fn byName(body: *Body, written: @FieldType(tree.Expr.Is, "name"), given: Arguments, wanted: ?*const Type, name_span: Span, span: Span) Error!*const Expr {
+    const name = written.text;
+    if (try body.use(name)) |local| {
+        return onFunctionValue(body, try body.expr(local.type, .{ .local = local }), given, span);
+    }
+    if (try body.useSelf()) |self| {
+        const of = try body.expr(self.type, .{ .local = self });
+        if (try members.find(body.checker, self.type, name)) |found| return onMember(body, of, found, name, given, wanted, name_span, span);
+    }
+    if (names.builtIn(name)) |is| return converted(body, is, given, span);
+    if (std.meta.stringToEnum(Known, name)) |known| return known.call(body, given, span);
+
+    const found = try names.find(body.checker, body.scope, name, name_span) orelse
+        return body.fail(name_span, "there is no {s} here", .{name});
+    return switch (found) {
+        .declared => |declared| onItem(body, declared, written.types, given, wanted, span),
+        .given => |each| if (each.is == .type) make(body, each.is.type, given, span) else body.fail(name_span, "{s} is a number", .{name}),
+        .module => body.fail(name_span, "{s} is a library", .{name}),
+    };
+}
+
+fn byMember(body: *Body, written: Call, wanted: ?*const Type, span: Span) Error!*const Expr {
+    const member = written.of.is.member;
+    const name = member.name.text;
+    if (try values.outsideName(body, member.of)) |outside| switch (outside) {
+        .type => |type_| return caseOf(body, type_, name, written.values, span),
+        .module => |module| {
+            const declared = names.publicName(module, name) orelse
+                return body.fail(member.name.span, "{s} has nothing called {s}", .{ module.name, name });
+            return onItem(body, declared, member.types, written.values, wanted, span);
+        },
+    };
+
+    const of = try values.settled(body, member.of, null);
+    if (!member.maybe) return onNamedMember(body, of, member.name, written.values, wanted, span);
+
+    if (of.type.is != .maybe) return body.fail(member.of.span, "{f} is never missing", .{of.type});
+    const local = try values.hidden(body, of.type.is.maybe, member.of.span);
+    const there = try body.expr(local.type, .{ .local = local });
+    return values.whenThere(body, of, local, try onNamedMember(body, there, member.name, written.values, wanted, span));
+}
+
+fn onNamedMember(body: *Body, of: *const Expr, name: tree.Name, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
+    const found = try members.find(body.checker, of.type, name.text) orelse {
+        if (of.type.is == .maybe) return body.fail(name.span, "{f} may be missing. Write ?.{s}", .{ of.type, name.text });
+        return body.fail(name.span, "{f} has no {s}", .{ of.type, name.text });
+    };
+    return onMember(body, of, found, name.text, given, wanted, name.span, span);
+}
+
+fn onMember(body: *Body, of: *const Expr, found: members.Found, name: []const u8, given: Arguments, wanted: ?*const Type, name_span: Span, span: Span) Error!*const Expr {
+    switch (found) {
+        .member => |member| if (member.declared == .function) {
+            try values.needPublic(body, member.scope.module, member.public, name, name_span);
+            return onValue(body, member, of, name_span, given, wanted, span);
+        },
+        .promise => |index| {
+            const promise = of.type.is.interface.promises[index];
+            if (!promise.is_value) return ask(body, of, index, given, span);
+        },
+        .field, .case_field => {},
+    }
+    return onFunctionValue(body, try values.valueMember(body, of, name, name_span), given, span);
+}
+
+/// Through an interface.
+fn ask(body: *Body, of: *const Expr, index: usize, given: Arguments, span: Span) Error!*const Expr {
+    const promise = of.type.is.interface.promises[index];
+    const receives = promise.declared.function.receives;
+    const places = try placesOf(body, receives);
+    const ordered = try arguments.order(body, places, given, span);
+    try arguments.needNames(body, places, promise.receives, ordered);
+
+    const found = try body.checker.arena.alloc(*const Expr, places.len);
+    for (found, ordered, promise.receives) |*to, argument, type_| {
+        const value = argument orelse return body.fail(span, "a promise has no default values yet", .{});
+        to.* = try values.settled(body, value.value, type_);
+    }
+    return body.expr(promise.gives, .{ .ask = .{ .of = of, .promise = index, .values = found } });
+}
+
+/// Calls a function that belongs to the type of `self`.
+pub fn onValue(body: *Body, member: members.Found.Member, self: *const Expr, self_span: Span, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
+    const written = member.declared.function;
+    const made = try onDeclared(body, written, member.scope, self, given, wanted, span);
+    try changes.need(body, self, made.is.call.function, self_span);
+    return made;
+}
+
+fn onItem(body: *Body, declared: Module.Declared, types: []const tree.Type.Of, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
+    const name = declared.item.name().text;
+    switch (declared.item.is) {
+        .function => |*function| {
+            const scope: Scope = .{ .module = declared.module, .file = declared.file };
+            return onDeclared(body, function, scope, null, given, wanted, span);
+        },
+        .structure => |*structure| {
+            const is_shown = types.len == 0 and structure.generics.len > 0;
+            if (is_shown) return make(body, shownType(structure, wanted) orelse
+                return body.fail(span, "say which types it has, such as {s}<int>( )", .{name}), given, span);
+
+            const own = try names.givenTypes(body.checker, body.scope, types);
+            const type_ = try declarations.typeOfItem(body.checker, body.scope, declared, own, span);
+            return make(body, type_.?, given, span);
+        },
+        .enumeration => return body.fail(span, "say which one, such as {s}.{s}", .{ name, declared.item.is.enumeration.cases[0].name.text }),
+        .constant => return onFunctionValue(body, (try constants.constantOf(body.checker, declared)).value, given, span),
+        else => return body.fail(span, "{s} cannot be called", .{name}),
+    }
+}
+
+/// `let ring: Ring<u8, 64> = Ring()`
+fn shownType(structure: *const tree.Struct, wanted: ?*const Type) ?*const Type {
+    const type_ = (wanted orelse return null).present();
+    const is_it = type_.is == .structure and type_.is.structure.declared == structure;
+    return if (is_it) type_ else null;
+}
+
+fn onDeclared(body: *Body, written: *const tree.Function, scope: Scope, self: ?*const Expr, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
+    const checker = body.checker;
+    const places = try placesOf(body, written.receives);
+    const ordered = try arguments.order(body, places, given, span);
+    const with = try generics.scopeWith(body, scope, written, ordered, wanted, span);
+    const function = try functions.functionOf(checker, .{ .function = written }, with, if (self) |value| value.type else null);
+
+    const types = try checker.arena.alloc(*const Type, places.len);
+    for (function.receives, types) |received, *type_| type_.* = received.local.type;
+    try arguments.needNames(body, places, types, ordered);
+
+    const found = try checker.arena.alloc(*const Expr, places.len);
+    for (function.receives, ordered, found) |received, argument, *to| to.* = if (argument) |value|
+        try arguments.value(body, value.value, received.local.type, received.local.lent)
+    else
+        try constants.inScope(checker, function.scope, received.default.?, received.local.type);
+    return body.expr(function.gives, .{ .call = .{ .function = function, .self = self, .values = found } });
+}
+
+fn placesOf(body: *Body, receives: []const tree.Field) Error![]const Place {
+    const places = try body.checker.arena.alloc(Place, receives.len);
+    for (receives, places) |field, *place| {
+        place.* = .{ .name = field.name.text, .optional = field.value != null, .unnamed = field.unnamed };
+    }
+    return places;
+}
+
+fn onFunctionValue(body: *Body, of: *const Expr, given: Arguments, span: Span) Error!*const Expr {
+    if (of.type.is != .function) return body.fail(span, "{f} cannot be called", .{of.type});
+    const function = of.type.is.function;
+    if (given.len != function.receives.len) return body.fail(span, "wanted {d} values, found {d}", .{ function.receives.len, given.len });
+
+    const found = try body.checker.arena.alloc(*const Expr, given.len);
+    for (given, function.receives, found) |argument, type_, *to| {
+        if (argument.name) |name| return body.fail(name.span, "what this function receives has no names", .{});
+        to.* = try values.settled(body, argument.value, type_);
+    }
+    return body.expr(function.gives, .{ .call_value = .{ .of = of, .values = found } });
+}
+
+/// `Circle(radius: 2)`
+fn make(body: *Body, type_: *const Type, given: Arguments, span: Span) Error!*const Expr {
+    if (type_.is != .structure) return body.fail(span, "{f} is not made this way", .{type_});
+    const structure = type_.is.structure;
+    if (structure.declared.native) return body.fail(span, "only its own library makes a {f}", .{type_});
+    try declarations.readyStruct(body.checker, structure);
+
+    const found = try fields(body, structure.fields, given, span);
+    if (structure.scope.module != body.scope.module) {
+        for (structure.fields, found.ordered) |field, argument| {
+            if (argument) |value| try values.needPublic(body, structure.scope.module, field.public, field.name, value.value.span);
+        }
+    }
+    return body.expr(type_, .{ .make = found.values });
+}
+
+const Filled = struct { ordered: []const ?*const tree.Argument, values: []const *const Expr };
+
+fn fields(body: *Body, list: []const program.Field, given: Arguments, span: Span) Error!Filled {
+    const arena = body.checker.arena;
+    const places = try arena.alloc(Place, list.len);
+    const types = try arena.alloc(*const Type, list.len);
+    for (list, places, types) |field, *place, *type_| {
+        place.* = .{ .name = field.name, .optional = field.default != null };
+        type_.* = field.type;
+    }
+    const ordered = try arguments.order(body, places, given, span);
+    try arguments.needNames(body, places, types, ordered);
+
+    const found = try arena.alloc(*const Expr, list.len);
+    for (list, ordered, found) |field, argument, *to| {
+        to.* = if (argument) |value| try values.settled(body, value.value, field.type) else field.default.?;
+    }
+    return .{ .ordered = ordered, .values = found };
+}
+
+/// `.number(3)`, where the type is known.
+pub fn shortCase(body: *Body, name: []const u8, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
+    const type_ = wanted orelse return body.fail(span, "nothing here says which type .{s} belongs to", .{name});
+    const value = if (type_.is == .fails) type_.is.fails.value else type_;
+    return caseOf(body, value.present(), name, given, span);
+}
+
+pub fn caseOf(body: *Body, type_: *const Type, name: []const u8, given: Arguments, span: Span) Error!*const Expr {
+    if (type_.is != .enumeration) return body.fail(span, "{f} has no .{s}", .{ type_, name });
+    const enumeration = type_.is.enumeration;
+    try declarations.readyEnum(body.checker, enumeration);
+    const index = enumeration.caseIndex(name) orelse return body.fail(span, "{f} has no .{s}", .{ type_, name });
+    const filled = try fields(body, enumeration.cases[index].carries, given, span);
+    return body.expr(type_, .{ .case = .{ .index = index, .carries = filled.values } });
+}
+
+/// What no library can say in kaflang.
+const Known = enum {
+    floor,
+    ceil,
+    round,
+    crash,
+
+    fn call(self: Known, body: *Body, given: Arguments, span: Span) Error!*const Expr {
+        const written = try onlyOne(body, given, span);
+        if (self == .crash) {
+            const why = try values.settled(body, written, try body.plain(.text));
+            return body.expr(try body.plain(.never), .{ .crash = why });
+        }
+
+        const value = try values.settled(body, written, null);
+        const number = value.type.number() orelse return body.fail(written.span, "wanted a number, found {f}", .{value.type});
+        if (number.whole) return body.fail(written.span, "{f} is whole already", .{value.type});
+        return body.expr(try body.checker.types.number(Number.int.with(number.unit)), .{ .round = .{
+            .how = switch (self) {
+                .floor => .floor,
+                .ceil => .ceil,
+                .round => .round,
+                .crash => unreachable,
+            },
+            .value = value,
+        } });
+    }
+};
+
+fn onlyOne(body: *Body, given: Arguments, span: Span) Error!*const tree.Expr {
+    const is_one = given.len == 1 and given[0].name == null;
+    return if (is_one) given[0].value else body.fail(span, "wanted one value here", .{});
+}
+
+/// `u8(total)` and `string(letters)`
+fn converted(body: *Body, is: Type.Is, given: Arguments, span: Span) Error!*const Expr {
+    const written = try onlyOne(body, given, span);
+    const value = try values.settled(body, written, null);
+    const from = value.type;
+    const to = try body.plain(is);
+    if (from == to) return body.fail(span, "this is a {f} already", .{to});
+
+    switch (is) {
+        .text => {
+            const is_made_of = from.is == .list and (from.is.list.is == .letter or from.is.list == try body.checker.types.number(Number.called("u8").?));
+            if (is_made_of) return body.expr(to, .{ .convert = value });
+            return body.expr(to, .{ .join = try body.checker.arena.dupe(*const Expr, &.{value}) });
+        },
+        .number => |number| {
+            if (from.is == .letter and number.whole) return body.expr(to, .{ .convert = value });
+            const source = from.number() orelse return body.fail(written.span, "{f} is no number", .{from});
+            if (number.whole and !source.whole) return body.fail(written.span, "say how: floor( ), ceil( ) or round( )", .{});
+            return body.expr(try body.checker.types.number(number.with(source.unit)), .{ .convert = value });
+        },
+        .letter => {
+            const is_whole = from.is == .number and from.is.number.whole;
+            if (is_whole) return body.expr(to, .{ .convert = value });
+        },
+        else => {},
+    }
+    return body.fail(written.span, "{f} does not become {f}", .{ from, to });
+}

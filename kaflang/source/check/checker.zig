@@ -1,0 +1,88 @@
+//! Turns the trees of all files into a program, or says what is wrong with them.
+const std = @import("std");
+const tree = @import("../tree.zig");
+const declarations = @import("declarations.zig");
+const functions = @import("functions.zig");
+const changes = @import("changes.zig");
+const program = @import("program.zig");
+const Mistakes = @import("../source.zig").Mistakes;
+const Module = @import("modules.zig").Module;
+const Span = @import("../source.zig").Span;
+const Type = @import("types.zig").Type;
+const Types = @import("types.zig").Types;
+const Unit = @import("unit.zig").Unit;
+
+pub const Error = Mistakes.Error;
+
+pub const Checker = struct {
+    arena: std.mem.Allocator,
+    mistakes: *Mistakes,
+    core: *Module,
+    types: Types,
+    program: program.Program = .{},
+
+    /// One for each declaration, and for each set of types that a generic one was given.
+    types_made: std.StringHashMapUnmanaged(*const Type) = .empty,
+    functions_made: std.StringHashMapUnmanaged(*program.Function) = .empty,
+    constants_made: std.AutoHashMapUnmanaged(*const tree.Item, *program.Constant) = .empty,
+    bases: std.AutoHashMapUnmanaged([*]const u8, *Unit.Base) = .empty,
+
+    /// Their bodies are still to be checked.
+    waiting: std.ArrayList(*program.Function) = .empty,
+    changes: std.ArrayList(changes.Needed) = .empty,
+    id_count: usize = 0,
+
+    pub fn init(arena: std.mem.Allocator, mistakes: *Mistakes, core: *Module) Checker {
+        return .{ .arena = arena, .mistakes = mistakes, .core = core, .types = .{ .arena = arena } };
+    }
+
+    /// Everything in the module, and whatever that uses.
+    pub fn check(self: *Checker, module: *Module) error{OutOfMemory}!void {
+        for (module.files) |file| {
+            for (file.tree.items) |*item| {
+                try goOn(declarations.checkItem(self, .{ .item = item, .file = file, .module = module }));
+                try self.checkWaiting();
+            }
+        }
+        try changes.checkAll(self);
+    }
+
+    fn checkWaiting(self: *Checker) error{OutOfMemory}!void {
+        while (self.waiting.pop()) |function| try goOn(functions.checkBody(self, function));
+    }
+
+    /// A mistake is already in the list, and does not hide those in other declarations.
+    fn goOn(result: Error!void) error{OutOfMemory}!void {
+        result catch |failure| switch (failure) {
+            error.Mistake => {},
+            error.OutOfMemory => return error.OutOfMemory,
+        };
+    }
+
+    pub fn newId(self: *Checker) usize {
+        self.id_count += 1;
+        return self.id_count;
+    }
+
+    pub fn new(self: *Checker, value: anytype) error{OutOfMemory}!*@TypeOf(value) {
+        const place = try self.arena.create(@TypeOf(value));
+        place.* = value;
+        return place;
+    }
+
+    pub fn fail(self: *Checker, scope: program.Scope, span: Span, comptime what: []const u8, args: anytype) Error {
+        return self.mistakes.fail(scope.file.source, span, what, args);
+    }
+
+    /// The same for the same declaration and types.
+    pub fn keyOf(self: *Checker, declared: *const anyopaque, owner: ?*const Type, given: []const program.Given) error{OutOfMemory}![]const u8 {
+        var key: std.Io.Writer.Allocating = .init(self.arena);
+        const out = &key.writer;
+        out.print("{x} {x}", .{ @intFromPtr(declared), if (owner) |type_| @intFromPtr(type_) else 0 }) catch return error.OutOfMemory;
+        for (given) |each| switch (each.is) {
+            .type => |type_| out.print(" {x}", .{@intFromPtr(type_)}) catch return error.OutOfMemory,
+            .number => |number| out.print(" #{d}", .{number}) catch return error.OutOfMemory,
+        };
+        return key.written();
+    }
+};

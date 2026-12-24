@@ -2,6 +2,10 @@
 
 A general-purpose language. `DESIGN.md` says how it looks and why. It knows no games, engines or web: those are libraries.
 
-- `zig build check` runs everything. `checks/meanings.txt` says what code means, `checks/refusals.txt` which mistakes are reported and how.
+- `zig build check` runs everything. `checks/meanings.txt` says what code means, `checks/refusals.txt` which mistakes are reported while
+  reading, and `checks/programs.txt` what is said about whole programs. `kaf self --write` writes down what is said now: read the change.
 - `source/read/` turns text into the tree in `source/tree.zig`.
-- `examples/` must always be read without a mistake.
+- `source/check/` turns trees into a program in which every name points at what it means and every value has a type: `program.zig` and
+  `code.zig`. It knows nothing of what comes after it. `Checker.check` is the beginning.
+- `library/core/` is there without an import. What lists, texts and maps can do is written there, in structs such as `List<T>`.
+- `examples/` must always be without a mistake.

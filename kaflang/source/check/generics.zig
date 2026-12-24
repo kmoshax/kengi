@@ -1,0 +1,173 @@
+//! Finds out what `T` is from the values that are given.
+const std = @import("std");
+const tree = @import("../tree.zig");
+const declarations = @import("declarations.zig");
+const names = @import("names.zig");
+const values = @import("values.zig");
+const Body = @import("body.zig").Body;
+const Error = @import("checker.zig").Error;
+const Given = @import("program.zig").Given;
+const Scope = @import("program.zig").Scope;
+const Span = @import("../source.zig").Span;
+const Type = @import("types.zig").Type;
+
+const Is = @FieldType(Given, "is");
+
+const Search = struct {
+    body: *Body,
+    /// Where the function is declared.
+    scope: Scope,
+    generics: []const tree.Generic,
+    found: []?Is,
+
+    fn indexOf(self: *const Search, name: []const u8) ?usize {
+        for (self.generics, 0..) |generic, i| if (std.mem.eql(u8, generic.name.text, name)) return i;
+        return null;
+    }
+
+    /// What is known already.
+    fn scopeSoFar(self: *const Search) Error!Scope {
+        const arena = self.body.checker.arena;
+        var given: std.ArrayList(Given) = .empty;
+        try given.appendSlice(arena, self.scope.given);
+        for (self.generics, self.found) |generic, found| {
+            if (found) |is| try given.append(arena, .{ .name = generic.name.text, .is = is });
+        }
+        var scope = self.scope;
+        scope.given = given.items;
+        return scope;
+    }
+
+    /// Goes through both at the same time, and keeps what stands where a `T` is.
+    fn compare(self: *Search, written: *const tree.Type, actual: *const Type) void {
+        const type_ = if (written.maybe) actual.present() else actual;
+        switch (written.is) {
+            .name => |name| {
+                if (self.indexOf(name.text)) |index| return self.keep(index, .{ .type = type_ });
+                const given = givenOf(type_) orelse return;
+                for (name.of, 0..) |of, i| {
+                    if (i == given.len) return;
+                    if (of != .type) continue;
+                    switch (given[i].is) {
+                        .type => |inside| self.compare(of.type, inside),
+                        .number => |number| if (of.type.is == .name) {
+                            if (self.indexOf(of.type.is.name.text)) |index| self.keep(index, .{ .number = number });
+                        },
+                    }
+                }
+            },
+            .list => |of| if (type_.is == .list) self.compare(of, type_.is.list),
+            .array => |array| if (type_.is == .array) {
+                self.compare(array.of, type_.is.array.of);
+                if (array.size.is != .name) return;
+                if (self.indexOf(array.size.is.name.text)) |index| self.keep(index, .{ .number = type_.is.array.size });
+            },
+            .map => |map| if (type_.is == .map) {
+                self.compare(map.from, type_.is.map.from);
+                self.compare(map.to, type_.is.map.to);
+            },
+            .tuple => |parts| if (type_.is == .tuple and type_.is.tuple.len == parts.len) {
+                for (parts, type_.is.tuple) |part, inside| self.compare(part.type, inside.type);
+            },
+            .function => |function| if (type_.is == .function) {
+                if (function.receives.len != type_.is.function.receives.len) return;
+                for (function.receives, type_.is.function.receives) |received, inside| self.compare(received, inside);
+                if (function.gives) |gives| self.compare(gives, type_.is.function.gives);
+            },
+        }
+    }
+
+    fn keep(self: *Search, index: usize, is: Is) void {
+        if (self.found[index] == null) self.found[index] = is;
+    }
+
+    fn mentionsUnknown(self: *const Search, written: *const tree.Type) bool {
+        return switch (written.is) {
+            .name => |name| {
+                if (self.indexOf(name.text)) |index| return self.found[index] == null;
+                for (name.of) |of| if (of == .type and self.mentionsUnknown(of.type)) return true;
+                return false;
+            },
+            .list => |of| self.mentionsUnknown(of),
+            .array => |array| {
+                const size_index = if (array.size.is == .name) self.indexOf(array.size.is.name.text) else null;
+                return self.mentionsUnknown(array.of) or (size_index != null and self.found[size_index.?] == null);
+            },
+            .map => |map| self.mentionsUnknown(map.from) or self.mentionsUnknown(map.to),
+            .tuple => |parts| for (parts) |part| {
+                if (self.mentionsUnknown(part.type)) break true;
+            } else false,
+            .function => |function| {
+                for (function.receives) |received| if (self.mentionsUnknown(received)) return true;
+                return function.gives != null and self.mentionsUnknown(function.gives.?);
+            },
+        };
+    }
+
+    fn look(self: *Search, field: tree.Field, value: *const tree.Expr) Error!void {
+        const written = field.type orelse return;
+        if (!self.mentionsUnknown(written)) return;
+
+        if (value.is == .function and written.is == .function) return self.lookInside(written.is.function, value);
+        const inside = if (value.is == .lend) value.is.lend else value;
+        const actual = try values.settled(self.body, inside, null);
+        if (actual.type.is != .null) self.compare(written, actual.type);
+    }
+
+    /// What a function gives shows once it is known what it receives.
+    fn lookInside(self: *Search, wanted: @FieldType(tree.Type.Is, "function"), value: *const tree.Expr) Error!void {
+        const scope = try self.scopeSoFar();
+        const receives = try self.body.checker.arena.alloc(*const Type, wanted.receives.len);
+        for (wanted.receives, receives) |received, *to| to.* = try names.typeOf(self.body.checker, scope, received);
+
+        const function = value.is.function;
+        const found = try values.innerFunction(self.body, function.receives, function.body, receives, null, value.span);
+        if (wanted.gives) |gives| self.compare(gives, found.type.is.function.gives);
+    }
+};
+
+fn givenOf(type_: *const Type) ?[]const Given {
+    return switch (type_.is) {
+        inline .structure, .enumeration, .interface => |declared| declared.scope.given,
+        else => null,
+    };
+}
+
+/// The scope of the function, with everything it is given.
+pub fn scopeWith(body: *Body, scope: Scope, function: *const tree.Function, ordered: []const ?*const tree.Argument, wanted: ?*const Type, span: Span) Error!Scope {
+    if (function.generics.len == 0) return scope;
+
+    const checker = body.checker;
+    const own = try search(body, scope, function, ordered, wanted, span);
+
+    var with = scope;
+    with.given = try std.mem.concat(checker.arena, Given, &.{ scope.given, own });
+    const only_own = @constCast(with.given[scope.given.len..]);
+    try declarations.fillGiven(checker, body.scope, with, function.generics, only_own, span);
+    return with;
+}
+
+fn search(body: *Body, scope: Scope, function: *const tree.Function, ordered: []const ?*const tree.Argument, wanted: ?*const Type, span: Span) Error![]Given {
+    const arena = body.checker.arena;
+    const found = try arena.alloc(?Is, function.generics.len);
+    @memset(found, null);
+    var searching: Search = .{ .body = body, .scope = scope, .generics = function.generics, .found = found };
+
+    // A bare number takes the type of the others, so it is asked last.
+    for ([_]bool{ false, true }) |bare| {
+        for (function.receives, ordered) |field, argument| {
+            const given = argument orelse continue;
+            if (values.isBareNumber(given.value) == bare) try searching.look(field, given.value);
+        }
+    }
+
+    // What the values do not show, the place where the result goes may.
+    if (function.gives != null and wanted != null) searching.compare(function.gives.?, wanted.?);
+
+    const own = try arena.alloc(Given, found.len);
+    for (function.generics, found, own) |generic, is, *to| {
+        const known = is orelse return body.fail(span, "nothing here says what {s} is. Say what is wanted, such as let a: ... =", .{generic.name.text});
+        to.* = .{ .name = generic.name.text, .is = known };
+    }
+    return own;
+}

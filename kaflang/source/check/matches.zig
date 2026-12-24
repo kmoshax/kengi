@@ -1,0 +1,141 @@
+//! `match` answers every case.
+const std = @import("std");
+const tree = @import("../tree.zig");
+const code = @import("code.zig");
+const declarations = @import("declarations.zig");
+const values = @import("values.zig");
+const Block = code.Block;
+const Body = @import("body.zig").Body;
+const Error = @import("checker.zig").Error;
+const Expr = code.Expr;
+const Local = @import("program.zig").Local;
+const Match = code.Match;
+const Span = @import("../source.zig").Span;
+const Type = @import("types.zig").Type;
+
+pub fn match(body: *Body, written: tree.Match, wanted: ?*const Type, span: Span) Error!*const Expr {
+    const of = written.of orelse return questions(body, written.arms, wanted, span);
+    const value = try values.settled(body, of, null);
+    if (value.type.is == .enumeration) try declarations.readyEnum(body.checker, value.type.is.enumeration);
+
+    const arms = try body.checker.arena.alloc(Match.Arm, written.arms.len);
+    const blocks = try body.checker.arena.alloc(Block, written.arms.len);
+    for (written.arms, arms, blocks) |arm, *to, *block| {
+        const start = body.mark();
+        defer body.leave(start);
+        to.patterns = try patterns(body, arm, value.type);
+        block.* = try values.alternative(body, arm.body, wanted, wanted, arm.span);
+    }
+    try needEveryCase(body, value.type, arms, span);
+
+    const type_ = try meet(body, written.arms, blocks, wanted);
+    for (arms, blocks) |*arm, block| arm.body = block;
+    return body.expr(type_, .{ .match = .{ .of = value, .arms = arms } });
+}
+
+fn questions(body: *Body, written: []const tree.Match.Arm, wanted: ?*const Type, span: Span) Error!*const Expr {
+    const boolean = try body.plain(.boolean);
+    const asked = try body.checker.arena.alloc(?*const Expr, written.len);
+    const blocks = try body.checker.arena.alloc(Block, written.len);
+    for (written, asked, blocks) |arm, *question, *block| {
+        question.* = if (arm.is == .question) try values.settled(body, arm.is.question, boolean) else null;
+        block.* = try values.alternative(body, arm.body, wanted, wanted, arm.span);
+    }
+    if (written[written.len - 1].is != .otherwise) return body.fail(span, "the last answer is else, for when nothing else is true", .{});
+
+    const type_ = try meet(body, written, blocks, wanted);
+    const list = try body.checker.arena.alloc(Expr.Question, written.len);
+    for (list, asked, blocks) |*to, question, block| to.* = .{ .asked = question, .body = block };
+    return body.expr(type_, .{ .questions = list });
+}
+
+/// The type that every answer becomes. When one of them gives nothing, so does the whole.
+fn meet(body: *Body, arms: []const tree.Match.Arm, blocks: []Block, wanted: ?*const Type) Error!*const Type {
+    if (wanted) |type_| return type_;
+
+    var common: ?*const Expr = null;
+    for (arms, blocks) |arm, block| {
+        const value = block.value orelse if (block.leaves) continue else return body.plain(.nothing);
+        if (value.type.is == .nothing) return body.plain(.nothing);
+        if (value.type.is == .never) continue;
+        const known = common orelse {
+            common = value;
+            continue;
+        };
+        const type_ = try values.commonType(body, known, value, arm.span);
+        if (type_ != known.type) common = try body.expr(type_, known.is);
+    }
+    const type_ = (common orelse return body.plain(.never)).type;
+    for (arms, blocks) |arm, *block| block.* = try values.fitBlock(body, block.*, type_, arm.span);
+    return type_;
+}
+
+/// None at all for `else`.
+fn patterns(body: *Body, arm: tree.Match.Arm, type_: *const Type) Error![]const Match.Pattern {
+    const written = switch (arm.is) {
+        .otherwise => return &.{},
+        .question => |question| return body.fail(question.span, "wanted a case or a value", .{}),
+        .cases => |cases| cases,
+    };
+    const found = try body.checker.arena.alloc(Match.Pattern, written.len);
+    for (written, found) |each, *to| to.* = switch (each) {
+        .case => |case| try casePattern(body, case.name, case.carries, type_, written.len > 1),
+        .value => |value| .{ .value = try values.settled(body, value, type_) },
+        .range => |range| .{ .range = .{
+            .from = try values.settled(body, range.from, type_),
+            .to = try values.settled(body, range.to, type_),
+            .reached = range.operator == .@"..=",
+        } },
+    };
+    return found;
+}
+
+fn casePattern(body: *Body, name: tree.Name, carries: []const tree.Name, type_: *const Type, shares_answer: bool) Error!Match.Pattern {
+    if (type_.is != .enumeration) {
+        const is_name = carries.len == 0;
+        if (!is_name) return body.fail(name.span, "{f} has no cases", .{type_});
+        const constant: tree.Expr = .{ .span = name.span, .is = .{ .name = .{ .text = name.text, .types = &.{} } } };
+        return .{ .value = try values.settled(body, &constant, type_) };
+    }
+
+    const enumeration = type_.is.enumeration;
+    const index = enumeration.caseIndex(name.text) orelse return body.fail(name.span, "{f} has no .{s}", .{ type_, name.text });
+    const fields = enumeration.cases[index].carries;
+    if (carries.len == 0) return .{ .case = .{ .index = index, .carries = &.{} } };
+    if (shares_answer) return body.fail(name.span, "one answer for several cases cannot use what they carry", .{});
+    if (carries.len != fields.len) return body.fail(name.span, "{s} carries {d} values, not {d}", .{ name.text, fields.len, carries.len });
+
+    const locals = try body.checker.arena.alloc(?*Local, carries.len);
+    for (carries, fields, locals) |carried, field, *local| {
+        const is_unused = std.mem.eql(u8, carried.text, "_");
+        local.* = if (is_unused) null else try body.declare(carried, field.type, false);
+    }
+    return .{ .case = .{ .index = index, .carries = locals } };
+}
+
+fn needEveryCase(body: *Body, type_: *const Type, arms: []const Match.Arm, span: Span) Error!void {
+    for (arms) |arm| if (arm.patterns.len == 0) return;
+    switch (type_.is) {
+        .enumeration => |enumeration| for (enumeration.cases, 0..) |case, index| {
+            if (!answersCase(arms, index)) return body.fail(span, "{s} has no answer", .{case.name});
+        },
+        .boolean => for ([_]bool{ true, false }) |value| {
+            if (!answersBoolean(arms, value)) return body.fail(span, "{} has no answer", .{value});
+        },
+        else => return body.fail(span, "not every {f} has an answer, so this needs else", .{type_}),
+    }
+}
+
+fn answersCase(arms: []const Match.Arm, index: usize) bool {
+    for (arms) |arm| for (arm.patterns) |pattern| {
+        if (pattern == .case and pattern.case.index == index) return true;
+    };
+    return false;
+}
+
+fn answersBoolean(arms: []const Match.Arm, value: bool) bool {
+    for (arms) |arm| for (arm.patterns) |pattern| {
+        if (pattern == .value and pattern.value.is == .boolean and pattern.value.is.boolean == value) return true;
+    };
+    return false;
+}

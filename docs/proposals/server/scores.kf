@@ -17,7 +17,7 @@ service Scores(port: 8080) {
     scores: store.Table<Score>
 
     on get("/top") -> [Score] {
-        return scores.sorted(.descending, by: score => score.kills).first(10)
+        return scores.sorted(.descending, by: score => score.kills).take(10)
     }
 
     on get("/players/{name}", name: string) -> Report! {

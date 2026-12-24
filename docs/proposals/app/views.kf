@@ -1,7 +1,7 @@
 import ui.*
 
 view RoomView(room: Room) {
-    let messages = live(room.messages.last(50))
+    let messages = live(room.messages.takeLast(50))
 
     title(room.name)
     list(messages, label: "الرسايل") {

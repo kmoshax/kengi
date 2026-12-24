@@ -1,0 +1,85 @@
+//! What `unit ms = 0.001s` declares, and what is written after numbers.
+const std = @import("std");
+const tree = @import("../tree.zig");
+const names = @import("names.zig");
+const Checker = @import("checker.zig").Checker;
+const Error = @import("checker.zig").Error;
+const Module = @import("modules.zig").Module;
+const Number = @import("number.zig").Number;
+const Scope = @import("program.zig").Scope;
+const Span = @import("../source.zig").Span;
+const Unit = @import("unit.zig").Unit;
+
+/// How much one of it is, counted in units that are not made of others.
+pub const Measure = struct {
+    unit: Unit = .none,
+    factor: f64 = 1,
+
+    /// Things that are counted whole are `int`, everything else `float`.
+    pub fn number(self: Measure) Number {
+        for (self.unit.parts) |part| if (!part.base.whole) return Number.float.with(self.unit);
+        return (if (self.unit.isNone()) Number.float else Number.int).with(self.unit);
+    }
+};
+
+pub fn called(checker: *Checker, scope: Scope, text: []const u8, span: Span) Error!Measure {
+    return try find(checker, scope, text, span) orelse checker.fail(scope, span, "there is no unit called {s}", .{text});
+}
+
+/// `m`, `kg*m/s/s`, or nothing when a part of it is no unit.
+pub fn find(checker: *Checker, scope: Scope, text: []const u8, span: Span) Error!?Measure {
+    var measure: Measure = .{};
+    var divides = false;
+    var rest = text;
+    while (true) {
+        const end = std.mem.indexOfAny(u8, rest, "/*") orelse rest.len;
+        const part = try single(checker, scope, rest[0..end], span) orelse return null;
+        measure = .{
+            .unit = if (divides) try measure.unit.per(checker.arena, part.unit) else try measure.unit.times(checker.arena, part.unit),
+            .factor = if (divides) measure.factor / part.factor else measure.factor * part.factor,
+        };
+        if (end == rest.len) return measure;
+        divides = rest[end] == '/';
+        rest = rest[end + 1 ..];
+    }
+}
+
+fn single(checker: *Checker, scope: Scope, name: []const u8, span: Span) Error!?Measure {
+    const found = try names.findDotted(checker, scope, name, span) orelse return null;
+    if (found != .declared or found.declared.item.is != .unit) return null;
+    return try measureOf(checker, found.declared, name);
+}
+
+fn measureOf(checker: *Checker, declared: Module.Declared, name: []const u8) Error!Measure {
+    const unit = declared.item.is.unit;
+    const scope: Scope = .{ .module = declared.module, .file = declared.file };
+    if (unit.value) |value| return written(checker, scope, value);
+
+    const own_name = for (unit.names) |each| {
+        if (std.mem.eql(u8, each.text, name)) break each;
+    } else unit.names[0];
+    const base = try checker.bases.getOrPut(checker.arena, own_name.text.ptr);
+    if (!base.found_existing) base.value_ptr.* = try checker.new(Unit.Base{ .name = own_name.text, .whole = try isWhole(checker, scope, unit) });
+
+    const parts = try checker.arena.dupe(Unit.Part, &.{.{ .base = base.value_ptr.*, .power = 1 }});
+    return .{ .unit = .{ .parts = parts } };
+}
+
+fn isWhole(checker: *Checker, scope: Scope, unit: tree.Unit) Error!bool {
+    const type_ = unit.type orelse return false;
+    const found = try names.typeOf(checker, scope, type_);
+    const number = found.number() orelse return checker.fail(scope, type_.span, "a unit counts int or float, not {f}", .{found});
+    return number.whole;
+}
+
+/// The `0.001s` of `unit ms = 0.001s`.
+fn written(checker: *Checker, scope: Scope, value: *const tree.Expr) Error!Measure {
+    const amount: f64, const text = switch (value.is) {
+        .whole => |whole| .{ @floatFromInt(whole.value), whole.unit },
+        .decimal => |decimal| .{ decimal.value, decimal.unit },
+        else => return checker.fail(scope, value.span, "a unit is a number of another one, such as 0.001s", .{}),
+    };
+    var measure: Measure = if (text.len > 0) try called(checker, scope, text, value.span) else .{};
+    measure.factor *= amount;
+    return measure;
+}

@@ -1,0 +1,18 @@
+/// What every mistake can say.
+pub interface Error {
+    message: string
+}
+
+pub enum Order {
+    ascending
+    descending
+}
+
+pub const pi = 3.141592653589793
+
+/// Writes one line.
+pub native fn print<T>(_ value: T)
+
+pub fn min<T>(_ a: T, _ b: T) -> T => a < b ? a : b
+pub fn max<T>(_ a: T, _ b: T) -> T => a > b ? a : b
+pub fn abs<T>(_ value: T) -> T => value < 0 ? -value : value

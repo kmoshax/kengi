@@ -1,0 +1,485 @@
+//! What an expression means, and which type it has.
+const std = @import("std");
+const tree = @import("../tree.zig");
+const calls = @import("calls.zig");
+const constants = @import("constants.zig");
+const declarations = @import("declarations.zig");
+const functions = @import("functions.zig");
+const literals = @import("literals.zig");
+const matches = @import("matches.zig");
+const members = @import("members.zig");
+const names = @import("names.zig");
+const operators = @import("operators.zig");
+const program = @import("program.zig");
+const statements = @import("statements.zig");
+const Block = @import("code.zig").Block;
+const Body = @import("body.zig").Body;
+const Error = @import("checker.zig").Error;
+const Expr = @import("code.zig").Expr;
+const Local = program.Local;
+const Module = @import("modules.zig").Module;
+const Span = @import("../source.zig").Span;
+const Type = @import("types.zig").Type;
+const fit = @import("fit.zig").fit;
+const tryFit = @import("fit.zig").tryFit;
+
+/// A value that cannot fail any more, of the wanted type.
+pub fn settled(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Error!*const Expr {
+    const type_ = wanted orelse return adapted(body, written, null);
+    if (type_.is == .array and isSingle(written)) {
+        return body.expr(type_, .{ .fill = try settled(body, written, type_.is.array.of) });
+    }
+    return fit(body, try adapted(body, written, type_), type_, written.span);
+}
+
+/// `var buffer: [u8; 64] = 0` puts it everywhere.
+fn isSingle(written: *const tree.Expr) bool {
+    return switch (written.is) {
+        .letter, .boolean, .null, .case => true,
+        else => isBareNumber(written),
+    };
+}
+
+/// Like `settled`, but what does not fit keeps its own type.
+pub fn adapted(body: *Body, written: *const tree.Expr, like: ?*const Type) Error!*const Expr {
+    return unfailing(body, try raw(body, written, like), written.span);
+}
+
+/// A line that only does something. What it gives is dropped.
+pub fn done(body: *Body, written: *const tree.Expr) Error!*const Expr {
+    return adapted(body, written, null);
+}
+
+fn unfailing(body: *Body, value: *const Expr, span: Span) Error!*const Expr {
+    if (value.type.is != .fails) return value;
+    const seen = body.tries orelse return body.fail(span, "this may fail. Put try before it or catch after it", .{});
+    seen.* = true;
+
+    const fails = value.type.is.fails;
+    const gives = body.gives orelse return body.fail(span, "say what this function gives, because it may fail", .{});
+    if (gives.is != .fails) return body.fail(span, "try hands a mistake on, so this function has to give {f}!", .{gives});
+    if (gives.is.fails.mistake) |allowed| if (fails.mistake != allowed) {
+        const found = if (fails.mistake) |mistake| mistake.name else "anything";
+        return body.fail(span, "this fails with {s}, and the function only with {f}", .{ found, allowed });
+    };
+    return body.expr(fails.value, .{ .attempt = value });
+}
+
+/// The interface that every mistake follows.
+pub fn anyMistake(body: *Body, span: Span) Error!*const Type {
+    const checker = body.checker;
+    const declared = checker.core.names.get("Error") orelse return body.fail(span, "the core library has no Error", .{});
+    return (try declarations.typeOfItem(checker, body.scope, declared, &.{}, span)).?;
+}
+
+pub fn isBareNumber(written: *const tree.Expr) bool {
+    return switch (written.is) {
+        .whole => |whole| whole.unit.len == 0,
+        .decimal => |decimal| decimal.unit.len == 0,
+        .minus => |inside| isBareNumber(inside),
+        .tuple => if (inBrackets(written)) |inside| isBareNumber(inside) else false,
+        else => false,
+    };
+}
+
+/// `(a + b)` is no tuple.
+fn inBrackets(written: *const tree.Expr) ?*const tree.Expr {
+    if (written.is != .tuple) return null;
+    const tuple = written.is.tuple;
+    const is_only_brackets = tuple.values.len == 1 and tuple.values[0].name == null and tuple.unit.len == 0;
+    return if (is_only_brackets) tuple.values[0].value else null;
+}
+
+/// May still fail. `wanted` only helps to understand numbers, `.case` and lists.
+pub fn raw(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Error!*const Expr {
+    const span = written.span;
+    if (inBrackets(written)) |inside| return raw(body, inside, wanted);
+    return switch (written.is) {
+        .whole => |whole| literals.whole(body, whole.value, whole.unit, wanted, span),
+        .decimal => |decimal| literals.decimal(body, decimal.value, decimal.unit, wanted, span),
+        .text => |pieces| literals.text(body, pieces),
+        .letter => |letter| body.expr(try body.plain(.letter), .{ .letter = letter }),
+        .boolean => |boolean| body.expr(try body.plain(.boolean), .{ .boolean = boolean }),
+        .null => body.expr(try body.plain(.null), .null),
+        .self => selfValue(body, span),
+        .case => |name| calls.shortCase(body, name, &.{}, wanted, span),
+        .name => |name| named(body, name.text, span),
+        .tuple => |tuple| literals.tuple(body, tuple.values, tuple.unit, wanted, span),
+        .list => |items| literals.list(body, items, wanted, span),
+        .map => |pairs| literals.map(body, pairs, wanted, span),
+        .member => memberOf(body, written),
+        .call => |call| calls.call(body, call, wanted, span),
+        .index => |index| indexed(body, index.of, index.values, span),
+        .as => |as| asked(body, as.of, as.type, span),
+        .two => operators.two(body, written),
+        .not => |inside| {
+            const boolean = try body.plain(.boolean);
+            return body.expr(boolean, .{ .not = try settled(body, inside, boolean) });
+        },
+        .minus => |inside| minus(body, inside, wanted),
+        .flip => |inside| flip(body, inside),
+        .lend => body.fail(span, "& lends something for the length of a call, so it only stands between its brackets", .{}),
+        .@"try" => |inside| tried(body, inside, wanted, span),
+        .wait => body.fail(span, "the compiler cannot wait yet", .{}),
+        .choice => |choice| chosen(body, choice.condition, choice.yes, choice.no, wanted),
+        .missing => |missing| orElse(body, missing.of, missing.then, wanted),
+        .failed => |failed| caught(body, failed.of, failed.mistake, failed.then, wanted),
+        .function => |function| givenWanted(body, function.receives, function.body, wanted, span),
+        .match => |match| matches.match(body, match, wanted, span),
+        .leave => |leave| body.expr(try body.plain(.never), .{ .leave = try statements.leaving(body, leave, span) }),
+    };
+}
+
+fn selfValue(body: *Body, span: Span) Error!*const Expr {
+    const local = try body.useSelf() orelse return body.fail(span, "there is no self here", .{});
+    return body.expr(local.type, .{ .local = local });
+}
+
+fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
+    if (try body.use(name)) |local| return body.expr(local.type, .{ .local = local });
+    if (try ofSelf(body, name, span)) |value| return value;
+
+    const found = try names.find(body.checker, body.scope, name, span) orelse return body.fail(span, "there is no {s} here", .{name});
+    switch (found) {
+        .given => |given| switch (given.is) {
+            .number => |number| return body.expr(try body.checker.types.number(.int), .{ .whole = number }),
+            .type => {},
+        },
+        .declared => |declared| if (try valueOfItem(body, declared)) |value| return value,
+        .module => {},
+    }
+    return body.fail(span, "{s} is no value", .{name});
+}
+
+/// `radius` inside a struct means `self.radius`.
+fn ofSelf(body: *Body, name: []const u8, span: Span) Error!?*const Expr {
+    const function = body.function orelse return null;
+    const owner = function.self orelse return null;
+    const found = try members.find(body.checker, owner.type, name) orelse return null;
+    return try ofValue(body, try selfValue(body, span), found, name, span);
+}
+
+/// A constant, or a function that is used as a value.
+fn valueOfItem(body: *Body, declared: Module.Declared) Error!?*const Expr {
+    const checker = body.checker;
+    switch (declared.item.is) {
+        .constant => {
+            const constant = try constants.constantOf(checker, declared);
+            return try body.expr(constant.value.type, .{ .constant = constant });
+        },
+        .native => |*field| {
+            const scope: program.Scope = .{ .module = declared.module, .file = declared.file };
+            const function = try functions.functionOf(checker, .{ .value = field }, scope, null);
+            return try body.expr(function.gives, .{ .call = .{ .function = function, .self = null, .values = &.{} } });
+        },
+        .function => |*function| {
+            if (function.generics.len > 0) return null;
+            const scope: program.Scope = .{ .module = declared.module, .file = declared.file };
+            return try functionValue(body, try functions.functionOf(checker, .{ .function = function }, scope, null));
+        },
+        else => return null,
+    }
+}
+
+fn functionValue(body: *Body, function: *program.Function) Error!*const Expr {
+    const receives = try body.checker.arena.alloc(*const Type, function.receives.len);
+    for (function.receives, receives) |received, *to| to.* = received.local.type;
+    return body.expr(try body.plain(.{ .function = .{ .receives = receives, .gives = function.gives } }), .{ .named = function });
+}
+
+fn memberOf(body: *Body, written: *const tree.Expr) Error!*const Expr {
+    const member = written.is.member;
+    const name = member.name.text;
+
+    if (try outsideName(body, member.of)) |outside| switch (outside) {
+        .module => |module| {
+            const declared = names.publicName(module, name) orelse
+                return body.fail(member.name.span, "{s} has nothing called {s}", .{ module.name, name });
+            return try valueOfItem(body, declared) orelse body.fail(member.name.span, "{s} is no value", .{name});
+        },
+        .type => |type_| return calls.caseOf(body, type_, name, &.{}, written.span),
+    };
+
+    const of = try settled(body, member.of, null);
+    if (!member.maybe) return valueMember(body, of, name, member.name.span);
+
+    if (of.type.is != .maybe) return body.fail(written.span, "{f} is never missing", .{of.type});
+    const local = try hidden(body, of.type.is.maybe, member.of.span);
+    const inside = try valueMember(body, try body.expr(local.type, .{ .local = local }), name, member.name.span);
+    return whenThere(body, of, local, inside);
+}
+
+/// Something without a name of its own.
+pub fn hidden(body: *Body, type_: *const Type, span: Span) Error!*Local {
+    return body.checker.new(Local{ .name = "", .id = body.checker.newId(), .type = type_, .span = span });
+}
+
+/// `a?.name` is missing when `a` is.
+pub fn whenThere(body: *Body, of: *const Expr, local: *Local, inside: *const Expr) Error!*const Expr {
+    const type_ = try body.checker.types.maybe(inside.type);
+    const then = if (inside.type == type_) inside else try body.expr(type_, .{ .convert = inside });
+    return body.expr(type_, .{ .there = .{ .of = of, .local = local, .then = then } });
+}
+
+const Outside = union(enum) { module: *Module, type: *const Type };
+
+/// When what stands before the dot is no value: a library, or a type.
+pub fn outsideName(body: *Body, written: *const tree.Expr) Error!?Outside {
+    if (written.is != .name) return null;
+    const name = written.is.name;
+    if (try body.use(name.text) != null) return null;
+
+    const found = try names.find(body.checker, body.scope, name.text, written.span) orelse return null;
+    switch (found) {
+        .module => |module| return .{ .module = module },
+        .given => |given| return if (given.is == .type) .{ .type = given.is.type } else null,
+        .declared => |declared| {
+            const given = try names.givenTypes(body.checker, body.scope, name.types);
+            const type_ = try declarations.typeOfItem(body.checker, body.scope, declared, given, written.span) orelse return null;
+            return .{ .type = type_ };
+        },
+    }
+}
+
+pub fn valueMember(body: *Body, of: *const Expr, name: []const u8, span: Span) Error!*const Expr {
+    if (of.type.is == .tuple) {
+        for (of.type.is.tuple, 0..) |part, i| {
+            const is_it = part.name != null and std.mem.eql(u8, part.name.?, name);
+            if (is_it) return body.expr(part.type, .{ .field = .{ .of = of, .index = i } });
+        }
+    }
+    const found = try members.find(body.checker, of.type, name) orelse {
+        if (of.type.is == .maybe) return body.fail(span, "{f} may be missing. Write ?.{s}", .{ of.type, name });
+        return body.fail(span, "{f} has no {s}", .{ of.type, name });
+    };
+    return ofValue(body, of, found, name, span);
+}
+
+fn ofValue(body: *Body, of: *const Expr, found: members.Found, name: []const u8, span: Span) Error!*const Expr {
+    switch (found) {
+        .field => |index| {
+            const structure = of.type.is.structure;
+            const field = structure.fields[index];
+            try needPublic(body, structure.scope.module, field.public, name, span);
+            return body.expr(field.type, .{ .field = .{ .of = of, .index = index } });
+        },
+        .case_field => |index| return body.expr(of.type.is.enumeration.has[index].type, .{ .case_field = .{ .of = of, .index = index } }),
+        .promise => |index| {
+            const promise = of.type.is.interface.promises[index];
+            if (!promise.is_value) return body.fail(span, "{s} is a function, so it has brackets", .{name});
+            return body.expr(promise.gives, .{ .ask = .{ .of = of, .promise = index, .values = &.{} } });
+        },
+        .member => |member| {
+            if (member.declared == .function) return body.fail(span, "{s} is a function, so it has brackets", .{name});
+            try needPublic(body, member.scope.module, member.public, name, span);
+            const function = try functions.functionOf(body.checker, member.declared, member.scope, of.type);
+            return body.expr(function.gives, .{ .call = .{ .function = function, .self = of, .values = &.{} } });
+        },
+    }
+}
+
+pub fn needPublic(body: *Body, owner: *const Module, public: bool, name: []const u8, span: Span) Error!void {
+    if (public or owner == body.scope.module) return;
+    return body.fail(span, "{s} belongs to {s} alone. Only what is pub can be used outside", .{ name, owner.name });
+}
+
+fn indexed(body: *Body, written: *const tree.Expr, given: []const tree.Argument, span: Span) Error!*const Expr {
+    const of = try settled(body, written, null);
+    if (of.type.is == .map) return entryOf(body, of, given, span);
+
+    const item = switch (of.type.is) {
+        .list => |item| item,
+        .array => |array| array.of,
+        .text => return body.fail(span, "write .letters or .bytes to say what is meant", .{}),
+        else => return body.fail(span, "{f} has nothing inside [ ]", .{of.type}),
+    };
+    if (given.len != 1 or given[0].name != null) return body.fail(span, "wanted one place inside [ ]", .{});
+
+    const place = given[0].value;
+    const int = try body.checker.types.number(.int);
+    const at = try adapted(body, place, int);
+    if (at.type.is != .range) return body.expr(item, .{ .item = .{ .of = of, .at = try fit(body, at, int, place.span) } });
+
+    if (at.is != .range) return body.fail(place.span, "write the range here, such as 0..<3", .{});
+    return body.expr(try body.checker.types.list(item), .{ .some = .{ .of = of, .range = at.is.range } });
+}
+
+/// `counts[word]` may be missing, and `counts[word, default: 0]` is not.
+fn entryOf(body: *Body, of: *const Expr, given: []const tree.Argument, span: Span) Error!*const Expr {
+    const map = of.type.is.map;
+    const has_default = given.len == 2 and given[1].name != null and std.mem.eql(u8, given[1].name.?.text, "default");
+    const fits = (given.len == 1 or has_default) and given[0].name == null;
+    if (!fits) return body.fail(span, "wanted a key, and perhaps default: after it", .{});
+
+    const key = try settled(body, given[0].value, map.from);
+    const default = if (has_default) try settled(body, given[1].value, map.to) else null;
+    const type_ = if (has_default) map.to else try body.checker.types.maybe(map.to);
+    return body.expr(type_, .{ .entry = .{ .of = of, .key = key, .default = default } });
+}
+
+/// `shape as? Circle`
+fn asked(body: *Body, written: *const tree.Expr, type_: *const tree.Type, span: Span) Error!*const Expr {
+    const of = try settled(body, written, null);
+    const to = try names.typeOf(body.checker, body.scope, type_);
+    if (of.type.is != .interface) return body.fail(span, "{f} is always the same type", .{of.type});
+
+    const interfaces = @import("interfaces.zig");
+    const interface = of.type.is.interface;
+    const can_be = to.is != .interface and try interfaces.follows(body.checker, to, interface);
+    if (!can_be) return body.fail(type_.span, "{f} is never {f}", .{ of.type, to });
+    _ = try interfaces.answer(body.checker, interface, to, body.scope, span);
+    return body.expr(try body.checker.types.maybe(to), .{ .as = of });
+}
+
+fn minus(body: *Body, inside: *const tree.Expr, wanted: ?*const Type) Error!*const Expr {
+    const value = try adapted(body, inside, wanted);
+    const number = value.type.number() orelse return body.fail(inside.span, "wanted a number, found {f}", .{value.type});
+    if (!number.signed) return body.fail(inside.span, "{f} is never below zero", .{value.type});
+    return switch (value.is) {
+        .whole => |whole| body.expr(value.type, .{ .whole = -whole }),
+        .decimal => |decimal| body.expr(value.type, .{ .decimal = -decimal }),
+        else => body.expr(value.type, .{ .minus = value }),
+    };
+}
+
+fn flip(body: *Body, inside: *const tree.Expr) Error!*const Expr {
+    const value = try settled(body, inside, null);
+    const is_whole = value.type.is == .number and value.type.is.number.whole;
+    if (!is_whole) return body.fail(inside.span, "wanted a whole number, found {f}", .{value.type});
+    return body.expr(value.type, .{ .flip = value });
+}
+
+fn tried(body: *Body, inside: *const tree.Expr, wanted: ?*const Type, span: Span) Error!*const Expr {
+    const before = body.tries;
+    var seen = false;
+    body.tries = &seen;
+    defer body.tries = before;
+
+    const value = try unfailing(body, try raw(body, inside, wanted), span);
+    return if (seen) value else body.fail(span, "nothing here may fail", .{});
+}
+
+fn chosen(body: *Body, condition: *const tree.Expr, yes: *const tree.Expr, no: *const tree.Expr, wanted: ?*const Type) Error!*const Expr {
+    const asks = try settled(body, condition, try body.plain(.boolean));
+    if (wanted) |type_| {
+        const first = try settled(body, yes, type_);
+        return body.expr(type_, .{ .choice = .{ .condition = asks, .yes = first, .no = try settled(body, no, type_) } });
+    }
+
+    var first = try settled(body, yes, null);
+    var second = try adapted(body, no, first.type);
+    const type_ = try commonType(body, first, second, no.span);
+    first = try fit(body, first, type_, yes.span);
+    second = try fit(body, second, type_, no.span);
+    return body.expr(type_, .{ .choice = .{ .condition = asks, .yes = first, .no = second } });
+}
+
+/// What both can become. `null` and `5` are both `int?`.
+pub fn commonType(body: *Body, first: *const Expr, second: *const Expr, span: Span) Error!*const Type {
+    const types = &body.checker.types;
+    if (first.type.is == .never) return second.type;
+    if (first.type.is == .null) return types.maybe(second.type);
+    if (second.type.is == .null) return types.maybe(first.type);
+    if (try tryFit(body, second, first.type, span) != null) return first.type;
+    if (try tryFit(body, first, second.type, span) != null) return second.type;
+    return body.fail(span, "wanted {f}, found {f}", .{ first.type, second.type });
+}
+
+/// `a ?? b`
+fn orElse(body: *Body, of: *const tree.Expr, then: tree.Body, wanted: ?*const Type) Error!*const Expr {
+    const value = try adapted(body, of, wanted);
+    if (value.type.is != .maybe) return body.fail(of.span, "{f} is never missing", .{value.type});
+
+    const present = value.type.is.maybe;
+    const instead = try alternative(body, then, null, present, of.span);
+    const still_missing = instead.value != null and (instead.value.?.type.is == .maybe or instead.value.?.type.is == .null);
+    const type_ = if (still_missing) value.type else present;
+    return body.expr(type_, .{ .missing = .{ .of = value, .then = try fitBlock(body, instead, type_, of.span) } });
+}
+
+/// `a catch mistake { ... }`
+fn caught(body: *Body, of: *const tree.Expr, name: ?tree.Name, then: tree.Body, wanted: ?*const Type) Error!*const Expr {
+    const before = body.tries;
+    body.tries = null;
+    defer body.tries = before;
+    const value = try raw(body, of, wanted);
+    if (value.type.is != .fails) return body.fail(of.span, "this never fails", .{});
+    body.tries = before;
+
+    const fails = value.type.is.fails;
+    const start = body.mark();
+    defer body.leave(start);
+    const mistake = if (name) |written| try body.declare(written, fails.mistake orelse try anyMistake(body, of.span), false) else null;
+    const instead = try alternative(body, then, fails.value, fails.value, of.span);
+    return body.expr(fails.value, .{ .failed = .{ .of = value, .mistake = mistake, .then = instead } });
+}
+
+/// What happens instead: it leaves, or gives a value.
+pub fn alternative(body: *Body, then: tree.Body, wanted: ?*const Type, like: ?*const Type, span: Span) Error!Block {
+    switch (then) {
+        .block => |list| {
+            const block = try statements.block(body, list);
+            const needs_value = like != null and like.?.is != .nothing;
+            if (needs_value and !block.leaves) return body.fail(span, "what follows has to leave or give a value", .{});
+            return block;
+        },
+        .value => |written| {
+            const only_done = wanted != null and wanted.?.is == .nothing;
+            const value = if (only_done)
+                try done(body, written)
+            else if (wanted) |type_|
+                try settled(body, written, type_)
+            else
+                try adapted(body, written, like);
+            return .{ .statements = &.{}, .value = value, .leaves = value.type.is == .never };
+        },
+    }
+}
+
+pub fn fitBlock(body: *Body, block: Block, type_: *const Type, span: Span) Error!Block {
+    const value = block.value orelse return block;
+    var fitting = block;
+    fitting.value = try fit(body, value, type_, span);
+    return fitting;
+}
+
+fn givenWanted(body: *Body, receives: []const tree.Name, inside: tree.Body, wanted: ?*const Type, span: Span) Error!*const Expr {
+    if (wanted == null or wanted.?.present().is != .function) return body.fail(span, "nothing here says what this function receives", .{});
+    const function = wanted.?.present().is.function;
+    return innerFunction(body, receives, inside, function.receives, function.gives, span);
+}
+
+/// `letter => letter != '"'`. Without `gives`, the body shows it.
+pub fn innerFunction(body: *Body, receives: []const tree.Name, inside: tree.Body, types: []const *const Type, gives: ?*const Type, span: Span) Error!*const Expr {
+    if (receives.len != types.len) return body.fail(span, "wanted a function that receives {d}, found one that receives {d}", .{ types.len, receives.len });
+
+    var outside = body.*;
+    var inner: Body.Inner = .{ .first_local = body.mark(), .outside = body.inner };
+    body.inner = &inner;
+    body.gives = gives;
+    body.loops = 0;
+    body.tries = null;
+    defer {
+        outside.locals = body.locals;
+        body.* = outside;
+        body.leave(inner.first_local);
+    }
+
+    const locals = try body.checker.arena.alloc(*Local, receives.len);
+    for (receives, types, locals) |name, type_, *local| {
+        const is_unused = std.mem.eql(u8, name.text, "_");
+        local.* = if (is_unused) try hidden(body, type_, name.span) else try body.declare(name, type_, false);
+    }
+
+    const block = switch (inside) {
+        .value => |value| try functions.valueBody(body, value),
+        .block => |list| try statements.block(body, list),
+    };
+    const shown = if (block.value) |value| value.type else body.gives orelse try body.plain(.nothing);
+    const found = gives orelse shown;
+    const can_end_without = found.is != .nothing and !block.leaves and block.value == null;
+    if (can_end_without) return body.fail(span, "this function can end without a value", .{});
+
+    const type_ = try body.plain(.{ .function = .{ .receives = types, .gives = found } });
+    return body.expr(type_, .{ .function = .{ .receives = locals, .body = block, .uses = inner.uses.items } });
+}

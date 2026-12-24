@@ -72,6 +72,9 @@ store.Table<Score>()
 shape as? Circle ?? return
     ((shape as? Circle) ?? return)
 
+try a() + b() ?? c
+    (try[(a() + b())] ?? c)
+
 try wait printer.print(page, copies)
     try[wait[printer.print(page, copies)]]
 

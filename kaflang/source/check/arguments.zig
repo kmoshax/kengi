@@ -1,0 +1,76 @@
+//! Which value goes where in a call.
+const std = @import("std");
+const tree = @import("../tree.zig");
+const changes = @import("changes.zig");
+const values = @import("values.zig");
+const Body = @import("body.zig").Body;
+const Error = @import("checker.zig").Error;
+const Expr = @import("code.zig").Expr;
+const Span = @import("../source.zig").Span;
+const Type = @import("types.zig").Type;
+const fit = @import("fit.zig").fit;
+
+/// A place that a call fills.
+pub const Place = struct {
+    name: []const u8,
+    optional: bool = false,
+    /// It never has to be named.
+    unnamed: bool = false,
+};
+
+/// One for each place. They keep their order, and any may be named.
+pub fn order(body: *Body, places: []const Place, written: []const tree.Argument, span: Span) Error![]const ?*const tree.Argument {
+    const found = try body.checker.arena.alloc(?*const tree.Argument, places.len);
+    @memset(found, null);
+
+    var next: usize = 0;
+    for (written) |*argument| {
+        const index = if (argument.name) |name| try placeOf(body, places, next, name) else next;
+        if (index == places.len) return body.fail(argument.value.span, "this is one too many", .{});
+        found[index] = argument;
+        next = index + 1;
+    }
+    for (places, found) |place, argument| {
+        const is_missing = argument == null and !place.optional;
+        if (is_missing) return body.fail(span, "{s} is missing", .{place.name});
+    }
+    return found;
+}
+
+fn placeOf(body: *Body, places: []const Place, next: usize, name: tree.Name) Error!usize {
+    for (places, 0..) |place, i| {
+        if (!std.mem.eql(u8, place.name, name.text)) continue;
+        return if (i >= next) i else body.fail(name.span, "{s} comes earlier", .{name.text});
+    }
+    return body.fail(name.span, "there is no {s} to give", .{name.text});
+}
+
+/// Two neighbours of the same type could be swapped unnoticed, so the second says what it is.
+pub fn needNames(body: *Body, places: []const Place, types: []const *const Type, found: []const ?*const tree.Argument) Error!void {
+    for (places, found, 0..) |place, argument, i| {
+        const given = argument orelse continue;
+        const can_be_swapped = i > 0 and found[i - 1] != null and types[i] == types[i - 1];
+        if (!can_be_swapped or place.unnamed or given.name != null or isCalled(given.value, place.name)) continue;
+        return body.fail(given.value.span, "the one before is {f} as well, so write {s}: before this", .{ types[i], place.name });
+    }
+}
+
+/// `line` and `token.line` say it themselves.
+fn isCalled(written: *const tree.Expr, name: []const u8) bool {
+    return switch (written.is) {
+        .name => |named| std.mem.eql(u8, named.text, name),
+        .member => |member| std.mem.eql(u8, member.name.text, name),
+        .lend => |lent| isCalled(lent, name),
+        else => false,
+    };
+}
+
+pub fn value(body: *Body, written: *const tree.Expr, type_: *const Type, lent: bool) Error!*const Expr {
+    if (!lent) return values.settled(body, written, type_);
+    if (written.is != .lend) return body.fail(written.span, "this is changed by the function, so lend it with &", .{});
+
+    const place = try values.settled(body, written.is.lend, null);
+    if (place.type != type_) return body.fail(written.span, "wanted {f}, found {f}", .{ type_, place.type });
+    try changes.need(body, place, null, written.span);
+    return body.expr(type_, .{ .lend = place });
+}

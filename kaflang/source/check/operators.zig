@@ -1,0 +1,156 @@
+//! `+`, `==`, `&&` and the others.
+const std = @import("std");
+const tree = @import("../tree.zig");
+const calls = @import("calls.zig");
+const fit = @import("fit.zig");
+const members = @import("members.zig");
+const values = @import("values.zig");
+const Body = @import("body.zig").Body;
+const Error = @import("checker.zig").Error;
+const Expr = @import("code.zig").Expr;
+const Number = @import("number.zig").Number;
+const Operator = tree.Operator;
+const Span = @import("../source.zig").Span;
+const Type = @import("types.zig").Type;
+
+pub fn two(body: *Body, written: *const tree.Expr) Error!*const Expr {
+    const parts = written.is.two;
+    const operator = parts.operator;
+    switch (operator) {
+        .@"&&", .@"||" => {
+            const boolean = try body.plain(.boolean);
+            const left = try values.settled(body, parts.left, boolean);
+            const right = try values.settled(body, parts.right, boolean);
+            return body.expr(boolean, .{ .two = .{ .operator = operator, .left = left, .right = right } });
+        },
+        else => {},
+    }
+
+    // A bare number becomes whatever the other side is.
+    if (values.isBareNumber(parts.left) or parts.left.is == .case) {
+        const right = try values.settled(body, parts.right, null);
+        const left = try values.adapted(body, parts.left, try likeOther(body, operator, right.type));
+        return combine(body, operator, left, right, parts.right.span, written.span);
+    }
+    const left = try values.settled(body, parts.left, null);
+    return withLeft(body, operator, left, parts.left.span, parts.right, written.span);
+}
+
+pub fn withLeft(body: *Body, operator: Operator, left: *const Expr, left_span: Span, written_right: *const tree.Expr, span: Span) Error!*const Expr {
+    if (left.type.is == .structure) return ownOperator(body, operator, left, left_span, written_right, span);
+
+    const adapts = values.isBareNumber(written_right) or written_right.is == .case;
+    const right = if (adapts)
+        try values.adapted(body, written_right, try likeOther(body, operator, left.type))
+    else
+        try values.settled(body, written_right, null);
+    return combine(body, operator, left, right, written_right.span, span);
+}
+
+/// What a bare number next to this type is. `10m * 2` is twice as much of the same unit.
+fn likeOther(body: *Body, operator: Operator, other: *const Type) Error!*const Type {
+    const number = other.number() orelse return other.present();
+    return switch (operator) {
+        .@"*", .@"*%", .@"/", .@"<<", .@">>" => body.checker.types.number(number.with(.none)),
+        else => other,
+    };
+}
+
+/// A struct may say itself what `+ - * / <` mean.
+fn ownOperator(body: *Body, operator: Operator, left: *const Expr, left_span: Span, right: *const tree.Expr, span: Span) Error!*const Expr {
+    if (operator == .@"==" or operator == .@"!=") {
+        const other = try values.settled(body, right, left.type);
+        return body.expr(try body.plain(.boolean), .{ .two = .{ .operator = operator, .left = left, .right = other } });
+    }
+    const name = @tagName(operator);
+    const found = try members.find(body.checker, left.type, name);
+    if (found == null or found.? != .member) return body.fail(span, "{f} has no {s}", .{ left.type, name });
+    return calls.onValue(body, found.?.member, left, left_span, &.{.{ .name = null, .value = right }}, null, span);
+}
+
+fn combine(body: *Body, operator: Operator, left: *const Expr, right: *const Expr, right_span: Span, span: Span) Error!*const Expr {
+    return switch (operator) {
+        .@"==", .@"!=" => equal(body, operator, left, right, right_span, span),
+        .@"<", .@">", .@"<=", .@">=" => ordered(body, operator, left, right, right_span, span),
+        .@"..<", .@"..=" => range(body, operator, left, right, right_span, span),
+        .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"&", .@"|", .@"^", .@"<<", .@">>" => calculated(body, operator, left, right, right_span, span),
+        .@"&&", .@"||" => unreachable,
+    };
+}
+
+fn equal(body: *Body, operator: Operator, left: *const Expr, right: *const Expr, right_span: Span, span: Span) Error!*const Expr {
+    const cannot = left.type.is == .function or left.type.is == .interface;
+    if (cannot) return body.fail(span, "two of {f} cannot be compared", .{left.type});
+
+    const same = try alike(body, left, right, right_span, span);
+    return body.expr(try body.plain(.boolean), .{ .two = .{ .operator = operator, .left = same[0], .right = same[1] } });
+}
+
+fn ordered(body: *Body, operator: Operator, left: *const Expr, right: *const Expr, right_span: Span, span: Span) Error!*const Expr {
+    const same = try alike(body, left, right, right_span, span);
+    switch (same[0].type.is) {
+        .number, .letter, .text => {},
+        else => return body.fail(span, "{f} has no order", .{same[0].type}),
+    }
+    return body.expr(try body.plain(.boolean), .{ .two = .{ .operator = operator, .left = same[0], .right = same[1] } });
+}
+
+fn range(body: *Body, operator: Operator, left: *const Expr, right: *const Expr, right_span: Span, span: Span) Error!*const Expr {
+    const same = try alike(body, left, right, right_span, span);
+    const type_ = same[0].type;
+    const counts = type_.is == .letter or (type_.is == .number and type_.is.number.whole);
+    if (!counts) return body.fail(span, "a range counts whole numbers or letters, not {f}", .{type_});
+    return body.expr(try body.plain(.{ .range = type_ }), .{ .range = .{ .from = same[0], .to = same[1], .reached = operator == .@"..=" } });
+}
+
+/// Both as the type that holds the values of both.
+fn alike(body: *Body, left: *const Expr, right: *const Expr, right_span: Span, span: Span) Error![2]*const Expr {
+    if (try fit.tryFit(body, right, left.type, span)) |fitting| return .{ left, fitting };
+    if (try fit.tryFit(body, left, right.type, span)) |fitting| return .{ fitting, right };
+    return body.fail(right_span, "wanted {f}, found {f}", .{ left.type, right.type });
+}
+
+fn calculated(body: *Body, operator: Operator, left: *const Expr, right: *const Expr, right_span: Span, span: Span) Error!*const Expr {
+    const joins = operator == .@"+" and (left.type.is == .text or right.type.is == .text) and isWritten(left) and isWritten(right);
+    if (joins) return body.expr(try body.plain(.text), .{ .join = try body.checker.arena.dupe(*const Expr, &.{ left, right }) });
+
+    const first = left.type.number() orelse return body.fail(span, "{f} has no {t}", .{ left.type, operator });
+    const second = right.type.number() orelse return body.fail(right_span, "wanted a number, found {f}", .{right.type});
+    const plain_first = first.with(.none);
+    const plain_second = second.with(.none);
+    const kind = if (plain_first.takes(plain_second))
+        plain_first
+    else if (plain_second.takes(plain_first))
+        plain_second
+    else
+        return body.fail(right_span, "{f} and {f} do not go together. Turn one into the other first", .{ left.type, right.type });
+
+    const arena = body.checker.arena;
+    const unit = switch (operator) {
+        .@"*", .@"*%" => try first.unit.times(arena, second.unit),
+        .@"/" => try first.unit.per(arena, second.unit),
+        .@"<<", .@">>" => first.unit,
+        else => if (first.unit.eql(second.unit)) first.unit else return body.fail(right_span, "wanted {f}, found {f}", .{ left.type, right.type }),
+    };
+    const only_whole = switch (operator) {
+        .@"&", .@"|", .@"^", .@"<<", .@">>", .@"+%", .@"-%", .@"*%" => true,
+        else => false,
+    };
+    if (only_whole and !kind.whole) return body.fail(span, "{t} is for whole numbers", .{operator});
+
+    return body.expr(try body.checker.types.number(kind.with(unit)), .{ .two = .{
+        .operator = operator,
+        .left = try asKind(body, left, first, kind),
+        .right = try asKind(body, right, second, kind),
+    } });
+}
+
+fn isWritten(value: *const Expr) bool {
+    return value.type.is == .text or value.type.is == .letter;
+}
+
+/// Changes the size, and keeps what it counts.
+fn asKind(body: *Body, value: *const Expr, number: Number, kind: Number) Error!*const Expr {
+    if (number.sameKind(kind)) return value;
+    return body.expr(try body.checker.types.number(kind.with(number.unit)), .{ .convert = value });
+}

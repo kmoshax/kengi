@@ -1,8 +1,10 @@
 //! `kaf`, the compiler of kaflang.
 const std = @import("std");
-const Source = @import("source.zig").Source;
 const Mistakes = @import("source.zig").Mistakes;
+const sources = @import("sources.zig");
 const file = @import("read/file.zig");
+const Checker = @import("check/checker.zig").Checker;
+const Modules = @import("check/modules.zig").Modules;
 const Checks = @import("checks/run.zig").Checks;
 
 const help =
@@ -23,7 +25,9 @@ pub fn main(init: std.process.Init) !u8 {
         return checkLanguage(arena, init.io, &out.interface, write);
     }
     if (args.len >= 3 and std.mem.eql(u8, args[1], "check")) {
-        return checkFiles(arena, init.io, &out.interface, args[2..]);
+        const folder = try std.process.executableDirPathAlloc(init.io, arena);
+        const library = try std.fs.path.join(arena, &.{ folder, "../../library" });
+        return checkModules(arena, init.io, &out.interface, library, args[2..]);
     }
 
     std.debug.print(help, .{});
@@ -36,49 +40,22 @@ fn checkLanguage(arena: std.mem.Allocator, io: std.Io, out: *std.Io.Writer, writ
     return if (checks.wrong == 0) 0 else 1;
 }
 
-fn checkFiles(arena: std.mem.Allocator, io: std.Io, out: *std.Io.Writer, paths: []const [:0]const u8) !u8 {
+/// Each file or folder is a module of its own.
+fn checkModules(arena: std.mem.Allocator, io: std.Io, out: *std.Io.Writer, library: []const u8, paths: []const [:0]const u8) !u8 {
     var mistakes: Mistakes = .{ .arena = arena };
-    var file_count: usize = 0;
     for (paths) |path| {
-        for (try loadAll(arena, io, path)) |source| {
-            file_count += 1;
-            _ = try file.read(arena, source, &mistakes);
-        }
+        var modules: Modules = .{ .arena = arena, .io = io, .mistakes = &mistakes, .libraries = &.{library} };
+        const core = try modules.load("core", try std.fs.path.join(arena, &.{ library, "core" }));
+        const module = try modules.load("main", path);
+        if (mistakes.list.items.len > 0) break;
+
+        var checker: Checker = .init(arena, &mistakes, core);
+        try checker.check(module);
     }
 
     for (mistakes.list.items) |mistake| try out.print("{f}", .{mistake});
     if (mistakes.list.items.len > 0) return 1;
 
-    try out.print("ok: {d} files\n", .{file_count});
+    try out.print("ok\n", .{});
     return 0;
-}
-
-/// A file, or every `.kf` file of a folder and of those inside it.
-fn loadAll(arena: std.mem.Allocator, io: std.Io, path: []const u8) ![]const *const Source {
-    var sources: std.ArrayList(*const Source) = .empty;
-    if (std.mem.endsWith(u8, path, ".kf")) {
-        try sources.append(arena, try load(arena, io, path));
-        return sources.items;
-    }
-
-    var folder = try std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true });
-    defer folder.close(io);
-    var walk = try folder.walk(arena);
-    while (try walk.next(io)) |entry| {
-        const is_source = entry.kind == .file and std.mem.endsWith(u8, entry.basename, ".kf");
-        if (is_source) try sources.append(arena, try load(arena, io, try std.fs.path.join(arena, &.{ path, entry.path })));
-    }
-
-    std.mem.sort(*const Source, sources.items, {}, isBefore);
-    return sources.items;
-}
-
-fn isBefore(_: void, one: *const Source, other: *const Source) bool {
-    return std.mem.lessThan(u8, one.path, other.path);
-}
-
-fn load(arena: std.mem.Allocator, io: std.Io, path: []const u8) !*const Source {
-    const source = try arena.create(Source);
-    source.* = .{ .path = path, .text = try std.Io.Dir.cwd().readFileAlloc(io, path, arena, .unlimited) };
-    return source;
 }

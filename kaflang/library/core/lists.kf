@@ -1,0 +1,42 @@
+pub native struct List<T> {
+    pub native count: int
+    pub isEmpty: bool => count == 0
+    pub first: T? => isEmpty ? null : self[0]
+    pub last: T? => isEmpty ? null : self[count - 1]
+
+    pub native fn append(&self, _ item: T)
+    pub native fn removeLast(&self) -> T?
+
+    /// The first ones, or all when there are fewer.
+    pub fn take(_ wanted: int) -> [T] => self[0..<min(wanted, count)]
+    pub native fn contains(_ item: T) -> bool
+
+    /// Those of the same place keep their order.
+    pub native fn sorted<By>(_ order: Order, by: fn(T) -> By) -> [T]
+
+    pub fn map<To>(_ change: fn(T) -> To) -> [To] {
+        var changed: [To] = []
+        for item in self { changed.append(change(item)) }
+        return changed
+    }
+
+    pub fn filter(_ keep: fn(T) -> bool) -> [T] {
+        var kept: [T] = []
+        for item in self {
+            if keep(item) { kept.append(item) }
+        }
+        return kept
+    }
+}
+
+pub native struct Array<T, N: int> {
+    pub count: int => N
+}
+
+pub native struct Map<K, V> {
+    pub native count: int
+    pub isEmpty: bool => count == 0
+
+    pub native fn remove(&self, _ key: K) -> V?
+    pub native fn sorted<By>(_ order: Order, by: fn(K, V) -> By) -> [(K, V)]
+}

@@ -44,7 +44,9 @@ pub fn item(reader: *Reader) Error!tree.Item {
         else if (reader.atWord("kind", &.{.name}))
             .{ .kind = try kind(reader) }
         else if (reader.atWord("native", &.{.@"fn"}))
-            .{ .function = try nativeFunction(reader, public) }
+            .{ .function = try members.nativeFunction(reader, public) }
+        else if (reader.atWord("native", &.{.@"struct"}))
+            .{ .structure = try nativeStructure(reader) }
         else if (reader.atWord("native", &.{.name}))
             .{ .native = try fieldAfterWord(reader, public) }
         else
@@ -62,11 +64,11 @@ fn fieldAfterWord(reader: *Reader, public: bool) Error!tree.Field {
     return field;
 }
 
-fn nativeFunction(reader: *Reader, public: bool) Error!tree.Function {
+fn nativeStructure(reader: *Reader) Error!tree.Struct {
     _ = reader.take();
-    var function = try members.function(reader, public, .never);
-    function.native = true;
-    return function;
+    var found = try structure(reader);
+    found.native = true;
+    return found;
 }
 
 fn unit(reader: *Reader) Error!tree.Unit {

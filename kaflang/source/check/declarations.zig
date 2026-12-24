@@ -1,0 +1,278 @@
+//! Looks into structs, enums and interfaces, once for each set of types they are given.
+const std = @import("std");
+const tree = @import("../tree.zig");
+const constants = @import("constants.zig");
+const functions = @import("functions.zig");
+const members = @import("members.zig");
+const interfaces = @import("interfaces.zig");
+const names = @import("names.zig");
+const program = @import("program.zig");
+const units = @import("units.zig");
+const Checker = @import("checker.zig").Checker;
+const Error = @import("checker.zig").Error;
+const Module = @import("modules.zig").Module;
+const Scope = program.Scope;
+const Span = @import("../source.zig").Span;
+const Type = @import("types.zig").Type;
+
+/// Also when nobody uses it. What is generic can only be checked once it is given types.
+pub fn checkItem(checker: *Checker, declared: Module.Declared) Error!void {
+    const scope: Scope = .{ .module = declared.module, .file = declared.file };
+    switch (declared.item.is) {
+        .unit => |unit| for (unit.names) |name| {
+            _ = try units.called(checker, scope, name.text, name.span);
+        },
+        .constant => _ = try constants.constantOf(checker, declared),
+        .native => |*field| _ = try functions.functionOf(checker, .{ .value = field }, scope, null),
+        .function => |*function| {
+            if (function.generics.len == 0) _ = try functions.functionOf(checker, .{ .function = function }, scope, null);
+        },
+        inline .structure, .enumeration, .interface => |declaration| {
+            if (declaration.generics.len > 0) return;
+            const made = (try typeOfItem(checker, scope, declared, &.{}, declaration.name.span)).?;
+            try checkMembers(checker, made, try members.builtInOf(checker, made) orelse made);
+        },
+        .kind, .thing => return checker.fail(scope, declared.item.name().span, "the compiler cannot do kinds and things yet", .{}),
+    }
+}
+
+/// `owner` is what `self` is.
+fn checkMembers(checker: *Checker, made: *const Type, owner: *const Type) Error!void {
+    switch (made.is) {
+        .structure => |structure| {
+            try readyStruct(checker, structure);
+            try checkFunctions(checker, structure.scope, owner, structure.declared.members);
+            for (structure.follows) |followed| _ = try interfaces.answer(checker, followed, owner, structure.scope, structure.declared.name.span);
+        },
+        .enumeration => |enumeration| {
+            try readyEnum(checker, enumeration);
+            try checkFunctions(checker, enumeration.scope, owner, enumeration.declared.members);
+            for (enumeration.follows) |followed| _ = try interfaces.answer(checker, followed, owner, enumeration.scope, enumeration.declared.name.span);
+        },
+        .interface => |interface| try interfaces.ready(checker, interface),
+        else => unreachable,
+    }
+}
+
+fn checkFunctions(checker: *Checker, scope: Scope, owner: *const Type, list: []const tree.Member) Error!void {
+    for (list) |*member| switch (member.*) {
+        .function => |*function| if (function.generics.len == 0) {
+            _ = try functions.functionOf(checker, .{ .function = function }, scope, owner);
+        },
+        .field => |*field| if (field.worked_out != null or field.native) {
+            _ = try functions.functionOf(checker, .{ .value = field }, scope, owner);
+        },
+        .statement => |statement| return checker.fail(scope, statement.span, "only a kind has statements", .{}),
+        .handler, .state => return checker.fail(scope, nameOf(member.*).?.span, "only a kind has handlers and states", .{}),
+    };
+}
+
+fn nameOf(member: tree.Member) ?tree.Name {
+    return switch (member) {
+        .statement => null,
+        inline else => |named| named.name,
+    };
+}
+
+/// Nothing when the name stands for something else.
+pub fn typeOfItem(checker: *Checker, scope: Scope, declared: Module.Declared, given: []program.Given, span: Span) Error!?*const Type {
+    const generics = switch (declared.item.is) {
+        inline .structure, .enumeration, .interface => |declaration| declaration.generics,
+        else => return null,
+    };
+    const inside: Scope = .{ .module = declared.module, .file = declared.file, .given = given };
+    try fillGiven(checker, scope, inside, generics, given, span);
+
+    const key = try checker.keyOf(declared.item, null, given);
+    if (checker.types_made.get(key)) |known| return known;
+
+    const made = switch (declared.item.is) {
+        .structure => |*declaration| try make(checker, .structure, program.Struct, declaration, inside, &checker.program.structs),
+        .enumeration => |*declaration| try make(checker, .enumeration, program.Enum, declaration, inside, &checker.program.enums),
+        .interface => |*declaration| try make(checker, .interface, program.Interface, declaration, inside, &checker.program.interfaces),
+        else => unreachable,
+    };
+    try checker.types_made.put(checker.arena, key, made);
+    return made;
+}
+
+fn make(checker: *Checker, comptime tag: std.meta.Tag(Type.Is), comptime Made: type, declaration: anytype, scope: Scope, list: *std.ArrayList(*Made)) Error!*const Type {
+    const made = try checker.new(Made{
+        .name = try nameWithGiven(checker, declaration.name.text, scope.given),
+        .id = checker.newId(),
+        .declared = declaration,
+        .scope = scope,
+    });
+    made.type = try checker.types.of(@unionInit(Type.Is, @tagName(tag), made));
+    try list.append(checker.arena, made);
+    return made.type;
+}
+
+/// `Ring<u8, 64>`
+fn nameWithGiven(checker: *Checker, name: []const u8, given: []const program.Given) Error![]const u8 {
+    if (given.len == 0) return name;
+    var text: std.ArrayList(u8) = .empty;
+    try text.print(checker.arena, "{s}<", .{name});
+    for (given, 0..) |each, i| {
+        if (i > 0) try text.appendSlice(checker.arena, ", ");
+        switch (each.is) {
+            .type => |type_| try text.print(checker.arena, "{f}", .{type_}),
+            .number => |number| try text.print(checker.arena, "{d}", .{number}),
+        }
+    }
+    try text.append(checker.arena, '>');
+    return text.items;
+}
+
+/// Gives the types their names, and checks that they are what the declaration asks for.
+pub fn fillGiven(checker: *Checker, scope: Scope, inside: Scope, generics: []const tree.Generic, given: []program.Given, span: Span) Error!void {
+    if (given.len != generics.len) return checker.fail(scope, span, "wanted {d} types in < >, found {d}", .{ generics.len, given.len });
+    for (generics, given) |generic, *each| each.name = generic.name.text;
+
+    for (generics, given) |generic, each| {
+        const wanted = if (generic.type) |written| try names.typeOf(checker, inside, written) else null;
+        const wants_number = wanted != null and wanted.?.is == .number;
+        switch (each.is) {
+            .number => if (!wants_number) return checker.fail(scope, span, "{s} is a type, not a number", .{each.name}),
+            .type => |type_| {
+                if (wants_number) return checker.fail(scope, span, "{s} is a number, not a type", .{each.name});
+                const promised = wanted orelse continue;
+                if (promised.is != .interface) return checker.fail(scope, span, "{f} is no interface", .{promised});
+                if (!try interfaces.follows(checker, type_, promised.is.interface)) {
+                    return checker.fail(scope, span, "{f} is no {f}", .{ type_, promised });
+                }
+            },
+        }
+    }
+}
+
+pub fn readyStruct(checker: *Checker, structure: *program.Struct) Error!void {
+    if (!try begin(&structure.progress)) return;
+    errdefer structure.progress = .broken;
+    const scope = structure.scope;
+    try needDifferentNames(checker, scope, structure.declared.members);
+
+    var fields: std.ArrayList(program.Field) = .empty;
+    for (structure.declared.members) |*member| {
+        if (member.* != .field) continue;
+        const field = &member.field;
+        if (field.worked_out != null or field.native) continue;
+        if (field.using) return checker.fail(scope, field.name.span, "the compiler cannot do using yet", .{});
+        try fields.append(checker.arena, try fieldOf(checker, scope, field));
+    }
+    structure.fields = fields.items;
+    structure.follows = try followedBy(checker, scope, structure.declared.follows);
+    structure.progress = .ready;
+    if (holds(structure.type, structure.type)) {
+        return checker.fail(scope, structure.declared.name.span, "a {s} would hold itself, and never end. Put the inner ones in a list", .{structure.name});
+    }
+}
+
+fn needDifferentNames(checker: *Checker, scope: Scope, list: []const tree.Member) Error!void {
+    for (list, 0..) |member, i| {
+        const name = nameOf(member) orelse continue;
+        for (list[0..i]) |earlier| {
+            const other = nameOf(earlier) orelse continue;
+            if (std.mem.eql(u8, name.text, other.text)) return checker.fail(scope, name.span, "there is already a {s}", .{name.text});
+        }
+    }
+}
+
+/// Directly, so that its size would include the other. Lists and maps keep theirs elsewhere.
+fn holds(outer: *const Type, wanted: *const Type) bool {
+    return switch (outer.is) {
+        .structure => |structure| anyHolds(structure.fields, wanted),
+        .enumeration => |enumeration| for (enumeration.cases) |case| {
+            if (anyHolds(case.carries, wanted)) break true;
+        } else false,
+        .tuple => |parts| anyHolds(parts, wanted),
+        .array => |array| array.of == wanted or holds(array.of, wanted),
+        .maybe => |inside| inside == wanted or holds(inside, wanted),
+        else => false,
+    };
+}
+
+fn anyHolds(parts: anytype, wanted: *const Type) bool {
+    for (parts) |part| if (part.type == wanted or holds(part.type, wanted)) return true;
+    return false;
+}
+
+/// Whether there is something to do.
+pub fn begin(progress: *program.Progress) Error!bool {
+    switch (progress.*) {
+        .broken => return error.Mistake,
+        .started, .ready => return false,
+        .untouched => {
+            progress.* = .started;
+            return true;
+        },
+    }
+}
+
+fn fieldOf(checker: *Checker, scope: Scope, field: *const tree.Field) Error!program.Field {
+    const written = if (field.type) |type_| try names.typeOf(checker, scope, type_) else null;
+    const default = if (field.value) |value| try constants.inScope(checker, scope, value, written) else null;
+    return .{
+        .name = field.name.text,
+        .type = written orelse default.?.type,
+        .default = default,
+        .public = field.public,
+        .open = field.open,
+    };
+}
+
+fn followedBy(checker: *Checker, scope: Scope, written: []const *const tree.Type) Error![]const *program.Interface {
+    const found = try checker.arena.alloc(*program.Interface, written.len);
+    for (written, found) |each, *to| {
+        const type_ = try names.typeOf(checker, scope, each);
+        if (type_.is != .interface) return checker.fail(scope, each.span, "{f} is no interface", .{type_});
+        to.* = type_.is.interface;
+    }
+    return found;
+}
+
+pub fn readyEnum(checker: *Checker, enumeration: *program.Enum) Error!void {
+    if (!try begin(&enumeration.progress)) return;
+    errdefer enumeration.progress = .broken;
+    const scope = enumeration.scope;
+    const declared = enumeration.declared;
+
+    enumeration.has = try fieldsOf(checker, scope, declared.has);
+    const cases = try checker.arena.alloc(program.Enum.Case, declared.cases.len);
+    for (declared.cases, cases) |case, *to| {
+        to.* = .{ .name = case.name.text, .carries = try fieldsOf(checker, scope, case.carries) };
+        if (case.values.len != enumeration.has.len) {
+            return checker.fail(scope, case.name.span, "every case has {d} values, and this one {d}", .{ enumeration.has.len, case.values.len });
+        }
+        const values = try checker.arena.alloc(*const @import("code.zig").Expr, case.values.len);
+        for (case.values, enumeration.has, values) |value, field, *known| {
+            known.* = try constants.inScope(checker, scope, value.value, field.type);
+        }
+        to.values = values;
+    }
+    enumeration.cases = cases;
+    enumeration.follows = try followedBy(checker, scope, declared.follows);
+    enumeration.progress = .ready;
+    try needDifferentCases(checker, enumeration);
+}
+
+fn needDifferentCases(checker: *Checker, enumeration: *program.Enum) Error!void {
+    const declared = enumeration.declared;
+    try needDifferentNames(checker, enumeration.scope, declared.members);
+    for (declared.cases, 0..) |case, i| {
+        const is_known = enumeration.caseIndex(case.name.text).? != i;
+        if (is_known) return checker.fail(enumeration.scope, case.name.span, "there is already a {s}", .{case.name.text});
+    }
+    if (holds(enumeration.type, enumeration.type)) {
+        return checker.fail(enumeration.scope, declared.name.span, "a {s} would hold itself, and never end. Put the inner ones in a list", .{enumeration.name});
+    }
+}
+
+fn fieldsOf(checker: *Checker, scope: Scope, written: []const tree.Field) Error![]const program.Field {
+    const fields = try checker.arena.alloc(program.Field, written.len);
+    for (written, fields) |*field, *to| {
+        to.* = try fieldOf(checker, scope, field);
+        to.public = true;
+    }
+    return fields;
+}

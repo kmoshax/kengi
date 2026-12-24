@@ -45,7 +45,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 | `T?` | may be missing: `a ?? b`, `a ?? return`, `a?.name`, `if let user = find(id) { }`, `while let` |
 | `T!`, `T!Mistake` | may fail, with any error or only these |
 | `fail notFound()` | leaves with an error. `return` always means success |
-| `try` | hands the error on. `catch error { ... }` handles it here, and must leave or give a value |
+| `try` | hands on the error of anything after it, as in `try a() + b()`. `catch error { ... }` handles it here, and must leave or give a value |
 | `wait` | stays for an answer from somebody else, and others may run meanwhile. `wait (a(), b())` asks both at once |
 | `send` | does not stay, and there is no answer |
 
@@ -70,7 +70,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - **Ranges** say where they end: `0..<10` stops before, `1..=9` reaches it. A bare `..` is a mistake. With sums in it, it has spaces:
   `top - 3 ..< top`.
 - **Texts** hold code in `{ }`, and `\{` is a brace. `"""` begins a long one. A text has no `[0]` and no length of its own: `text.letters`
-  or `text.bytes` says which is meant. `'a'` is one letter.
+  or `text.bytes` says which is meant. `'a'` is one letter, and goes into a text by itself.
 
 ## Types
 - `struct`, `enum` whose cases carry values, and `match`, which must answer every case: `1, 2 =>`, `'a'..='z' =>`, `card(number) =>`.

@@ -1,0 +1,154 @@
+//! What names mean, and which types they are.
+const std = @import("std");
+const tree = @import("../tree.zig");
+const constants = @import("constants.zig");
+const declarations = @import("declarations.zig");
+const units = @import("units.zig");
+const Checker = @import("checker.zig").Checker;
+const Error = @import("checker.zig").Error;
+const Given = @import("program.zig").Given;
+const Module = @import("modules.zig").Module;
+const Number = @import("number.zig").Number;
+const Scope = @import("program.zig").Scope;
+const Span = @import("../source.zig").Span;
+const Type = @import("types.zig").Type;
+
+pub const Found = union(enum) { given: Given, declared: Module.Declared, module: *Module };
+
+/// Own names win over those of libraries.
+pub fn find(checker: *Checker, scope: Scope, name: []const u8, span: Span) Error!?Found {
+    for (scope.given) |given| if (std.mem.eql(u8, given.name, name)) return .{ .given = given };
+    if (scope.module.names.get(name)) |declared| return .{ .declared = declared };
+    if (scope.file.short.get(name)) |module| return .{ .module = module };
+
+    var found: ?Module.Declared = null;
+    for (scope.file.open.items) |module| {
+        const declared = publicName(module, name) orelse continue;
+        if (found) |other| {
+            return checker.fail(scope, span, "both {s} and {s} have a {s}. Write {s}.{s}", .{ other.module.name, module.name, name, module.name, name });
+        }
+        found = declared;
+    }
+    const declared = found orelse publicName(checker.core, name) orelse return null;
+    return .{ .declared = declared };
+}
+
+pub fn publicName(module: *Module, name: []const u8) ?Module.Declared {
+    const declared = module.names.get(name) orelse return null;
+    return if (declared.item.public) declared else null;
+}
+
+/// `files.Path` or only `Path`.
+pub fn findDotted(checker: *Checker, scope: Scope, text: []const u8, span: Span) Error!?Found {
+    const dot = std.mem.indexOfScalar(u8, text, '.') orelse return find(checker, scope, text, span);
+    const module = scope.file.short.get(text[0..dot]) orelse
+        return checker.fail(scope, span, "there is no library called {s} here", .{text[0..dot]});
+    const declared = publicName(module, text[dot + 1 ..]) orelse
+        return checker.fail(scope, span, "{s} has nothing called {s}", .{ module.name, text[dot + 1 ..] });
+    return .{ .declared = declared };
+}
+
+/// With `?` and `!`. Whether it is lent is for whoever receives it.
+pub fn typeOf(checker: *Checker, scope: Scope, written: *const tree.Type) Error!*const Type {
+    const types = &checker.types;
+    var found = try plainType(checker, scope, written);
+    if (written.maybe) found = try types.maybe(found);
+
+    return switch (written.fails) {
+        .never => found,
+        .anyhow => types.of(.{ .fails = .{ .value = found, .mistake = null } }),
+        .with => |name| types.of(.{ .fails = .{ .value = found, .mistake = try mistakeType(checker, scope, name) } }),
+    };
+}
+
+fn mistakeType(checker: *Checker, scope: Scope, name: tree.Name) Error!*const Type {
+    const found = try find(checker, scope, name.text, name.span) orelse return noType(checker, scope, name.text, name.span);
+    if (found == .declared) if (try declarations.typeOfItem(checker, scope, found.declared, &.{}, name.span)) |type_| return type_;
+    return noType(checker, scope, name.text, name.span);
+}
+
+fn plainType(checker: *Checker, scope: Scope, written: *const tree.Type) Error!*const Type {
+    const types = &checker.types;
+    return switch (written.is) {
+        .name => |name| namedType(checker, scope, name.text, name.of, written.span),
+        .list => |of| types.list(try typeOf(checker, scope, of)),
+        .array => |array| types.of(.{ .array = .{
+            .of = try typeOf(checker, scope, array.of),
+            .size = try constants.count(checker, scope, array.size),
+        } }),
+        .map => |map| types.of(.{ .map = .{
+            .from = try typeOf(checker, scope, map.from),
+            .to = try typeOf(checker, scope, map.to),
+        } }),
+        .tuple => |parts| {
+            const found = try checker.arena.alloc(Type.Part, parts.len);
+            for (parts, found) |part, *to| {
+                to.* = .{ .name = if (part.name) |name| name.text else null, .type = try typeOf(checker, scope, part.type) };
+            }
+            return types.of(.{ .tuple = found });
+        },
+        .function => |function| {
+            const receives = try checker.arena.alloc(*const Type, function.receives.len);
+            for (function.receives, receives) |received, *to| to.* = try typeOf(checker, scope, received);
+            const gives = if (function.gives) |gives| try typeOf(checker, scope, gives) else try types.of(.nothing);
+            return types.of(.{ .function = .{ .receives = receives, .gives = gives } });
+        },
+    };
+}
+
+pub fn builtIn(name: []const u8) ?Type.Is {
+    const known = std.StaticStringMap(Type.Is).initComptime(.{
+        .{ "void", Type.Is.nothing },
+        .{ "bool", Type.Is.boolean },
+        .{ "char", Type.Is.letter },
+        .{ "string", Type.Is.text },
+    });
+    if (known.get(name)) |is| return is;
+    return if (Number.called(name)) |number| .{ .number = number } else null;
+}
+
+fn namedType(checker: *Checker, scope: Scope, name: []const u8, of: []const tree.Type.Of, span: Span) Error!*const Type {
+    if (builtIn(name)) |is| {
+        if (of.len == 0) return checker.types.of(is);
+        const has_unit = is == .number and of.len == 1 and of[0] == .type and of[0].type.is == .name;
+        if (!has_unit) return checker.fail(scope, span, "{s} takes one unit, and nothing else", .{name});
+        const unit = try units.called(checker, scope, of[0].type.is.name.text, of[0].type.span);
+        return checker.types.number(is.number.with(unit.unit));
+    }
+
+    const is_unit = std.mem.indexOfAny(u8, name, "/*") != null;
+    if (!is_unit) if (try findDotted(checker, scope, name, span)) |found| switch (found) {
+        .given => |given| if (given.is == .type) return given.is.type,
+        .module => {},
+        .declared => |declared| {
+            const given = try givenTypes(checker, scope, of);
+            if (try declarations.typeOfItem(checker, scope, declared, given, span)) |type_| return type_;
+        },
+    };
+
+    const unit = try units.find(checker, scope, name, span) orelse return noType(checker, scope, name, span);
+    return checker.types.number(unit.number());
+}
+
+fn noType(checker: *Checker, scope: Scope, name: []const u8, span: Span) Error {
+    return checker.fail(scope, span, "there is no type called {s}", .{name});
+}
+
+/// What stands in `<u8, 64>`. The names are filled in by whoever knows the declaration.
+pub fn givenTypes(checker: *Checker, scope: Scope, of: []const tree.Type.Of) Error![]Given {
+    const given = try checker.arena.alloc(Given, of.len);
+    for (of, given) |each, *to| to.* = .{ .name = "", .is = switch (each) {
+        .number => |number| .{ .number = try constants.whole(checker, scope, number) },
+        .type => |written| givenNumber(scope, written) orelse .{ .type = try typeOf(checker, scope, written) },
+    } };
+    return given;
+}
+
+/// `Ring<T, N>` inside something that was itself given `N`.
+fn givenNumber(scope: Scope, written: *const tree.Type) ?@FieldType(Given, "is") {
+    if (written.is != .name) return null;
+    for (scope.given) |given| {
+        if (given.is == .number and std.mem.eql(u8, given.name, written.is.name.text)) return given.is;
+    }
+    return null;
+}

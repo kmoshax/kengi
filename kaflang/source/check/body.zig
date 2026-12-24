@@ -1,0 +1,109 @@
+//! Where the checker is inside a function: what has a name there, and what must be given.
+const std = @import("std");
+const tree = @import("../tree.zig");
+const names = @import("names.zig");
+const program = @import("program.zig");
+const Checker = @import("checker.zig").Checker;
+const Error = @import("checker.zig").Error;
+const Expr = @import("code.zig").Expr;
+const Local = program.Local;
+const Scope = program.Scope;
+const Span = @import("../source.zig").Span;
+const Type = @import("types.zig").Type;
+
+pub const Body = struct {
+    checker: *Checker,
+    scope: Scope,
+    /// Missing for constants.
+    function: ?*program.Function = null,
+    locals: std.ArrayList(*Local) = .empty,
+    /// What `return` gives, also `T!`. Nothing while that is still to be found out.
+    gives: ?*const Type = null,
+    loops: usize = 0,
+    /// Set after a `try`, which hands on whatever fails. It is told when something may.
+    tries: ?*bool = null,
+    inner: ?*Inner = null,
+
+    /// A function written inside another one.
+    pub const Inner = struct {
+        first_local: usize,
+        uses: std.ArrayList(*Local) = .empty,
+        outside: ?*Inner,
+    };
+
+    pub fn fail(self: *const Body, span: Span, comptime what: []const u8, args: anytype) Error {
+        return self.checker.fail(self.scope, span, what, args);
+    }
+
+    pub fn expr(self: *const Body, type_: *const Type, is: Expr.Is) Error!*const Expr {
+        return self.checker.new(Expr{ .type = type_, .is = is });
+    }
+
+    pub fn plain(self: *const Body, is: Type.Is) Error!*const Type {
+        return self.checker.types.of(is);
+    }
+
+    /// What `return` is followed by.
+    pub fn valueWanted(self: *const Body) ?*const Type {
+        const gives = self.gives orelse return null;
+        return if (gives.is == .fails) gives.is.fails.value else gives;
+    }
+
+    /// Nothing may hide another name.
+    pub fn declare(self: *Body, name: tree.Name, type_: *const Type, can_change: bool) Error!*Local {
+        const local = try self.checker.new(Local{
+            .name = name.text,
+            .id = self.checker.newId(),
+            .type = type_,
+            .span = name.span,
+            .can_change = can_change,
+        });
+        try self.addLocal(local);
+        return local;
+    }
+
+    pub fn addLocal(self: *Body, local: *Local) Error!void {
+        const is_own_name = self.scope.module.names.contains(local.name);
+        if (is_own_name or self.find(local.name) != null) return self.fail(local.span, "there is already a {s}", .{local.name});
+        try self.locals.append(self.checker.arena, local);
+    }
+
+    fn find(self: *const Body, name: []const u8) ?usize {
+        for (self.locals.items, 0..) |local, i| if (std.mem.eql(u8, local.name, name)) return i;
+        return null;
+    }
+
+    /// Inner functions remember what they use from outside.
+    pub fn use(self: *Body, name: []const u8) Error!?*Local {
+        const index = self.find(name) orelse return null;
+        const local = self.locals.items[index];
+        try self.remember(local, index);
+        return local;
+    }
+
+    pub fn useSelf(self: *Body) Error!?*Local {
+        const function = self.function orelse return null;
+        const self_ = function.self orelse return null;
+        try self.remember(self_, 0);
+        return self_;
+    }
+
+    fn remember(self: *Body, local: *Local, index: usize) Error!void {
+        const is_self = self.function != null and self.function.?.self == local;
+        var inner = self.inner;
+        while (inner) |each| : (inner = each.outside) {
+            const is_outside = is_self or index < each.first_local;
+            const is_new = std.mem.indexOfScalar(*Local, each.uses.items, local) == null;
+            if (is_outside and is_new) try each.uses.append(self.checker.arena, local);
+        }
+    }
+
+    pub fn mark(self: *const Body) usize {
+        return self.locals.items.len;
+    }
+
+    /// The names since `mark` end here.
+    pub fn leave(self: *Body, to: usize) void {
+        self.locals.shrinkRetainingCapacity(to);
+    }
+};

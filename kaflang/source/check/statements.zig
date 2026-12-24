@@ -1,0 +1,221 @@
+//! What functions do, line by line.
+const std = @import("std");
+const tree = @import("../tree.zig");
+const changes = @import("changes.zig");
+const code = @import("code.zig");
+const names = @import("names.zig");
+const operators = @import("operators.zig");
+const values = @import("values.zig");
+const Body = @import("body.zig").Body;
+const Error = @import("checker.zig").Error;
+const Expr = code.Expr;
+const Local = @import("program.zig").Local;
+const Span = @import("../source.zig").Span;
+const Type = @import("types.zig").Type;
+
+pub fn block(body: *Body, written: []const tree.Statement) Error!code.Block {
+    const start = body.mark();
+    defer body.leave(start);
+
+    var list: std.ArrayList(code.Statement) = .empty;
+    var leaves = false;
+    for (written) |each| {
+        if (leaves) return body.fail(each.span, "nothing gets here", .{});
+        const found = try statement(body, each);
+        leaves = alwaysLeaves(found);
+        try list.append(body.checker.arena, found);
+    }
+    return .{ .statements = list.items, .leaves = leaves };
+}
+
+fn alwaysLeaves(statement_: code.Statement) bool {
+    return switch (statement_) {
+        .leave => true,
+        .do => |value| value.type.is == .never,
+        .choice => |choice| choice.then.leaves and choice.otherwise.leaves,
+        .repeat => |repeat| isForever(repeat.condition) and !hasBreak(repeat.body),
+        else => false,
+    };
+}
+
+fn isForever(condition: code.Condition) bool {
+    return condition.value.is == .boolean and condition.value.is.boolean;
+}
+
+/// A `break` of this loop, and not of one inside it.
+fn hasBreak(inside: code.Block) bool {
+    for (inside.statements) |each| switch (each) {
+        .leave => |leave| if (leave == .@"break") return true,
+        .choice => |choice| if (hasBreak(choice.then) or hasBreak(choice.otherwise)) return true,
+        .do => |value| if (value.is == .match) for (value.is.match.arms) |arm| {
+            if (hasBreak(arm.body)) return true;
+        },
+        else => {},
+    };
+    return false;
+}
+
+fn statement(body: *Body, written: tree.Statement) Error!code.Statement {
+    return switch (written.is) {
+        .variable => |variable| makeVariable(body, variable),
+        .choice => |choice| makeChoice(body, choice),
+        .repeat => |repeat| makeWhile(body, repeat),
+        .loop => |loop| makeFor(body, loop),
+        .leave => |leave| .{ .leave = try leaving(body, leave, written.span) },
+        .later => |value| .{ .later = try values.done(body, value) },
+        .do => |value| .{ .do = try values.done(body, value) },
+        .change => |change| makeChange(body, change, written.span),
+        .function => body.fail(written.span, "the compiler cannot do functions inside functions yet. Write let name = (a) => ...", .{}),
+        .handler, .send => body.fail(written.span, "the compiler cannot do kinds and things yet", .{}),
+    };
+}
+
+fn makeVariable(body: *Body, variable: tree.Variable) Error!code.Statement {
+    const wanted = if (variable.type) |type_| try names.typeOf(body.checker, body.scope, type_) else null;
+    const value = try values.settled(body, variable.value, wanted);
+    switch (value.type.is) {
+        .nothing => return body.fail(variable.value.span, "this gives nothing", .{}),
+        .null => return body.fail(variable.value.span, "say what may be missing here, such as let a: int? = null", .{}),
+        else => {},
+    }
+
+    const locals = try body.checker.arena.alloc(*Local, variable.names.len);
+    for (locals, variable.names, 0..) |*local, name, i| {
+        const type_ = if (locals.len == 1) value.type else try partOf(body, value.type, i, locals.len, variable.value.span);
+        local.* = try body.declare(name, type_, variable.changes);
+    }
+    return .{ .local = .{ .locals = locals, .value = value } };
+}
+
+/// `let name, age = split(line)`
+fn partOf(body: *Body, type_: *const Type, index: usize, count: usize, span: Span) Error!*const Type {
+    if (type_.is != .tuple) return body.fail(span, "{f} has no {d} parts", .{ type_, count });
+    const parts = type_.is.tuple;
+    if (parts.len != count) return body.fail(span, "{f} has {d} parts, not {d}", .{ type_, parts.len, count });
+    return parts[index].type;
+}
+
+/// The name of `if let` lives until `leave`, which the caller calls.
+fn conditionOf(body: *Body, written: tree.Condition) Error!code.Condition {
+    const name = written.name orelse {
+        return .{ .value = try values.settled(body, written.value, try body.plain(.boolean)) };
+    };
+    const value = try values.settled(body, written.value, null);
+    if (value.type.is != .maybe) return body.fail(written.value.span, "{f} is never missing", .{value.type});
+    return .{ .local = try body.declare(name, value.type.is.maybe, false), .value = value };
+}
+
+fn makeChoice(body: *Body, choice: tree.If) Error!code.Statement {
+    const start = body.mark();
+    defer body.leave(start);
+    const asked = try conditionOf(body, choice.condition);
+    const then = try block(body, choice.then);
+    body.leave(start);
+    return .{ .choice = .{ .condition = asked, .then = then, .otherwise = try block(body, choice.otherwise) } };
+}
+
+fn makeWhile(body: *Body, repeat: tree.While) Error!code.Statement {
+    const start = body.mark();
+    defer body.leave(start);
+    const asked = try conditionOf(body, repeat.condition);
+    return .{ .repeat = .{ .condition = asked, .body = try loopBody(body, repeat.body) } };
+}
+
+fn loopBody(body: *Body, written: []const tree.Statement) Error!code.Block {
+    body.loops += 1;
+    defer body.loops -= 1;
+    return block(body, written);
+}
+
+fn makeFor(body: *Body, loop: tree.For) Error!code.Statement {
+    const of = try values.settled(body, loop.of, null);
+    const start = body.mark();
+    defer body.leave(start);
+
+    const items = try itemTypes(body, of.type, loop);
+    const locals = try body.checker.arena.alloc(*Local, loop.names.len);
+    for (locals, loop.names, items) |*local, name, type_| {
+        local.* = try body.declare(name, type_, false);
+        local.*.lent = loop.lent;
+    }
+
+    if (loop.lent) {
+        if (of.type.is != .list and of.type.is != .array) return body.fail(loop.of.span, "{f} cannot lend what is in it", .{of.type});
+        try changes.need(body, of, null, loop.of.span);
+    }
+    const inside = try loopBody(body, loop.body);
+    if (of.is == .range) return .{ .count = .{ .local = locals[0], .range = of.is.range, .body = inside } };
+    return .{ .each = .{ .locals = locals, .of = of, .lent = loop.lent, .body = inside } };
+}
+
+/// One type for each name of the loop.
+fn itemTypes(body: *Body, type_: *const Type, loop: tree.For) Error![]const *const Type {
+    const count = loop.names.len;
+    const item = switch (type_.is) {
+        .range, .list => |item| item,
+        .array => |array| array.of,
+        .map => |map| {
+            if (count != 2) return body.fail(loop.of.span, "a map has two names in a loop: for key, value in", .{});
+            return body.checker.arena.dupe(*const Type, &.{ map.from, map.to });
+        },
+        .text => return body.fail(loop.of.span, "write .letters or .bytes to say what is meant", .{}),
+        else => return body.fail(loop.of.span, "{f} has nothing to go through", .{type_}),
+    };
+    const found = try body.checker.arena.alloc(*const Type, count);
+    for (found, 0..) |*to, i| to.* = if (count == 1) item else try partOf(body, item, i, count, loop.of.span);
+    return found;
+}
+
+pub fn leaving(body: *Body, written: tree.Leave, span: Span) Error!code.Leave {
+    switch (written.how) {
+        .@"break", .@"continue" => {
+            if (body.loops == 0) return body.fail(span, "there is no loop here", .{});
+            return if (written.how == .@"break") .@"break" else .@"continue";
+        },
+        .@"return" => return .{ .@"return" = try returned(body, written.value, span) },
+        .fail => {
+            const gives = body.gives orelse return body.fail(span, "say what this function gives", .{});
+            if (gives.is != .fails) return body.fail(span, "only a function that gives {f}! can fail", .{gives});
+            const wanted = gives.is.fails.mistake orelse try values.anyMistake(body, span);
+            return .{ .fail = try values.settled(body, written.value.?, wanted) };
+        },
+    }
+}
+
+fn returned(body: *Body, value: ?*const tree.Expr, span: Span) Error!?*const Expr {
+    const wanted = body.valueWanted() orelse {
+        // The first return of a function without a type shows what it gives.
+        const found = if (value) |written| try values.settled(body, written, null) else null;
+        body.gives = if (found) |known| known.type else try body.plain(.nothing);
+        return found;
+    };
+    const gives_nothing = wanted.is == .nothing;
+    const written = value orelse {
+        if (!gives_nothing) return body.fail(span, "wanted {f} after return", .{wanted});
+        return null;
+    };
+    if (gives_nothing) return body.fail(written.span, "this function gives nothing", .{});
+    return try values.settled(body, written, wanted);
+}
+
+fn makeChange(body: *Body, change: tree.Change, span: Span) Error!code.Statement {
+    const to = try body.checker.arena.alloc(*const Expr, change.to.len);
+    for (change.to, to) |written, *place| {
+        place.* = try values.settled(body, written, null);
+        try changes.need(body, place.*, null, written.span);
+    }
+
+    if (to.len > 1) {
+        if (change.with != null) return body.fail(span, "only = can change several at once", .{});
+        const parts = try body.checker.arena.alloc(Type.Part, to.len);
+        for (to, parts) |place, *part| part.* = .{ .name = null, .type = place.type };
+        return .{ .change = .{ .to = to, .value = try values.settled(body, change.value, try body.plain(.{ .tuple = parts })) } };
+    }
+
+    const operator = change.with orelse {
+        return .{ .change = .{ .to = to, .value = try values.settled(body, change.value, to[0].type) } };
+    };
+    const before = try body.expr(to[0].type, .before);
+    const value = try operators.withLeft(body, operator, before, change.to[0].span, change.value, span);
+    return .{ .change = .{ .to = to, .value = try @import("fit.zig").fit(body, value, to[0].type, span) } };
+}

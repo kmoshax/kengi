@@ -150,10 +150,15 @@ pub fn atOperator(reader: *const Reader) ?Operator {
 pub fn single(reader: *Reader) Error!*const Expr {
     const from = reader.now().span.from;
     switch (reader.now().tag) {
-        inline .@"!", .@"-", .@"~", .@"&", .@"try", .wait => |tag| {
+        inline .@"!", .@"-", .@"~", .@"&", .wait => |tag| {
             _ = reader.take();
             const of = try single(reader);
             return node(reader, from, @unionInit(Expr.Is, prefixName(tag), of));
+        },
+        // One `try` is enough for everything after it.
+        .@"try" => {
+            _ = reader.take();
+            return node(reader, from, .{ .@"try" = try operation(reader) });
         },
         else => {},
     }
