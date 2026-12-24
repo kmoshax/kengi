@@ -1,0 +1,8 @@
+entity Guard {
+  a: m = b
+  b: m
+  update(dt: s) {
+    a = b
+  }
+}
+// expect 2:10: a start value cannot use other fields -- use a const, or give it when it is spawned

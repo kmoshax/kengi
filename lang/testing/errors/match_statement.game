@@ -1,0 +1,9 @@
+enum Gear { park, drive, reverse }
+entity Guard {
+  gear: Gear
+  health: number
+  update(dt: s) {
+    match gear { park => health = 1 }
+  }
+}
+// expect 6:5: `match` gives a value and cannot stand alone -- write `let x = match ...`, or use `if`

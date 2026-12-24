@@ -1,0 +1,11 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    spawn Player {}
+  }
+}
+entity Player[4] controlled { x: m }
+// expect 7:11: Player is `controlled`, so it appears when a player joins

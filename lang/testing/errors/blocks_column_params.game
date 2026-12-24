@@ -1,0 +1,5 @@
+blocks Land size (32, 32, 32) {
+  sand color (1, 1, 1)
+  column(x: number) { layer(0, 4, sand) }
+}
+// expect 3:3: the engine calls `column`, so it must be `column(x: number, z: number)`

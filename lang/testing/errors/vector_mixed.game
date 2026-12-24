@@ -1,0 +1,11 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    let v = (1m, 2s, 3m)
+    position = v
+  }
+}
+// expect 7:18: each part of this vector needs m, but this is s

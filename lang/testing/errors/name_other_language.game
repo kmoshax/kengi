@@ -1,0 +1,10 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    health = null
+  }
+}
+// expect 7:14: nothing here is called `null` -- did you mean `none`?

@@ -1,0 +1,11 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  view() {
+    hurt()
+  }
+  hurt() { health -= 1 }
+}
+// expect 7:5: `hurt` changes something, so `view` cannot call it

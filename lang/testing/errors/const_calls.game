@@ -1,0 +1,3 @@
+const A: number = two()
+fn two(): number { return 2 }
+// expect 1:19: this must be known before the game runs -- a function cannot be used here

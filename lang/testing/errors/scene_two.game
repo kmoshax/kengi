@@ -1,0 +1,3 @@
+scene Room { spawn (0, 0, 0) }
+scene Yard { spawn (0, 0, 0) }
+// expect 2:7: there can only be one scene for now -- the other one is on line 1

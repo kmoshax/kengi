@@ -1,0 +1,3 @@
+enum Team { a, b }
+struct Team { x: m }
+// expect 2:8: `Team` already exists -- it is an enum on line 1

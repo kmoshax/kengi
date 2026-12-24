@@ -1,0 +1,8 @@
+entity Guard {
+  a: number
+  a: m
+  update(dt: s) {
+    a = 1
+  }
+}
+// expect 3:3: `a` is in Guard twice

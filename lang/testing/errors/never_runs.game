@@ -1,0 +1,11 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    return
+    health = 1
+  }
+}
+// expect 8:5: this can never run -- everything above it leaves first

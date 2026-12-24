@@ -1,0 +1,10 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    health = 1;
+  }
+}
+// expect 7:15: unexpected `;` -- a statement ends at the end of its line

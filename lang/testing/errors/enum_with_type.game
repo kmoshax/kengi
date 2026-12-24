@@ -1,0 +1,8 @@
+enum Gear { park, drive, reverse }
+entity Guard {
+  gear: Gear
+  update(dt: s) {
+    gear = Gear.park
+  }
+}
+// expect 5:12: write a case without its enum -- write `park`

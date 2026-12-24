@@ -1,0 +1,10 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    health = position.length()
+  }
+}
+// expect 7:23: nothing can be called with a dot -- functions are called by name: `length(...)`

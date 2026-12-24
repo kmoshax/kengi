@@ -1,0 +1,10 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    if !health { wait = 0 }
+  }
+}
+// expect 7:9: `!` needs true or false, but this is number

@@ -1,0 +1,7 @@
+fn count(): number {
+  var n = 0
+  for g in Guard { n += g.health }
+  return n
+}
+entity Guard { health: number }
+// expect 3:3: a top-level function cannot look at entities

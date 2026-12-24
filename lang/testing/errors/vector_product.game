@@ -1,0 +1,10 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    position = position * position
+  }
+}
+// expect 7:25: `*` cannot combine vec3<m> and vec3<m> -- use `dot(a, b)` or `cross(a, b)`

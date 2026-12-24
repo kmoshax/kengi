@@ -1,0 +1,10 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    if health && wait > 0 { wait = 0 }
+  }
+}
+// expect 7:8: `&&` needs true or false on both sides, but this is number

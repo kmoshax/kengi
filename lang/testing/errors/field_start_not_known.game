@@ -1,0 +1,8 @@
+entity Guard {
+  a: number = half(3)
+  update(dt: s) {
+    a = 0
+  }
+}
+fn half(x: number): number { return x / 2 }
+// expect 2:15: this must be known before the game runs -- a function cannot be used here

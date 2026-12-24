@@ -1,0 +1,11 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    let g = spawn Guard {}
+    health = 1
+  }
+}
+// expect 7:13: expected a value but found `spawn` -- `spawn` stands alone and gives nothing back

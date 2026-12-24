@@ -1,0 +1,5 @@
+blocks Land size (32, 40, 32) {
+  sand color (1, 1, 1)
+  column(x: number, z: number) { layer(0, 4, sand) }
+}
+// expect 1:18: each part of `size` must be 32, 64, 96 and so on, up to 256

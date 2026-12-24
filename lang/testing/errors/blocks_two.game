@@ -1,0 +1,9 @@
+blocks Land size (32, 32, 32) {
+  sand color (1, 1, 1)
+  column(x: number, z: number) { layer(0, 4, sand) }
+}
+blocks Other size (32, 32, 32) {
+  mud color (1, 1, 1)
+  column(x: number, z: number) { layer(0, 4, sand) }
+}
+// expect 5:8: there can only be one `blocks` -- the other one is on line 1

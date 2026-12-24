@@ -1,0 +1,9 @@
+# Made from the source
+.zig-cache/
+zig-out/
+gen/
+maps/*.kengi
+
+# Stays on this machine: converted levels and characters, and where the original game is installed
+local/
+local.json

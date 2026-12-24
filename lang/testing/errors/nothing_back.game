@@ -1,0 +1,11 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    health = hurt(1)
+  }
+  hurt(by: number) { health -= by }
+}
+// expect 7:14: this gives nothing back

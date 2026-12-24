@@ -1,0 +1,6 @@
+entity Guard {
+  flat: vec2
+  up: vec3
+  update(dt: s) { up = cross(flat, up) }
+}
+// expect 4:30: `cross` needs two vec3

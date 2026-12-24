@@ -1,0 +1,11 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    var x = none
+    health = 1
+  }
+}
+// expect 7:13: `none` of what? -- give the type: `var x: id<Player>? = none`

@@ -1,0 +1,11 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    health = 1
+  }
+  half(): number { return }
+}
+// expect 9:20: `return` needs a value, because `half` gives number

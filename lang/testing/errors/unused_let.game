@@ -1,0 +1,11 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    let x = 3
+    health = 2
+  }
+}
+// expect 7:9: `x` is never used -- remove it

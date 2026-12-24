@@ -1,0 +1,9 @@
+enum Gear { park, drive, reverse }
+entity Guard {
+  gear: Gear
+  health: number
+  update(dt: s) {
+    health = match gear { park => 1 }
+  }
+}
+// expect 6:14: this `match` does not say what happens for `drive`, `reverse`

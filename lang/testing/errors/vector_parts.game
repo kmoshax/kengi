@@ -1,0 +1,10 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    position = (1m, 2s, 3m)
+  }
+}
+// expect 7:21: each part of `position` needs m, but this is s

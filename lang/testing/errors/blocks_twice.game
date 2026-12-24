@@ -1,0 +1,6 @@
+blocks Land size (32, 32, 32) {
+  sand color (1, 1, 1)
+  sand color (0, 1, 1)
+  column(x: number, z: number) { layer(0, 4, sand) }
+}
+// expect 3:3: `sand` is here twice

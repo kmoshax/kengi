@@ -1,0 +1,13 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    health = half()
+  }
+  half(): number {
+    if health > 1 { return 2 }
+  }
+}
+// expect 11:3: `half` can end without giving number -- every path needs a `return`

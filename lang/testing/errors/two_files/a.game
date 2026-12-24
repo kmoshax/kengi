@@ -1,0 +1,2 @@
+const RUN: m/s = 6
+fn half(x: number): number { return x / 2 }

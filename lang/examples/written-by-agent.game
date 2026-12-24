@@ -1,0 +1,103 @@
+enum DoorState { closed, opening, open, closing }
+enum Mode { off, idle, boost }
+
+entity Rocket {
+    position: vec3<m>
+    velocity: vec3<m/s>
+    mass: kg = 1000
+    fuel: kg = 500
+    burnRate: kg/s = 10
+    thrust: N = 20000
+
+    update(dt: s) {
+        velocity.y -= 9.8m/s/s * dt
+        if fuel > 0 {
+            velocity.y += thrust / (mass + fuel) * dt
+            fuel -= burnRate * dt
+            if fuel < 0 {
+                fuel = 0kg
+            }
+        }
+        position += velocity * dt
+        if position.y < 0 {
+            position.y = 0m
+            velocity = (0m/s, 0m/s, 0m/s)
+        }
+    }
+}
+
+entity Boat {
+    position: vec3<m>
+    velocity: vec3<m/s> = (10, 0, 0)
+    slowTime: s = 2
+
+    update(dt: s) {
+        position += velocity * dt
+        velocity -= (dt / slowTime) * velocity
+    }
+}
+
+entity Door {
+    state: DoorState = opening
+    amount: number = 0
+    timer: s = 0
+    openTime: s = 2
+    holdTime: s = 3
+
+    update(dt: s) {
+        if match state { closed => false, opening => true, open => false, closing => false } {
+            amount += dt / openTime
+            if amount >= 1 {
+                amount = 1
+                timer = 0s
+                state = open
+            }
+            return
+        }
+        if match state { closed => false, opening => false, open => true, closing => false } {
+            timer += dt
+            if timer >= holdTime {
+                state = closing
+            }
+            return
+        }
+        if match state { closed => false, opening => false, open => false, closing => true } {
+            amount -= dt / openTime
+            if amount <= 0 {
+                amount = 0
+                state = closed
+            }
+        }
+    }
+}
+
+entity Guard {
+    position: vec3<m>
+    target: vec3<m> = (3, 0, 4)
+    speed: m/s = 2
+
+    update(dt: s) {
+        let offset = target - position
+        let distance = length(offset)
+        let step = speed * dt
+        if distance <= step {
+            position = target
+        } else {
+            position += (step / distance) * offset
+        }
+    }
+}
+
+entity Tank {
+    mode: Mode = boost
+    fuel: L = 1
+
+    update(dt: s) {
+        let rate = match mode { off => 0L/s, idle => 0.1L/s, boost => 0.5L/s }
+        fuel -= rate * dt
+        if fuel <= 0 {
+            fuel = 0L
+            mode = off
+        }
+    }
+}

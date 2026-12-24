@@ -1,0 +1,11 @@
+const RUN: number = 6
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    RUN = 3
+  }
+}
+// expect 8:5: `RUN` cannot change -- it is a const

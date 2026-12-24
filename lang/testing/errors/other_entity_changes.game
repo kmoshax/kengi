@@ -1,0 +1,12 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    for other in Guard {
+      other.health -= 1
+    }
+  }
+}
+// expect 8:7: an entity can only change its own fields -- send an event instead: `send Event { } to other.id`

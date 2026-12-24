@@ -1,0 +1,101 @@
+const PULL: N = 20
+const HALF_LIFE: 1/s = 0.5/s
+const DOUBLE: N = PULL * 2
+const SEVEN_HALVES: number = 7 / 2
+
+struct Report { best: vec3<m>, at: s, seen: id<Tester>? }
+
+entity Units[8] {
+  mass: kg = 4
+  speed: m/s
+  way: m
+  fuel: L = 50
+  decay: number = 16
+  spent: s
+  force: N
+  angle: rad = 0.5
+  turn: number
+  pythagoras: m
+  bent: number
+  // expect Units 0: speed=5 way=2.75 fuel=1 decay=9.579 spent=1 force=40 turn=0.4794 pythagoras=5 bent=3.5
+
+  update(dt: s) {
+    speed += PULL / mass * dt
+    way += speed * dt
+    fuel = max(fuel - 0.2L/s * dt * 10, 1)
+    decay -= decay * HALF_LIFE * dt
+    spent += dt
+    force = DOUBLE
+    turn = sin(angle)
+    pythagoras = length((3m, 4m))
+    bent = SEVEN_HALVES
+  }
+}
+
+entity Vectors[8] {
+  a: vec3 = (1, 2, 3)
+  turned: vec3 = (1, 2, 3)
+  flat: vec2<m> = (3, 4)
+  unit: vec2
+  up: vec3
+  part: m
+  clear: vec3<m> = (1, 1, 1)
+  square: m*m
+  near: vec3<m>
+  nearer: number
+  // expect Vectors 0: a=(2,1,3) turned=(1,2,3) flat=(3,8) unit=(0.6,0.8) up=(0,0,1) part=7 clear=(0,0,0) square=25 near=(3,0,0) nearer=10
+
+  update(dt: s) {
+    if spent_ticks == 0 {
+      a = (a.y, a.x, a.z)
+      square = dot(flat, flat)
+      unit = normalize(flat)
+      flat.y *= 2
+    }
+    // Twice around comes back to the start.
+    turned = (turned.y, turned.x, turned.z)
+    var local_one = turned
+    local_one = (local_one.y, local_one.x, local_one.z)
+    turned = if local_one.x == 1 || local_one.x == 2 { local_one } else { (0, 0, 0) }
+    up = cross((1, 0, 0), (0, 1, 0))
+    part = (flat - (0m, 1m)).y
+    clear = (0, 0, 0)
+    near = approach(near, (3, 0, 0), 0.5)
+    nearer = approach(nearer, 10, 3)
+    spent_ticks += 1
+  }
+  spent_ticks: number
+}
+
+entity Optionals[8] {
+  friend: id<Tester>?
+  nobody: id<Tester>
+  report: Report
+  found: number
+  missing: number
+  hits: m
+  chosen: number
+  forgot: bool
+  // expect Optionals 0: found=10 missing=10 hits=4.5 chosen=7 forgot=true
+
+  update(dt: s) {
+    var pick: id<Tester>? = none
+    for t in Tester { if t.fired > 0 || t.id == nobody { pick = t.id } }
+    if friend_is_known() { missing += 100 }
+    friend = pick
+    if let f = friend {
+      if let t = Tester[f] { if t.grounded || !t.grounded { found += 1 } }
+    }
+    if let t = Tester[nobody] { found += t.fired + 1000 } else { missing += 1 }
+    if let far = ray_box((0, 0, 0), (1, 0, 0), (5, 0, 0), (1, 1, 1)) { hits = far }
+    let empty: m? = none
+    chosen = if let e = empty { e / 1m } else { 7 }
+    report = Report { best: (1, 2, 3), at: 0, seen: friend }
+    friend = none
+    if let r = report.seen { forgot = !friend_is_known() && r != nobody }
+  }
+  friend_is_known(): bool {
+    if let f = friend { return f == f }
+    return false
+  }
+}

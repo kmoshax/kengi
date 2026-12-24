@@ -1,0 +1,2 @@
+entity Bullet[5000] { position: vec3<m>, velocity: vec3<m/s> }
+// expect 1:8: all entities together take 135000 bytes on the network, but 65536 fit. The biggest is `Bullet`, with 135000 -- allow fewer, like `Bullet[1250]`, or put `local` before fields that others need not know

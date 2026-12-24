@@ -1,0 +1,10 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    draw_box(position, (1, 1, 1), 0, (1, 1, 1))
+  }
+}
+// expect 7:5: `draw_box` only works in `view`

@@ -1,0 +1,5 @@
+blocks Land size (32, 32, 32) {
+  sand color (1, 1, 1) surface rok
+  column(x: number, z: number) { layer(0, 4, sand) }
+}
+// expect 2:32: there is no surface called `rok` -- there are plaster, brick, concrete, planks, metal, gravel, soil, tiles, sand, rock, grass, bark, leaves, glass, water

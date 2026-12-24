@@ -1,0 +1,2 @@
+let x: number = 3
+// expect 1:1: expected const, fn, enum, struct, event, entity, blocks or scene but found `let` -- did you mean `const`?

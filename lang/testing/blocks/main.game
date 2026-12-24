@@ -1,0 +1,46 @@
+blocks Ground size (32, 32, 64) {
+  stone color (0.5, 0.5, 0.5) surface rock
+  pond color (0, 0.3, 0.3) surface water
+  column(x: number, z: number) {
+    layer(0, 4, stone)
+    // A wall along x, and water on one side of it.
+    if z == 5.5 { layer(4, 8, stone) }
+    if z > 10 { layer(3, 4, pond) }
+  }
+}
+
+entity Mole[1] controlled {
+  under: Ground
+  wet: Ground
+  outside: Ground
+  above: bool
+  wall: m
+  before: vec3<m>
+  dug: Ground
+  placed: Ground
+  blocked: m
+  floor: m
+  hills: bool
+  // expect Mole 0: under=stone wet=pond outside=air above=true wall=4.5 before=(0.5,5.5,4.5) dug=air placed=pond blocked=4 floor=4.5 hills=true
+
+  update(dt: s) {
+    under = block_at((0.5, 3.5, 0.5))
+    wet = block_at((0.5, 3.5, 12.5))
+    outside = block_at((900, 3, 0))
+    above = block_at((0.5, 4.5, 0.5)) == air
+    if let hit = ray_block((0.5, 5.5, 0.5), (0, 0, 1), 20) {
+      wall = hit.distance
+      before = hit.before
+    }
+    put_block((3.5, 2.5, 0.5), air)
+    dug = block_at((3.5, 2.5, 0.5))
+    put_block((4.5, 9.5, 0.5), pond)
+    placed = block_at((4.5, 9.5, 0.5))
+    // A box of one metre stops half a metre before the wall, and on top of the ground.
+    blocked = slide((0.5, 5.5, 0.5), (0, 0, 100), (1, 1, 1), 0, dt).position.z
+    if blocked > 3.9m && blocked < 4.51m { blocked = 4m }
+    floor = slide((0.5, 5.5, 0.5), (0, -100, 0), (1, 1, 1), 0, dt).position.y
+    let h = noise((0.3, 4.2, 9.9))
+    hills = h > 0 && h < 1 && h == noise((0.3, 4.2, 9.9))
+  }
+}

@@ -1,0 +1,10 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  view() {
+    health = 1
+  }
+}
+// expect 7:5: nothing can change in `view` -- move this to `update`

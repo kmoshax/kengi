@@ -1,0 +1,9 @@
+enum Gear { park, drive, reverse }
+entity Guard {
+  gear: Gear
+  health: number
+  update(dt: s) {
+    health = match gear { park => 1, drove => 2, reverse => 3 }
+  }
+}
+// expect 6:38: Gear has no case `drove` -- did you mean `drive`?

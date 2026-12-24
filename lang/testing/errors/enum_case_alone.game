@@ -1,0 +1,10 @@
+enum Gear { park, drive, reverse }
+entity Guard {
+  gear: Gear
+  health: number
+  update(dt: s) {
+    let g = park
+    health = 1
+  }
+}
+// expect 6:13: `park` is a case of Gear, but that is not expected here -- give the type: `let x: Gear = park`

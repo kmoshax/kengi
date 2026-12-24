@@ -1,0 +1,8 @@
+entity Guard {
+  health: number
+  update(dt: s) {
+    health -= 1
+  view() {
+  }
+}
+// expect 5:3: a function cannot start inside another function -- a `}` is missing above

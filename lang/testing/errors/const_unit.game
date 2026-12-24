@@ -1,0 +1,2 @@
+const RUN: m/s = 6s
+// expect 1:18: `RUN` needs m/s, but this is s

@@ -1,0 +1,10 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    remove()
+  }
+}
+// expect 7:11: expected the end of the line but found `(` -- write only `remove`

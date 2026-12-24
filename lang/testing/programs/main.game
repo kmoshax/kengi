@@ -1,0 +1,57 @@
+// Starts every other program. The harness joins players 0 and 1, holds some keys, and runs 10 ticks of 0.1 s.
+const FLOOR: vec3<m> = (20, 1, 20)
+const ROWS: number = 1 + 2
+
+scene Yard {
+  spawn (1, 5, 0)
+  spawn (2, 5, 0)
+  block (0, -0.5, 0) size FLOOR color (1, 1, 1)
+  for i in 0..ROWS {
+    for j in 0..i { block (i * 2, 0.5, 5 + j) size (1, 1, 1) color (0, i / ROWS, if j == 0 { 0.5 } else { 1 }) }
+  }
+}
+
+entity Tester[2] controlled {
+  position: vec3<m>
+  velocity: vec3<m/s>
+  walked: vec2
+  turned: rad
+  fired: number
+  other_is_1: bool
+  grounded: bool
+  // expect Tester 0: position=(1,0.5,0) walked=(5,10) turned=1 fired=10 other_is_1=true grounded=true
+  // expect Tester 1: position=(2,0.5,0) walked=(0,0) turned=0 fired=0 other_is_1=false grounded=true
+
+  join() {
+    position = spawn_point(slot)
+    if slot != 0 { return }
+    spawn Units { fuel: 3 }
+    spawn Optionals {}
+    spawn Loops {}
+    spawn Choices { mood: calm }
+    spawn Sender {}
+    spawn Functions { start: 2 }
+    spawn Names {}
+    spawn Vectors {}
+    spawn Short { ticks: 3 }
+    spawn Short { ticks: 100 }
+    spawn Mother {}
+    spawn Mixed {}
+  }
+  update(dt: s) {
+    walked += input.move
+    turned = input.yaw
+    if input.fire { fired += 1 }
+    for t in Tester { if t.id != id { other_is_1 = slot == 0 } }
+    velocity.y -= 9.8m/s/s * dt
+    let moved = slide(position, velocity, (1, 1, 1), 0.4, dt)
+    position = moved.position
+    velocity = moved.velocity
+    grounded = moved.grounded
+  }
+  view() {
+    if me { camera(position, 0, 0) }
+    draw()
+  }
+  draw() { draw_box(position, (1, 1, 1), turned, if grounded { (1, 0, 0) } else { (0, 1, 0) }) }
+}

@@ -1,0 +1,10 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    wait = 3sec
+  }
+}
+// expect 7:12: `sec` is not a unit -- units are m, s, kg, L, N, rad, joined with `*` and `/`

@@ -1,0 +1,11 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    health = 1
+  }
+  far(): m { return wait }
+}
+// expect 9:21: the result of `far` needs m, but this is s

@@ -1,0 +1,8 @@
+entity Guard {
+  boss: id<Guard>
+  health: number
+  update(dt: s) {
+    if let g = Guard[boss] { g.health = 1 }
+  }
+}
+// expect 5:30: an entity can only change its own fields -- send an event instead: `send Event { } to its id`

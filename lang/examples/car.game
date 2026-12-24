@@ -1,0 +1,21 @@
+enum Gear { park, drive, reverse }
+
+entity Car {
+  position: vec3<m>
+  velocity: vec3<m/s> = (1, 1, 1)
+  fuel: L = 50
+  gear: Gear = drive
+
+  update(dt: s) {
+    if fuel <= 0 { return }
+
+    let power = match gear {
+      park    => 0,
+      drive   => 1,
+      reverse => -0.5,
+    }
+
+    position += velocity * power * dt
+    fuel -= 0.001L/s * dt
+  }
+}

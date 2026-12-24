@@ -1,0 +1,24 @@
+const RUN: m/s = 6m
+fn half(x: number): number { return y / 2 }
+entity Guard {
+  health: numbr
+  wait: s
+  update(dt: s) {
+    let speed = RUN * 2
+    let x = health + 1
+    wait = 3
+    wayt = 3
+    let unused = x
+  }
+  view() { wait = 0 }
+}
+enum { a, b }
+entity Door { opened: boolean }
+// expect 1:18: `RUN` needs m/s, but this is m
+// expect 2:37: nothing here is called `y`
+// expect 4:11: there is no type called `numbr` -- did you mean `number`?
+// expect 9:12: `wait` needs s, but this is number -- write `3s`
+// expect 10:5: nothing here is called `wayt` -- did you mean `wait`?
+// expect 13:12: nothing can change in `view` -- move this to `update`
+// expect 15:6: expected a name for this enum but found `{`
+// expect 16:23: there is no type called `boolean` -- did you mean `bool`?

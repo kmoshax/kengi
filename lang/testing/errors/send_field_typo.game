@@ -1,0 +1,12 @@
+event Damage { amount: number }
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    send Damage { amont: 1 } to id
+  }
+  on Damage(hit) { health -= hit.amount }
+}
+// expect 8:19: Damage has no field `amont` -- did you mean `amount`?

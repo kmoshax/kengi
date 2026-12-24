@@ -1,0 +1,11 @@
+event Damage { amount: number }
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    send Damage { amount: 1 }
+  }
+}
+// expect 9:3: expected `to` but found `}` -- say who gets it: `send Event { } to some_id`

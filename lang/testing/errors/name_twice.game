@@ -1,0 +1,11 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    let wait = 3
+    health = wait
+  }
+}
+// expect 7:9: `wait` is already a field of Guard -- pick another name

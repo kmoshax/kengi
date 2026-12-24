@@ -1,0 +1,11 @@
+enum Gear { park, drive, reverse }
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    health = match health { park => 1 }
+  }
+}
+// expect 8:20: `match` needs an enum, but this is number

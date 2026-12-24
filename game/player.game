@@ -1,0 +1,163 @@
+// Every number here is a guess until it is measured in the original game.
+const RUN: m/s = 6
+const CROUCH_SPEED: m/s = 2.6
+const GROUND_GRIP: m/s/s = 60
+const AIR_GRIP: m/s/s = 10
+const GRAVITY: m/s/s = 20
+const JUMP: m/s = 6.4
+const STEP_UP: m = 0.45
+const TALL: vec3<m> = (0.6, 1.8, 0.6)
+const LOW: vec3<m> = (0.6, 1.2, 0.6)
+const REACH: m = 200
+const FIRE_GAP: s = 0.6
+const RESPAWN: s = 3
+
+enum Team { allies, axis }
+
+event Damage { amount: number, by: id<Player> }
+
+fn team_color(team: Team): vec3 {
+  return match team {
+    allies => (0.36, 0.42, 0.25),
+    axis   => (0.35, 0.37, 0.42),
+  }
+}
+
+entity Player[64] controlled {
+  position: vec3<m>
+  velocity: vec3<m/s>
+  size: vec3<m> = TALL
+  yaw: rad
+  pitch: rad
+  grounded: bool
+  team: Team
+  health: number = 100
+  wait: s
+  dead_for: s
+  kills: number
+  deaths: number
+
+  join() {
+    if slot % 2 == 1 { team = axis }
+    position = spawn_point(slot)
+  }
+
+  update(dt: s) {
+    if health <= 0 {
+      dead_for += dt
+      if dead_for >= RESPAWN {
+        health = 100
+        dead_for = 0
+        velocity = (0, 0, 0)
+        position = spawn_point(slot + deaths)
+      }
+      return
+    }
+
+    yaw = input.yaw
+    pitch = clamp(input.pitch, -1.5rad, 1.5rad)
+    let height = size.y
+    size = if input.crouch { LOW } else { TALL }
+    // The feet stay where they are.
+    position += (0m, (size.y - height) * 0.5, 0m)
+
+    let forward = aim(yaw, 0rad)
+    let right = cross(forward, (0, 1, 0))
+    let wish = right * input.move.x + forward * input.move.y
+    let speed = if input.crouch { CROUCH_SPEED } else { RUN }
+    let grip = if grounded { GROUND_GRIP } else { AIR_GRIP }
+
+    let flat = approach((velocity.x, 0m/s, velocity.z), normalize(wish) * speed, grip * dt)
+    var up = velocity.y - GRAVITY * dt
+    if grounded && input.jump { up = JUMP }
+
+    let moved = slide(position, (flat.x, up, flat.z), size, STEP_UP, dt)
+    position = moved.position
+    velocity = moved.velocity
+    grounded = moved.grounded
+
+    wait = max(wait - dt, 0s)
+    if input.fire && wait == 0 {
+      wait = FIRE_GAP
+      shoot()
+    }
+  }
+
+  shoot() {
+    let from = eye()
+    let direction = aim(yaw, pitch)
+    var nearest = ray_level(from, direction, REACH)
+    var target: id<Player>? = none
+    for other in Player {
+      if other.id == id || other.health <= 0 { continue }
+      if let distance = ray_box(from, direction, other.position, other.size) {
+        if distance < nearest {
+          nearest = distance
+          target = other.id
+        }
+      }
+    }
+    if let victim = target {
+      send Damage { amount: 40, by: id } to victim
+    }
+  }
+
+  eye(): vec3<m> {
+    return position + (0m, size.y * 0.5 - 0.15m, 0m)
+  }
+
+  on Damage(hit) {
+    if health <= 0 { return }
+    health -= hit.amount
+    if health <= 0 {
+      deaths += 1
+      send Killed {} to hit.by
+    }
+  }
+
+  // `shoulder` is where the end of the stock rests.
+  draw_rifle(shoulder: vec3<m>) {
+    let forward = aim(yaw, pitch)
+    let up = cross(cross(forward, (0, 1, 0)), forward)
+    let wood = (0.23, 0.12, 0.06)
+    let steel = (0.05, 0.05, 0.055)
+    draw_box_aimed(shoulder + forward * 0.10m - up * 0.045m, (0.042, 0.115, 0.22), yaw, pitch, wood)
+    draw_box_aimed(shoulder + forward * 0.26m - up * 0.03m, (0.036, 0.055, 0.16), yaw, pitch + 0.2rad, wood)
+    draw_box_aimed(shoulder + forward * 0.56m - up * 0.012m, (0.046, 0.05, 0.50), yaw, pitch, wood)
+    draw_box_aimed(shoulder + forward * 0.36m + up * 0.02m, (0.034, 0.034, 0.20), yaw, pitch, steel)
+    draw_box_aimed(shoulder + forward * 0.68m + up * 0.022m, (0.018, 0.018, 0.68), yaw, pitch, steel)
+    draw_box_aimed(shoulder + forward * 1.0m + up * 0.042m, (0.006, 0.026, 0.012), yaw, pitch, steel)
+    draw_box_aimed(shoulder + forward * 0.42m + up * 0.044m, (0.016, 0.014, 0.05), yaw, pitch, steel)
+    draw_box_aimed(shoulder + forward * 0.34m + up * 0.015m + cross(forward, up) * 0.04m, (0.05, 0.012, 0.012), yaw, pitch, steel)
+  }
+
+  on Killed(news) {
+    kills += 1
+  }
+
+  view() {
+    if me {
+      camera(eye(), yaw, pitch)
+      // The rifle, drawn a little to the right of the eye.
+      let forward = aim(yaw, pitch)
+      let right = cross(forward, (0, 1, 0))
+      draw_rifle(eye() + right * 0.17m - (0m, 0.17m, 0m) + forward * 0.12m)
+      return
+    }
+    let feet = position - (0m, size.y * 0.5, 0m)
+    if characters() > 0 {
+      draw_character(slot, feet, yaw, pitch, velocity, grounded, size.y < TALL.y, health <= 0, true)
+      if health > 0 { draw_rifle(eye() + cross(aim(yaw, 0rad), (0, 1, 0)) * 0.13m - (0m, 0.24m, 0m)) }
+      return
+    }
+    if health <= 0 { return }
+    let color = team_color(team)
+    let height = size.y
+    draw_box(feet + (0m, height * 0.25, 0m), (0.38m, height * 0.5, 0.28m), yaw, color * 0.8)
+    draw_box(feet + (0m, height * 0.66, 0m), (0.5m, height * 0.34, 0.3m), yaw, color)
+    draw_box(feet + (0m, height * 0.92, 0m), (0.24, 0.26, 0.24), yaw, (0.8, 0.62, 0.5))
+    draw_box(feet + (0m, height * 1.02, 0m), (0.3, 0.1, 0.32), yaw, color * 0.6)
+  }
+}
+
+event Killed {}

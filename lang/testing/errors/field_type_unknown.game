@@ -1,0 +1,7 @@
+entity Guard {
+  a: numbr
+  update(dt: s) {
+    a = 0
+  }
+}
+// expect 2:6: there is no type called `numbr` -- did you mean `number`?

@@ -1,0 +1,10 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    health++
+  }
+}
+// expect 7:11: expected a change but found `+` -- write `x += 1`

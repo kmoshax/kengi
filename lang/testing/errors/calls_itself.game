@@ -1,0 +1,12 @@
+entity Guard {
+  wait: s
+  health: number
+  position: vec3<m>
+  velocity: vec3<m/s>
+  update(dt: s) {
+    a()
+  }
+  a() { b() }
+  b() { a() }
+}
+// expect 10:9: `a` ends up calling itself -- a → b → a

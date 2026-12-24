@@ -1,0 +1,67 @@
+// Less common ways to write things.
+const START: Report = Report { best: (1, 2, 3), at: 4, seen: none }
+const TILTED: vec3 = normalize((0, 3, 4)) * 2
+const WIDE: bool = ROWS > 2 && !(ROWS == 4)
+const LOUD: Mood = if WIDE { angry } else { calm }
+
+entity Mixed[4] {
+  report: Report = START
+  tilt: vec3 = TILTED
+  loud: Mood = LOUD
+  moved: vec3<m>
+  scaled: vec2
+  wall: m
+  capped: rad
+  mood: number
+  best: number
+  alias: number
+  halved: number = 1024
+  path: number
+  whole: number
+  order: number
+  biggest: number
+  area: vec3<m*m>
+  // expect Mixed 0: tilt=(0,1.2,1.6) loud=angry moved=(2,2,3) scaled=(2,4) wall=1.5 capped=1.5 mood=1 best=10 alias=1
+  // expect Mixed 0: halved=1 path=3 whole=-2 order=-3.5 biggest=9 area=(0,0,6)
+
+  update(dt: s) {
+    var copy = report
+    copy.best.x += 1m
+    copy.best = copy.best + (0m, 0, 0)
+    moved = copy.best
+    var v = (1, 2)
+    v *= 4
+    v /= 2
+    scaled = v
+    // The nearest block, at x = 2, is one metre wide.
+    wall = ray_level((0, 0.5, 5), (1, 0, 0), 100)
+    capped = clamp(9, -1.5rad, 1.5)
+    mood = if (match loud { calm => 1, angry => 2, sad => 3 }) == 2 { 1 } else { 0 }
+
+    var top: id<Tester>? = none
+    for t in Tester {
+      let same = t
+      if same.fired >= best { best = same.fired top = same.id }
+    }
+    let found = Tester[known(top)]
+    if let t = found { alias = if t.fired == best { 1 } else { 0 } }
+    halved /= 2
+    if let x = ray_box((0, 0, 0), (0, 1, 0), (5, 0, 0), (1, 1, 1)) { path = x / 1m }
+    else if let t = Tester[report_owner()] { path = t.fired }
+    else if halved > 10000 { path = 2 }
+    else { path = 3 }
+    area = cross((2m, 0, 0), (0, 3m, 0))
+    whole = floor(-1.5)
+    order = 2 - (3 - 1) - 7 / (4 / 2)
+    biggest = max(min(9, 12), abs(-3))
+  }
+  known(maybe_id: id<Tester>?): id<Tester> {
+    if let x = maybe_id { return x }
+    return report_owner()
+  }
+  report_owner(): id<Tester> {
+    let nobody: id<Tester> = nothing
+    return nobody
+  }
+  nothing: id<Tester>
+}

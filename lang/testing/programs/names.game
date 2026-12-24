@@ -1,0 +1,27 @@
+// Names that mean something in Zig or in the generated code must still work.
+enum error { try, catch, u8 }
+struct type { var_: number, struct_: vec2, align: number }
+fn defer(self_: number, comptime: number, _x: number): number { return self_ - comptime }
+
+entity Names[8] {
+  error_: error = catch
+  test: number
+  c: number = 5
+  length: m = 4
+  result: number
+  // expect Names 0: error_=u8 test=6 c=5 result=20.25
+  update(dt: s) {
+    let c_ = 1
+    let kit = 2
+    let self = 3
+    let capacity = c + 1
+    let i32 = type { var_: capacity, struct_: (1, 2), align: 0 }
+    error_ = u8
+    test = i32.var_
+    let floor = length(( 3m, 4m)) / 1m
+    result = floor + kit * self + c_ + defer(9, 1.75, 0) + i32.struct_.x
+    for g in 0..1 { let self_ = g result += self_ }
+    for g in Names { if g.c == 5 { result += 0 } }
+    for g in Names { result += 0 * g.c }
+  }
+}
