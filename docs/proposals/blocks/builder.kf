@@ -87,13 +87,13 @@ entity Builder(max: 64) {
         sky(sun: (hour * 0.35 - 0.9rad, sin(hour) * 1.05rad), dust: 0.15)
         camera(eye, look)
         box(at: eye + look * (0.40, -0.32, 0.55)m, size: 0.16m, choices[held].swatch, facing: look)
-        if let hit = target { outline(at: hit.place, size: 1.01m, #050505) }
+        if let hit = target { outline(at: hit.place, size: 1.01m, Color(0x050505)) }
 
         // What can be placed, with the chosen one raised.
         for i, land in choices.indexed() {
             let chosen = i == held
             let place = ((i - 4) * 0.062, chosen ? -0.425 : -0.435)
-            panel(place, size: 0.056, chosen ? #FFFFFF : #14120F)
+            panel(place, size: 0.056, chosen ? Color(0xFFFFFF) : Color(0x14120F))
             panel(place, size: 0.046, land.swatch)
         }
     }

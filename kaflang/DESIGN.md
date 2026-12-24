@@ -1,0 +1,110 @@
+# The design of kaflang
+
+A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Files end in `.kf`.
+
+`examples/` holds small programs. The compiler reads them today, and does not run them yet.
+
+## The look
+- Braces, four spaces, no semicolons, no brackets around conditions. A line ends where it ends, except inside `( )` and `[ ]`.
+- What does something has brackets, and what is something has none: `print()`, but `area`, `clock` and `list.isEmpty`.
+  `area => pi * radius * radius` in a type is worked out whenever it is read. A line that does nothing is a mistake.
+- `let` cannot change and `var` can. Types are written `name: Type`, and left out where the value shows them.
+- Symbols where programmers expect them: `->` returns, `=>` is a short body, `.done` when the type is known, `a ? b : c`.
+- Types begin with a capital letter and nothing else does. So `Ring<u8, 64>()` is never mistaken for a comparison.
+- One way to write each thing, and a formatter that everybody uses. A body of one short statement may stay on its line:
+  `if hidden { return }`.
+- A call that stands alone may have contents: `group { ... }`, `group("tools") { ... }`. Only there, so `if ready {` is never in doubt.
+- 26 words are reserved. Nine more (`match`, `state`, `on`, `send`, `using`, `unit`, `kind`, `interface`, `native`) mean something only
+  where they begin something, so a field may still be called `state`.
+
+## Names and files
+- A folder is one module. Its files see each other. `import file` gives `file.read`, and `import file.*` gives the names themselves, for
+  a library used in every line. Your own names win, and a clash between two libraries must be written out.
+- What has no mark stays inside its module. `pub` lets others use it. A `pub` field can be read by others but changed only by its own
+  module, and `pub var` lets them change it too.
+- A name means one thing: nothing may hide another name. There are no global variables, only `const`.
+- A `pub fn` says what it returns. Files can then be checked at the same time, and a change inside a body never touches the others.
+- **Arguments** keep their order, and any may be named. Where two neighbours have the same type, the second must be named, or be something
+  of that very name: `copy(from: a, to: b)`. Swapping them unnoticed is impossible. A library lifts this with `_` where order means nothing,
+  as in `max(_ a: T, _ b: T)`.
+
+## Values and memory
+- Everything is a value: numbers, texts, lists and structs. `let b = a` gives two that never touch each other. The compiler copies only when
+  somebody could notice.
+- What a `kind` makes is the exception, because there is only one of each. A field that holds one is always `Printer?`, since it may be
+  gone.
+- Every value has one owner: a variable, a field or a list. It goes when its owner goes. What a block makes goes when the block ends, unless
+  it was given to something that lives longer. No garbage collector, no counting, no `free`.
+- `&buffer` lends something to be changed for the length of a call, and `for &item in items` for one round. It cannot be kept, and nothing
+  can be lent twice at once. There are no other pointers.
+- A function that is passed down may use what is around it. One that is kept takes copies.
+
+## Missing, failing, waiting
+| Written | Means |
+|---|---|
+| `T?` | may be missing: `a ?? b`, `a ?? return`, `a?.name`, `if let user = find(id) { }`, `while let` |
+| `T!`, `T!Mistake` | may fail, with any error or only these |
+| `fail notFound()` | leaves with an error. `return` always means success |
+| `try` | hands the error on. `catch error { ... }` handles it here, and must leave or give a value |
+| `wait` | stays for an answer from somebody else, and others may run meanwhile. `wait (a(), b())` asks both at once |
+| `send` | does not stay, and there is no answer |
+
+- `on` is reached from outside, by a library, `send` or `wait`. `fn` is an ordinary call from inside.
+- A handler that receives nothing has no brackets: `on start { }`. What the library gives is named without its type, and only when it is
+  used: `on tick(time)`. What others send has its types: `on paid(amount: int, from: Account)`.
+- A function that waits is not marked, but every call to it is, so the places where time passes can be seen. A library may say that
+  one of its handlers cannot wait.
+- One thing does one job at a time, even while it waits, so no two handlers ever meet in its fields. A library may let
+  a kind do many jobs at once, and such a thing has no fields that change.
+- An index out of range, a number too big, or `crash("why")` is a broken program, and cannot be caught. It stops its handler, and
+  the library says what happens then.
+
+## Numbers and texts
+- `int` and `float` have 64 bits, and `u8`, `f32` and the others are there when the size matters. An `int` goes into a `float` by itself.
+  The way back is `floor()` or `round()`. `/` of whole numbers rounds down, and `%` is never negative.
+- `+% -% *%` go around at the end. `1_000_000`, `1e-6`, `0xff` and `0b101` are numbers.
+- **Units:** `unit m`, `unit ms = 0.001s`, `unit deg = 0.017453293rad`. A unit touches its number, and dividing has spaces: `10m/s` is a
+  speed, and `10m / speed` is a time. A unit may count whole things: with `unit piastre: int` and `unit egp = 100piastre`, adding up money
+  is always exact.
+- One unit may follow a bracket and holds for everything in it: `(0.6, 1.75, 0.6)m`.
+- **Ranges** say where they end: `0..<10` stops before, `1..=9` reaches it. A bare `..` is a mistake. With sums in it, it has spaces:
+  `top - 3 ..< top`.
+- **Texts** hold code in `{ }`, and `\{` is a brace. `"""` begins a long one. A text has no `[0]` and no length of its own: `text.letters`
+  or `text.bytes` says which is meant. `'a'` is one letter.
+
+## Types
+- `struct`, `enum` whose cases carry values, and `match`, which must answer every case: `1, 2 =>`, `'a'..='z' =>`, `card(number) =>`.
+- `match` without a value asks one question after another: `match { full => stop, empty => fill, else => wait }`, each on its own line.
+  It takes the place of `?` inside `?`.
+- `interface` is what several types can answer. `struct Circle: Shape` says so. `<T: Shape>` is decided while compiling, and `[Shape]` holds
+  a mix.
+- `using` puts one struct inside another and uses its fields directly. No inheritance.
+- A struct may define `+ - * / <` for itself. No new symbols can be made. `==` and printing work by themselves.
+- `fn(int) -> bool` is a type, and so is `(vec3<m>, bool)`. `let name, age = split(line)` takes one apart.
+- **`state open { }`** holds fields and handlers that exist only in that state. From elsewhere it is something that may be missing:
+  `open?.visitors`. A state may carry values, `state closed(reason: string)`, and the first one is where it begins.
+- **`kind`** lets a library add a word of its own, such as `actor` or `service`, and says what its handlers are given. With
+  `using page: Page` the functions of what is given are called directly. Only the handler that is given one can call them, so nothing else
+  needs a rule against it.
+- `native fn` and `native clock: s` have no body, because they are written in Zig.
+
+## What it takes from others
+| From | What |
+|---|---|
+| Swift | `let` and `var`, `.case`, named arguments, `if let`, `?.`, `as?`, values instead of shared objects |
+| Zig | `try`, `defer`, `T!`, `*%`, work done while compiling |
+| Jai, Go | `using`, a folder as a module, the order of `&` and `<<` |
+| Rust | `match` that must answer every case, enums that carry values, `..=` |
+| Kotlin | `?? return` leaves when something is missing |
+| Our own | units, `state`, `on` with `send` and `wait`, `kind`, and arguments that cannot be swapped |
+
+## Not settled
+1. **Memory** is decided on paper. The first thing to measure is how often values are really copied.
+2. **One job at a time while waiting:** what happens when two things wait for each other.
+3. **How strong `kind` should be:** only what libraries need now, or it becomes a second language.
+4. **Reading the fields of a type while compiling,** which JSON and stores need. The compiler does it for them until then.
+
+## Order of work
+1. The core of the language, with a compiler in Zig.
+2. An editor extension with colours, and the formatter.
+3. The compiler written in kaflang itself.

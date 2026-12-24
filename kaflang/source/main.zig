@@ -8,7 +8,7 @@ const Checks = @import("checks/run.zig").Checks;
 
 const help =
     \\kaf check <file or folder>...   say what is wrong
-    \\kaf self                        check the language itself, from the folder of the project
+    \\kaf self                        check the language itself, from the folder of kaflang
     \\
 ;
 
@@ -62,6 +62,7 @@ fn sources(arena: std.mem.Allocator, io: std.Io, path: []const u8) ![]const *con
     }.before);
     return list.items;
 }
+
 fn load(arena: std.mem.Allocator, io: std.Io, path: []const u8) !*const Source {
     const source = try arena.create(Source);
     source.* = .{ .path = path, .text = try std.Io.Dir.cwd().readFileAlloc(io, path, arena, .unlimited) };

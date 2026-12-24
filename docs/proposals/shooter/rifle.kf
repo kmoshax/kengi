@@ -1,7 +1,7 @@
 import engine.*
 
-const wood = #3B1F0F
-const steel = #0D0D0E
+const wood = Color(0x3B1F0F)
+const steel = Color(0x0D0D0E)
 
 /// Measured from the end of the stock: right, up, forward.
 const rifle = Model([

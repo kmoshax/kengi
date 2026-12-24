@@ -7,9 +7,9 @@ pub const File = struct {
 };
 
 pub const Import = struct {
-    /// `web.forms`
+    /// `files.paths`
     module: Name,
-    /// `import engine.*` gives the names themselves.
+    /// `import paths.*` gives the names themselves.
     all: bool,
     short: ?Name,
 };
@@ -51,12 +51,12 @@ pub const Field = struct {
     name: Name,
     type: ?*const Type = null,
     value: ?*const Expr = null,
-    /// `eye => ...` is worked out whenever it is read.
+    /// `area => ...` is worked out whenever it is read.
     worked_out: ?*const Expr = null,
     public: bool = false,
     /// `pub var`: others may change it too.
     open: bool = false,
-    /// `using body = Walker()` lends its own fields to whatever it is in.
+    /// `using log = Log()` lends its own fields to whatever it is in.
     using: bool = false,
     /// `_ a: T` never has to be named.
     unnamed: bool = false,
@@ -99,7 +99,7 @@ pub const Interface = struct {
 pub const Enum = struct {
     name: Name,
     generics: []const Generic,
-    /// `enum Team(coat: Color)`: what every case has.
+    /// `enum Planet(mass: kg)`: what every case has.
     has: []const Field,
     follows: []const *const Type,
     cases: []const Case,
@@ -114,18 +114,18 @@ pub const Enum = struct {
     };
 };
 
-/// A word that a library adds, such as `entity`, and the handlers that go with it.
+/// A word that a library adds, such as `actor`, and the handlers that go with it.
 pub const Kind = struct {
     name: Name,
     receives: []const Field,
     handlers: []const Handler,
 };
 
-/// `entity Player(max: 64) { ... }`. Only the library that brought `entity` knows what it is.
+/// `actor Printer(max: 64) { ... }`. Only the library that brought `actor` knows what it is.
 pub const Thing = struct {
     kind: Name,
     name: Name,
-    /// `view Room(room: Room)` receives, and `entity Player(max: 64)` is given values.
+    /// `Printer(job: Job)` receives, and `Printer(max: 64)` is given values.
     receives: []const Field,
     values: []const Argument,
     members: []const Member,
@@ -145,7 +145,7 @@ pub const State = struct {
     members: []const Member,
 };
 
-/// `on hurt(damage: int, from: Player) { ... }`
+/// `on paid(amount: int, from: Account) { ... }`
 pub const Handler = struct {
     name: Name,
     /// One without a type takes it from the library. One without a name must be exactly that value.
@@ -229,12 +229,10 @@ pub const Expr = struct {
         decimal: struct { value: f64, unit: []const u8 },
         text: []const Piece,
         letter: u21,
-        /// Red, green, blue, and how much of it is seen.
-        color: [4]u8,
         boolean: bool,
         null,
         self,
-        /// `.allies`
+        /// `.done`
         case: []const u8,
         name: struct { text: []const u8, types: []const Type.Of },
         /// `(0.6, 1.75)m`. One without a name in brackets is only a group, and its unit holds for all of it.
@@ -244,7 +242,7 @@ pub const Expr = struct {
         member: struct { of: *const Expr, name: Name, types: []const Type.Of, maybe: bool },
         call: struct { of: *const Expr, values: []const Argument, contents: ?[]const Statement },
         index: struct { of: *const Expr, values: []const Argument },
-        /// `hit as? Player`
+        /// `shape as? Circle`
         as: struct { of: *const Expr, type: *const Type },
         two: struct { operator: Operator, a: *const Expr, b: *const Expr },
         not: *const Expr,
@@ -278,6 +276,7 @@ pub const Match = struct {
         is: union(enum) { otherwise, question: *const Expr, cases: []const Pattern },
         body: Body,
     };
+
     pub const Pattern = union(enum) {
         case: struct { name: Name, carries: []const Name },
         value: *const Expr,
@@ -294,7 +293,7 @@ pub const Type = struct {
     /// `T!` and `T!Mistake`
     fails: union(enum) { never, anyhow, with: Name } = .never,
     is: union(enum) {
-        /// `Player`, `web.Page`, or a unit such as `m/s`.
+        /// `Circle`, `files.Path`, or a unit such as `m/s`.
         name: struct { text: []const u8, of: []const Of },
         list: *const Type,
         /// `[u8; 64]`

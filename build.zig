@@ -75,14 +75,4 @@ pub fn build(b: *std.Build) void {
         const engine = b.addExecutable(.{ .name = "kengi", .root_module = app });
         b.step("engine", "Compile the engine").dependOn(&b.addInstallArtifact(engine, .{}).step);
     }
-
-    // The compiler of kaflang.
-    {
-        const kaf = b.addExecutable(.{ .name = "kaf", .root_module = b.createModule(.{
-            .root_source_file = b.path("kaflang/main.zig"),
-            .target = target,
-            .optimize = engine_mode,
-        }) });
-        b.step("kaf", "Compile the compiler of kaflang").dependOn(&b.addInstallArtifact(kaf, .{}).step);
-    }
 }

@@ -78,11 +78,11 @@ fn f() {
 -- 2:10 wanted {, found return
 
 == brackets with nothing
-entity A {
-    on join() {
+actor A {
+    on start() {
     }
 }
--- 2:12 a handler that receives nothing has no brackets, found (
+-- 2:13 a handler that receives nothing has no brackets, found (
 
 == public value, no type
 struct A {
@@ -125,7 +125,7 @@ fn f() {
 
 == sendvalue
 fn f() {
-    send victim.health
+    send printer.pages
 }
 -- 2:10 wanted a call
 
@@ -144,7 +144,7 @@ fn f() {
 
 == bracket
 fn f() {
-    shoot(1
+    print(1
 }
 -- 3:1 wanted , or ), found }
 
@@ -162,7 +162,7 @@ fn f() {
 
 == bare
 fn f() {
-    shoot
+    print
 }
 -- 2:5 this line does nothing
 
@@ -188,23 +188,15 @@ struct A {
 var count = 3
 -- 1:1 only a const can stand outside, because nothing is shared by everybody, found var
 
-== small color
-const a = #ff9e40
--- 1:11 a color is written with capital letters, like #FF9E40
-
-== short color
-const a = #FF9
--- 1:11 a color has 6 digits, or 8 when it can be seen through
-
 == unknown escape
 const a = "\q"
 -- 1:12 \q means nothing. Write \\ for the sign itself
 
 == as without question
 fn f() {
-    let a = b as Player
+    let a = b as Circle
 }
--- 2:18 wanted as?, because it may be something else, found Player
+-- 2:18 wanted as?, because it may be something else, found Circle
 
 == half a map
 const a = [1: 2, 3]

@@ -69,11 +69,11 @@ a < b
 store.Table<Score>()
     store.Table<Score>()
 
-hit as? Player ?? return
-    ((hit as? Player) ?? return)
+shape as? Circle ?? return
+    ((shape as? Circle) ?? return)
 
-try wait bank.charge(card, total)
-    try[wait[bank.charge(card, total)]]
+try wait printer.print(page, copies)
+    try[wait[printer.print(page, copies)]]
 
 wait pay(x) catch error { return }
     (wait[pay(x)] catch error {..})
@@ -87,8 +87,8 @@ x ?? fail notFound()
 match(a)
     match(a)
 
-match.score
-    match.score
+match.count
+    match.count
 
 socket.send(data)
     socket.send(data)

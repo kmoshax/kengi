@@ -12,12 +12,14 @@ pub const Source = struct {
     pub fn cut(s: *const Source, span: Span) []const u8 {
         return s.text[span.from..span.to];
     }
+
     /// Both begin at 1, as editors count them.
     pub fn lineAndColumn(s: *const Source, at: Place) struct { usize, usize } {
         const before = s.text[0..at];
         const start = if (std.mem.lastIndexOfScalar(u8, before, '\n')) |i| i + 1 else 0;
         return .{ std.mem.count(u8, before, "\n") + 1, at - start + 1 };
     }
+
     fn lineAround(s: *const Source, at: Place) []const u8 {
         const start = if (std.mem.lastIndexOfScalar(u8, s.text[0..at], '\n')) |i| i + 1 else 0;
         const end = std.mem.indexOfScalarPos(u8, s.text, at, '\n') orelse s.text.len;
@@ -52,6 +54,7 @@ pub const Mistakes = struct {
     pub fn add(m: *Mistakes, source: *const Source, where: Span, comptime what: []const u8, args: anytype) error{OutOfMemory}!void {
         try m.list.append(m.arena, .{ .source = source, .where = where, .what = try std.fmt.allocPrint(m.arena, what, args) });
     }
+
     pub fn fail(m: *Mistakes, source: *const Source, where: Span, comptime what: []const u8, args: anytype) Error {
         try m.add(source, where, what, args);
         return error.Mistake;

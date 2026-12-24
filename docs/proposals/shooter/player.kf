@@ -1,8 +1,8 @@
 import engine.*
 
 enum Team(coat: Color) {
-    allies(#5C6B40)
-    axis(#595E6B)
+    allies(Color(0x5C6B40))
+    axis(Color(0x595E6B))
 }
 
 entity Player(max: 64) {

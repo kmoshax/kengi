@@ -3,7 +3,7 @@ import ui.*
 
 const app = App(
     name: "مجلس",
-    look: Material(seed: #5E1233),
+    look: Material(seed: Color(0x5E1233)),
     languages: [Arabic, English],
 )
 

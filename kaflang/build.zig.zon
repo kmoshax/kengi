@@ -1,0 +1,7 @@
+.{
+    .name = .kaflang,
+    .version = "0.1.0",
+    .minimum_zig_version = "0.17.0",
+    .fingerprint = 0xd14ac20d18544491,
+    .paths = .{""},
+}
