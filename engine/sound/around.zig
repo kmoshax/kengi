@@ -19,6 +19,13 @@ const step_time = std.time.ns_per_s / 20;
 const good_for = std.time.ns_per_s;
 const good_for_if_lost = std.time.ns_per_s / 10;
 
+/// So many places can be looked at thoroughly in a second, and so many at once after a rest. The others ask what is known about their
+/// neighbours.
+const searches_in_second = 90;
+const most_searches = 12;
+/// Something that is heard already can wait until so many are left.
+const for_new_ones = 6;
+
 /// How a sound from one place is heard.
 pub const Spot = struct {
     from: V3,
@@ -52,6 +59,7 @@ pub const Around = struct {
 
     spots: [96]?Spot = @splat(null),
     next_spot: usize = 0,
+    searches: f32 = most_searches,
 
     /// It must stay where it is.
     pub fn start(self: *Around, world: World, room: *Room) void {
@@ -61,6 +69,8 @@ pub const Around = struct {
 
     /// Gives the number of a new answer when the place sounds different from now on.
     pub fn stand(self: *Around, ear: V3, now: i96) ?u32 {
+        const passed: f32 = @floatFromInt(@max(0, now - self.now));
+        self.searches = @min(most_searches, self.searches + passed / std.time.ns_per_s * searches_in_second);
         self.ear = ear;
         self.now = now;
         self.finder.stand(ear);
@@ -96,12 +106,15 @@ pub const Around = struct {
             same.ways[0].from = from;
             return same;
         }
+        const is_in_hurry = nearest != null and self.searches < @as(f32, if (before == null) 1 else for_new_ones);
+        if (!is_in_hurry) self.searches -= 1;
+
         // Whatever is nearby is probably heard around the same corner.
         const known = before orelse if (nearest) |other| &other.ways else &@as(Ways, @splat(.{}));
         const spot: Spot = .{
             .from = from,
-            .ways = self.finder.waysFrom(from, known),
-            .open = self.surroundings.openTo(self.finder.world, from),
+            .ways = self.finder.waysFrom(from, known, is_in_hurry),
+            .open = if (is_in_hurry) nearest.?.open else self.surroundings.openTo(self.finder.world, from),
             .ear = self.ear,
             .at = self.now,
         };

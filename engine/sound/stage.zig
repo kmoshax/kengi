@@ -34,6 +34,8 @@ const same_moment = 0.045;
 const longest = 15;
 /// So many voices are kept free for what the next picture may bring. The quietest have to end for that.
 const spare = 64;
+/// Nobody hears what arrives with less pressure than this while others shout and shoot: 30 dB.
+const unnoticed = units.pressureOf(30);
 /// Nanoseconds after which the ways of a sound are looked for again.
 const look_again = 60 * std.time.ns_per_ms;
 
@@ -115,6 +117,8 @@ pub const Stage = struct {
         const sound = &self.shelf.sounds[said.sound];
         const take = sound.take(self.turn) orelse return;
         const heard = self.heardOf(said) orelse return;
+        const pressure = units.pressureOf(sound.loudness + said.louder) * heard.louder;
+        if (said.where != .head and !sound.is_steady and pressure < unnoticed * math.length(heard.from - self.ear.at)) return;
         const place = for (&self.known) |*place| {
             if (place.* == null) break place;
         } else return;
@@ -132,7 +136,6 @@ pub const Stage = struct {
             open = spot.open;
         }
         const arrives = self.arrivalOf(&ways);
-        const pressure = units.pressureOf(sound.loudness + said.louder) * heard.louder;
         self.mixer.free[voice].store(false, .release);
         const is_told = self.tell(.{ .begin = .{
             .voice = voice,
@@ -252,6 +255,7 @@ pub const Stage = struct {
             const known = if (place.*) |*known| known else continue;
             const voice = known.voice orelse continue;
             if (known.said.where == .head or now - known.looked < look_again) continue;
+            if (!known.is_steady and known.heardAt(now) < unnoticed) continue;
             self.look(known, known.from, now);
             _ = self.tell(.{ .move = .{ .voice = voice, .pressure = known.pressure, .goes_on = false, .ways = known.ways, .open = known.open } });
         }

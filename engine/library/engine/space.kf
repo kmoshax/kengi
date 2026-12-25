@@ -46,7 +46,7 @@ pub enum Stuff { unknown, stone, wood, metal, earth, sand, snow, grass, leaves, 
 
 /// The first thing on this way, as whoever shoots saw it. It goes through `past`.
 pub fn ray(from: vec3<m>, along: vec3, reach: m, past: Entity? = null) -> Hit? {
-    var found = wall(from, along, reach)
+    var found = firstWall(from, along, reach)
     for entity in Entity.all {
         if entity == past { continue }
         let bounds = entity.bounds ?? continue
@@ -58,7 +58,8 @@ pub fn ray(from: vec3<m>, along: vec3, reach: m, past: Entity? = null) -> Hit? {
     return found
 }
 
-fn wall(_ from: vec3<m>, _ along: vec3, _ reach: m) -> Hit? {
+/// The same, but nobody is in the way.
+pub fn firstWall(_ from: vec3<m>, _ along: vec3, _ reach: m) -> Hit? {
     let distance, out, stuff = wallOnWay(from, along, reach, .unknown) ?? return null
     return Hit(place: from + along * distance, distance: distance, out: out, stuff: stuff)
 }

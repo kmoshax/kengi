@@ -71,17 +71,18 @@ pub const Finder = struct {
         self.wall_count += 1;
     }
 
-    /// `before` is what was found last time, so that every way keeps its place in the list.
-    pub fn waysFrom(self: *Finder, from: V3, before: *const Ways) Ways {
+    /// `before` is what was found last time, so that every way keeps its place in the list. Who is in a hurry only looks whether those
+    /// corners and walls are still good.
+    pub fn waysFrom(self: *Finder, from: V3, before: *const Ways, is_in_hurry: bool) Ways {
         var ways: Ways = @splat(.{});
         const distance = math.length(from - self.ear);
         if (distance < 0.05 or self.world.isFree(self.ear, from)) {
             ways[0] = .{ .key = straight, .from = from, .left = units.airOver(distance) };
         } else {
             ways[0] = self.through(from, distance);
-            ways[1] = self.bent(from, distance, before[1]);
+            ways[1] = self.bent(from, distance, before[1], if (is_in_hurry) 0 else tries);
         }
-        self.addEchoes(from, before, &ways);
+        self.addEchoes(from, before, &ways, is_in_hurry);
         return ways;
     }
 
@@ -103,14 +104,14 @@ pub const Finder = struct {
     }
 
     /// Past a corner. It is heard from there, and quieter the longer the detour is (Maekawa, by the formula of Kurze and Anderson).
-    fn bent(self: *Finder, from: V3, distance: f32, before: Way) Way {
+    fn bent(self: *Finder, from: V3, distance: f32, before: Way, count: usize) Way {
         var shortest = std.math.inf(f32);
         var found: V3 = undefined;
         if (before.key == around and self.isCorner(before.from, from)) {
             found = before.from;
             shortest = self.lengthBy(found, from);
         }
-        for (0..tries) |_| {
+        for (0..count) |_| {
             if (self.seen_count == 0) break;
             self.next_corner = (self.next_corner + 1) % (2 * self.seen_count);
             const seen = &self.seen[self.next_corner / 2];
@@ -155,9 +156,10 @@ pub const Finder = struct {
     }
 
     /// A flat wall sends a sound back as if there were another one behind it.
-    fn addEchoes(self: *const Finder, from: V3, before: *const Ways, ways: *Ways) void {
+    fn addEchoes(self: *const Finder, from: V3, before: *const Ways, ways: *Ways, is_in_hurry: bool) void {
         var found: [most_ways - echoes_from]Way = @splat(.{});
         for (self.walls[0..self.wall_count]) |wall| {
+            if (is_in_hurry and !hasEcho(before, wall.key)) continue;
             if (self.echoOf(wall, from, &found)) |way| self.keepLouder(&found, way);
         }
 
@@ -206,6 +208,12 @@ pub const Finder = struct {
         if (way.length(self.ear) < found[farthest].length(self.ear)) found[farthest] = way;
     }
 };
+
+fn hasEcho(ways: *const Ways, key: u32) bool {
+    return for (ways[echoes_from..]) |way| {
+        if (way.key == key) break true;
+    } else false;
+}
 
 /// Which way a wall looks, and how far away from the middle of the world it is.
 fn keyOf(place: V3, out: V3) u32 {
