@@ -8,8 +8,8 @@ What is marked "secondhand" was read in a summary or a wiki, and not in the sour
 | 1 | Values stay apart when a neighbour changes their place | two wrong results are gone | measured | small | no | **applied** |
 | 2 | Make a program only when something changed | 230 ms becomes 17 ms | measured | small | no | **applied** |
 | 3 | Memory goes when its owner goes | programs that run for days | measured | large | no | **applied**, but building after a change is slower |
-| 4 | Move at the last use instead of copying | fewer copies | known from Nim, Mojo | medium | no | apply next |
-| 5 | A function that is passed down needs no memory | `map` and `filter` cost less | a guess | medium | no | apply, after 3 |
+| 4 | Move at the last use instead of copying | `people` runs four times as fast | measured | medium | no | **applied** |
+| 5 | A function that is passed down needs no memory | 12 to 40 ns each time | measured | medium | no | wait: no program of ours would notice |
 | 6 | Crashes name the .kf line | finding a mistake at once | measured | medium | no | **applied** |
 | 7 | A mistake inside kaf is said shortly, with the .kf line | less noise | tried | small, after 6 | no | **applied** |
 | 8 | "There is no cuont here, but there is count" | quicker repair | known from Rust, Elm | small | no | **applied** |
@@ -111,6 +111,18 @@ the block ends.
 | 1 000 | 399 ms | 539 ms |
 | 10 000 | 1.57 s | 2.93 s |
 
+About half of that is won back. Memory is now got and given back by bytes, which Zig makes once and not for every type, and idea 4 writes
+fewer copies. All three measured again on the same day, on a quieter computer:
+
+| Functions | Without giving memory back | First version | Now |
+|---|---|---|---|
+| 5 | 223 ms | 226 ms | 226 ms |
+| 1 000 | 336 ms | 413 ms | 384 ms |
+| 10 000 | 1.37 s | 2.15 s | 1.86 s |
+
+The rest is the giving back itself. Without the insides of `drop` and `take`, Zig is nearly as quick as before. A `drop` written for each
+struct, instead of one that looks at the type, gained nothing.
+
 These programs have a struct of their own for every few functions, and each needs its own code for copying and dropping. A real program has
 fewer types, so this is close to the worst case.
 
@@ -133,21 +145,50 @@ fewer types, so this is close to the worst case.
 - **Not Mojo's way:** Swift had to go back from very short lifetimes, because programs broke
   ([lexical lifetimes](https://forums.swift.org/t/54206)).
 
-## 4. Move at the last use
-`people.append(person)`, where `person` is not used again, needs no copy. Walk each function backwards and remember what is still used.
-- **Against it:** a wrong last use empties a value that is still needed. Loops, `defer`, `break` and names for a part of something
-  (`Local.part_of`) all count as uses.
-- **Proven wrong by:** no fewer copies in `people`.
+## 4. Move at the last use (applied)
+```
+var next = person        // person is not used again, so its texts and lists move into next
+next.age += 1
+people = people.map(person => older(person))
+```
+The language did not change, only what it costs. Nothing of `kind`, `state`, `on`, `send`, `wait` or `using` looks or means anything else.
+What is sent already belonged to the handler. Now the handler can pass it on without a copy.
+- `source/write/last_uses.zig` walks each function from its end to its beginning, with everything that is still needed.
+- `source/write/receivers.zig` looks at everybody who calls a function. A parameter that is stored belongs to the function, when somebody has
+  something to give. Otherwise it is only lent.
+
+| Program | Before | After | |
+|---|---|---|---|
+| people | 28.4 ms | 7.3 ms | memory the same. By hand in Zig it is 1.3 ms |
+| sieve | 104 ms | 100 ms | 32 MB became 21 MB |
+| words | 269 ms | 257 ms | 60 MB became 54 MB |
+| bodies, texts, lexing | 24.5, 44.1, 309 ms | 25.4, 44.9, 316 ms | no gain. The 2 to 4% are not explained |
+
+**A disappointment:** the two games copy almost nothing, so they gain nothing.
+
+**How it was proved**
+- What is given back is now filled with 0x55 while the checks watch, so that nobody reads it unnoticed. That found a use after free in this
+  work which earlier rounds of random programs could not see.
+- Eleven rules were broken on purpose, one at a time. The checks notice nine. One of the other two only costs copies, and the other could not
+  be reached by any program that was tried.
+- 856 random programs in the last three rounds, also with things in them: 786 printed the same as before and 64 were refused by the checker or
+  by the old compiler. 5 took longer than 10 seconds while watched, and are the same when they may finish. One had the use after free.
+- **Not proved:** programs with several files or with native libraries of their own were not made at random.
+
 - **Sources:** Nim as above. [Perceus](https://www.microsoft.com/en-us/research/publication/perceus-garbage-free-reference-counting-with-reuse/)
   also uses the memory of the old value for the new one. "Fully-Automatic Type Inference for Borrows with Lifetimes"
   (OOPSLA 2026, DOI 10.1145/3798221) needs no annotations and counts 75 to 100% less than Perceus (secondhand: the paper could not be opened).
   Its language is [Morphic](https://github.com/morphic-lang/morphic).
 
-## 5. Functions that are passed down
-DESIGN.md says that they may use what is around them. Today they always copy it into new memory. What they use could stand on the stack, and
-be copied only when somebody keeps the function.
-- **Against it:** something beside it may change what it uses. Then it must copy, as in idea 1.
-- **Proven wrong by:** no measurable gain in `people` and `lexing`.
+## 5. Functions that are passed down (measured, not built)
+```
+let isFlooded = around.any(side => land.at(place + side * 1m) == .water)     // games/waha/builder.kf
+```
+Such a function copies what it uses, here `land` and `place`, into new memory. That could stand on the stack. It would look the same.
+- **Measured:** 12 to 18 ns for each function that is passed with a number in it, about 40 ns with a text. On the stack it was under 1 ns.
+- **Why not now:** a function that uses nothing from around it needs no memory already. `people`, `lexing`, `words` and the shooter have no
+  other ones. `waha` has two, which run once for each block that somebody places.
+- **Build it when** a program passes such functions in a loop that runs millions of times.
 
 ## 6 and 7. Crashes and mistakes of kaf at the .kf line (applied)
 Before, and after:
