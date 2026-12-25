@@ -1,0 +1,69 @@
+//! A green valley: a stream bed that has run dry, meadows above it, and wooded hills all around.
+import engine.*
+import hills.*
+import math.*
+
+enum Ground(material: Material): Soil {
+    meadow(Material(rgb(0x6d8a3c), .grass))
+    litter(Material(rgb(0x4d3d28), .soil))
+    trodden(Material(rgb(0x8f7a58), .soil))
+    pebbles(Material(rgb(0x97948a), .gravel))
+    cliff(Material(rgb(0x7f7a6e), .rock))
+}
+
+const land = hills(size: 8192m, makeGround)
+
+fn makeGround(spot: Spot<Ground>) {
+    let x = spot.x
+    let z = spot.z
+    spot.rise(to: heightOf(x, z))
+    spot.cover(.litter, share: woodsAt(x, z) * 1.4 - 0.2)
+    spot.cover(.trodden, share: 1 - fromPath(x, z) / 4.4m)
+    spot.cover(.pebbles, share: 1 - fromStream(x, z) / 14m)
+    spot.cover(.cliff, share: steepness(x, z) - 0.5)
+}
+
+/// The valley, then hills that grow away from it, and mountains around the end of the world.
+fn heightOf(x: m, z: m) -> m {
+    let away = fromStream(x, z)
+    let slopes = 260m * (1 - exp(-(away / 900m)))
+    let wild = ramp(away, from: 60m, to: 900m)
+    let hills = (noiseAt(x, z, wide: 620m) - 0.5) * 300m * wild + (noiseAt(x, z, wide: 210m) - 0.5) * 70m * (0.25 + wild)
+    let bumps = (noiseAt(x, z, wide: 60m) - 0.5) * 9m + (noiseAt(x, z, wide: 17m) - 0.5) * 1.4m
+    let bed = 3m * (1 - ramp(away, from: 5m, to: 16m))
+    return slopes + hills + bumps * ramp(away, from: 8m, to: 60m) - bed + mountains(x, z)
+}
+
+fn mountains(x: m, z: m) -> m => 420m * ramp(max(abs(x), abs(z)), from: 2700m, to: 4000m)
+
+/// How much it rises for each metre.
+fn steepness(x: m, z: m) -> float {
+    let across = heightOf(x + 3m, z) - heightOf(x - 3m, z)
+    let along = heightOf(x, z: z + 3m) - heightOf(x, z: z - 3m)
+    return sqrt(across * across + along * along) / 6m
+}
+
+/// It winds through the valley from one end of the world to the other.
+fn fromStream(x: m, z: m) -> m {
+    let bends = bendAt(x, wide: 330m) * 260m + bendAt(x, wide: 90m) * 50m
+    return abs(z + 330m - bends)
+}
+
+/// From one hill to the other, through the stream bed.
+fn fromPath(x: m, z: m) -> m {
+    let bends = bendAt(z, wide: 160m) * 120m + bendAt(z, wide: 45m) * 16m
+    return abs(x - 14m - bends)
+}
+
+/// How dense the forest is, from 0 to 1. It leaves the stream, the path and clearings free.
+fn woodsAt(x: m, z: m) -> float {
+    let woods = noiseAt(x, z: z + 5000m, wide: 380m) * 0.65 + noiseAt(x, z: z + 9000m, wide: 90m) * 0.35
+    let open = max(ramp(fromStream(x, z), from: 160m, to: 20m), ramp(fromPath(x, z), from: 30m, to: 6m))
+    let isHome = ramp(sqrt(x * x + z * z), from: 190m, to: 60m)
+    return clamp((woods - 0.40 - open * 0.2 - isHome * 0.5) * 7, 0, 1)
+}
+
+/// To one side or the other, up to a half.
+fn bendAt(along: m, wide: m) -> float => noise((along / wide, 0.5, wide / 1m)) - 0.5
+
+fn noiseAt(x: m, z: m, wide: m) -> float => noise((x / wide, 0.5, z / wide))
