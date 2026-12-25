@@ -102,8 +102,20 @@ pub fn keepApart(_ velocity: vec3<m/s>, _ body: Box, past: Entity) -> vec3<m/s> 
     return result
 }
 
-/// One of the places that the map marks. After the last one comes the first again.
-pub native fn placeOnMap(_ number: int) -> vec3<m>
+/// Somewhere that the map marks, and which way to look there.
+pub struct Place {
+    pub position: vec3<m> = (0, 2, 0)m
+    pub look = Look()
+}
+
+/// One of the places with this name. After the last one comes the first again.
+pub fn placeOnMap(_ name: string, _ number: int) -> Place? {
+    let position, yaw, pitch = markedOnMap(name, number) ?? return null
+    return Place(position, Look(yaw: yaw, pitch: pitch))
+}
+
+pub native fn countOnMap(_ name: string) -> int
+native fn markedOnMap(_ name: string, _ number: int) -> (vec3<m>, rad, rad)?
 
 /// Hills from 0 to 1, always the same for the same point. One is about as wide as 1.
 pub native fn noise(_ point: vec3) -> float

@@ -1,0 +1,137 @@
+//! What grows on the hills. A game describes its plants like a book about them, and says where they stand.
+import engine.*
+import hills.*
+import math.*
+
+/// Something small that grows in great numbers.
+pub struct Herb {
+    pub form: Form = .bare
+    /// The longest ones, on good soil.
+    pub length: m
+    pub width: m
+    pub color: vec3
+    /// How far from upright it grows, and how far it bends over from there.
+    pub lean: rad = 0.3rad
+    pub bend: rad = 1rad
+    /// The seed head, the leaf or the petals on top of a stem.
+    pub head: m = 0m
+    pub headColor: vec3 = 0
+    /// How many there are, compared with the others of its sward.
+    pub parts = 1.0
+    /// 0 stands everywhere alike, and 1 only in patches, with the first herb of the sward around them.
+    pub patchy = 0.0
+}
+
+/// A blade that narrows to its end, one with seeds on top, a stem with leaves, or one with petals.
+pub enum Form { bare, seeded, leafy, flowering }
+
+/// Herbs that grow together, such as a meadow. A game lists its swards in an enum of up to eight.
+pub interface Sward {
+    herbs: [Herb]
+}
+
+/// Something with a stem, branches and leaves: a tree, a bush, a palm, a fern.
+pub struct Plant {
+    /// A grown one, up to its topmost leaves.
+    pub height: m
+    /// How thick a stem is at the ground.
+    pub girth: m
+    pub stem: Stem = Stem()
+    /// The shape of the whole.
+    pub crown: Crown = .round
+    /// Branches grow out of the stem, and each further kind out of the one before it. There are up to three.
+    pub branches: [Branch]
+    /// Leaves grow on the last branches.
+    pub leaf: Leaf
+    pub bark: Bark
+    /// How easily the wind moves it, from 0 to 1.
+    pub sways = 0.4
+}
+
+pub struct Stem {
+    /// So many come out of the ground beside each other.
+    pub count = 1
+    pub lean: rad = 0.04rad
+    /// How much of the height it reaches before the last branches take over.
+    pub reaches = 0.85
+    /// How far it bends down on its way, or up when it is below 0.
+    pub droop: rad = 0rad
+    /// How much it turns this way and that.
+    pub wander = 0.1
+}
+
+pub struct Branch {
+    /// So many on each stem.
+    pub count: float
+    /// Where on the stem the first one is, from 0 to 1.
+    pub from = 0.2
+    /// Between the stem and its lowest branch, and its topmost one.
+    pub angle: rad = 1rad
+    pub topAngle: rad = 0.6rad
+    /// The longest one, compared with the stem. For the first branches it is compared with the height of the plant.
+    pub length: float
+    pub droop: rad = 0rad
+    pub wander = 0.25
+    /// To the left and to the right only, instead of all around.
+    pub inRows = false
+}
+
+pub struct Leaf {
+    pub form: LeafForm = .oval
+    pub color: vec3
+    pub length: m
+    pub width: m
+    /// From one place with leaves to the next, and how many sit at each.
+    pub apart: m
+    pub together = 1
+    /// To the left and to the right only, instead of all around.
+    pub inRows = false
+    /// Where on the branch the first one is, from 0 to 1.
+    pub from = 0.15
+    pub angle: rad = 0.9rad
+    pub droop: rad = 0.3rad
+    /// How far a leaf bends down to its own tip.
+    pub limp = 0.2
+    /// 0 shines like holly, and 1 is dull.
+    pub rough = 0.45
+}
+
+pub enum LeafForm { oval, pointed, lobed, long, needle }
+
+/// Which branches are the longest. A flame is narrow at both ends, and even is for a stem with leaves only on top.
+pub enum Crown { round, dome, cone, flame, flat, even }
+
+pub struct Bark {
+    pub color: vec3
+    /// How deep its furrows are.
+    pub furrow: m = 1cm
+}
+
+/// A game lists its plants with stems in an enum of up to 16.
+pub interface Kind {
+    plant: Plant
+}
+
+/// Lets them grow on the hills. `sow` is asked about every fourth metre when the match begins, several times at once. It has to
+/// give the same for the same place, because every computer makes its own. `dense` is how many blades stand on a square metre where they
+/// are thickest.
+pub fn plants<Ground, Field: Sward, Tree: Kind>(on: Hills<Ground>, dense: float, _ sow: fn(Bed<Field, Tree>)) -> Plants {
+    return begin(on.size, dense, Field.all.map(field => field.herbs), Tree.all.map(tree => tree.plant), sow)
+}
+
+native fn begin<Field, Tree>(_ size: m, _ dense: float, _ swards: [[Herb]], _ kinds: [Plant], _ sow: fn(Bed<Field, Tree>)) -> Plants
+
+/// A square of 4 metres, while it is sown.
+pub native struct Bed<Field, Tree> {
+    /// Its middle.
+    pub native x: m
+    pub native z: m
+
+    /// How thick is from 0 to 1. The last one that is sown counts.
+    pub native fn sow(_ field: Field, thick: float)
+
+    /// Lets one plant grow here, or none: `chance` goes from 0 to 1. Its size is compared with a grown one. The last one that grows counts.
+    pub native fn grow(_ tree: Tree, chance: float = 1, size: float = 1)
+}
+
+pub native struct Plants {}

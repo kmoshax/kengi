@@ -26,21 +26,27 @@ fn layoutOf(comptime piece: []const u8, comptime place: usize) []const u8 {
     return warning ++ "__exported import gpu;\n\n" ++ where ++ declarations(@field(pieces, piece));
 }
 
-/// `traceWorld` asks each piece that is in the world what a ray hits.
+/// `traceWorld` asks each piece that is in the world what a ray hits, and `isDry` those with `has_dry_places` whether a
+/// place is one.
 fn questions() []const u8 {
     var imports: []const u8 = "";
     var constants: []const u8 = "";
     var calls: []const u8 = "";
+    var answers: []const u8 = "";
     for (namesIn(pieces), 0..) |name, place| {
         const Name = .{std.ascii.toUpper(name[0])} ++ name[1..];
         imports = imports ++ print("import {s}.rays;\n", .{name});
         constants = constants ++ print("[vk::constant_id({d})] const bool uses_{s} = false;\n", .{ place + 1, name });
         calls = calls ++ print("    if (uses_{s}) trace{s}(ray, hit);\n", .{ name, Name });
+        if (@hasDecl(@field(pieces, name), "has_dry_places")) {
+            answers = answers ++ print("    if (uses_{s} && isDryIn{s}(place)) return true;\n", .{ name, Name });
+        }
     }
 
     return "// Made from the list of pieces in build.zig.\n__exported import hit;\n" ++ imports ++
         "\n// Set while a pipeline is made, from `Constants.uses` in drawing/pipelines.zig.\n" ++ constants ++
-        "\n/// The nearest thing along a ray, if it is nearer than what was hit before.\nvoid traceWorld(Ray ray, inout Hit hit) {\n" ++ calls ++ "}\n";
+        "\n/// The nearest thing along a ray, if it is nearer than what was hit before.\nvoid traceWorld(Ray ray, inout Hit hit) {\n" ++ calls ++ "}\n" ++
+        "\n/// Whether a place stays dry, although it is lower than the water around it.\nbool isDry(float3 place) {\n" ++ answers ++ "    return false;\n}\n";
 }
 
 fn namesIn(comptime Namespace: type) []const []const u8 {

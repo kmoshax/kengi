@@ -133,15 +133,48 @@ pub const Lamp = extern struct { position: [3]f32, reach: f32 };
 /// A lamp remembers so many directions along each side of a square.
 pub const sight_size = 128;
 
-/// What the eye is in, when it is not clear air. With `thickness` 0 it is.
+/// Something less clear than air, such as water, with a surface that is nearly flat around the eye. The eye may be in it, above it,
+/// or see both at once.
 pub const Murk = extern struct {
+    /// How much of each colour of light comes back from deep inside of it.
     color: [3]f32 = @splat(0),
-    /// For each metre.
-    thickness: f32 = 0,
-    /// What it leaves of the colours behind it.
-    leaves: [3]f32 = @splat(1),
+    /// How high the eye is above the surface, and less than 0 when it is below.
+    above: f32 = 1,
+    /// The share of each colour that is lost on every metre.
+    thickness: [3]f32 = @splat(0),
     unused: u32 = 0,
+    /// Straight out of the surface. As long as the way from the eye to where a picture begins.
+    away: [3]f32 = @splat(0),
+    also_unused: u32 = 0,
 };
+
+/// What the air is made of, as on earth (the numbers of Hillaire 2020), for each metre at height 0.
+pub const Air = extern struct {
+    /// The light of the sun before it meets any air, for a camera that shows it white on a clear afternoon.
+    sun: [3]f32 = .{ 5.4, 5.7, 6.2 },
+    /// The ground is a ball of this radius.
+    earth: f32 = 6360e3,
+    /// The gas sends light aside, blue most of all.
+    gas: [3]f32 = .{ 5.802e-6, 13.558e-6, 33.1e-6 },
+    /// The share it loses on each metre up.
+    gas_falls: f32 = 1.0 / 8000.0,
+    /// Ozone swallows light, most of it at one height, and none so many metres above and below.
+    ozone: [3]f32 = .{ 0.650e-6, 1.881e-6, 0.085e-6 },
+    ozone_height: f32 = 25e3,
+    /// Droplets and dust send light on nearly straight, and swallow a little of what they take.
+    haze_sends: [3]f32,
+    haze_falls: f32 = 1.0 / 1000.0,
+    haze_takes: [3]f32,
+    ozone_reach: f32 = 15e3,
+};
+
+/// Light that arrives from all around because the air sent it aside more than once. Only rgb is used.
+pub const Scattered = extern struct { light: [4]f32 };
+
+/// The clear sky is measured at so many heights in the air, and in so many directions around and up.
+pub const air_heights = 8;
+pub const sky_around = 192;
+pub const sky_up = 96;
 
 /// So many shadow maps follow the eye. The finest reaches so many metres, and each other one so many times as far as the one before.
 pub const shadow_maps = 6;
@@ -198,11 +231,12 @@ pub const Frame = extern struct {
     panel_count: u32 = 0,
     /// The first probe in each direction.
     window: [3]i32 = @splat(0),
-    /// How much light the haze takes away on each metre at height 0.
-    haze: f32,
+    /// How much dust is in the air, from 0 to 1.
+    dust: f32,
     /// The light of the sun or the moon.
     sun_light: [3]f32,
-    dust: f32,
+    /// How much color the film in the camera shows: 1 is natural.
+    colourfulness: f32,
     /// The part of the picture that is used.
     drawn: [2]u32 = @splat(0),
     /// How much light takes back of the shade in corners: where it is dark, and where it is bright.
@@ -220,14 +254,27 @@ pub const Frame = extern struct {
     /// The light on open land, far from everything.
     open: At(Probe) = .nowhere,
     murk: Murk = .{},
+    air: Air,
+    /// One for each of `air_heights`.
+    scattered: At(Scattered) = .nowhere,
 
     puffs: At(Puff) = .nowhere,
     flashes: At(Flash) = .nowhere,
     marks: At(Mark) = .nowhere,
     scans: At(Scan) = .nowhere,
     flash_count: u32 = 0,
-    unused: [3]u32 = @splat(0),
+    /// Points along each side of `heights`.
+    heights_side: u32 = 0,
+    /// How high the ground is, for whatever stands on it. Nowhere when no piece of the world has any.
+    heights: At(f32) = .nowhere,
+    /// The colour of a blade of grass, for the ground as well as for what grows on it.
+    grass: [3]f32 = @splat(0),
+    /// So far away the last blades are drawn. From there on the ground itself looks like grass.
+    blades_end: f32 = 0,
 };
+
+/// Metres between two points of `Frame.heights`. The middle one is at x 0 and z 0.
+pub const heights_apart = 4;
 
 /// What changes from one thing to the next while drawing.
 pub const Push = extern struct {
@@ -238,13 +285,13 @@ pub const Push = extern struct {
 };
 
 /// Pictures the shaders read, by number.
-pub const Read = enum(u32) { hdr, shadow_map, depth, air_read, glow_read, glow_wide_read, glow_widest_read };
+pub const Read = enum(u32) { hdr, shadow_map, depth, air_read, glow_read, glow_wide_read, glow_widest_read, behind, behind_depth, sky_read };
 
 /// Pictures the shaders write.
-pub const Written = enum(u32) { screen, air_written, glow_written, glow_wide_written, glow_widest_written };
+pub const Written = enum(u32) { screen, air_written, glow_written, glow_wide_written, glow_widest_written, sky_written };
 
 /// Places for each of the two. Every one is filled, because a shader may only declare places that hold something.
-pub const picture_places = 8;
+pub const picture_places = 10;
 
 /// The most pieces that the world can be made of.
 pub const piece_places = 8;

@@ -48,7 +48,8 @@ pub const Piece = struct {
 
         const just_changed = shot.count - land.changed < recent;
         shot.plan.* = planAround(shot.frame.eye, world, just_changed, shot.gpu.strong);
-        changeLight(shot.frame, world);
+        // The corners of blocks are shaded already.
+        shot.frame.corner_light = .{ 0.4, 1 };
         try addLamps(land, shot);
 
         const here = shot.room.take(layout.Land, 1) orelse return error.NoRoom;
@@ -90,16 +91,6 @@ fn planAround(eye: V3, world: Cells, just_changed: bool, strong: bool) Plan {
         // What the probes knew is then worth less.
         .fresh = if (just_changed) 0.2 else 0.04,
     };
-}
-
-fn changeLight(frame: *shaders.Frame, world: Cells) void {
-    // The corners of blocks are shaded already.
-    frame.corner_light = .{ 0.4, 1 };
-
-    const x, const y, const z = world.place(frame.eye);
-    const kind = world.kinds[world.get(x, y, z)];
-    if (kind.surface != .water) return;
-    frame.murk = .{ .color = @as(V3, kind.color) * math.splat(0.7), .thickness = 0.13, .leaves = .{ 0.55, 0.9, 0.95 } };
 }
 
 fn addLamps(land: *const Land, shot: *const drawing.Shot) !void {

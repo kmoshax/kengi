@@ -1,0 +1,8 @@
+import engine.*
+import math.*
+import water.*
+
+/// The sea around the island and the lake in it are one water. Where there is a block of water, it can go.
+const waves = water(level: (sea - 0.13) * 1m, waves: 0.7m, color: rgb(0x0f4650), sight: 9m, ground: groundAt)
+
+fn groundAt(x: m, z: m) -> m => heightOf(x / 1m, z: z / 1m) * 1m

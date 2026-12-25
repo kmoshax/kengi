@@ -1,0 +1,85 @@
+# Water: what the best do, and what we take
+
+Read on 2026-12-25. **[W]** read whole, **[P]** read in part, **[S]** only a summary or the project's page, **[M]** from memory, because the paper
+could not be opened. The way waves find the beach (Zhao) is built on an [M] alone: it stands in our code, but its paper was not opened. Times are those of the authors, on their cards. Ours are from an RTX 4050 Laptop at
+1920x1080.
+
+One demand decides more than all others: **the server and every computer must give the same height for a place and a time**, without reading
+anything back from a graphics card. Whatever has to be simulated step by step fails there, or has to run on every CPU too.
+
+## The open sea
+
+| Method | Who, when | Gives | Costs | Take it? |
+|---|---|---|---|---|
+| Spectrum with FFT, several squares of different size | Tessendorf 2001 [M]; [War Thunder, Tcheblokov 2015](https://developer.download.nvidia.com/assets/gameworks/downloads/regular/events/cgdc15/CGDC2015_ocean_simulation_en.pdf) [W] | thousands of waves, the usual way | 0.5 ms on a GTX 770, and a second FFT of 128x128 on every CPU, with 57 MB of old results for late players | no: 256 waves in 4 squares look good enough in our pictures, and the CPU answers for any time in the past without storing anything. What one answer costs is not measured yet |
+| Measured spectra, waves that spread less the longer they are, swell | [Horvath 2015](https://cdn.shopify.com/s/files/1/0134/1131/9867/files/EmpiricalDirectionalWaveSpectra_DigiPro2015_Jun20_2015_Optimized.pdf) [P] | seas that look right without trying | nothing at run time | yes, small: ours has the slope of Phillips and one spread for each group |
+| Waves smaller than a pixel become roughness | Bruneton, Neyret, Holzschuch 2010 [S: [slides of a course](https://cgg.mff.cuni.cz/%7Ejaroslav/teaching/2012-npgr031/prezentace/Realtime%20Realistic%20Ocean%20Lighting.pdf)] | light stays right from near to far | a second moment in each pixel | we have it, **with a mistake, see below** |
+| Whitecaps from how much waves squeeze the surface, averaged by mean and variance | [Dupuy, Bruneton 2012](https://liris.cnrs.fr/Documents/Liris-5812.pdf) [W] | the right share of white at any distance | two numbers in each pixel | we have the same idea. It has no foam that stays, which they name as their first gap |
+
+## The shore
+
+| Method | Who, when | Gives | Costs | Take it? |
+|---|---|---|---|---|
+| Distance to the shore as the phase of waves, a map of what the land shelters, wet sand | War Thunder 2015 [W] | waves parallel to every beach | little | ours is the next step of it: the *time* at which a wave arrives, so waves are slower in shallow water, turn into bays and around heads |
+| One baked cross-section of a breaking wave, moved along fronts that artists draw | [Horizon Forbidden West, Malan 2022](https://advances.realtimerendering.com/s2022/SIGGRAPH2022-Advances-Water-Malan.pdf) [W] | waves that curl over, the best there is | very many triangles, their own complaint, and artists for every bay | later perhaps, with our fronts instead of drawn ones. A flat beach has waves that spill and do not curl |
+| Shallow water on a grid | [Mao, Wu 2023](https://media.gdcvault.com/gdc2023/Slides/Open-World+Water+Rendering+and+Real-Time+Simulation_Mao_Zhenyu%26Wu_Kui.pdf) [P], [Crest 5](https://docs.crest.waveharmonic.com/Components/Inputs/ShallowWaterSimulation.html) [S] | floods, streams, water that runs around things | 0.13 ms on an RTX 3080 for a grid, foam included below 0.3 ms | no: cells of 1 m are coarser than our foam, they write that joining it to other waves did not work well, and a server would have to run it |
+| Shallow water and waves of all lengths together | [Jeschke, Wojtan 2023](https://research.nvidia.com/labs/prl/shallow-water-simulation/files/Dispersive_Waves_in_SWE.pdf) [W] | the only one where the wake of a boat runs up a beach | about 10 ms for 512x512 on an RTX 2080 Max-Q | no: too slow, and stepwise. It is the one to come back to for floods |
+
+## Wakes, and whatever moves in water
+
+| Method | Who, when | Gives | Costs | Take it? |
+|---|---|---|---|---|
+| Wave particles | Yuksel, House, Keyser 2007 [S: [page](https://cemyuksel.com/research/waveparticles/)] | rings from hundreds of things, always stable | 170 pictures a second in 2007 | no: all of them run at one speed, so there is no true wake |
+| Wave packets 2017, [surface wavelets 2018](https://visualcomputing.ist.ac.at/publications/2018/WSW/) | Jeschke, Wojtan and others [S] | true wakes, turned back by walls | not opened | no: a state that grows step by step |
+| Simulation of waves on grids around the eye | [Crest](https://crest.readthedocs.io/en/4.23.0/user/waves.html) [S] | wakes for everything near the eye | 60 steps a second | no: a server has no eye |
+| FFT far, wave particles near | [arXiv 2511.02852](https://arxiv.org/abs/2511.02852), 2025 [S] | both in one surface | 86 pictures a second on an RTX 4080 | no |
+| Kelvin's wake for one straight course | [Colen, Kolomeisky 2020](https://arxiv.org/abs/1902.01884) [P] | why fast boats have narrow wakes: their size cuts off short waves | – | the physics of it, yes |
+| **Sum of what every past push did** | ours, below | true wakes also in curves, and rings around whoever swims | to be measured | **yes** |
+
+A thing that moves through water pushes it down again and again. What one round push does to still, deep water is known exactly, as an
+integral (linear waves, equation 8 of Colen and Kolomeisky). It depends only on the distance and the age, both measured by the size of the
+push, so **one small table holds the answer for every push there can be**. The height at a place and a time is the waves plus the sum over the
+pushes of the last seconds. That is a function, not a simulation: the server, every player and the GPU ask it the same way.
+
+Tried with numbers before writing any of it in the engine (a table of 256x256): at 4 m/s the highest waves lie at 17.8 degrees from the
+course, where Kelvin says 19.5; at 8 m/s at 12.0, narrower as it must be; a curve bends the wake by itself. One push of one
+metre for every metre of the way leaves a smooth wake, one for every two metres leaves faint ripples. Tried only in Python, not in the engine. Its weakness: it knows neither walls nor shallow water, so a wake goes through a pier and does not climb a beach.
+
+## Foam
+
+All that ship a sea keep foam on a grid that stays (War Thunder, Sea of Thieves, Crest, Mao and Wu). None that I read has anything better.
+What they put in and take away differs:
+
+- [Sea of Thieves, Ang and others 2018](https://doi.org/10.1145/3214745.3214820) [P]: compares depth in a window around the camera, so foam lies around everything that
+  cuts the surface; blurs it a little in each picture.
+- War Thunder: energy that a breaking wave leaves behind. It also makes the water *milky*, because bubbles are inside of it.
+- Mao and Wu: carried by the speed of the water, fades by diffusion.
+
+We take the grid around the eye, fed by things in the water, carried by its flow. It is only to be looked at, so the server needs none. Foam of
+the beach stays a function of the wave that made it: sharp at any distance, and no memory.
+
+## Where we are worse than the best, plainly
+
+1. **Glitter.** A picture of slopes is looked up with 8 samples when seen flat, and the difference *between* those samples is lost: the far sea is too
+   smooth, and it sparkles. The cure is to store the square of the slope, which may be averaged, and take the variance afterwards (Olano and Baker,
+   LEAN mapping 2010 [M]; the same trick stands in Dupuy and Bruneton, equations 7 and 8). A few lines, no more time.
+2. **Nothing that moves leaves a trace**: no wake, no foam behind a swimmer or around a rock.
+3. **Foam of the open sea repeats** with its square and never drifts. The grid above hides that near the eye.
+4. **No wave curls over.** Right for flat beaches, wrong for steep ones and for storms.
+5. **The water does not get milky** where a wave breaks.
+6. The spectrum is simple. Horvath's would give calmer long waves and livelier short ones.
+
+## What we do that none of these does
+
+- **Waves that find the beach by themselves**: from the height of the ground alone comes when a wave arrives everywhere (fast sweeping, Zhao 2004 [M]),
+  how high it is and where it breaks. Horizon has artists for that, War Thunder one distance. 512x512 points, made once; how long that takes is not measured yet. Believed
+  to be better, and seen in pictures; nobody has measured it against a real bay.
+- **Wet sand as a function of the last five waves**: how high each came, and how long ago. No memory, right at any distance.
+- **Every size of the squares is worked out, not averaged**, so no wave is lost without its share of roughness being counted. 0.38 ms, believed to be more than an FFT
+  of the same size would need. Better only near the edge of what a pixel sees. It is the first thing to give up if time gets short.
+
+## So the plan
+
+Answer to the four questions: the sum of waves stays for the open sea, and breaking waves are a second kind that takes over by depth; wakes are a third
+part of the same sum, on the server as well; foam that drifts is a grid around the eye; and glitter gets its missing variance.
+Order: variance, pushes and wakes, the grid of foam, milky water, then under water.

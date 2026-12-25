@@ -1,0 +1,237 @@
+// Water: its waves, what shines through it, what it mirrors, and the wet sand that it leaves behind.
+import behind;
+import heights;
+import lit;
+import mirror;
+import murk;
+import noise;
+import water.coast;
+import water.foam;
+import water.squares;
+import water.surface;
+import world;
+
+static Sea sea = *(Sea*)frame.pieces[water_place];
+
+/// How light bends from air into water, and the share of it that water mirrors when seen from straight above.
+static const float bends = 0.75;
+static const float least_mirrored = 0.02;
+
+/// What wet ground sends back of the light that it would send back when dry.
+static const float wet_color = 0.5;
+
+[shader("compute")] [numthreads(64, 1, 1)]
+void waterSquares(uint3 id : SV_DispatchThreadID) {
+    workOut(sea, id.y, id.x);
+}
+
+struct WaterPoint {
+    float4 place : SV_Position;
+    float3 world : WORLD;
+    /// Where this water would be without waves.
+    float2 rest : REST;
+    /// How high the waves of the open sea lift it, and the foam from those that broke.
+    float2 open : OPEN;
+    /// See `CoastPoint`, and which way waves run here.
+    float4 coast : COAST;
+    float2 onward : ONWARD;
+};
+
+/// Toward the far edge of a patch every second line of quads moves onto the one before it.
+float2 restingPoint(Patch patch, uint vertex, out float quad) {
+    static const float2 corners[6] = {
+        float2(0, 0), float2(1, 0), float2(1, 1),
+        float2(0, 0), float2(1, 1), float2(0, 1),
+    };
+    uint number = vertex / 6;
+    float2 line = float2(number % patch_quads, number / patch_quads) + corners[vertex % 6];
+    quad = patch.side / patch_quads;
+
+    float2 place = patch.corner + line * quad;
+    float far = length(float3(place.x, sea.level, place.y) - frame.eye) / patch.side;
+    float merged = saturate((far - (2 * patch_distance - 0.45)) / 0.4);
+    float2 odd = frac(line * 0.5) * 2;
+    place -= odd * merged * quad;
+    quad *= 1 + merged;
+    return place;
+}
+
+/// Whether a wave can have been on the sand here.
+bool isBeach(float depth) {
+    return frame.heights_side > 0 && depth < 1.5;
+}
+
+/// On a beach the surface lies on the sand, as far as waves have made it wet. Where none gets, it stays hidden in the ground.
+float3 onGround(float3 world) {
+    static const float above_ground = 0.008;
+    float highest = sea.level + sea.breaker_height;
+    float ground = groundAt(world.xz).height;
+    return float3(world.x, max(world.y, min(ground + above_ground, highest)), world.z);
+}
+
+[shader("vertex")]
+WaterPoint waterVertex(uint vertex : SV_VulkanVertexID, uint which : SV_VulkanInstanceID) {
+    WaterPoint output;
+    float quad;
+    output.rest = restingPoint(sea.patches[which], vertex, quad);
+
+    CoastHere coast = coastAt(sea, output.rest);
+    output.coast = float4(coast.point.depth, coast.point.arrival, coast.point.share, coast.point.chance);
+    output.onward = coast.onward;
+    float4 moved = movedBy(sea, output.rest, quad) * openShare(sea, coast.point);
+    output.open = moved.yw;
+    output.world = float3(output.rest.x, sea.level + breakerHeight(breakerAt(sea, coast.point)), output.rest.y) + moved.xyz;
+    if (isBeach(coast.point.depth)) output.world = onGround(output.world);
+
+    output.place = mul(frame.view, float4(output.world, 1));
+    // A little nearer than it is, so that it lies over the sand and not in it.
+    output.place.z *= 1.002 + 0.015 / output.place.w;
+    return output;
+}
+
+/// Rough water mirrors less when seen from the side, because it never lies flat (Bruneton, "Real-time Realistic Ocean Lighting").
+float mirrorShare(float3 normal, float3 to_eye, float strays) {
+    float rough = sqrt(strays);
+    float grazes = pow(1 - saturate(dot(normal, to_eye)), 5 * exp(-2.69 * rough)) / (1 + 22.7 * pow(rough, 1.5));
+    return least_mirrored + (1 - least_mirrored) * grazes;
+}
+
+/// The sun in many small mirrors at once.
+float3 glitter(float3 normal, float3 to_eye, float strays) {
+    float rough = sqrt(sqrt(2 * strays + 2e-5));
+    return 3.14159 * shine(normal, to_eye, frame.sun_direction, rough, float3(least_mirrored)) * frame.sun_light * saturate(dot(normal, frame.sun_direction));
+}
+
+/// The sky, and what stands around the water. Where hardly anything is mirrored, the sky will do.
+float3 mirroredBy(float3 world, float3 normal, float3 to_eye, float strays, float share) {
+    float3 way = reflect(-to_eye, normal);
+    // Whatever looks away from the eye is hidden behind what looks at it, so more of the higher sky is seen.
+    way.y = max(way.y, 0.01) + 0.6 * sqrt(strays) * (1 - to_eye.y);
+    // The sun is in the glitter already.
+    static const float brightest = 3;
+    static const float worth_a_ray = 0.05;
+    way = normalize(way);
+    return min(share < worth_a_ray ? heaven(way) : mirrored(world + normal * 0.02, way), brightest);
+}
+
+/// The way from one pixel to another, shorter where it would leave the picture.
+float2 stayInside(float2 from, float2 way) {
+    float2 room = select(way > 0, float2(frame.drawn) - from, from) * 0.8;
+    float2 share = room / max(abs(way), 1e-3);
+    return from + way * saturate(min(share.x, share.y));
+}
+
+/// What is seen through the surface, bent by it. `depth` is a first guess of how deep the water is.
+Behind bentBehind(float3 world, float2 pixel, float3 down, float far, float depth) {
+    Behind seen = behindPixel(pixel);
+    for (int i = 0; i < 3; i++) {
+        float3 meets = world + down * min(depth / max(-down.y, 0.1), 40);
+        Behind bent = behindPixel(stayInside(pixel, pixelOf(meets) - pixel));
+        // Something in front of the water is not behind it. Then the ground must be nearer to the surface.
+        bool is_behind = length(bent.position - frame.eye) > far && bent.position.y < world.y;
+        if (is_behind) seen = bent;
+        depth = is_behind ? world.y - bent.position.y : depth * 0.4;
+    }
+    return seen;
+}
+
+/// Uneven sand, so that no edge of the water is a smooth line.
+float unevenSand(float2 place, float pixel_size) {
+    return (softNoise(place * 0.7, pixel_size * 0.7) - 0.5) * 0.045 + (softNoise(place * 3.1, pixel_size * 3.1) - 0.5) * 0.014;
+}
+
+float4 seenFromAbove(WaterPoint input, float3 to_eye, float far) {
+    CoastPoint coast = { input.coast.x, input.coast.y, input.coast.z, input.coast.w };
+    float pixel_size = max(length(ddx(input.rest)), length(ddy(input.rest)));
+    Breaker breaker = breakerAt(sea, coast);
+
+    // Less than 0 where the sand is higher than the water at this moment.
+    float film = 1000;
+    Beach beach = { 1, 1, 0, 0 };
+    float3 sand_normal = float3(0, 1, 0);
+    if (isBeach(coast.depth)) {
+        Ground ground = groundAt(input.world.xz);
+        float over_level = ground.height - sea.level + unevenSand(input.world.xz, pixel_size);
+        film = breakerHeight(breaker) + input.open.x - over_level;
+        beach = beachAt(sea, coast, over_level - input.open.x);
+        sand_normal = groundNormal(ground.slope);
+    }
+
+    Shape shape = shapeAt(sea, input.rest, openShare(sea, coast));
+    float2 slope = shape.slope - input.onward * breakerShape(breaker).y * breaker.height;
+    float3 water_normal = normalize(float3(-slope.x, 1, -slope.y));
+    // A thin film lies as flat as the sand below it.
+    float3 normal = normalize(lerp(sand_normal, water_normal, smoothstep(0, 0.08, film)));
+
+    float3 up = float3(0, 1, 0);
+    float3 sun = frame.sun_light * sunlit(input.world, up, input.place.xy);
+    float3 sky_light = bounced(input.world, up);
+    float3 light = sky_light + sun * saturate(frame.sun_direction.y);
+
+    float3 down = refract(-to_eye, normal, bends);
+    Behind ground = bentBehind(input.world, input.place.xy, down, far, max(coast.depth, 0.02));
+    float deepest = min(max(coast.depth, 0) + breaker.height + 0.1, max(film, 0));
+    float way = min(length(ground.position - input.world), 1.3 * deepest / max(-down.y, 0.1));
+    Murk water = { sea.color, 0, sea.thickness };
+    Murky below = throughMurk(water, light, 0, down.y, way);
+
+    float mirrors = film > 0 ? 1 : beach.shiny;
+    float mirror_share = mirrorShare(normal, to_eye, shape.strays) * mirrors;
+    float3 left = below.left * (1 - mirror_share);
+    float3 color = below.added * (1 - mirror_share);
+    if (mirrors > 0.01) {
+        color += mirroredBy(input.world, normal, to_eye, shape.strays, mirror_share) * mirror_share;
+        color += glitter(normal, to_eye, shape.strays) * mirrors;
+    }
+
+    float2 carried = input.rest - carriedBy(breaker, input.onward);
+    float much = max(input.open.y, breakerFoam(sea, coast, beach));
+    Foam foam = foamAt(sea, carried, much, pixel_size);
+    if (foam.cover > 0) {
+        float3 foam_normal = bumped(input.world, normal, foam.thick * foam.cover * 0.02);
+        float3 foam_color = 0.85 * (sky_light + sun * saturate(dot(foam_normal, frame.sun_direction))) * lerp(0.75, 1, foam.thick);
+        color = lerp(color, foam_color, foam.cover);
+        left *= 1 - foam.cover;
+    }
+
+    // What is behind already has all the haze in front of it.
+    float3 haze = hazy(0, -to_eye, far);
+    float3 behind_it = ground.color * lerp(1, wet_color, film > 0 ? 1 : beach.wet);
+    return float4(hazy(color, -to_eye, far) + (behind_it - haze) * left, 1);
+}
+
+/// Above a steep eye there is the sky, pressed together into a bright round window. Around that the surface mirrors what is below.
+float4 seenFromBelow(WaterPoint input, float3 to_eye, float far) {
+    CoastPoint coast = { input.coast.x, input.coast.y, input.coast.z, input.coast.w };
+    Breaker breaker = breakerAt(sea, coast);
+    float2 slope = shapeAt(sea, input.rest, openShare(sea, coast)).slope - input.onward * breakerShape(breaker).y * breaker.height;
+    float3 normal = -normalize(float3(-slope.x, 1, -slope.y));
+    float3 up = refract(-to_eye, normal, 1 / bends);
+    bool is_window = any(up != 0);
+    // As from above, for the way that the light has outside.
+    float mirror_share = is_window ? mirrorShare(-normal, up, 0) : 1;
+
+    static const float reach = 24;
+    float3 back = reflect(-to_eye, normal);
+    Hit hit = nothingWithin(reach);
+    Ray ray = { input.world + back * 0.02, back };
+    traceWorld(ray, hit);
+    float3 found = hit.far < reach ? lightOf(hit, input.world + back * hit.far + hit.normal * 0.02) : 0;
+    Murk water = { sea.color, 0, sea.thickness };
+    Murky below = throughMurk(water, openLight(), 0, back.y, hit.far);
+
+    float3 color = (found * below.left + below.added) * mirror_share;
+    if (is_window) color += heaven(up) * (1 - mirror_share);
+    return float4(hazy(color, -to_eye, far), 1);
+}
+
+[shader("fragment")]
+float4 waterPixel(WaterPoint input) : SV_Target {
+    if (isDry(float3(input.world.x, sea.level - 0.01, input.world.z))) discard;
+
+    float3 to_eye = frame.eye - input.world;
+    float far = length(to_eye);
+    to_eye /= far;
+    if (isInMurk(-to_eye)) return seenFromBelow(input, to_eye, far);
+    return seenFromAbove(input, to_eye, far);
+}
