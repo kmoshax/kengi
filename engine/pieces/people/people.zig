@@ -10,4 +10,5 @@ pub const Model = @import("model.zig").Model;
 pub const Around = @import("gaze.zig").Around;
 pub const Sight = @import("gaze.zig").Sight;
 pub const Body = @import("body.zig").Body;
+pub const Company = @import("company.zig").Company;
 pub const Pile = @import("limp.zig").Pile;

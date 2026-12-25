@@ -8,32 +8,43 @@ const gpu = @import("shaders");
 /// The game calculates with twice as many digits.
 const Place = @Vector(3, f64);
 
-const most_threads = 8;
+const most_threads = 32;
 
-/// How high the ground is, and how much of each soil lies there.
-const Point = struct { height: f32 = 0, cover: [4]u8 = @splat(0) };
+/// How much of each soil but the first lies somewhere.
+const Cover = [4]u8;
+
+/// Metres to each side between which it is measured how steep a place is.
+const beside = 3;
 
 var side: u32 = 0;
 var soils: [piece.layout.most_soils]gpu.Material = undefined;
-var pointAt: *const fn (x: f64, z: f64) Point = undefined;
+var heightAt: *const fn (x: f64, z: f64) f64 = undefined;
+var coverAt: *const fn (x: f64, z: f64) Cover = undefined;
 var ground: piece.Hills = .{};
 
-pub fn begin(size: f64, materials: anytype, make: anytype) Hills(KindOf(@TypeOf(make))) {
+pub fn begin(size: f64, materials: anytype, height: anytype, cover: anytype) Hills(KindOf(@TypeOf(cover))) {
     if (side > 0) @panic("a game has only one ground");
     if (size != 1024 and size != 2048 and size != 4096 and size != 8192) @panic("hills are 1024m, 2048m, 4096m or 8192m wide");
     if (materials.items.len > soils.len) @panic("hills have up to five soils");
 
     const Making = struct {
-        var maker: @TypeOf(make) = undefined;
+        var height_of: @TypeOf(height) = undefined;
+        var cover_of: @TypeOf(cover) = undefined;
 
-        fn point(x: f64, z: f64) Point {
-            var made: Point = .{};
-            maker.run(.{.{ .middle = .{ x, z }, .made = &made }});
+        fn heightThere(x: f64, z: f64) f64 {
+            return height_of.run(.{ x, z });
+        }
+
+        fn coverThere(x: f64, z: f64) Cover {
+            var made: Cover = @splat(0);
+            cover_of.run(.{.{ .middle = .{ x, z }, .made = &made }});
             return made;
         }
     };
-    Making.maker = make;
-    pointAt = Making.point;
+    Making.height_of = height;
+    Making.cover_of = cover;
+    heightAt = Making.heightThere;
+    coverAt = Making.coverThere;
     side = @intFromFloat(size / piece.apart);
     soils = @splat(.{ .tint = @splat(0), .kind = .grass });
     for (materials.items, soils[0..materials.items.len]) |material, *soil| soil.* = engine.materialOf(material);
@@ -55,8 +66,8 @@ pub const PartOfWorld = struct {
         if (side == 0) return;
         const share = &engine.shared.*.pieces.hills;
         share.soils = soils;
+        ground = .{ .side = @intCast(side), .heights = &share.heights };
         if (!isMade(share)) makeAll(share);
-        ground = share.walls(undefined);
     }
 };
 
@@ -66,15 +77,19 @@ fn isMade(share: *const piece.Share) bool {
     const every = 1021;
     var number: usize = 0;
     while (number < @as(usize, side) * side) : (number += every) {
-        const point = pointAt(placeOf(number % side), placeOf(number / side));
-        if (share.heights[number] != point.height or share.covers[number] != @as(u32, @bitCast(point.cover))) return false;
+        const x = placeOf(number % side);
+        const z = placeOf(number / side);
+        if (share.heights[number] != @as(f32, @floatCast(heightAt(x, z)))) return false;
+        if (share.covers[number] != @as(u32, @bitCast(coverAt(x, z)))) return false;
     }
     return true;
 }
 
 fn makeAll(share: *piece.Share) void {
     share.side = side;
-    inRows(side, share, makeRow);
+    inRows(side, share, raiseRow);
+    // Soils may ask how steep it is.
+    inRows(side, share, coverRow);
     share.version += 1;
 }
 
@@ -95,12 +110,12 @@ pub fn inRows(count: usize, what: anytype, comptime work: fn (what: @TypeOf(what
     for (threads) |thread| if (thread) |running| running.join();
 }
 
-fn makeRow(share: *piece.Share, z: usize) void {
-    for (0..side) |x| {
-        const point = pointAt(placeOf(x), placeOf(z));
-        share.heights[z * side + x] = point.height;
-        share.covers[z * side + x] = @bitCast(point.cover);
-    }
+fn raiseRow(share: *piece.Share, z: usize) void {
+    for (share.heights[z * side ..][0..side], 0..) |*height, x| height.* = @floatCast(heightAt(placeOf(x), placeOf(z)));
+}
+
+fn coverRow(share: *piece.Share, z: usize) void {
+    for (share.covers[z * side ..][0..side], 0..) |*cover, x| cover.* = @bitCast(coverAt(placeOf(x), placeOf(z)));
 }
 
 fn placeOf(number: usize) f64 {
@@ -110,7 +125,7 @@ fn placeOf(number: usize) f64 {
 pub fn Spot(comptime Kind: type) type {
     return struct {
         middle: [2]f64,
-        made: *Point,
+        made: *Cover,
 
         const Self = @This();
         pub const Of = Kind;
@@ -123,14 +138,24 @@ pub fn Spot(comptime Kind: type) type {
             return self.middle[1];
         }
 
-        pub fn rise(self: Self, to: f64) void {
-            self.made.height = @floatCast(to);
+        pub fn height(self: Self) f64 {
+            return heightBeside(self, 0, 0);
+        }
+
+        pub fn steepness(self: Self) f64 {
+            const across = heightBeside(self, beside, 0) - heightBeside(self, -beside, 0);
+            const along = heightBeside(self, 0, beside) - heightBeside(self, 0, -beside);
+            return @sqrt(across * across + along * along) / (2 * beside);
+        }
+
+        fn heightBeside(self: Self, x_more: f64, z_more: f64) f64 {
+            return ground.height(@floatCast(self.middle[0] + x_more), @floatCast(self.middle[1] + z_more));
         }
 
         pub fn cover(self: Self, kind: Kind, share: f64) void {
             const number = @backingInt(kind);
             if (number == 0) return;
-            self.made.cover[number - 1] = @intFromFloat(std.math.clamp(share, 0, 1) * 255);
+            self.made[number - 1] = @intFromFloat(std.math.clamp(share, 0, 1) * 255);
         }
     };
 }

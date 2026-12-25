@@ -31,40 +31,57 @@ float4 meshShadowVertex(uint vertex : SV_VertexID) : SV_Position {
     return inShadowMap(map.vertices[vertex].position);
 }
 
-/// Holes between the wires of a netting.
-bool isHole(float2 uv) {
-    float2 to_wire = abs(frac(float2(uv.x + uv.y, uv.x - uv.y) * 12) - 0.5);
-    return max(to_wire.x, to_wire.y) < 0.42;
+/// Of the pictures on it, for shadows of what has holes.
+struct HolePoint {
+    precise float4 place : SV_Position;
+    float2 uv : UV;
+    nointerpolation uint material : MATERIAL;
+};
+
+[shader("vertex")]
+HolePoint holeShadowVertex(uint vertex : SV_VertexID, uint material : SV_VulkanInstanceID) {
+    return { meshShadowVertex(vertex), map.vertices[vertex].uv, material };
 }
 
-/// What is made from numbers lies on a map as its file says, and so does what has rows, such as planks and tiles. All other scans are
-/// laid on in a way that never repeats.
-Look lookAt(Material material, Place place, float2 uv, float far) {
-    if (isScan(material.kind)) {
-        bool has_rows = scanOf(material).in_rows != 0;
-        return has_rows ? materialAlong(material, place, float2(uv.x, -uv.y)) : materialAt(material, place);
-    }
+/// The wires of a netting that is made from numbers, 12 for each metre.
+float wiresAt(float2 uv) {
+    float2 across = float2(uv.x + uv.y, uv.x - uv.y) * 12;
+    float2 to_wire = 0.5 - abs(frac(across) - 0.5);
+    float pixel = max(length(ddx(across)), length(ddy(across)));
+    // Narrower than a pixel they cover a part of it.
+    float2 covered = saturate((0.08 - to_wire) / max(pixel, 1e-4) + 0.5);
+    float share = saturate(pixel - 0.5);
+    float2 far = lerp(covered, float2(0.16), share);
+    return max(far.x, far.y) + min(far.x, far.y) * (1 - max(far.x, far.y));
+}
 
-    Surface surface = surfaceOf(material, uv, max(length(ddx(uv)), length(ddy(uv))));
-    float3 normal = normalize(lerp(bumped(place.world, place.normal, surface.height), place.normal, saturate(far / 40)));
-    return { surface, normal, 1, 0.5 };
+/// How much of the pixel is there.
+float coverOfMap(Material material, float2 uv) {
+    if (material.kind == netting) return wiresAt(uv);
+    return coverAt(material, isPainted(scanOf(material)) ? uv : uv * scanOf(material).per_metre);
+}
+
+[shader("fragment")]
+void holeShadowPixel(HolePoint input) {
+    if (!isCovered(coverOfMap(map.materials[input.material], input.uv), input.uv, 0)) discard;
+}
+
+Told toldOfMap(MeshPoint input) {
+    float3 flat_normal = normalize(input.normal);
+    if (dot(flat_normal, frame.eye - input.world) < 0) flat_normal = -flat_normal;
+    Look look = materialOn(map.materials[input.material], placeHere(input.world, flat_normal), input.uv);
+    return told(seenOf(look.surface, look.normal, look.shade));
 }
 
 [shader("fragment")]
 Told meshPixel(MeshPoint input) {
-    Material material = map.materials[input.material];
-    if (material.kind == netting) {
-        if (isHole(input.uv)) discard;
-    }
+    return toldOfMap(input);
+}
 
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
-
-    float3 flat_normal = normalize(input.normal);
-    if (dot(flat_normal, to_eye) < 0) flat_normal = -flat_normal;
-    Look look = lookAt(material, placeHere(input.world, flat_normal), input.uv, far);
-    return told(seenOf(look.surface, look.normal, look.shade));
+[shader("fragment")]
+Told holePixel(MeshPoint input) {
+    if (!isCovered(coverOfMap(map.materials[input.material], input.uv), input.uv, frame.turn)) discard;
+    return toldOfMap(input);
 }
 
 /// Each lamp of the map looks around, four directions at a time. `thing` is the first of them.

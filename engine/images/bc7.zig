@@ -1,7 +1,8 @@
-//! Packs colours with a fourth number, such as how solid they are. Of the eight ways that BC7 knows this uses two, and takes for
-//! each square of 4 by 4 pixels the one that comes nearer:
+//! Packs colours with a fourth number, such as how solid they are. Of the eight ways that BC7 knows this uses three, and takes for
+//! each square of 4 by 4 pixels the one that comes nearest:
 //! - number 6 has one line through all four numbers, and 16 steps along it. It is best when they change together
 //! - number 5 has a line through the colours and another one through the fourth number, with 4 steps on each
+//! - number 4 has 8 steps on one of the two lines, whichever needs them more, but its ends are less exact
 const std = @import("std");
 const Picture = @import("picture.zig").Picture;
 const squares = @import("squares.zig");
@@ -29,11 +30,16 @@ fn packSquare(pixels: squares.Square) [squares.bytes]u8 {
 
     const together: Together = .init(square);
     var best = together.bits();
+    var least = together.line.miss(square);
     const fourth_changes = highest - lowest > 2;
-    if (fourth_changes) {
-        const apart: Apart = .init(square, colors, lowest, highest);
-        if (apart.line.miss(square) < together.line.miss(square)) best = apart.bits();
-    }
+    if (fourth_changes) inline for (.{ evenly, colors_finer, fourth_finer }) |way| {
+        const apart: Apart(way) = .init(square, colors, lowest, highest);
+        const miss = apart.miss(square);
+        if (miss < least) {
+            least = miss;
+            best = apart.bits();
+        }
+    };
     return @bitCast(std.mem.nativeToLittle(u128, best));
 }
 
@@ -81,10 +87,14 @@ fn Line(comptime last_step: u4) type {
             };
         }
 
+        fn along(self: Self, step: u4) Color {
+            return self.from + (self.to - self.from) * splat(part(step));
+        }
+
         fn miss(self: Self, square: Square) f32 {
             var sum: f32 = 0;
             for (square, self.steps) |color, step| {
-                const off = color - self.from - (self.to - self.from) * splat(part(step));
+                const off = color - self.along(step);
                 sum += dot(off, off);
             }
             return sum;
@@ -124,70 +134,79 @@ const Together = struct {
         }
         out.put(u1, from.lowest);
         out.put(u1, to.lowest);
-        out.put(u3, @intCast(self.line.steps[0]));
-        for (self.line.steps[1..]) |step| out.put(u4, step);
+        out.putSteps(15, self.line.steps);
         return out.all;
     }
 };
 
-const Apart = struct {
-    /// Through the colours. Its fourth number is not used while packing, only to see how good it is.
-    line: Lines,
+/// How the bits of a square are shared out when its colours and its fourth number have a line each.
+const Way = struct {
+    number: u3,
+    /// For each number of an end.
+    color_bits: u4,
+    fourth_bits: u4,
+    last_color_step: u4,
+    last_fourth_step: u4,
+};
+const evenly: Way = .{ .number = 5, .color_bits = 7, .fourth_bits = 8, .last_color_step = 3, .last_fourth_step = 3 };
+const colors_finer: Way = .{ .number = 4, .color_bits = 5, .fourth_bits = 6, .last_color_step = 7, .last_fourth_step = 3 };
+const fourth_finer: Way = .{ .number = 4, .color_bits = 5, .fourth_bits = 6, .last_color_step = 3, .last_fourth_step = 7 };
 
-    const Lines = struct {
-        colors: Line(3),
-        fourth: Line(3),
+fn Apart(comptime way: Way) type {
+    return struct {
+        colors: Line(way.last_color_step),
+        fourth: Line(way.last_fourth_step),
 
-        fn miss(self: Lines, square: Square) f32 {
+        const Self = @This();
+
+        fn init(square: Square, colors: Square, lowest: f32, highest: f32) Self {
+            const first = lineThrough(colors);
+            const from, const to = Line(way.last_color_step).at(first.from, first.to, colors).betterEnds(colors);
+
+            var fourths: Square = undefined;
+            for (square, &fourths) |all, *fourth| fourth.* = all * Color{ 0, 0, 0, 1 };
+            const low, const high = Line(way.last_fourth_step).at(.{ 0, 0, 0, lowest }, .{ 0, 0, 0, highest }, fourths).betterEnds(fourths);
+            return .{
+                .colors = Line(way.last_color_step).at(kept(from, way.color_bits), kept(to, way.color_bits), colors).turned(),
+                .fourth = Line(way.last_fourth_step).at(kept(low, way.fourth_bits), kept(high, way.fourth_bits), fourths).turned(),
+            };
+        }
+
+        fn miss(self: Self, square: Square) f32 {
             var sum: f32 = 0;
             for (square, self.colors.steps, self.fourth.steps) |all, color_step, fourth_step| {
-                const color = self.colors.from + (self.colors.to - self.colors.from) * splat(@as(f32, @floatFromInt(color_step)) / 3);
-                const fourth = self.fourth.from + (self.fourth.to - self.fourth.from) * splat(@as(f32, @floatFromInt(fourth_step)) / 3);
-                const off = all - color - fourth;
+                const off = all - self.colors.along(color_step) - self.fourth.along(fourth_step);
                 sum += dot(off, off);
             }
             return sum;
         }
+
+        fn bits(self: Self) u128 {
+            var out: Bits = .{};
+            out.put(@Int(.unsigned, way.number + 1), 1 << way.number);
+            const nothing_swapped = 0;
+            out.put(u2, nothing_swapped);
+            if (way.number == 4) out.put(u1, @intFromBool(way.last_color_step > way.last_fourth_step));
+
+            inline for (0..3) |channel| for ([_]Color{ self.colors.from, self.colors.to }) |end| out.putFirst(way.color_bits, end[channel]);
+            for ([_]Color{ self.fourth.from, self.fourth.to }) |end| out.putFirst(way.fourth_bits, end[3]);
+
+            // The line with fewer steps comes first.
+            if (way.last_color_step <= way.last_fourth_step) out.putSteps(way.last_color_step, self.colors.steps);
+            out.putSteps(way.last_fourth_step, self.fourth.steps);
+            if (way.last_color_step > way.last_fourth_step) out.putSteps(way.last_color_step, self.colors.steps);
+            return out.all;
+        }
     };
+}
 
-    fn init(square: Square, colors: Square, lowest: f32, highest: f32) Apart {
-        const first = lineThrough(colors);
-        const from, const to = Line(3).at(first.from, first.to, colors).betterEnds(colors);
-
-        var fourths: Square = undefined;
-        for (square, &fourths) |all, *fourth| fourth.* = all * Color{ 0, 0, 0, 1 };
-        const low, const high = Line(3).at(.{ 0, 0, 0, lowest }, .{ 0, 0, 0, highest }, fourths).betterEnds(fourths);
-        return .{ .line = .{
-            .colors = Line(3).at(sevenBits(from), sevenBits(to), colors).turned(),
-            .fourth = Line(3).at(@round(low), @round(high), fourths).turned(),
-        } };
-    }
-
-    /// What is left of a color with 7 bits for each channel.
-    fn sevenBits(color: Color) Color {
-        const stored: @Vector(4, u8) = @intFromFloat(@round(color * splat(127.0 / 255.0)));
-        return @floatFromInt(stored << @splat(1) | stored >> @splat(6));
-    }
-
-    fn bits(self: Apart) u128 {
-        const colors = self.line.colors;
-        const fourth = self.line.fourth;
-        var out: Bits = .{};
-        out.put(u6, 1 << 5);
-        out.put(u2, 0);
-        inline for (0..3) |channel| {
-            out.put(u7, @intCast(@as(u8, @intFromFloat(colors.from[channel])) >> 1));
-            out.put(u7, @intCast(@as(u8, @intFromFloat(colors.to[channel])) >> 1));
-        }
-        out.put(u8, @intFromFloat(fourth.from[3]));
-        out.put(u8, @intFromFloat(fourth.to[3]));
-        for ([_]Steps{ colors.steps, fourth.steps }) |steps| {
-            out.put(u1, @intCast(steps[0]));
-            for (steps[1..]) |step| out.put(u2, @intCast(step));
-        }
-        return out.all;
-    }
-};
+/// What is left of a color with so many bits for each number. The highest ones are used again to fill up the rest.
+fn kept(color: Color, comptime bit_count: u4) Color {
+    const most: f32 = (1 << bit_count) - 1;
+    const stored: @Vector(4, u8) = @intFromFloat(@round(color * splat(most / 255)));
+    if (bit_count == 8) return @floatFromInt(stored);
+    return @floatFromInt(stored << @splat(8 - bit_count) | stored >> @splat(2 * bit_count - 8));
+}
 
 const Bits = struct {
     all: u128 = 0,
@@ -196,6 +215,18 @@ const Bits = struct {
     fn put(self: *Bits, comptime T: type, value: T) void {
         self.all |= @as(u128, value) << @intCast(self.used);
         self.used += @bitSizeOf(T);
+    }
+
+    /// The highest bits of a whole number below 256.
+    fn putFirst(self: *Bits, comptime bit_count: u4, number: f32) void {
+        self.put(@Int(.unsigned, bit_count), @intCast(@as(u8, @intFromFloat(number)) >> (8 - bit_count)));
+    }
+
+    /// The first step has one bit less than the others.
+    fn putSteps(self: *Bits, comptime last_step: u4, steps: Steps) void {
+        const Step = std.math.IntFittingRange(0, last_step);
+        self.put(@Int(.unsigned, @bitSizeOf(Step) - 1), @intCast(steps[0]));
+        for (steps[1..]) |step| self.put(Step, @intCast(step));
     }
 };
 

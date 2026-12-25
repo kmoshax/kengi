@@ -68,26 +68,42 @@ pub const Material = extern struct { tint: [3]f32, kind: Surface };
 /// From here on a surface is not made from numbers: it is the scan of a real one, by its place in `Frame.scans`.
 pub const first_scan = 256;
 
-/// Pictures of a real material, by their numbers, and what is known about them.
+/// How the parts of a scan belong together.
+pub const Order = enum(u32) {
+    /// Any part of it may be moved and turned.
+    no_order = 0,
+    /// It has a way to go, such as wood: it may be moved, but not turned.
+    grain = 1,
+    /// Straight rows, such as planks and bricks: it stays as it is.
+    rows = 2,
+};
+
+/// Pictures of a real material, by their numbers, and what is known about them. Or a painted picture, which says what is where, over
+/// scans that say everything small.
 pub const Scan = extern struct {
-    /// Colour, and how high it is there. For leaves, whether there is something at all.
+    /// Colour, and how high it is there. Where there can be holes, whether there is something at all. For a painted picture, whether
+    /// its second scan is there.
     color: u32,
-    /// Which way it looks, to the right and up.
+    /// Which way it looks, to the right and up. A painted picture may have none, and then it is `no_picture`.
     normal: u32,
     /// How rough it is, and how open to the sky. For leaves, how much light comes through.
     rest: u32,
-    /// It lies in straight rows, such as planks, so no part of it may be moved.
-    in_rows: u32,
+    order: Order,
     /// Of all its colours, after they were dyed.
     average: [3]f32,
-    unused: u32 = 0,
+    /// By their places in `Frame.scans`: what lies under a painted picture, or `no_scan`, and under its second thing.
+    over: u32 = no_scan,
     /// What each colour of its pictures is multiplied with.
     dye: [3]f32,
-    unused_too: u32 = 0,
+    second: u32 = no_scan,
     /// How many times it fits into a metre, from left to right and from bottom to top.
     per_metre: [2]f32,
-    unused_at_all: [2]u32 = @splat(0),
+    /// Whether there is nothing in some places.
+    has_holes: u32 = 0,
+    unused: u32 = 0,
 };
+pub const no_scan = 0xffffffff;
+pub const no_picture = 0xffffffff;
 
 /// One box to draw.
 pub const Box = extern struct {
@@ -247,7 +263,9 @@ pub const Frame = extern struct {
     /// How far everything on the screen is moved aside. It is less than a pixel, and another one in each picture, so that together they
     /// know what is between the pixels.
     offset: [2]f32 = @splat(0),
-    unused: [2]f32 = @splat(0),
+    /// Another number from 0 to 1 in each picture, for whatever chance decides.
+    turn: f32 = 0,
+    unused: f32 = 0,
     before: Before = .{},
     /// From the world to each of the shadow maps.
     suns: [shadow_maps][16]f32 = undefined,

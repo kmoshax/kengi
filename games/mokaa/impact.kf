@@ -19,12 +19,12 @@ struct Burst {
 }
 
 fn burstOf(_ stuff: Stuff) -> Burst => match stuff {
-    unknown, stone => Burst(rgb(0xa79f92), thick: 0.6, chip: rgb(0x8c857a), chips: 8, sparks: 3)
-    wood => Burst(rgb(0x8a6f4e), thick: 0.35, throw: 0.35m, stays: 0.6s, chip: rgb(0xa9814f), chips: 10, hole: 0.06m)
+    unknown, stone => Burst(rgb(0xd2cabd), thick: 0.95, throw: 1.1m, stays: 1.8s, chip: rgb(0x6f675c), chips: 14, sparks: 3)
+    wood => Burst(rgb(0xa88a62), thick: 0.6, throw: 0.4m, stays: 0.8s, chip: rgb(0xa9814f), chips: 14, hole: 0.06m)
     metal => Burst(rgb(0x55565a), thick: 0.15, throw: 0.2m, stays: 0.4s, sparks: 14, hole: 0.045m)
-    earth => Burst(rgb(0x5b4632), thick: 0.75, throw: 1.1m, stays: 1.3s, chip: rgb(0x3f2f20), chips: 10, hole: 0.16m)
-    sand => Burst(rgb(0xb39a70), thick: 0.75, throw: 1.2m, stays: 1.4s, chip: rgb(0x9c8259), chips: 6, hole: 0.18m)
-    snow => Burst(rgb(0xe6ebf0), thick: 0.7, throw: 1m, stays: 1.2s, chip: rgb(0xf0f4f8), chips: 10, hole: 0.16m)
+    earth => Burst(rgb(0x6b5540), thick: 0.95, throw: 1.1m, stays: 1.3s, chip: rgb(0x3f2f20), chips: 10, hole: 0.16m)
+    sand => Burst(rgb(0xc4ab80), thick: 0.95, throw: 1.2m, stays: 1.4s, chip: rgb(0x9c8259), chips: 6, hole: 0.18m)
+    snow => Burst(rgb(0xf0f4f8), thick: 0.9, throw: 1m, stays: 1.2s, chip: rgb(0xf0f4f8), chips: 10, hole: 0.16m)
     grass, leaves => Burst(rgb(0x4d4a30), thick: 0.4, throw: 0.7m, stays: 0.8s, chip: rgb(0x47592c), chips: 12, hole: 0.12m)
     cloth => Burst(rgb(0x9a9388), thick: 0.3, throw: 0.25m, stays: 0.7s, hole: 0.05m)
     glass => Burst(rgb(0xc8d4d8), thick: 0.15, throw: 0.3m, stays: 0.4s, chip: rgb(0xd8e6ea), chips: 12, hole: 0.08m)
@@ -49,9 +49,9 @@ fn drawJet(_ shot: Shot, _ burst: Burst, _ away: vec3, age: s) {
     if left == 0 { return }
 
     let far = 1 - exp(-age / 0.07s)
-    for i in 0..<4 {
-        let place = shot.place + around(away, i * 1.7rad, apart: 0.15) * burst.throw * far * (0.25 + i * 0.25)
-        smoke(place, width: 0.05m + burst.throw * far * (0.14 + i * 0.05), burst.dust * 0.9, thickness: burst.thick * left)
+    for i in 0..<7 {
+        let place = shot.place + around(away, i * 1.7rad + chance(shot.seed) * 6rad, apart: 0.1 + i * 0.05) * burst.throw * far * (0.15 + i * 0.13)
+        smoke(place, width: 0.07m + burst.throw * far * (0.2 + i * 0.045), burst.dust, thickness: burst.thick * left)
     }
 }
 
@@ -61,10 +61,10 @@ fn drawCloud(_ shot: Shot, _ burst: Burst, _ away: vec3, age: s) {
     if left == 0 { return }
 
     let far = 1 - exp(-age / 0.18s)
-    for i in 0..<3 {
-        let way = around(away, chance(shot.seed + i) * 6rad, apart: 0.5)
-        let place = shot.place + way * burst.throw * far * (0.3 + i * 0.2) + up * age * 0.12m/s
-        smoke(place, width: 0.1m + burst.throw * (far * 0.45 + age / burst.stays * 0.4), burst.dust, thickness: burst.thick * 0.45 * left * left)
+    for i in 0..<5 {
+        let way = around(away, i * 1.257rad + chance(shot.seed + i) * 1rad, apart: 0.7)
+        let place = shot.place + way * burst.throw * far * (0.2 + i * 0.1) + up * age * 0.12m/s
+        smoke(place, width: 0.1m + burst.throw * (far * 0.45 + age / burst.stays * 0.5), burst.dust, thickness: burst.thick * 0.6 * left * left)
     }
 }
 

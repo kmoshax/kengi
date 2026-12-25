@@ -12,13 +12,12 @@ enum Ground(material: Material): Soil {
     rock(seaside_rock)
 }
 
-const land = hills(size: 1024m, makeGround)
+const land = hills(size: 1024m, height: heightOf, cover)
 
-fn makeGround(spot: Spot<Ground>) {
+fn cover(spot: Spot<Ground>) {
     let x = spot.x
     let z = spot.z
     let shore = fromShore(x, z)
-    spot.rise(to: heightOf(x, z))
     spot.cover(.shells, share: noiseAt(x, z, wide: 13m) * 1.1 - 0.32)
     spot.cover(.dune, share: ramp(shore, from: 12m, to: 26m) * 0.9)
     spot.cover(.grass, share: ramp(shore, from: 14m, to: 34m) * (0.2 + noiseAt(x, z, wide: 19m)))

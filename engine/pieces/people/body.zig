@@ -48,6 +48,8 @@ pub const Body = struct {
     sway: Sway,
     examination: Examination = .{},
     last_used: u64 = 0,
+    /// Whether the last picture showed it too.
+    was_there: bool = false,
     /// As they were written for the last picture.
     joints: []layout.Bone,
 

@@ -27,6 +27,7 @@ pub fn begin() void {
     const shared = work.shared;
     shared.box_count = 0;
     shared.clearPieces();
+    shared.sounds.clear();
     shared.panel_count = 0;
     shared.puff_count = 0;
     shared.flash_count = 0;
@@ -35,9 +36,9 @@ pub fn begin() void {
     shared.film = .natural;
 }
 
-pub fn camera(eye: Vec3, look: anytype) void {
+pub fn camera(eye: Vec3, look: anytype, view: f64) void {
     const to = canvas() orelse return;
-    to.shared.camera = .{ .position = @as(math.V3, @floatCast(eye)), .yaw = @floatCast(look.yaw), .pitch = @floatCast(look.pitch) };
+    to.shared.camera = .{ .position = @as(math.V3, @floatCast(eye)), .yaw = @floatCast(look.yaw), .pitch = @floatCast(look.pitch), .view = @floatCast(view) };
 }
 
 pub fn box(at: Vec3, size: Vec3, color: Vec3, facing: anytype) void {

@@ -8,7 +8,7 @@ const c = vk.c;
 const device = vk.device;
 
 const places = shaders.picture_places;
-const max_pictures = 1024;
+const max_pictures = 2048;
 
 /// Pictures that are made at the same time: one that is prepared, while the GPU still draws the one before.
 pub const turns = 2;

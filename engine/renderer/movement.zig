@@ -36,6 +36,11 @@ pub const Movement = struct {
         return offset;
     }
 
+    /// A number from 0 to 1 that is far from those of the last pictures (the golden ratio).
+    pub fn turnOf(count: u64) f32 {
+        return @mod(@as(f32, @floatFromInt(count % 1024)) * 0.618034, 1);
+    }
+
     fn halton(number: u32, base: u32) f32 {
         var left = number;
         var part: f32 = 1;

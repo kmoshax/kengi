@@ -39,6 +39,7 @@ const device = vk.device;
 /// What the world is made of. The app fills in what a piece needs from it.
 pub const Pieces = @import("pieces").Pieces;
 pub const Part = @import("clock.zig").Part;
+pub const viewFrom = view.look;
 
 const piece_names = std.meta.fieldNames(Pieces);
 
@@ -373,6 +374,7 @@ pub const Renderer = struct {
         const shape = @as(f32, @floatFromInt(self.targets.width)) / @as(f32, @floatFromInt(self.targets.height));
         self.drawn = self.resolution.of(self.targets.width, self.targets.height);
         var frame = view.look(camera, shape, Movement.offsetOf(self.count, self.drawn), shared, time);
+        frame.turn = Movement.turnOf(self.count);
         try self.movement.describe(&frame, room, boxes);
         self.shadows.describe(&frame, self.count);
         frame.tick = @truncate(self.count);
@@ -390,7 +392,7 @@ pub const Renderer = struct {
 
         var plan: ?Plan = null;
         var lamps: drawing.Lamps = try .init(room);
-        const shot: drawing.Shot = .{
+        var shot: drawing.Shot = .{
             .gpa = self.gpa,
             .gpu = &self.gpu,
             .shared = shared,
@@ -407,6 +409,7 @@ pub const Renderer = struct {
         defer gpu.who = "core";
         gpu.who = "scans";
         frame.scans = try self.scans.prepare(&shot);
+        shot.scans = self.scans.table.items;
         inline for (piece_names, self.present, 0..) |name, is_present, place| {
             gpu.who = name;
             if (is_present) frame.pieces[place] = try @field(self.pieces, name).prepare(&shot);

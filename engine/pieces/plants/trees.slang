@@ -9,7 +9,7 @@ __exported import seen;
 __exported import plants.squares;
 __exported import plants.strips;
 
-/// The tree of a square, if one grows there. Its place and how it is turned are always the same.
+/// The tree of a square, if one grows there. Its place and how it is turned are always the same. trunks.zig does the same.
 struct Place {
     float2 at;
     float2 turn;
@@ -25,7 +25,7 @@ Place placeIn(int2 square_at, uint4 grows) {
     float3 other = uneven(uint3(square_at, 22));
 
     Place place;
-    place.at = (square_at + 0.1 + 0.8 * own.xy) * square;
+    place.at = (square_at + margin + (1 - 2 * margin) * own.xy) * square;
     place.turn = float2(cos(own.z * 6.283), sin(own.z * 6.283));
     place.kind = grows.x - 1;
     place.size = grows.y / float(size_parts);

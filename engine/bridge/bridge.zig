@@ -4,6 +4,7 @@ const math = @import("math");
 const gpu = @import("shaders");
 const pack = @import("scene");
 const physics = @import("physics");
+const Sounds = @import("sound").Share;
 const Shares = @import("shares").Shares;
 const input = @import("input");
 const V3 = math.V3;
@@ -28,7 +29,7 @@ pub const max_flashes = 16;
 pub const max_marks = 256;
 /// A scanned material that a game or a map names, and how many each of them can use.
 pub const Scan = pack.Scan;
-pub const max_scans = pack.max_scans;
+pub const max_scans = 64;
 
 pub const Camera = extern struct {
     position: [3]f32 = .{ 0, 2, 6 },
@@ -157,6 +158,8 @@ pub const Shared = extern struct {
     places: [256]pack.Place,
     /// What the game says about each piece of the world, by its name in the list. Zeros where it says nothing.
     pieces: Shares,
+    /// What can be heard.
+    sounds: Sounds,
     ledger: Ledger,
 
     pub fn leftMarks(self: *const Shared) []const gpu.Mark {

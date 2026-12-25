@@ -1,11 +1,10 @@
 //! Plants on the hills: grass, herbs, bushes and trees. A game describes them, and says what grows in every square of 4 metres.
-const math = @import("math");
-const physics = @import("physics");
-const V3 = math.V3;
+const std = @import("std");
 
 pub const layout = @import("layout.zig");
 pub const Grown = @import("growth.zig").Grown;
 pub const grow = @import("growth.zig").grow;
+pub const Trunks = @import("trunks.zig").Trunks;
 
 /// Along each side of the largest world.
 pub const most_squares = 2048;
@@ -124,13 +123,19 @@ pub const Share = extern struct {
 
     /// Plants stay from one picture to the next.
     pub fn clear(_: *Share) void {}
-};
 
-/// What stops whoever walks: only the wood.
-pub const Trunks = struct {
-    pub fn near(_: Trunks, _: V3, _: V3, _: *physics.Near) void {}
+    /// What the same game would only make again.
+    pub fn lasting(self: *Share) [2][]u8 {
+        const before_squares = std.mem.asBytes(self)[0..@offsetOf(Share, "squares")];
+        return .{ before_squares, std.mem.sliceAsBytes(self.squares[0 .. @as(usize, self.side) * self.side]) };
+    }
 
-    pub fn distance(_: Trunks, _: V3, _: V3, _: f32) ?f32 {
-        return null;
+    /// Squares are counted from the middle of the world. Nothing grows outside of it.
+    pub fn at(self: *const Share, x: i32, z: i32) Square {
+        const side: i32 = @intCast(self.side);
+        const column = x + @divFloor(side, 2);
+        const row = z + @divFloor(side, 2);
+        if (column < 0 or row < 0 or column >= side or row >= side) return .{};
+        return self.squares[@intCast(row * side + column)];
     }
 };
