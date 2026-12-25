@@ -58,6 +58,7 @@ fn hasBreak(inside: code.Block) bool {
 }
 
 fn statement(body: *Body, written: tree.Statement) Error!code.Statement {
+    body.at = written.span.from;
     return switch (written.is) {
         .variable => |variable| makeVariable(body, variable),
         .choice => |choice| makeChoice(body, choice),

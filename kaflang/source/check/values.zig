@@ -95,6 +95,22 @@ fn inBrackets(written: *const tree.Expr) ?*const tree.Expr {
 
 /// May still fail. `wanted` only helps to understand numbers, `.case` and lists.
 pub fn raw(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Error!*const Expr {
+    const around = body.at;
+    body.at = beginning(written);
+    defer body.at = around;
+    return understood(body, written, wanted);
+}
+
+/// A long chain of calls is on many lines, and each call is where its name is.
+fn beginning(written: *const tree.Expr) u32 {
+    return switch (written.is) {
+        .call => |call| beginning(call.of),
+        .member => |member| member.name.span.from,
+        else => written.span.from,
+    };
+}
+
+fn understood(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Error!*const Expr {
     const span = written.span;
     if (inBrackets(written)) |inside| return raw(body, inside, wanted);
     return switch (written.is) {

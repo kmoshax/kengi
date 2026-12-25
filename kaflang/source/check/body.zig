@@ -27,6 +27,8 @@ pub const Body = struct {
     /// Inside `defer`, which cannot leave.
     stays: bool = false,
     inner: ?*Inner = null,
+    /// What is being looked at begins here.
+    at: u32 = 0,
 
     /// A function written inside another one.
     pub const Inner = struct {
@@ -40,7 +42,7 @@ pub const Body = struct {
     }
 
     pub fn expr(self: *const Body, type_: *const Type, is: Expr.Is) Error!*const Expr {
-        return self.checker.new(Expr{ .type = type_, .is = is });
+        return self.checker.new(Expr{ .type = type_, .is = is, .at = .{ .source = self.scope.file.source, .place = self.at } });
     }
 
     pub fn plain(self: *const Body, is: Type.Is) Error!*const Type {

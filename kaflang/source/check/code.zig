@@ -5,6 +5,7 @@ const Constant = program.Constant;
 const Function = program.Function;
 const Local = program.Local;
 const Span = @import("../source.zig").Span;
+const Source = @import("../source.zig").Source;
 const Type = @import("types.zig").Type;
 
 pub const Block = struct {
@@ -56,6 +57,11 @@ pub const Range = struct { from: *const Expr, to: *const Expr, reached: bool };
 pub const Expr = struct {
     type: *const Type,
     is: Is,
+    /// Missing when nobody wrote it.
+    at: ?At = null,
+
+    /// Where it is written.
+    pub const At = struct { source: *const Source, place: u32 };
 
     pub const Is = union(enum) {
         whole: i128,
