@@ -2,6 +2,7 @@
 const std = @import("std");
 const math = @import("math");
 const net = @import("network");
+const Camera = @import("bridge").Camera;
 const Shared = @import("bridge").Shared;
 const png = @import("images").png;
 const Watch = @import("watch").Watch;
@@ -137,7 +138,7 @@ const Session = struct {
         if (pose.len > 0) if (self.options.eye) |eye| lineUp(self.players[0].host.shared, eye, pose);
         const time_now = self.time();
         self.renderer.watch.?.second = time_now;
-        try self.players[0].draw(self.renderer, self.options.eye, time_now);
+        try self.players[0].draw(self.renderer, self.placeOfEye(time_now), time_now);
         self.lookForJumps(dt);
         try self.things.look(self.players[0].host.shared, self.renderer.watch.?, dt);
         self.measure(dt);
@@ -148,6 +149,15 @@ const Session = struct {
         const before = self.stopTime();
         try self.evidence.collect(self.renderer.watch.?, self.renderer, self.players[0].host.shared, time_now);
         self.goOn(before);
+    }
+
+    /// Nothing when it looks through the eyes of the player. It flies off as soon as the world had time to appear.
+    fn placeOfEye(self: *const Session, time_now: f32) ?Camera {
+        const seconds_before = 8;
+        var eye = self.options.eye orelse return null;
+        const way = self.options.fly * @max(0, time_now - seconds_before);
+        eye.position = @as(V3, eye.position) + math.aim(eye.yaw, 0) * math.splat(way);
+        return eye;
     }
 
     /// What a player sees must move smoothly, whatever the server says.
@@ -231,6 +241,7 @@ const Report = struct {
             for (self.session.players, 0..) |*player, i| try self.compareChanges(player.host.shared, i);
         }
         try self.writeParts();
+        for (self.session.renderer.watch.?.notes()) |*note| try self.out.print("{s}: {s}\n", .{ note.about, note.read() });
         try self.writeFaults();
         try self.out.writeAll(if (self.fine) "all fine\n" else "SOMETHING IS WRONG\n");
     }

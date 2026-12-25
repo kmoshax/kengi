@@ -21,6 +21,7 @@ pub const help =
     \\  --delay <ms>   --loss <percent>    pretend to have a bad connection (delay counts both ways)
     \\  --clock <seconds>                  start at another time of the game's day
     \\  --seconds <n>  --picture <file>    for check, and --eye <x,y,z,yaw,pitch> to look from a fixed place
+    \\  --fly <metres per second>          with --eye, fly ahead from there after 8 seconds
     \\  --film <n>x<seconds>               put that many pictures, so far apart, on one sheet
     \\  --problems <folder>                where check puts a picture of everything that looks wrong
     \\  --pose <name>                      with --eye, line up every character there: stand, back, run, hold, bend, fall,
@@ -29,7 +30,7 @@ pub const help =
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "materials", "packed", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "picture", "problems", "pose" };
+const simple = .{ "game", "shaders", "map", "characters", "materials", "packed", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "fly", "picture", "problems", "pose" };
 
 pub const Options = struct {
     mode: Mode,
@@ -64,6 +65,7 @@ pub const Options = struct {
     film: ?Film = null,
     problems: []const u8 = "",
     eye: ?Camera = null,
+    fly: f32 = 0,
     pose: []const u8 = "",
 
     const Mode = enum { play, serve, join, check };
