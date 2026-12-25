@@ -18,6 +18,7 @@ pub const Plants = extern struct {
     /// The crowns over each square, as rays see them. rays.slang says how they are packed.
     roofs: At(u32),
     kinds: At(Kind),
+    stones: At(Stone),
     /// Of all kinds.
     highest: f32,
     unused: u32 = 0,
@@ -29,7 +30,7 @@ pub const Plants = extern struct {
     /// Bunches of blades that may be seen. Before them are the groups to run for them, and how many blades came out of them near the eye
     /// and farther away.
     sown: At(u32),
-    /// Those near the eye come from the front, and those farther away from the back.
+    /// Those near the eye come from the front, behind their room are scanned stalks, and those farther away come from the back.
     blades: At(Blade),
 };
 
@@ -52,9 +53,11 @@ pub const near_blades = 4;
 pub const far_blades = 5;
 /// See `shareOfBlades`.
 pub const blades_share = 6;
+pub const near_stalks = 7;
 /// No more groups of a compute shader can run at once.
 pub const most_sown = (1 << 16) - 1;
 pub const most_near_blades = 3 << 16;
+pub const most_stalks = 1 << 13;
 pub const most_blades = 5 << 17;
 
 /// What grows on one square metre around the eye.
@@ -81,6 +84,26 @@ pub const Chosen = extern struct {
     bunch_room: u32,
     tree_room: u32,
 };
+
+/// A rock, which stones.slang makes from numbers.
+pub const Stone = extern struct {
+    width: f32,
+    /// How far it stands out of the ground.
+    height: f32,
+    /// 0 has just broken, and 1 is as round as a pebble.
+    worn: f32,
+    unused: u32 = 0,
+    material: gpu.Material,
+};
+
+pub const most_kinds = 16;
+pub const most_stones = 8;
+
+/// So many flat pieces broke off a rock.
+pub const stone_sides = 8;
+
+/// How high the middle of a rock is, as a part of what stands out of the ground.
+pub const stone_sunk = 0.05;
 
 /// A plant of its usual size has this number in its square.
 pub const size_parts = 160;
@@ -214,7 +237,9 @@ pub const Herb = extern struct {
     color: [3]f32,
     rough: f32,
     head_color: [3]f32,
-    unused: u32 = 0,
+    /// How many scanned stalks its sheet has beside each other, or 0 without a sheet.
+    stalks: u32,
+    sheet: gpu.Material,
 };
 
 /// From `leafy` on, a family of them stands on one stem.
@@ -254,9 +279,13 @@ pub const thin_sides = 4;
 pub const round_sticks = 8;
 pub const thin_sticks = 32;
 
+/// Along each side of the grid that is folded around a rock.
+pub const stone_pieces_near = 28;
+pub const stone_pieces_far = 8;
+
 /// The place of each in `Chosen.draws`.
-pub const Drawn = enum(u32) { blades_near, blades_far, leaves_near, leaves_middle, leaves_far, sticks_round, sticks_thin, bodies_fine, bodies_middle, bodies_coarse };
-pub const drawn_count = 10;
+pub const Drawn = enum(u32) { blades_near, blades_far, stalks, leaves_near, leaves_middle, leaves_far, sticks_round, sticks_thin, bodies_fine, bodies_middle, bodies_coarse, stones_near, stones_far };
+pub const drawn_count = 13;
 
 /// Trees are in so many of the shadow maps, beginning with the finest. In the last one a texel is as large as a tree.
 pub const shadow_maps_with_trees = 5;

@@ -1,6 +1,7 @@
 // Everything that the GPU does with plants: it chooses which can be seen, and draws them.
 import light;
 import plants.choosing;
+import plants.stones;
 
 [shader("compute")] [numthreads(8, 8, 1)]
 void lightHerbs(uint3 id : SV_DispatchThreadID) {
@@ -61,8 +62,11 @@ void endChoosing() {
     limitChosen();
 }
 
+/// Outside of every picture.
+static const float4 nowhere = float4(2, 2, 2, 1);
+
 /// `numbers.y` is one of `Drawn`.
-static uint pieces = numbers.y == blades_near || numbers.y == leaves_near ? pieces_near : pieces_far;
+static uint pieces = numbers.y == blades_near || numbers.y == stalks || numbers.y == leaves_near ? pieces_near : pieces_far;
 static uint strip_corners = pieces * 2 + 1;
 
 [shader("vertex")]
@@ -71,7 +75,23 @@ BladePoint bladeVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstance
     bool is_far = numbers.y == blades_far;
     // The last bunch is not full.
     bool is_there = index < plants.sown[is_far ? far_blades : near_blades];
-    return pointOf(plants.blades[is_far ? most_blades - 1 - index : index], onStrip(is_there ? vertex % strip_corners : 0, pieces));
+    return pointOf(plants.blades[is_far ? most_blades - 1 - index : index], onStrip(is_there ? vertex % strip_corners : 0, pieces), false);
+}
+
+[shader("vertex")]
+StalkPoint stalkVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) {
+    uint index = which * bunch + vertex / strip_corners;
+    if (index >= plants.sown[near_stalks]) {
+        StalkPoint nothing = {};
+        nothing.blade.place = nowhere;
+        return nothing;
+    }
+    return stalkPoint(plants.blades[most_near_blades + index], onStrip(vertex % strip_corners, pieces));
+}
+
+[shader("fragment")]
+float4 stalkPixel(StalkPoint input, out uint samples : SV_Coverage) : SV_Target {
+    return stalkColor(input, samples);
 }
 
 [shader("fragment")]
@@ -101,9 +121,6 @@ bool isLeafSeen(Tree tree, uint index) {
     static const float most_swaying = 0.4;
     return isSeen(placeOn(tree, model.sprays[index % model.spray_count].at), kind.leaf_length * tree.larger * tree.size * 2 + most_swaying);
 }
-
-/// Outside of every picture.
-static const float4 nowhere = float4(2, 2, 2, 1);
 
 LeafPoint leafCornerOf(uint vertex, uint which) {
     uint packed = chosen.bunches[which];
@@ -178,8 +195,8 @@ float4 bodyPixel(BodyPoint input) : SV_Target {
     return bodyColor(input);
 }
 
-static uint sides = numbers.y == sticks_round ? round_sides : thin_sides;
-static uint stick_corners = (sides + 1) * 2;
+static uint stick_sides = numbers.y == sticks_round ? round_sides : thin_sides;
+static uint stick_corners = (stick_sides + 1) * 2;
 
 /// Sticks that a tree does not have fall together to nothing.
 StickPoint stickOf(uint vertex, uint which) {
@@ -187,7 +204,7 @@ StickPoint stickOf(uint vertex, uint which) {
     Tree tree = chosen.trees[packed & 0xfffff];
     uint index = (packed >> 20) * (numbers.y == sticks_round ? round_sticks : thin_sticks) + vertex / stick_corners;
     uint count = plants.kinds[tree.kind].models[tree.model].stick_count;
-    return stickPoint(tree, min(index, count - 1), index < count ? vertex % stick_corners : 0, sides);
+    return stickPoint(tree, min(index, count - 1), index < count ? vertex % stick_corners : 0, stick_sides);
 }
 
 [shader("vertex")]
@@ -203,4 +220,22 @@ float4 stickShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstan
 [shader("fragment")]
 float4 stickPixel(StickPoint input) : SV_Target {
     return barkColor(input);
+}
+
+static uint stone_pieces = numbers.y == stones_near ? stone_pieces_near : stone_pieces_far;
+
+[shader("vertex")]
+StonePoint stoneVertex(uint corner : SV_VertexID, uint which : SV_VulkanInstanceID) {
+    return stonePoint(treeOf(which), which, corner, stone_pieces);
+}
+
+[shader("vertex")]
+float4 stoneShadowVertex(uint corner : SV_VertexID, uint which : SV_VulkanInstanceID) : SV_Position {
+    Rock rock = rockOf(treeOf(which));
+    return inShadowMap(rock.middle + onRock(rock, corner, stone_pieces) * rock.reach);
+}
+
+[shader("fragment")]
+float4 stonePixel(StonePoint input) : SV_Target {
+    return stoneColor(treeOf(input.which), input);
 }
