@@ -31,9 +31,8 @@ pub const DrawBody = extern struct {
     /// An expression by number, and how far the mouth is open from talking.
     mood: u32 = 255,
     talk: f32 = 0,
-    /// How far the knees are bent, and how far the body lies on the ground, each from 0 to 1.
+    /// How far the knees are bent, from 0 to 1.
     bent: f32 = 0,
-    lying: f32 = 0,
     /// Something long in both hands: where it begins, where it points, and how far along it each hand is.
     bar: [3]f32 = @splat(0),
     bar_yaw: f32 = 0,
@@ -44,4 +43,6 @@ pub const DrawBody = extern struct {
     push: [3]f32 = @splat(0),
     holds_bar: bool = false,
     grounded: bool = true,
+    /// Nothing holds it up any more: it falls, and lies wherever that ends.
+    limp: bool = false,
 };

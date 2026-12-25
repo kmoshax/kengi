@@ -132,6 +132,8 @@ const Session = struct {
         try self.players[0].draw(self.renderer, self.options.eye, time_now);
         self.measure(dt);
 
+        // A film shows whatever was drawn last, and that must not be a problem from close by.
+        if (self.options.film != null) return;
         if (self.options.problems.len == 0 or !self.evidence.isNeeded(self.renderer.watch.?)) return;
         const before = self.stopTime();
         try self.evidence.collect(self.renderer.watch.?, self.renderer, self.players[0].host.shared, time_now);

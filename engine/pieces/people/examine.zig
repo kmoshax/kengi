@@ -19,6 +19,8 @@ const splat = math.splat;
 const heel = 0.04;
 /// A picture that took longer says nothing about how something moves.
 const longest_picture = 0.05;
+/// In metres per second, for every bone of somebody who falls.
+const fastest_fall = 15;
 
 /// How fast a bone may move against the rest of the body, in metres per second. Feet are free of the body, so they count by themselves.
 const Mover = struct { bone: Bone, what: []const u8, fastest: f32, is_free: bool = false };
@@ -33,15 +35,14 @@ const movers = [_]Mover{
 
 pub const Examination = struct {
     /// Where things were in the last picture. Nothing for somebody who just appeared.
-    last: ?struct { feet: V3, bones: [movers.len]V3 } = null,
+    last: ?struct { feet: V3, bones: [movers.len]V3, places: [movers.len]V3 } = null,
 
     pub fn look(self: *Examination, body: *const Body, wanted: DrawBody, world: anytype, watch: *Watch, dt: f32) void {
         const examiner: Examiner = .{ .body = body, .look = wanted, .watch = watch };
         if (!examiner.hasPlaces()) return;
         self.compareWithLast(examiner, dt);
 
-        const stands = wanted.lying == 0 and body.gait.lying < 0.02;
-        if (!stands) return;
+        if (body.limp != null) return examiner.fallen(world);
         for (std.enums.values(Side)) |side| {
             examiner.foot(world, side);
             examiner.knee(side);
@@ -52,18 +53,28 @@ pub const Examination = struct {
     fn compareWithLast(self: *Examination, examiner: Examiner, dt: f32) void {
         const body = examiner.body;
         var bones: [movers.len]V3 = undefined;
-        for (movers, &bones) |mover, *bone| {
-            const place = body.places[body.model.node(mover.bone).?].p;
-            bone.* = if (mover.is_free) body.toWorld(place) else place * splat(body.model.scale);
+        var places: [movers.len]V3 = undefined;
+        for (movers, &bones, &places) |mover, *bone, *place| {
+            place.* = examiner.bone(mover.bone);
+            bone.* = if (mover.is_free) place.* else body.places[body.model.node(mover.bone).?].p * splat(body.model.scale);
         }
-        defer self.last = .{ .feet = body.feet, .bones = bones };
+        defer self.last = .{ .feet = body.feet, .bones = bones, .places = places };
 
         const last = self.last orelse return;
         const can_tell = dt > 0 and dt < longest_picture;
         if (!can_tell) return;
 
-        const strayed = math.length(body.feet - last.feet - @as(V3, examiner.look.velocity) * splat(dt));
-        examiner.tell("a body does not move as fast as it says", strayed, 0.12, body.feet);
+        if (body.limp != null) {
+            for (movers, places, last.places) |mover, now, before| {
+                examiner.tell("a falling body jumps", math.length(now - before) - fastest_fall * dt, 0.06, examiner.bone(mover.bone));
+            }
+            return;
+        }
+
+        var strayed = body.feet - last.feet - @as(V3, examiner.look.velocity) * splat(dt);
+        const is_carried_by_stairs = examiner.look.grounded;
+        if (is_carried_by_stairs) strayed[1] = 0;
+        examiner.tell("a body does not move as fast as it says", math.length(strayed), 0.12, body.feet);
         for (movers, bones, last.bones) |mover, now, before| {
             const jumped = math.length(now - before) - mover.fastest * dt;
             examiner.tell(mover.what, jumped, 0.06, examiner.bone(mover.bone));
@@ -109,6 +120,17 @@ const Examiner = struct {
         } else false;
         self.tell("a body is nowhere", if (nowhere) 1 else 0, 0, self.look.feet);
         return !nowhere;
+    }
+
+    /// Whatever hangs at the hips is on the same side of every wall.
+    fn fallen(self: Examiner, world: anytype) void {
+        const hips = self.bone(.hips);
+        for ([_]Bone{ .head, .leftHand, .rightHand, .leftFoot, .rightFoot }) |end| {
+            const at = self.bone(end);
+            const far = math.length(at - hips);
+            const free = physics.ray(world, hips, math.normalize(at - hips), far);
+            self.tell("a fallen body goes through a wall", far - free, 0.15, at);
+        }
     }
 
     fn foot(self: Examiner, world: anytype, side: Side) void {

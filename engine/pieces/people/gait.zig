@@ -1,4 +1,4 @@
-//! How a body stands, walks, falls, gives way, and holds something. No recorded animation: everything follows from where it goes.
+//! How a body stands, walks, jumps, gives way, and holds something. No recorded animation: everything follows from where it goes.
 const std = @import("std");
 const math = @import("math");
 const DrawBody = @import("share.zig").DrawBody;
@@ -45,7 +45,6 @@ pub const Gait = struct {
     steps: Steps = .{},
     bent: f32 = 0,
     airborne: f32 = 0,
-    lying: f32 = 0,
     holding: f32 = 0,
     /// Seen from the feet. It is kept while the hands let go.
     bar: Bar = .{},
@@ -75,7 +74,6 @@ pub const Gait = struct {
         const facing = ry(-look.yaw);
         self.bent += (look.bent - self.bent) * (1 - @exp(-dt * 12));
         self.airborne += (asNumber(!look.grounded) - self.airborne) * (1 - @exp(-dt * 12));
-        self.lying += (look.lying - self.lying) * (1 - @exp(-dt * 7));
         self.holding += (asNumber(look.holds_bar) - self.holding) * (1 - @exp(-dt * 10));
         if (look.holds_bar) self.bar = .{
             .begin = rotation.turn(facing, @as(V3, look.bar) - @as(V3, look.feet)),
@@ -112,7 +110,7 @@ pub const Gait = struct {
     fn nextStep(self: *const Gait, body: *const Body) Step {
         const pace = self.steps.pace;
         const phase = self.steps.stride * 2 * std.math.pi;
-        const amount = pace.amount * (1 - self.airborne) * (1 - self.lying);
+        const amount = pace.amount * (1 - self.airborne);
         const steps_twist = -@cos(phase) * 0.09 * amount * self.steps.forward(body);
         return .{
             .phase = phase,
@@ -121,7 +119,7 @@ pub const Gait = struct {
             .forward = self.steps.forward(body),
             .squat = self.bent * 0.95 + self.airborne * 0.2,
             .breath = @sin(body.clock * 1.7),
-            .twist = (steps_twist + self.steps.turned(body) * 0.5 - self.steps.sideways(body) * 0.25) * (1 - self.lying),
+            .twist = steps_twist + self.steps.turned(body) * 0.5 - self.steps.sideways(body) * 0.25,
         };
     }
 
@@ -142,7 +140,7 @@ pub const Gait = struct {
     }
 
     fn moveBack(self: *const Gait, body: *Body, look: DrawBody, step: Step) void {
-        const pitch = math.clamp(look.pitch, -1.2, 1.2) * (1 - self.lying);
+        const pitch = math.clamp(look.pitch, -1.2, 1.2);
         const lean = 0.04 * step.amount + 0.16 * step.run * step.amount * step.forward + 0.30 * self.bent + self.landing.at * 1.2;
         const drift = @sin(body.clock * 0.6) * 0.015;
 
@@ -165,15 +163,13 @@ pub const Gait = struct {
         const over_left_foot = step.phase - self.steps.pace.ground_part * std.math.pi;
         const bob = @cos(over_left_foot * 2) * std.math.lerp(0.012, -0.035, step.run) * step.amount;
         const bend = 1 - @cos(step.squat) + 0.012 + 0.03 * step.run * step.amount;
-        const fall = self.lying * self.lying * (3 - 2 * self.lying);
-        const hip_height = model.rest[model.node(.hips).?].p[1];
 
         const aside = -@cos(over_left_foot) * 0.02 * step.amount * (1 - step.run * 0.5);
-        const height = model.legs * (bob - bend) - fall * hip_height * 0.88 - self.landing.at / model.scale;
+        const height = model.legs * (bob - bend) - self.landing.at / model.scale;
         body.hips = .{ aside * model.legs, height, 0 };
 
         const sway = rz(@cos(over_left_foot) * 0.03 * step.amount);
-        body.turnBone(.hips, mul(rx(fall * 1.5), mul(ry(step.twist), sway)));
+        body.turnBone(.hips, mul(ry(step.twist), sway));
     }
 
     fn curlFingers(body: *Body, arm: Arm, curl: f32) void {
@@ -189,7 +185,7 @@ pub const Gait = struct {
 
     /// Brings the feet to the ground and both hands to what they hold.
     pub fn reach(self: *Gait, body: *Body, dt: f32) void {
-        self.steps.reach(body, 1 - self.lying, dt);
+        self.steps.reach(body, dt);
         if (self.holding <= 0.01) return;
         const way = self.bar.along;
 

@@ -328,9 +328,8 @@ pub const Steps = struct {
     }
 
     /// Brings the legs of a body that is already in its place to the feet.
-    pub fn reach(self: *Steps, body: *Body, amount: f32, dt: f32) void {
-        if (amount <= 0.01) return;
-        self.sink(body, amount, dt);
+    pub fn reach(self: *Steps, body: *Body, dt: f32) void {
+        self.sink(body, dt);
         for (sides) |side| {
             self.standOnToes(body, side);
             const foot = self.feet.get(side);
@@ -339,7 +338,6 @@ pub const Steps = struct {
                 .place = body.toModel(self.ankle(body, side)),
                 .turn = mul(ry(aside), rx(foot.pitch + foot.slope)),
                 .bends_toward = rotation.turn(ry(aside * 0.6), .{ -0.08 * side.sign(), 0.05, -1 }),
-                .amount = amount,
             });
         }
     }
@@ -356,7 +354,7 @@ pub const Steps = struct {
         }
     }
 
-    fn sink(self: *Steps, body: *Body, amount: f32, dt: f32) void {
+    fn sink(self: *Steps, body: *Body, dt: f32) void {
         var needed: f32 = 0;
         for (sides) |side| {
             const is_on_its_way = (self.feet.get(side).swing orelse 1) < 0.5;
@@ -369,7 +367,7 @@ pub const Steps = struct {
         }
         const goal = @min(needed, self.deepest(body) / body.model.scale);
         self.drop += (goal - self.drop) * (1 - @exp(-dt * 26));
-        body.hips[1] -= self.drop * amount;
+        body.hips[1] -= self.drop;
         body.placeFrom(body.model.node(.hips).?);
     }
 

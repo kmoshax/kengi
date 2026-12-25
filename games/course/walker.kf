@@ -14,9 +14,10 @@ enum Way(speed: m/s, lane: m, turned: rad) {
     slope(5m/s, 5m, 0rad)
     narrow(4m/s, -5.4m, 0rad)
     turn(0m/s, 8m, 0rad)
+    fall(6m/s, 2.7m, 0rad)
 }
 
-const ways: [Way] = [.run, .walk, .jog, .sideways, .backwards, .slope, .narrow, .turn]
+const ways: [Way] = [.run, .walk, .jog, .sideways, .backwards, .slope, .narrow, .turn, .fall]
 
 /// Goes over the course again and again.
 entity Walker(max: 64) {
@@ -27,18 +28,30 @@ entity Walker(max: 64) {
     climb = Climb()
     toward = 1.0
     leap = Timer()
+    /// Until somebody who falls lies long enough, or has run long enough.
+    fate = Timer()
+    isDown = false
 
-    way: Way => ways[slot % 8]
+    way: Way => ways[slot % ways.count]
     feet: vec3<m> => position - up * (0.9m + climb.left)
     eye: vec3<m> => feet + up * 1.65m
     jumps: bool => way == .run || way == .jog
     holds: bool => slot % 2 == 0
 
     on join {
-        position = (slot / 8 % 4 * 0.75m - 6.75m, 1m, way.lane)
+        begin()
+    }
+
+    fn begin() {
+        position = (slot / ways.count % 4 * 0.75m - 6.75m, 1m, way.lane)
+        toward = 1
+        fate = after(1s + slot / ways.count * 0.37s)
     }
 
     on update(input, dt) {
+        if way == .fall && fate.isOver { fall() }
+        if isDown { return }
+
         if position.x > half { toward = -1 }
         if position.x < -half { toward = 1 }
         turn(dt)
@@ -49,6 +62,13 @@ entity Walker(max: 64) {
         let wasGrounded = isGrounded
         position, velocity, isGrounded = slide(position, flat + up * rise(dt), dt, size: (0.6, 1.8, 0.6)m, step: 0.45m)
         climb.follow(rise: wasGrounded && isGrounded ? position.y - from : 0m, dt)
+    }
+
+    /// Down in the middle of a step, and later up again at the beginning.
+    fn fall() {
+        isDown = !isDown
+        velocity = 0
+        if isDown { fate = after(2.5s) } else { begin() }
     }
 
     /// Nobody turns around at once.
@@ -74,8 +94,9 @@ entity Walker(max: 64) {
             look,
             velocity,
             grounded: isGrounded,
-            holds: holds ? people.Bar(shoulder, along: look, right: 0.22m, left: 0.5m) : null,
+            limp: isDown,
+            holds: holds && !isDown ? people.Bar(shoulder, along: look, right: 0.22m, left: 0.5m) : null,
         ).draw()
-        if holds { box(shoulder + look.forward * 0.45m, size: (0.04, 0.06, 0.9)m, rgb(0x3b1f0f), look) }
+        if holds && !isDown { box(shoulder + look.forward * 0.45m, size: (0.04, 0.06, 0.9)m, rgb(0x3b1f0f), look) }
     }
 }

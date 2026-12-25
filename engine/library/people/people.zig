@@ -24,7 +24,7 @@ pub fn drawPerson(person: anytype) void {
         .velocity = near(person.velocity),
         .grounded = person.grounded,
         .bent = part(person.bent),
-        .lying = part(person.lying),
+        .limp = person.limp,
         .push = near(person.pushed),
     };
     if (person.holds) |bar| {

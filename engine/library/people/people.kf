@@ -12,9 +12,10 @@ pub struct Person {
     pub look: Look
     pub velocity: vec3<m/s> = 0
     pub grounded = true
-    /// How far the knees are bent, and how far the body lies on the ground, from 0 to 1.
+    /// How far the knees are bent, from 0 to 1.
     pub bent = 0.0
-    pub lying = 0.0
+    /// Nothing holds it up any more: it falls, and lies wherever that ends.
+    pub limp = false
     /// What pushes the upper body right now, and which way. A blow is about as long as 1.
     pub pushed: vec3 = 0
     pub holds: Bar? = null

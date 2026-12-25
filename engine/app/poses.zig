@@ -51,7 +51,7 @@ fn posed(pose: []const u8, camera_yaw: f32) DrawBody {
             body.bent = 1;
         },
         .fall => body.grounded = false,
-        .lie => body.lying = 1,
+        .lie => body.limp = true,
     }
     return body;
 }

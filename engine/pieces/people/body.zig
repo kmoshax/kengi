@@ -8,6 +8,9 @@ const parts = @import("parts.zig");
 const Examination = @import("examine.zig").Examination;
 const Face = @import("face.zig").Face;
 const Gait = @import("gait.zig").Gait;
+const Limp = @import("limp.zig").Limp;
+const Motion = @import("limp.zig").Motion;
+const Pile = @import("limp.zig").Pile;
 const Sway = @import("sway.zig").Sway;
 const Model = @import("model.zig").Model;
 const Bone = parts.Bone;
@@ -35,6 +38,9 @@ pub const Body = struct {
     clock: f32 = 0,
 
     gait: Gait = .{},
+    motion: Motion = .{},
+    /// While nothing holds it up.
+    limp: ?Limp = null,
     face: Face = .{},
     sway: Sway,
     examination: Examination = .{},
@@ -49,26 +55,50 @@ pub const Body = struct {
     }
 
     /// Moves the character on by `seconds`. `eye` is who is looking, so that faces can look back.
-    /// `world` is what the feet stand on.
-    pub fn step(self: *Body, look: DrawBody, eye: V3, world: anytype, seconds: f32) void {
+    /// `world` is what the feet stand on, and `pile` has moved already.
+    pub fn step(self: *Body, look: DrawBody, eye: V3, world: anytype, pile: *Pile, seconds: f32) void {
         const dt = @min(seconds, 0.1);
+        const has_a_pose = self.motion.has_places;
+        if (!look.limp) self.rise(pile);
+        if (look.limp and self.limp == null and has_a_pose) self.limp = .begin(pile, self);
+
         const feet: V3 = look.feet;
-        if (math.length(feet - self.feet) > longest_step) {
-            self.sway.settled = false;
-            self.gait.steps.forget();
-            self.examination = .{};
-        }
+        if (math.length(feet - self.feet) > longest_step) self.arrive();
         self.feet = feet;
         self.yaw = look.yaw;
         self.clock += dt;
 
-        for (self.model.parts.nodes, 0..) |node, i| self.turns[i] = node.rotation;
-        self.gait.walk(self, look, world, dt);
-        self.face.step(self, look, eye, dt);
-        self.placeFrom(0);
-        self.gait.reach(self, dt);
+        if (self.limp) |*limp| {
+            limp.push(pile, look.push, dt);
+            limp.pose(pile, self, dt);
+            self.face.step(self, look, eye, dt);
+            self.placeFrom(0);
+        } else {
+            for (self.model.parts.nodes, 0..) |node, i| self.turns[i] = node.rotation;
+            self.gait.walk(self, look, world, dt);
+            self.face.step(self, look, eye, dt);
+            self.placeFrom(0);
+            self.gait.reach(self, dt);
+            self.motion.follow(self, dt);
+        }
         for (self.model.parts.followers) |follower| self.follow(follower);
         self.sway.step(self, dt);
+    }
+
+    /// It was put somewhere else, so nothing goes on from where it was.
+    fn arrive(self: *Body) void {
+        self.sway.settled = false;
+        self.gait.steps.forget();
+        self.motion.has_places = false;
+        self.examination = .{};
+    }
+
+    /// Something holds it up again, or nobody sees it any more.
+    pub fn rise(self: *Body, pile: *Pile) void {
+        const limp = self.limp orelse return;
+        limp.end(pile);
+        self.limp = null;
+        self.gait.steps.forget();
     }
 
     /// Turns a bone. `q` is seen from the front of a body that stands with its arms out, whatever way the file has turned the bone.

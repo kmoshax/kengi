@@ -24,7 +24,7 @@ pub const Face = struct {
 
     pub fn step(self: *Face, body: *Body, look: DrawBody, eye: V3, dt: f32) void {
         var wanted: Wanted = .initFill(0);
-        const asleep = look.lying > 0.5;
+        const asleep = look.limp;
         if (asleep) {
             wanted.set(.blink, 1);
         } else {

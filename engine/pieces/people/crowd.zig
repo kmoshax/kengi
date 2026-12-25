@@ -5,6 +5,7 @@ const vk = @import("vulkan");
 const drawing = @import("drawing");
 const Body = @import("people").Body;
 const Model = @import("people").Model;
+const Pile = @import("people").Pile;
 const layout = @import("people").layout;
 const Doll = @import("doll.zig").Doll;
 const Bindings = drawing.Bindings;
@@ -29,6 +30,7 @@ pub const Crowd = struct {
     dolls: []Doll,
     /// Everyone who was drawn lately.
     bodies: std.AutoHashMapUnmanaged(Key, *Body) = .empty,
+    pile: *Pile,
     /// Whose models to draw now.
     shown: [max_bodies]*const Doll = undefined,
     shown_count: usize = 0,
@@ -37,9 +39,11 @@ pub const Crowd = struct {
 
     /// The models must live as long as this does.
     pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model) !Crowd {
+        const pile: *Pile = try .create(gpa);
+        errdefer gpa.destroy(pile);
         const dolls = try gpa.alloc(Doll, models.len);
         for (models, dolls) |*model, *doll| doll.* = try .init(gpa, gpu, bindings, model);
-        return .{ .gpa = gpa, .dolls = dolls };
+        return .{ .gpa = gpa, .dolls = dolls, .pile = pile };
     }
 
     pub fn free(self: *Crowd, gpu: *vk.Gpu) void {
@@ -48,6 +52,7 @@ pub const Crowd = struct {
         var each = self.bodies.valueIterator();
         while (each.next()) |body| self.freeBody(body.*);
         self.bodies.deinit(self.gpa);
+        self.gpa.destroy(self.pile);
     }
 
     fn freeBody(self: *Crowd, body: *Body) void {
@@ -60,12 +65,14 @@ pub const Crowd = struct {
         const eye = shot.frame.eye;
         const casts = shot.room.take(layout.Cast, looks.len) orelse return error.NoRoom;
         self.shown_count = 0;
+        self.leaveUnseen(shot.count);
+        self.pile.step(shot.shared.walls(), shot.dt);
         for (looks) |look| {
             if (look.model >= self.dolls.len) continue;
             const doll = &self.dolls[look.model];
             const body = try self.bodyOf(.{ .model = look.model, .key = look.key }, doll.model);
             body.last_used = shot.count;
-            body.step(look, eye, shot.shared.walls(), shot.dt);
+            body.step(look, eye, shot.shared.walls(), self.pile, shot.dt);
             if (shot.watch) |watch| body.examination.look(body, look, shot.shared.walls(), watch, shot.dt);
 
             const is_near = math.length(@as(V3, look.feet) - eye) < face_reach;
@@ -75,6 +82,14 @@ pub const Crowd = struct {
         }
         if (shot.count % 256 == 0) self.forgetOld(shot.count);
         return casts.address;
+    }
+
+    /// Whoever was not in the last picture leaves the pile, so that there is always a place for everyone who is.
+    fn leaveUnseen(self: *Crowd, count: u64) void {
+        var each = self.bodies.valueIterator();
+        while (each.next()) |body| {
+            if (body.*.last_used + 1 < count) body.*.rise(self.pile);
+        }
     }
 
     fn bodyOf(self: *Crowd, key: Key, model: *const Model) !*Body {
