@@ -1,6 +1,9 @@
 // Things from files that a game puts somewhere.
+import front;
 import materials;
+import moving;
 import seeing;
+import seen;
 import shapes.layout;
 
 static Shapes shapes = *(Shapes*)frame.pieces[shapes_place];
@@ -17,21 +20,27 @@ float3 inWorld(Pose pose, float3 position) {
 struct ShapePoint {
     float4 place : SV_Position;
     float3 world : WORLD;
+    float3 before : BEFORE;
     float3 normal : NORMAL;
     float2 uv : UV;
     /// Where it is on the shape itself.
     float3 own : OWN;
     nointerpolation uint material : MATERIAL;
+    nointerpolation uint is_in_front : IS_IN_FRONT;
 };
 
 [shader("vertex")]
 ShapePoint shapeVertex(uint vertex : SV_VertexID, uint number : SV_VulkanInstanceID) {
     Vertex corner = shapes.vertices[vertex];
-    Pose pose = shapes.placed[number >> material_bits].now;
+    Placed placed = shapes.placed[number >> material_bits];
+    Pose pose = placed.now;
 
     ShapePoint output;
     output.world = inWorld(pose, corner.position);
+    output.before = inWorld(placed.before, corner.position);
     output.place = mul(frame.view, float4(output.world, 1));
+    if (placed.is_in_front != 0) output.place = broughtToFront(output.place);
+    output.is_in_front = placed.is_in_front;
     output.normal = turned(pose.turned, corner.normal);
     output.uv = corner.uv;
     output.own = corner.position;
@@ -55,14 +64,11 @@ Look lookAt(Material material, ShapePoint input, float3 normal) {
 }
 
 [shader("fragment")]
-float4 shapePixel(ShapePoint input) : SV_Target {
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
-
+Told shapePixel(ShapePoint input) {
     float3 normal = normalize(input.normal);
-    if (dot(normal, to_eye) < 0) normal = -normal;
+    if (dot(normal, frame.eye - input.world) < 0) normal = -normal;
     Look look = lookAt(shapes.materials[input.material], input, normal);
-    float3 light = lit(input.world, normal, look.normal, to_eye, look.surface, input.place.xy, look.shade);
-    return float4(hazy(light, -to_eye, far), 1);
+    Seen seen = seenOf(look.surface, look.normal, look.shade);
+    seen.moved = movedFrom(input.before, input.is_in_front != 0 ? placeInFront(input.world) : input.world);
+    return told(seen);
 }

@@ -140,7 +140,7 @@ float3 down(Flesh flesh, float amount) {
     return (sun + bouncedAround(flesh.world, flesh.smooth_normal) * pastFace(flesh, reflect(-flesh.to_eye, flesh.smooth_normal))) * along * amount;
 }
 
-float4 skinSeen(FleshPoint input) {
+float3 skinLight(FleshPoint input) {
     Flesh flesh = fleshAt(input);
     float pixel = length(fwidth(input.uv));
     float2 grown = grownOver(input);
@@ -154,5 +154,5 @@ float4 skinSeen(FleshPoint input) {
     float3 light = insideLight(flesh, skinColor(input, grown, pixel));
     light += outsideShine(flesh, rough, skinGrain(pixel));
     light += down(flesh, 0.10 * (1 - lips));
-    return seenFlesh(flesh, light);
+    return light;
 }

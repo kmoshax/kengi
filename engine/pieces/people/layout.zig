@@ -8,6 +8,8 @@ pub const Cast = extern struct {
     toons: At(Toon),
     parts: At(Part),
     joints: At(Bone),
+    /// Where they were in the last picture.
+    joints_before: At(Bone),
     soft: At(Soft),
     /// Nowhere when nobody can see so well.
     wet: At(Wet),
@@ -21,9 +23,10 @@ pub const Cast = extern struct {
     pupil: f32 = 0.35,
     /// How many times as wide as in the file each hair is, because it stands for others that are left out.
     hair_width: f32 = 1,
+    /// 1 for arms that somebody sees as their own.
+    is_in_front: u32 = 0,
     /// Where the scans of this character begin among those of everything.
     first_scan: u32 = 0,
-    unused: f32 = 0,
     features: Features = .{},
 };
 

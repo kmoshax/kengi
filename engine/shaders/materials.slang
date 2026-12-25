@@ -3,9 +3,9 @@
 //
 // `materialAt` is for whatever has no picture coordinates of its own, such as ground, rocks and walls. `materialAlong` is for
 // whatever is wound or laid, such as trunks and planks, and `materialOn` for walls whose corners say how pictures lie on them.
-// `leafAt` is for a sheet of leaves. What has holes needs `coverAt` and `samplesOf`.
-__exported import lit;
+// `leafAt` is for a sheet of leaves. What has holes needs `coverAt` and `isCovered`.
 __exported import scans;
+__exported import seen;
 import noise;
 
 /// Where a pixel is, and how far the next ones are away.
@@ -21,7 +21,7 @@ struct Place {
 struct Look {
     Surface surface;
     float3 normal;
-    /// How open to the sky it is between its own bumps. Goes into `open` of `lit`.
+    /// How open to the sky it is between its own bumps. Goes into `open` of `Seen`.
     float shade;
     /// From 0, the lowest of this material, to 1, the highest.
     float height;
@@ -29,6 +29,8 @@ struct Look {
     float glass = 0;
     /// What comes from a lamp behind it.
     float3 shining = 0;
+    /// How much of the sun comes past what grows on it.
+    float sun = 1;
 };
 
 /// Only while drawing pixels.
@@ -440,7 +442,7 @@ Look over(Look below, Look above, float share) {
     };
     return {
         surface, normalize(lerp(below.normal, above.normal, won)), lerp(below.shade, above.shade, won), lerp(below.height, above.height, won),
-        lerp(below.glass, above.glass, won), lerp(below.shining, above.shining, won)
+        lerp(below.glass, above.glass, won), lerp(below.shining, above.shining, won), lerp(below.sun, above.sun, won)
     };
 }
 
@@ -450,7 +452,7 @@ struct Leaf {
     float rough;
     /// How much light comes through it.
     float through;
-    /// How much of the pixel it covers, from 0 to 1. Give it to `samplesOf`.
+    /// How much of the pixel it covers, from 0 to 1. Give it to `isCovered`.
     float cover;
     /// How much it rises to the right and up. Give it to `risen`.
     float2 slope;
@@ -503,16 +505,11 @@ float chanceAt(float2 uv) {
     return 1 - (1 - mixed) * (1 - mixed) / (2 * less * rest);
 }
 
-/// Which samples of a pixel are covered, for `SV_Coverage`. An edge that can be seen is drawn as it is. From far away, where a pixel
-/// sees many leaves and holes, it is chance that decides, so that a tree covers as much as from near. With 0 nothing is left to draw:
-/// `discard` before asking for any light. Only while drawing pixels.
-uint samplesOf(float cover, float2 uv) {
-    // Any first two, four or eight of these are spread evenly.
-    static const float limits[8] = { 0, 0.5, 0.25, 0.75, 0.125, 0.625, 0.375, 0.875 };
+/// Whether a pixel is drawn that is covered so much. An edge that can be seen is drawn as it is. From far away, where a pixel sees many
+/// leaves and holes, it is chance that decides, so that a tree covers as much as from near. `turn` moves the chances: with
+/// `frame.turn` all pictures together know how much is covered, and with 0 a shadow stays as it is. Only while drawing pixels.
+bool isCovered(float cover, float2 uv, float turn) {
     // Across an edge the cover changes as fast as it can. Where it is in between and stays so, there are many edges.
     float is_edge = saturate(fwidth(cover) / max(2 * cover * (1 - cover), 1e-3));
-    float chance = lerp(chanceAt(uv), 0.125, is_edge);
-    uint samples = 0;
-    for (uint i = 0; i < 8; i++) samples |= uint(cover > frac(limits[i] + chance)) << i;
-    return samples;
+    return cover > lerp(frac(chanceAt(uv) + turn), 0.5, is_edge);
 }
