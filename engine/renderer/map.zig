@@ -14,7 +14,11 @@ const Pipelines = drawing.Pipelines("map", .{
     .solid = Drawing{ .vertex = "meshVertex", .pixel = "meshPixel" },
     .depth = Drawing{ .vertex = "meshVertex" },
     .shadow = Drawing{ .vertex = "meshShadowVertex", .shadow = true },
+    .look = drawing.Computing{ .shader = "lookAround" },
 });
+
+/// How many of them each lamp remembers.
+const directions = shaders.sight_size * shaders.sight_size;
 
 /// A map on the GPU: its triangles to draw, and the tree over them that light travels through.
 pub const Map = struct {
@@ -32,11 +36,15 @@ pub const Map = struct {
     triangles: vk.Buffer(shaders.Triangle),
     lamps: vk.Buffer(shaders.Lamp),
     lamp_count: u32,
+    /// How far each lamp sees, and whether they have looked yet.
+    sights: vk.Buffer(f32),
+    has_looked: bool = false,
 
     pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map) !Map {
         const tree: Tree = try .build(gpa, file);
         defer tree.free(gpa);
         const root = tree.nodes[0];
+        const lamps = file.list(.lamps);
         return .{
             .parts = file.list(.parts),
             .looks = file.list(.material),
@@ -46,14 +54,15 @@ pub const Map = struct {
             .materials = try .with(gpu, file.list(.material)),
             .nodes = try .with(gpu, tree.nodes),
             .triangles = try .with(gpu, tree.triangles),
-            .lamps = try .with(gpu, file.list(.lamps)),
-            .lamp_count = @intCast(file.list(.lamps).len),
+            .lamps = try .with(gpu, lamps),
+            .lamp_count = @intCast(lamps.len),
+            .sights = try .init(gpu, @max(1, lamps.len * directions), .gpu),
         };
     }
 
     pub fn free(self: Map, gpu: *vk.Gpu) void {
         self.pipelines.free(gpu);
-        inline for (.{ self.vertices, self.indices, self.materials, self.nodes, self.triangles, self.lamps }) |buffer| buffer.free(gpu);
+        inline for (.{ self.vertices, self.indices, self.materials, self.nodes, self.triangles, self.lamps, self.sights }) |buffer| buffer.free(gpu);
     }
 
     /// Tells the shaders where it is.
@@ -64,11 +73,19 @@ pub const Map = struct {
         frame.triangles = self.triangles.address;
         frame.lamps = self.lamps.address;
         frame.lamp_count = self.lamp_count;
+        frame.sights = self.sights.address;
     }
 
     /// Few probes at a time, because a ray through many triangles is slow.
     pub fn plan(self: *const Map, strong: bool) Plan {
         return .still(self.grid, if (strong) 192 else 48, strong);
+    }
+
+    /// Before the first picture every lamp looks around. It never has to again, because nothing in a map moves.
+    pub fn lookAround(self: *Map, commands: c.VkCommandBuffer) void {
+        if (self.has_looked) return;
+        vk.compute(commands, self.pipelines.get(.look), directions / 64, self.lamp_count);
+        self.has_looked = true;
     }
 
     pub fn draw(self: *const Map, commands: c.VkCommandBuffer, what: enum { shadow, solid }) void {

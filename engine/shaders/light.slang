@@ -1,4 +1,5 @@
 // The light that reaches a point: what bounces, lamps and the sun. And the haze in front of it.
+import sights;
 import world;
 __exported import sky;
 
@@ -78,13 +79,14 @@ float3 lamplight(float3 position, float3 normal) {
         float far = sqrt(far_squared);
         to_lamp /= far;
         if (dot(normal, to_lamp) <= 0) continue;
-        // For each lamp and each pixel, long rays are too much for a weak GPU. There lamps shine through some walls.
+        float seen = lampSees(i, position, normal);
+        if (seen == 0) continue;
+
         Ray ray = { position + normal * 0.02, to_lamp };
-        ray.only_quick = !is_strong;
+        ray.only_changing = frame.sights != nullptr;
         if (!isFree(ray, far - frame.lamp_radius)) continue;
 
-        far *= far;
-        sum += float3(1.0, 0.72, 0.42) * 6 * saturate(dot(normal, to_lamp)) * edge * edge / (far + 0.3);
+        sum += float3(1.0, 0.72, 0.42) * 6 * seen * dot(normal, to_lamp) * edge * edge / (far_squared + 0.3);
     }
     return sum;
 }

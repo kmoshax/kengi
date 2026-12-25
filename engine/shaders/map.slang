@@ -1,5 +1,7 @@
 // The map.
 import lit;
+import map_rays;
+import sights;
 
 struct MeshPoint {
     precise float4 place : SV_Position;
@@ -50,4 +52,15 @@ float4 meshPixel(MeshPoint input) : SV_Target {
     float3 normal = lerp(bumped(input.world, flat_normal, surface.height), flat_normal, saturate(far / 40));
     normal = normalize(normal);
     return float4(hazy(lit(input.world, flat_normal, normal, to_eye, surface, input.place.xy, 1), -to_eye, far), 1);
+}
+
+/// Each lamp looks around, one direction at a time.
+[shader("compute")] [numthreads(64, 1, 1)]
+void lookAround(uint3 id : SV_DispatchThreadID) {
+    int2 at = int2(id.x % sight_size, id.x / sight_size);
+    Lamp lamp = frame.lamps[id.y];
+    Ray ray = { lamp.position, fromSquare((at + 0.5) / sight_size) };
+    Hit hit = nothingWithin(lamp.reach);
+    traceMap(ray, hit);
+    frame.sights[sightIndex(id.y, at)] = hit.far;
 }

@@ -6,7 +6,7 @@ import pieces;
 
 /// The nearest thing along a ray, if it is nearer than what was hit before.
 void traceWorld(Ray ray, inout Hit hit) {
-    if (frame.nodes != nullptr && !ray.only_quick) traceMap(ray, hit);
+    if (frame.nodes != nullptr && !ray.only_changing) traceMap(ray, hit);
     tracePieces(ray, hit);
 }
 

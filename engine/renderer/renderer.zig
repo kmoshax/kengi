@@ -306,6 +306,7 @@ pub const Renderer = struct {
         self.bindings.bind(commands);
         self.bindings.push(commands, .{ .frame = turn.frame.address });
 
+        if (self.map) |*map| map.lookAround(commands);
         vk.compute(commands, self.light.pipelines.get(.measure), groups(frame.updates, 16), 1);
         clock.finish(commands, .light);
 

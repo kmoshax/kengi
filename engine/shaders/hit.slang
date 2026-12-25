@@ -6,8 +6,8 @@ struct Ray {
     float3 direction;
     /// Whatever stops it will do, so it need not be the nearest.
     bool any = false;
-    /// Leaves out what takes long to ask.
-    bool only_quick = false;
+    /// Leaves out what never changes, for whoever remembers it.
+    bool only_changing = false;
 };
 
 /// Whoever finds something nearer writes all of it.

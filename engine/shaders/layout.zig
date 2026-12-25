@@ -95,6 +95,9 @@ pub const Probe = extern struct {
 
 pub const Lamp = extern struct { position: [3]f32, reach: f32 };
 
+/// A lamp remembers so many directions along each side of a square.
+pub const sight_size = 128;
+
 /// What the eye is in, when it is not clear air. With `thickness` 0 it is.
 pub const Murk = extern struct {
     color: [3]f32 = @splat(0),
@@ -145,9 +148,8 @@ pub const Frame = extern struct {
     nodes: At(Node) = .nowhere,
     triangles: At(Triangle) = .nowhere,
     lamps: At(Lamp) = .nowhere,
-    lamp_count: u32 = 0,
-    /// How much of the light a probe finds replaces what it knew.
-    fresh: f32 = 0,
+    /// How far each lamp sees in every direction, when neither the lamps nor the walls ever move.
+    sights: At(f32) = .nowhere,
 
     /// What each piece of the world wants its own shaders to read, by its place in the list.
     pieces: [piece_places]At(u32) = @splat(.nowhere),
@@ -173,9 +175,10 @@ pub const Frame = extern struct {
     lamp_radius: f32 = 0,
     /// The light where no probe measured it, from below and from above.
     guess_below: [3]f32 = @splat(0),
-    unused1: u32 = 0,
+    /// How much of the light a probe finds replaces what it knew.
+    fresh: f32 = 0,
     guess_above: [3]f32 = @splat(0),
-    unused2: u32 = 0,
+    lamp_count: u32 = 0,
     murk: Murk = .{},
 };
 
