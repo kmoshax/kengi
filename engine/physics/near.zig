@@ -17,7 +17,7 @@ pub const Near = struct {
     planes: [most_shapes * planes_each]Plane = undefined,
 
     const most_shapes = 96;
-    pub const planes_each = 5;
+    pub const planes_each = 8;
 
     /// Forgets what it knew and looks around again.
     pub fn find(self: *Near, world: anytype, low: V3, high: V3) void {
@@ -38,11 +38,11 @@ pub const Near = struct {
         self.shape_count += 1;
     }
 
-    /// The same for one whose planes nobody else keeps.
-    pub fn addMadeShape(self: *Near, low: V3, high: V3, planes: [planes_each]Plane) void {
+    /// The same for one whose planes nobody else keeps. There are up to `planes_each`.
+    pub fn addMadeShape(self: *Near, low: V3, high: V3, planes: []const Plane) void {
         if (self.shape_count == self.shapes.len) return;
-        const room = self.planes[self.shape_count * planes_each ..][0..planes_each];
-        room.* = planes;
+        const room = self.planes[self.shape_count * planes_each ..][0..planes.len];
+        @memcpy(room, planes);
         self.addShape(.{ .low = low, .high = high, .planes = room });
     }
 

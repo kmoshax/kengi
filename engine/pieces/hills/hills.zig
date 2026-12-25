@@ -198,7 +198,7 @@ const Triangle = struct {
         const middle = (self.first + self.last) * splat(0.5);
         const outward = middle - self.aside;
         const across: V3 = .{ std.math.sign(outward[0]), 0, std.math.sign(outward[2]) };
-        found.addMadeShape(bottom, top, .{
+        found.addMadeShape(bottom, top, &.{
             through(self.first, math.normalize(self.upward())),
             through(bottom, .{ 0, -1, 0 }),
             through(middle, across * splat(std.math.sqrt1_2)),
