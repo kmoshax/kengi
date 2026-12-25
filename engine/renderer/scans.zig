@@ -71,8 +71,6 @@ pub const Scans = struct {
         const made = try shelf.read(nameOf(name));
         defer made.free(shot.gpa);
 
-        // A picture that is still being drawn must not lose its list of pictures.
-        shot.gpu.waitUntilIdle();
         const first: u32 = @intCast(shot.bindings.pictures.items.len);
         for (std.enums.values(scans.Part)) |part| try shot.bindings.addPicture(shot.gpa, shot.gpu, self.picture(made, part));
         const new: Loaded = .{ .name = name.*, .stamp = stamp, .head = made.head, .first = first };

@@ -23,6 +23,7 @@ pub const Workshop = @import("pipelines.zig").Workshop;
 pub const depth_format = @import("pipelines.zig").depth_format;
 pub const hdr_format = @import("pipelines.zig").hdr_format;
 pub const Bindings = @import("bindings.zig").Bindings;
+pub const turns = @import("bindings.zig").turns;
 pub const Kept = @import("kept.zig").Kept;
 pub const Painting = @import("picture.zig").Painting;
 pub const Picture = @import("picture.zig").Picture;

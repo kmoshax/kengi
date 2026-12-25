@@ -233,6 +233,7 @@ const Report = struct {
         for (self.session.players, self.session.walked, 0..) |*player, walked, i| try self.writePlayer(player, walked, i);
         try self.writeServer();
         try self.writeDrawing();
+        try self.writeMemory();
         if (self.match.host.shared.ledger.change_count > 0) {
             for (self.session.players, 0..) |*player, i| try self.compareChanges(player.host.shared, i);
         }
@@ -284,6 +285,17 @@ const Report = struct {
         });
     }
 
+    /// Megabytes on the GPU, for everybody who took some.
+    fn writeMemory(self: *Report) !void {
+        const account = &self.session.renderer.gpu.account;
+        try self.out.print("memory: {d:.0} MB on the GPU,", .{megabytes(account.total() - account.beside_the_card)});
+        for (account.all()) |entry| {
+            if (entry.bytes > 0) try self.out.print(" {s} {d:.0}", .{ entry.who, megabytes(entry.bytes) });
+        }
+        if (account.beside_the_card > 0) try self.out.print(", and {d:.0} MB of it FOUND NO PLACE THERE", .{megabytes(account.beside_the_card)});
+        try self.out.writeAll("\n");
+    }
+
     /// What a player has is always the beginning of what the server has.
     fn compareChanges(self: *Report, shared: *const Shared, number: usize) !void {
         const ledger = &shared.ledger;
@@ -319,6 +331,10 @@ const Report = struct {
         try self.out.writeAll("   (last picture)\n");
     }
 };
+
+fn megabytes(bytes: u64) f32 {
+    return @as(f32, @floatFromInt(bytes)) / (1 << 20);
+}
 
 /// To divide by.
 fn atLeastOne(count: anytype) f32 {

@@ -50,10 +50,9 @@ pub const Piece = struct {
         const share = &shot.shared.pieces.plants;
         const is_outdated = if (self.garden) |*garden| garden.version != share.version else true;
         if (is_outdated) {
-            shot.gpu.waitUntilIdle();
-            if (self.garden) |*garden| garden.free(shot.gpu);
-            self.garden = null;
-            self.garden = try .init(shot.gpa, shot.gpu, share);
+            const garden: Garden = try .init(shot.gpa, shot.gpu, share);
+            if (self.garden) |*old| old.free(shot.gpu);
+            self.garden = garden;
             self.seen = @splat(null);
         }
         const garden = &self.garden.?;

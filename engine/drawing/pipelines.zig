@@ -25,7 +25,8 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
         compiled: i96 = 0,
         constants: Constants = undefined,
 
-        pub fn free(self: Self, gpu: *const vk.Gpu) void {
+        /// Whoever is still drawing with them may finish.
+        pub fn free(self: Self, gpu: *vk.Gpu) void {
             freeAll(self.all, gpu);
         }
 
@@ -56,7 +57,6 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
                 std.log.err("the new shaders in {s} do not work ({t}), keeping the old ones", .{ file, reason });
                 return;
             };
-            workshop.gpu.waitUntilIdle();
             freeAll(self.all, workshop.gpu);
             self.all = new;
         }
@@ -87,8 +87,8 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
             };
         }
 
-        fn freeAll(all: All, gpu: *const vk.Gpu) void {
-            for (all.values) |pipeline| device.DestroyPipeline(gpu.device, pipeline, null);
+        fn freeAll(all: All, gpu: *vk.Gpu) void {
+            for (all.values) |pipeline| gpu.leave(.{ .pipeline = pipeline });
         }
     };
 }
