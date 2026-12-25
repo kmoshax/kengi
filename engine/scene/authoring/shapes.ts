@@ -30,7 +30,7 @@ interface Wall {
 }
 
 /** These pictures show one whole thing, so they are stretched over a side. */
-const FITTED = ["crate", "door"];
+const FITTED = ["framed", "boards"];
 const FITTED_UVS: Vector2[] = [
   [0, 0],
   [0, 1],

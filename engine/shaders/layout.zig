@@ -32,10 +32,13 @@ pub const Surface = enum(u32) {
     metal = 4,
     gravel = 5,
     soil = 6,
-    crate = 7,
-    door = 8,
-    barrel = 9,
-    fence = 10,
+    /// Boards in a frame of thicker ones.
+    framed = 7,
+    boards = 8,
+    /// Painted metal with ribs around it.
+    ribbed = 9,
+    /// Wire with holes between.
+    netting = 10,
     tiles = 11,
     sand = 12,
     rock = 13,
@@ -45,6 +48,10 @@ pub const Surface = enum(u32) {
     glass = 17,
     water = 18,
     _,
+
+    pub fn hasHoles(self: Surface) bool {
+        return self == .netting;
+    }
 };
 
 pub const Material = extern struct { tint: [3]f32, kind: Surface };

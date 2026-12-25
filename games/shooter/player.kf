@@ -91,6 +91,7 @@ entity Player(max: 64) {
     fn lookOut() {
         camera(eye, look.tilted(kick * 0.02rad))
         drawRifle(at: eye + look * (0.17, 0, 0.12)m - up * 0.17m)
+        drawAimMarks()
         if let shot = shot {
             if shot.what.victim != null { drawHitMarks(shot.age) }
         }

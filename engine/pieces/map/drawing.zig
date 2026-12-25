@@ -69,14 +69,14 @@ pub const Piece = struct {
         switch (stage) {
             .shadow => {
                 vk.use(canvas.commands, self.pipelines.get(.shadow));
-                mesh.draw(canvas.commands, .without_fences);
+                mesh.draw(canvas.commands, .without_holes);
             },
             .solid => {
                 // Depth first, so the costly part runs only for what can be seen.
                 vk.use(canvas.commands, self.pipelines.get(.depth));
-                mesh.draw(canvas.commands, .without_fences);
+                mesh.draw(canvas.commands, .without_holes);
                 vk.use(canvas.commands, self.pipelines.get(.solid));
-                mesh.draw(canvas.commands, .with_fences);
+                mesh.draw(canvas.commands, .all);
             },
             .clear => {},
         }

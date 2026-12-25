@@ -20,10 +20,10 @@ export function materialOf(shader: string, flags: number): Material {
   const material = (kind: string, tint: Vector3): Material => ({ kind, tint, fitted: false });
   const fitted = (kind: string, tint: Vector3): Material => ({ kind, tint, fitted: true });
 
-  if (is(/fence/)) return fitted("fence", [0.5, 0.5, 0.48]);
-  if (is(/crate|^cr1_/)) return fitted("crate", is(/reinforced/) ? [0.36, 0.38, 0.26] : [0.62, 0.47, 0.3]);
-  if (is(/door|gate/)) return fitted("door", is(/bunker/) ? [0.32, 0.36, 0.34] : [0.36, 0.24, 0.16]);
-  if (is(/^black_/)) return fitted("barrel", [0.42, 0.16, 0.1]);
+  if (is(/fence/)) return fitted("netting", [0.5, 0.5, 0.48]);
+  if (is(/crate|^cr1_/)) return fitted("framed", is(/reinforced/) ? [0.36, 0.38, 0.26] : [0.62, 0.47, 0.3]);
+  if (is(/door|gate/)) return fitted("boards", is(/bunker/) ? [0.32, 0.36, 0.34] : [0.36, 0.24, 0.16]);
+  if (is(/^black_/)) return fitted("ribbed", [0.42, 0.16, 0.1]);
 
   if (is(/brick/)) return material("brick", [0.55, 0.32, 0.24]);
   if (is(/floor|plank|wood|trm/) && flags & WOOD) return material("planks", is(/drk|cabinet/) ? [0.26, 0.17, 0.11] : [0.45, 0.33, 0.22]);

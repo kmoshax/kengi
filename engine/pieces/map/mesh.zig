@@ -63,12 +63,12 @@ pub const Mesh = struct {
         };
     }
 
-    /// Wire fences have holes, so they are left out when only depth is drawn, and cast no shadow yet.
-    pub fn draw(self: *const Mesh, commands: c.VkCommandBuffer, fences: enum { with_fences, without_fences }) void {
+    /// What has holes is left out when only depth is drawn, and casts no shadow yet.
+    pub fn draw(self: *const Mesh, commands: c.VkCommandBuffer, which: enum { all, without_holes }) void {
         device.CmdBindIndexBuffer(commands, self.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
         for (self.parts) |part| {
-            const is_fence = self.looks[part.material].kind == .fence;
-            if (is_fence and fences == .without_fences) continue;
+            const has_holes = self.looks[part.material].kind.hasHoles();
+            if (has_holes and which == .without_holes) continue;
             // The shader finds the material through the instance number.
             device.CmdDrawIndexed(commands, part.count, 1, part.first, 0, part.material);
         }

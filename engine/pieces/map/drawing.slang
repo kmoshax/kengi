@@ -30,8 +30,8 @@ float4 meshShadowVertex(uint vertex : SV_VertexID) : SV_Position {
     return mul(frame.sun, float4(map.vertices[vertex].position, 1));
 }
 
-/// Holes between the wires of a fence.
-bool isFenceHole(float2 uv) {
+/// Holes between the wires of a netting.
+bool isHole(float2 uv) {
     float2 to_wire = abs(frac(float2(uv.x + uv.y, uv.x - uv.y) * 12) - 0.5);
     return max(to_wire.x, to_wire.y) < 0.42;
 }
@@ -40,8 +40,8 @@ bool isFenceHole(float2 uv) {
 float4 meshPixel(MeshPoint input) : SV_Target {
     Material material = map.materials[input.material];
     float pixel_size = max(length(ddx(input.uv)), length(ddy(input.uv)));
-    if (material.kind == fence) {
-        if (isFenceHole(input.uv)) discard;
+    if (material.kind == netting) {
+        if (isHole(input.uv)) discard;
     }
     Surface surface = surfaceOf(material, input.uv, pixel_size);
 

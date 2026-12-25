@@ -19,9 +19,9 @@ const darkTimber = look("planks", 0.22, 0.14, 0.09);
 const greenTimber = look("planks", 0.17, 0.32, 0.25);
 const iron = look("metal", 0.3, 0.31, 0.32);
 const rustyIron = look("metal", 0.42, 0.36, 0.31);
-const crate = look("crate", 0.58, 0.42, 0.24);
-const door = look("door", 0.2, 0.36, 0.38);
-const drum = look("barrel", 0.18, 0.3, 0.42);
+const crate = look("framed", 0.58, 0.42, 0.24);
+const door = look("boards", 0.2, 0.36, 0.38);
+const drum = look("ribbed", 0.18, 0.3, 0.42);
 
 /** The map reaches this far from the middle along x and along z. */
 const HALF_LENGTH = 30;

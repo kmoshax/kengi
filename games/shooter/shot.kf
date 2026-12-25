@@ -99,6 +99,14 @@ fn drawSmoke(from: vec3<m>, age: s) {
     smoke(from + up * age * 0.3m/s, width: 0.1m + age * 0.7m/s, rgb(0xb8b4ac), thickness: left * 0.16)
 }
 
+/// Where a bullet goes: four short lines around an open middle.
+fn drawAimMarks() {
+    for way in [-0.0083, 0.0083] {
+        panel(at: (way, 0), size: (0.0074, 0.002), rgb(0xe6e6e6))
+        panel(at: (0, way), size: (0.002, 0.0074), rgb(0xe6e6e6))
+    }
+}
+
 /// Four short lines around the middle of the picture tell whoever shot that it was no wall.
 fn drawHitMarks(age: s) {
     if age > 0.18s { return }
