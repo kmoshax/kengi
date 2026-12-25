@@ -25,3 +25,11 @@ pub const reach_of_width = 6;
 
 /// Cells along each side of a patch.
 pub const patch_cells = 32;
+
+/// One of them. It is the number of its thing.
+pub const Patch = extern struct {
+    place: Place,
+
+    /// How much larger than the smallest it is, as a power of two, and where it is among those of that size.
+    pub const Place = packed struct(u32) { level: u4, x: u14, z: u14 };
+};
