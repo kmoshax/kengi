@@ -22,7 +22,7 @@ pub fn beginShadows(commands: c.VkCommandBuffer, shadow: vk.Image, area: c.VkRec
 }
 
 /// The world is drawn at once, or in two parts, so that what is drawn in the second can read the first.
-pub const Part = enum { whole, first, second };
+pub const Part = union(enum) { whole, first: Targets.Behind, second };
 
 /// The several samples of a pixel become one at the end. Only a part of the images is used, `size` from their corner.
 pub fn beginWorld(commands: c.VkCommandBuffer, targets: *const Targets, size: [2]u32, part: Part) void {
@@ -33,7 +33,7 @@ pub fn beginWorld(commands: c.VkCommandBuffer, targets: *const Targets, size: [2
         .imageView = targets.color.view,
         .imageLayout = vk.general,
         .resolveMode = c.VK_RESOLVE_MODE_AVERAGE_BIT,
-        .resolveImageView = if (part == .first) targets.behind.view else targets.hdr.view,
+        .resolveImageView = if (part == .first) part.first.hdr.view else targets.hdr.view,
         .resolveImageLayout = vk.general,
         .loadOp = if (part == .second) begins else c.VK_ATTACHMENT_LOAD_OP_DONT_CARE,
         .storeOp = ends,
@@ -43,7 +43,7 @@ pub fn beginWorld(commands: c.VkCommandBuffer, targets: *const Targets, size: [2
         .imageView = targets.depth.view,
         .imageLayout = vk.general,
         .resolveMode = c.VK_RESOLVE_MODE_SAMPLE_ZERO_BIT,
-        .resolveImageView = if (part == .first) targets.behind_far.view else targets.far.view,
+        .resolveImageView = if (part == .first) part.first.far.view else targets.far.view,
         .resolveImageLayout = vk.general,
         .loadOp = begins,
         .storeOp = ends,
