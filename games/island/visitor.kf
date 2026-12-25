@@ -35,7 +35,7 @@ entity Visitor(max: 64) {
         let before: vec3<m/s> = (velocity.x, 0, velocity.z)
         let steps: vec3<m/s> = steer(input) ? 0 : input.way * speed
         let flat = before.approach(carried + steps, by: grip * dt)
-        let upwards = isSwimming ? swim(input, dt) : jump(input, dt)
+        let upwards = isSwimming ? swim(input, dt) : jump(input, dt, floor.y)
         position, velocity, isGrounded = slide(position, flat + up * upwards, dt, size, step: 0.4m)
     }
 
@@ -49,8 +49,8 @@ entity Visitor(max: 64) {
         return false
     }
 
-    fn jump(input: Input, dt: s) -> m/s {
-        return isGrounded && input.holds(rise) ? 5m/s : velocity.y - 14m/s/s * dt
+    fn jump(input: Input, dt: s, floor: m/s) -> m/s {
+        return isGrounded && input.holds(rise) ? floor + 5m/s : velocity.y - 14m/s/s * dt
     }
 
     /// Water carries everybody up until the eyes are just above it, and then lifts them with every wave.
