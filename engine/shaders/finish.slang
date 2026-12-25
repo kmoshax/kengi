@@ -9,6 +9,10 @@ float brightness(float3 color) {
     return dot(color, float3(0.2126, 0.7152, 0.0722));
 }
 
+/// What a film is chosen for.
+static const float contrast = 1.12;
+static const float colourfulness = 1.18;
+
 /// How much of the large picture is used, in each direction.
 float2 usedPart() {
     uint width, height;
@@ -16,13 +20,30 @@ float2 usedPart() {
     return float2(frame.drawn) / float2(width, height);
 }
 
-/// Bright areas roll off softly and lose colour, like on film. Dark areas keep their detail.
+/// Bright areas roll off softly and lose colour, like on film, and no colour turns into another one on the way (AgX, by Troy Sobotka).
 float3 film(float3 color) {
-    float light = brightness(color);
-    // A little more colour and contrast around the middle, as film has.
-    color = max(lerp(light, color, 1.08), 0) * pow(max(light, 1e-4) / 0.3, 0.10);
-    color = lerp(color, light, saturate(light * 0.09));
-    return saturate(color * (1 + color / 16) / (1 + color) * 1.12);
+    static const float3x3 toward_grey = float3x3(
+        0.842479, 0.078434, 0.079224,
+        0.042328, 0.878469, 0.079166,
+        0.042376, 0.078434, 0.879143);
+    static const float3x3 away_from_grey = float3x3(
+        1.196879, -0.098021, -0.099030,
+        -0.052897, 1.151903, -0.098961,
+        -0.052972, -0.098043, 1.151074);
+    // The darkest and the brightest light that can be told apart, in steps of twice as much.
+    static const float darkest = -12.47393;
+    static const float brightest = 4.026069;
+
+    float3 seen = max(mul(toward_grey, color), 1e-10);
+    float3 step = saturate((log2(seen) - darkest) / (brightest - darkest));
+    float3 square = step * step;
+    float3 fourth = square * square;
+    float3 shown = 15.5 * fourth * square - 40.14 * fourth * step + 31.96 * fourth
+        - 6.868 * square * step + 0.4298 * square + 0.1191 * step - 0.00232;
+
+    shown = pow(max(shown, 0), contrast);
+    shown = lerp(brightness(shown), shown, colourfulness);
+    return saturate(pow(max(mul(away_from_grey, shown), 0), 2.2));
 }
 
 float3 readBetweenPixels(int which, float2 position, float2 size) {
@@ -70,7 +91,7 @@ void adapt() {
     }
 
     // Nights stay dark, but not so dark that nobody can play.
-    float wanted = clamp(lerp(0.085, 0.30, smoothstep(-0.15, 0.10, frame.day)) / exp2(sum / sample_count), 0.45, 7);
+    float wanted = clamp(lerp(0.085, 0.38, smoothstep(-0.15, 0.10, frame.day)) / exp2(sum / sample_count), 0.45, 7);
     float before = frame.adapted[0];
     float seconds = clamp(frame.time - frame.adapted[1], 0, 0.1);
     float speed = wanted < before ? 5 : 2;
