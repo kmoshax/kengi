@@ -1,6 +1,6 @@
 // Single hairs that grow out of the skin. Each is bound to the skin at its root, so that it goes wherever the face takes it.
 import { cross, dot, subtract, unit, type Vector2, type Vector3 } from "../../scene/authoring/vectors.ts";
-import { type Bound } from "./head.ts";
+import { type Bound } from "./person.ts";
 import { type Rays } from "./rays.ts";
 import { distance, middle, smooth, type Marks } from "./regions.ts";
 import { type Corner } from "./shapes.ts";
