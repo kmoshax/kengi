@@ -1,0 +1,41 @@
+import engine.*
+import fonts
+import screen.*
+
+/// All colours and letters of what lies over the picture.
+const chalk = rgb(0xf4efe2)
+const soot = rgb(0x0d0c0a)
+const alarm = rgb(0xb3261a)
+
+const plain = fonts.openSansCondensedRegular
+const strong = fonts.openSansCondensedBold
+
+/// How high the capital letters are of what is read in passing, and of what somebody has time for.
+const small = 0.0145
+const large = 0.024
+
+/// Words of different weight in one line.
+struct Word {
+    text: string
+    isStrong = false
+    strength: float = 1
+
+    font: Font => isStrong ? strong : plain
+}
+
+/// The line begins at `at`, or ends there, or has its middle there.
+fn drawWords(_ pane: Pane, _ words: [Word], at: vec2, size: float, from: Side) {
+    let gap = size * 0.9
+    var whole = -gap
+    for word in words { whole += widthOf(word.text, font: word.font) * size + gap }
+
+    var x = from == .left ? -whole : from == .middle ? -whole / 2 : 0.0
+    // A shade without edges, so that the letters hold against a bright sky.
+    pane.box(at + (x + whole / 2, 0), size: (whole, size * 0.6), soot, strength: 0.52, soft: size * 5)
+
+    for word in words {
+        pane.text(word.text, at: at + (x, -size * 0.06), size: size, soot, font: word.font, strength: 0.8, soft: size * 0.3)
+        pane.text(word.text, at: at + (x, 0), size: size, chalk, font: word.font, strength: word.strength)
+        x += widthOf(word.text, font: word.font) * size + gap
+    }
+}

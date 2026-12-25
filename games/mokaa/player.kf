@@ -22,6 +22,7 @@ entity Player(max: 64) {
     shots = Moments<Shot>()
     /// Which way the last bullet pushed that hit us.
     blow: Moment<vec3>? = null
+    fall: Moment<Fall>? = null
 
     /// The gun jumps up at each shot, and a little to one side. Bullets go where it points.
     fn sight() -> Look {
@@ -59,6 +60,8 @@ entity Player(max: 64) {
     make: Make => makeOf(inHand.gun)
     /// What the number keys said last.
     pick = 0
+    /// Whether they look at the table of scores.
+    reads = false
 
     bounds => alive == null ? null : Box(center: position, size)
 
@@ -72,10 +75,11 @@ entity Player(max: 64) {
 
         on update(input, dt) {
             pick = input.pick % 4
+            reads = input.holds(table)
             changeHands(wantsSide: pick == 3)
             sway.follow(from: look, to: input.look, speed: isGrounded ? flat.length : 0m/s, dt)
             walk(input, dt, past: self, pace: inHand.gun.pace * mix(1.0, to: 0.55, raised))
-            if velocity.y < -deadly { die() }
+            if velocity.y < -deadly { die(Fall()) }
             tight = approach(tight, to: make.long - distanceToWall(eye, look.forward, reach: make.long), by: 5m/s * dt)
             lowered = approach(lowered, to: inHand.isLoading ? 1 : 0, by: dt / 0.25s)
             hidden = approach(hidden, to: inHand.isComing ? 1 : 0, by: dt / 0.18s)
@@ -104,19 +108,21 @@ entity Player(max: 64) {
             if health > 0 { return }
 
             send from.scored()
-            die()
+            die(Fall(by: from, from.inHand.gun, far: (position - from.position).length))
         }
 
-        fn die() {
+        fn die(_ how: Fall) {
+            fall = now(how)
             deaths += 1
             state = .dead
         }
     }
 
     state dead {
-        rest = after(3s)
+        rest = after(waiting)
 
-        on update {
+        on update(input) {
+            reads = input.holds(table)
             if !rest.isOver { return }
 
             body = arrive()
