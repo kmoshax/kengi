@@ -2,7 +2,8 @@
 // here, with a `Material` from its game.
 //
 // `materialAt` is for whatever has no picture coordinates of its own, such as ground, rocks and walls. `materialAlong` is for
-// whatever is wound or laid, such as trunks and planks. `leafAt` is for a sheet of leaves, and `coverAt` for its shadow.
+// whatever is wound or laid, such as trunks and planks. `leafAt` is for a sheet of leaves, and `coverAt` for its shadow. Both need
+// `samplesOf`.
 __exported import lit;
 __exported import scans;
 import noise;
@@ -139,7 +140,7 @@ Patches patchesAt(float2 uv) {
     return { { cell + 1, cell + int2(1, 0), cell + int2(0, 1) }, float3(-rest, 1 - inside.y, 1 - inside.x) };
 }
 
-/// Three numbers from 0 to 1 that are the same whenever this patch is seen (after Jarzynski and Olano, "Hash Functions for GPU
+/// Three numbers from 0 to 1 that are the same whenever this patch is seen (Jarzynski and Olano 2020, "Hash Functions for GPU
 /// Rendering").
 float3 randomOf(int2 which) {
     uint3 number = uint3(uint2(which), 7) * 1664525u + 1013904223u;
@@ -153,7 +154,7 @@ float3 randomOf(int2 which) {
     return float3(number >> 8u) / float(1u << 24u);
 }
 
-/// Every patch reads another part of the pictures, so that nobody sees them repeat (after Mikkelsen, "Practical Real-Time
+/// Every patch reads another part of the pictures, so that nobody sees them repeat (Mikkelsen 2022, "Practical Real-Time
 /// Hex-Tiling"). Where patches meet, whatever is higher shows. With `turns` they are also turned, which only suits the ground: what
 /// grows or runs down a wall has to stay upright.
 Reading readWithoutRepeating(Scan scan, Laid laid, bool turns) {
@@ -224,14 +225,16 @@ float3 nearOfSides(float3 normal) {
     return select(canShow(near), near, 0);
 }
 
-/// Tilts a normal by how much a surface rises along it (after Mikkelsen, "Surface Gradient-Based Bump Mapping Framework").
+/// Tilts a normal by how much a surface rises along it (Mikkelsen 2020, "Surface Gradient-Based Bump Mapping
+/// Framework").
 float3 risen(float3 normal, float3 rise) {
     return normalize(normal - (rise - normal * dot(rise, normal)));
 }
 
 Look lookOf(Material material, Place place, Reading reading, float3 rise) {
     float pixel_size = max(length(place.to_right), length(place.to_below));
-    float3 color = reading.color * material.tint * unevenness(place.world, pixel_size);
+    // Nothing sends on more light than it gets.
+    float3 color = min(reading.color * dyeOf(material) * unevenness(place.world, pixel_size), 0.95);
     // Rough things must not become mirrors where a scan says 0.
     Surface surface = { color, max(reading.rough, 0.08), 0, 0 };
     return { surface, risen(place.normal, rise), reading.shade, reading.height };
@@ -329,20 +332,31 @@ struct Leaf {
     float rough;
     /// How much light comes through it.
     float through;
-    /// 0 where there is nothing, 1 where there is something, and between them for as much as one pixel.
+    /// How much of the pixel it covers, from 0 to 1. Give it to `samplesOf`.
     float cover;
     /// How much it rises to the right and up. Give it to `risen`.
     float2 slope;
 };
 
-float sharpCover(float cover) {
-    return saturate((cover - 0.5) / max(fwidth(cover), 1e-3) + 0.5);
+/// The length of a pixel along each side of a sheet, from 0 to 1.
+float pixelOn(float2 uv) {
+    return max(length(ddx(uv)), length(ddy(uv)));
 }
 
-/// Whether something of the sheet is at `uv`, which goes from 0 to 1 over the whole sheet, down as in the picture. For shadows and for
-/// whatever only wants to know where the holes are.
+/// Small sizes of a sheet hold how much is covered. The largest one holds an edge as wide as its own pixels, which looks soft from
+/// near, so there it becomes as narrow as a pixel of the screen.
+float coverOf(uint picture, float stored, float2 uv) {
+    float2 size;
+    pictures[NonUniformResourceIndex(picture)].GetDimensions(size.x, size.y);
+    float texels = pixelOn(uv * size);
+    return saturate((stored - 0.5) / min(texels, 1) + 0.5);
+}
+
+/// How much of a pixel something on the sheet covers at `uv`, which goes from 0 to 1 over the whole sheet, down as in the picture.
+/// For shadows and for whatever only wants to know where the holes are.
 float coverAt(Material sheet, float2 uv) {
-    return sharpCover(pictures[NonUniformResourceIndex(scanOf(sheet).color)].Sample(tiled, uv).a);
+    uint picture = scanOf(sheet).color;
+    return coverOf(picture, pictures[NonUniformResourceIndex(picture)].Sample(tiled, uv).a, uv);
 }
 
 Leaf leafAt(Material sheet, float2 uv) {
@@ -350,5 +364,33 @@ Leaf leafAt(Material sheet, float2 uv) {
     float4 color = pictures[NonUniformResourceIndex(scan.color)].Sample(tiled, uv);
     float2 rest = pictures[NonUniformResourceIndex(scan.rest)].Sample(tiled, uv).rg;
     float2 slope = slopeOf(pictures[NonUniformResourceIndex(scan.normal)].Sample(tiled, uv).rg);
-    return { color.rgb * sheet.tint, max(rest.r, 0.08), rest.g, sharpCover(color.a), slope };
+    return { min(color.rgb * dyeOf(sheet), 0.95), max(rest.r, 0.08), rest.g, coverOf(scan.color, color.a, uv), slope };
+}
+
+/// A number from 0 to 1 that stays with its place on a sheet while the eye moves. It changes about as often as pixels do, so it is
+/// made from two sizes, one of which fades into the other (Wyman and McGuire 2017, "Hashed Alpha Testing").
+float chanceAt(float2 uv) {
+    float level = log2(max(pixelOn(uv), 1e-6));
+    float finer = randomOf(int2(floor(uv * exp2(-floor(level))))).x;
+    float coarser = randomOf(int2(floor(uv * exp2(-floor(level) - 1))) + 4099).x;
+    float share = frac(level);
+    float mixed = lerp(finer, coarser, share);
+
+    // Mixed numbers are more often in the middle. This makes all of them equally frequent again.
+    float less = max(min(share, 1 - share), 1e-3);
+    float rest = 1 - less;
+    if (mixed < less) return mixed * mixed / (2 * less * rest);
+    if (mixed < rest) return (mixed - less / 2) / rest;
+    return 1 - (1 - mixed) * (1 - mixed) / (2 * less * rest);
+}
+
+/// Which samples of a pixel are covered, for `SV_Coverage`. From far away, where a pixel sees many leaves and holes, it is chance that
+/// decides, so that a tree covers as much as from near. With 0 nothing is left to draw: `discard` before asking for any light.
+uint samplesOf(float cover, float2 uv) {
+    // Any first two, four or eight of these are spread evenly.
+    static const float limits[8] = { 0, 0.5, 0.25, 0.75, 0.125, 0.625, 0.375, 0.875 };
+    float chance = chanceAt(uv);
+    uint samples = 0;
+    for (uint i = 0; i < 8; i++) samples |= uint(cover > frac(limits[i] + chance)) << i;
+    return samples;
 }

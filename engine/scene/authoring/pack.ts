@@ -1,7 +1,7 @@
 // Writes .kengi files. engine/scene/scene.zig says which sections there are and what is in them, and this follows it:
 // a field that is missing, unknown or of the wrong size stops the conversion.
 import { Bytes } from "./bytes.ts";
-import { sections, type BitField, type Field, type Type } from "./layout.ts";
+import { constant, sections, type BitField, type Field, type Type } from "./layout.ts";
 
 type Value = number | string | boolean | readonly number[] | Row;
 
@@ -19,6 +19,7 @@ interface Section {
 
 export class Pack {
   private sections: Map<string, Section>;
+  private scans = new Map<string, number>();
 
   constructor() {
     this.sections = new Map(sections("Map").map(field => [field.name, { field, bytes: new Bytes(), count: 0 }]));
@@ -29,6 +30,20 @@ export class Pack {
     const section = this.section(name);
     put(section.bytes, section.field!.type, item, name);
     return section.count++;
+  }
+
+  /** Names a scanned material, and returns the kind of the materials that are made of it. It is `wide` metres from left to right.
+   * With `matched` the colour of a material is what all of it looks like from far away, else it dyes what the pictures show. */
+  scan(name: string, wide: number, colors: "dyed" | "matched"): number {
+    const key = `${name} ${wide} ${colors}`;
+    const known = this.scans.get(key);
+    if (known !== undefined) return known;
+
+    const letters = Array.from({ length: 48 }, (_, i) => (i < name.length ? name.charCodeAt(i) : 0));
+    if (name.length > letters.length) throw new Error(`the name of the scanned material ${name} is too long`);
+    const kind = constant("shaders/layout.zig", "first_scan") + this.add("scans", { name: letters, wide, colors });
+    this.scans.set(key, kind);
+    return kind;
   }
 
   count(name: string): number {

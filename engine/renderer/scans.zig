@@ -4,12 +4,13 @@ const bridge = @import("bridge");
 const scans = @import("scans");
 const shaders = @import("shaders");
 const drawing = @import("drawing");
+const V3 = @import("math").V3;
 const Head = scans.Head;
 const Part = scans.Part;
 const Shelf = scans.Shelf;
 
-/// The most that all of them together may take on a GPU with memory of its own, and on one without. With more, all of them have
-/// half as many pixels along each side.
+/// The most that all of them together may take on a GPU with memory of its own, and on one without. With more, those that have the
+/// most pixels for each metre get half as many along each side.
 const room_when_strong = 640 << 20;
 const room_when_weak = 160 << 20;
 
@@ -20,37 +21,59 @@ const Name = [48]u8;
 
 const Loaded = struct {
     name: Name,
+    /// As the game says. Sheets of leaves may leave it out.
+    wide: f32,
     /// Tells whether its pictures have changed since.
     stamp: ?u64,
     /// Red patches, for as long as its pictures cannot be used.
     head: Head = .{ .width = 1, .height = 1, .levels = 1, .stamp = 0, .average = .{ 0.5, 0, 0 }, .is_sheet = 0, .in_rows = 1 },
     /// Of its pictures on the GPU, which follow each other.
     first: ?u32 = null,
+    /// How often its pictures are halved, so that all have room.
+    halvings: u32 = 0,
 
     fn number(self: Loaded, part: Part) u32 {
         const noise = 0;
         return if (self.first) |first| first + @backingInt(part) else noise;
     }
 
-    fn describe(self: Loaded, wide: f32) shaders.Scan {
+    fn pixelsPerMetre(self: Loaded) f32 {
+        const usual_sheet = 0.5;
+        const pixels = self.head.withoutLargest(self.halvings).width;
+        return @as(f32, @floatFromInt(pixels)) / (if (self.wide > 0) self.wide else usual_sheet);
+    }
+
+    fn describe(self: Loaded, scan: bridge.Scan) shaders.Scan {
+        const average: V3 = self.head.average;
+        const dye = dyeFor(average, scan);
+        const wide = scan.wide;
         const high = wide * @as(f32, @floatFromInt(self.head.height)) / @as(f32, @floatFromInt(self.head.width));
         return .{
             .color = self.number(.color),
             .normal = self.number(.normal),
             .rest = self.number(.rest),
             .in_rows = self.head.in_rows,
-            .average = self.head.average,
+            .average = average * dye,
+            .dye = dye,
             .per_metre = if (wide > 0) .{ 1 / wide, 1 / high } else .{ 1, 1 },
         };
     }
 };
 
+/// Makes the average white where the colour of a material should be that of the whole. Very dark pictures stay darker than that,
+/// because nothing but their noise would be left.
+fn dyeFor(average: V3, scan: bridge.Scan) V3 {
+    if (scan.colors != .matched) return @splat(1);
+    const darkest = 0.04;
+    return @as(V3, @splat(1)) / @max(average, @as(V3, @splat(darkest)));
+}
+
 pub const Scans = struct {
     /// Nothing when the game has no scanned materials.
     shelf: ?Shelf,
+    /// Those that the world itself names. In what the shaders read they follow all that a game could name.
+    of_world: []const bridge.Scan,
     loaded: std.ArrayList(Loaded) = .empty,
-    /// How often their pictures are halved to fit in.
-    halvings: u32 = 0,
     /// Makes one again while the match goes on.
     remaking: ?*Remaking = null,
 
@@ -59,27 +82,22 @@ pub const Scans = struct {
         self.loaded.deinit(gpa);
     }
 
-    /// What the shaders read, in the order in which the game has named them.
+    /// What the shaders read, in the order in which they were named.
     pub fn prepare(self: *Scans, shot: *const drawing.Shot) !shaders.At(shaders.Scan) {
         const named = shot.shared.namedScans();
-        if (named.len == 0) return .nowhere;
+        if (named.len + self.of_world.len == 0) return .nowhere;
         const shelf = self.shelf orelse return error.NoFolderOfMaterials;
 
-        if (self.loaded.items.len == 0) self.plan(shelf, named, shot.gpu.strong);
-        const table = shot.room.take(shaders.Scan, named.len) orelse return error.NoRoom;
-        for (named, table.items) |scan, *entry| {
-            const which = self.find(&scan.name) orelse try self.add(shot, shelf, &scan.name);
-            entry.* = self.loaded.items[which].describe(scan.wide);
-        }
+        const table = shot.room.take(shaders.Scan, bridge.max_scans + self.of_world.len) orelse return error.NoRoom;
+        try self.takeIn(shot, shelf, &.{ named, self.of_world });
+        for (named, table.items[0..named.len]) |scan, *entry| entry.* = self.entryOf(scan);
+        for (self.of_world, table.items[bridge.max_scans..]) |scan, *entry| entry.* = self.entryOf(scan);
         try self.follow(shot, shelf);
         return table.address;
     }
 
-    fn plan(self: *Scans, shelf: Shelf, named: []const bridge.Scan, is_strong: bool) void {
-        var all: usize = 0;
-        for (named) |scan| all += (shelf.headOf(textOf(&scan.name)) orelse continue).size();
-        const room: usize = if (is_strong) room_when_strong else room_when_weak;
-        while (all > room) : (all /= 4) self.halvings += 1;
+    fn entryOf(self: *const Scans, scan: bridge.Scan) shaders.Scan {
+        return self.loaded.items[self.find(&scan.name).?].describe(scan);
     }
 
     fn find(self: *const Scans, name: *const Name) ?usize {
@@ -87,13 +105,42 @@ pub const Scans = struct {
         return null;
     }
 
-    fn add(self: *Scans, shot: *const drawing.Shot, shelf: Shelf, name: *const Name) !usize {
-        const which = self.loaded.items.len;
-        try self.loaded.append(shot.gpa, .{ .name = name.*, .stamp = shelf.stampOf(textOf(name)) });
-        // What is wrong with it was told already, and the match goes on.
-        shelf.prepare(&.{textOf(name)}) catch return which;
-        try self.show(shot, shelf, which);
-        return which;
+    /// Loads those that were not named before.
+    fn takeIn(self: *Scans, shot: *const drawing.Shot, shelf: Shelf, lists: []const []const bridge.Scan) !void {
+        const known_before = self.loaded.items.len;
+        for (lists) |named| for (named) |*scan| {
+            if (self.find(&scan.name) != null) continue;
+            const name = scan.text();
+            var new: Loaded = .{ .name = scan.name, .wide = scan.wide, .stamp = shelf.stampOf(name) };
+            // What is wrong with it is told there, and the match goes on.
+            if (shelf.prepare(&.{name})) |_| new.head = shelf.headOf(name) orelse new.head else |_| {}
+            try self.loaded.append(shot.gpa, new);
+        };
+        if (self.loaded.items.len == known_before) return;
+
+        self.fit(known_before, if (shot.gpu.strong) room_when_strong else room_when_weak);
+        for (known_before..self.loaded.items.len) |which| try self.show(shot, shelf, which);
+    }
+
+    /// Halves the one with the most pixels for each metre, again and again, until there is room for all. Those before `first` are
+    /// on the GPU already and stay as they are.
+    fn fit(self: *Scans, first: usize, room: usize) void {
+        while (self.size() > room) {
+            var finest: ?*Loaded = null;
+            for (self.loaded.items[first..]) |*known| {
+                if (known.halvings + 1 >= known.head.levels) continue;
+                if (finest == null or known.pixelsPerMetre() > finest.?.pixelsPerMetre()) finest = known;
+            }
+            const largest = finest orelse return;
+            largest.halvings += 1;
+        }
+    }
+
+    /// Of all of them on the GPU, in bytes.
+    fn size(self: *const Scans) usize {
+        var sum: usize = 0;
+        for (self.loaded.items) |known| sum += known.head.withoutLargest(known.halvings).size();
+        return sum;
     }
 
     fn show(self: *Scans, shot: *const drawing.Shot, shelf: Shelf, which: usize) !void {
@@ -105,7 +152,7 @@ pub const Scans = struct {
         shot.gpu.waitUntilIdle();
         const first = known.first orelse @as(u32, @intCast(shot.bindings.pictures.items.len));
         for (std.enums.values(Part)) |part| {
-            const picture = pictureOf(made.withoutLargest(self.halvings), part);
+            const picture = pictureOf(made.withoutLargest(known.halvings), part);
             if (known.first == null) {
                 try shot.bindings.addPicture(shot.gpa, shot.gpu, picture);
             } else {

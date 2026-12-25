@@ -3,6 +3,9 @@
 Read on 2026-12-25. **[W]** read whole, **[P]** read in part, **[S]** only a summary, or what another paper says about it, **[M]** from memory. Times
 of others are on their cards. Ours are from an RTX 4050 Laptop with 6 GB at 1600x900, and from 12 threads, with other programs running beside it.
 
+**Did not open**, so nothing here rests on them alone: Heitz and Neyret 2018, Golus 2017, Mix-Max 2024 and Wendling 2025 (their pages refused or were
+gone), LEAN 2010 (broke off). No other packer was run, so how fast ours is beside them is unknown.
+
 ## The three questions, answered
 
 **Which way hides best that a picture repeats?** Hexagons whose edges follow the heights: what we have since `13ad951`. Tried on five of our scans,
@@ -91,4 +94,5 @@ Discarding 99 % of such answers still tells enough (Microsoft), so one pixel in 
 
 - **Heights decide where patches and sides meet, and which of them are read at all.** Measured: the narrowest strips, and 0.33 ms less than reading all. The
   detail kept in a strip is a little better than Mikkelsen's (0.70 to 0.81 against 0.65 to 0.70), and Burley keeps more (0.77 to 0.89).
-- **A look at how a scan is built finds rows**, such as planks, which must not be cut into patches. Right for all 50 scans we have, believed for others.
+- **A look at the heights that finds rows by itself** was believed right, and is thrown away: it held for the first 50 scans, then missed bricks (0.06,
+  where planks reach 0.8) and could not tell shingles (0.35) from cobbles (0.31). `about.json` says it now, beside the width.
