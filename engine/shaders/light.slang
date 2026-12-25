@@ -80,9 +80,10 @@ float3 lamplight(float3 position, float3 normal) {
         if (frame.cells != nullptr) {
             // A lamp block does not shine through walls.
             if (dot(normal, to_lamp) <= 0) continue;
-            Hit wall = nothingWithin(far - frame.lamp_radius);
+            float free = far - frame.lamp_radius;
+            Hit wall = nothingWithin(free);
             traceLand(position + normal * 0.02, to_lamp, wall);
-            if (wall.color != 0) continue;
+            if (wall.far < free) continue;
         }
 
         far *= far;
@@ -98,9 +99,10 @@ float sunlit(float3 position, float3 normal, float2 pixel) {
     if (any(uv < 0) || any(uv > 1)) {
         // Far away there is no shadow map, but blocks are quick to look through.
         if (frame.cells == nullptr) return 1;
-        Hit hit = nothingWithin(200);
+        static const float reach = 200;
+        Hit hit = nothingWithin(reach);
         traceLand(position + normal * 0.05, frame.sun_direction, hit);
-        return hit.color == 0 ? 1 : 0;
+        return hit.far < reach ? 0 : 1;
     }
 
     // Samples in a disc, turned differently at each pixel to hide the pattern (interleaved gradient noise).

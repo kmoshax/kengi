@@ -25,7 +25,7 @@ float3 lightAlong(float3 from, float3 direction, Hit hit) {
         float sun = saturate(dot(hit.normal, frame.sun_direction));
         if (sun > 0 && trace(position, frame.sun_direction, probe_ray_reach, frame.traced).far < probe_ray_reach) sun = 0;
         // Last time's probes light what we hit, so light keeps bouncing.
-        light = paint(hit.color) * (frame.sun_light * sun + lamplight(position, hit.normal) + bounced(position, hit.normal));
+        light = hit.color * (frame.sun_light * sun + lamplight(position, hit.normal) + bounced(position, hit.normal));
     }
     return light;
 }
@@ -78,7 +78,7 @@ void updateProbes(uint3 id : SV_DispatchThreadID) {
             frame.probes[which].tag = probeTag(cell);
             return;
         }
-        if (hit.color == back_side) back_sides++;
+        if (hit.is_back) back_sides++;
 
         float4 found = float4(lightAlong(from, direction, hit), min(hit.far, frame.spacing * 2));
         all += found;

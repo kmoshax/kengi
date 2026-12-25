@@ -169,14 +169,15 @@ float4 landPixel(LandPoint input) : SV_Target {
 float3 mirrored(float3 position, float3 direction) {
     if (frame.strong == 0) return lerp(bounced(position, direction), sky(direction), saturate(direction.y * 3));
 
-    Hit hit = nothingWithin(150);
+    static const float reach = 150;
+    Hit hit = nothingWithin(reach);
     traceLand(position, direction, hit);
-    if (hit.color == 0) return heaven(direction);
+    if (hit.far >= reach) return heaven(direction);
 
     float3 hit_position = position + direction * hit.far + hit.normal * 0.02;
     float sun = saturate(dot(hit.normal, frame.sun_direction));
     if (sun > 0) sun *= sunlit(hit_position, hit.normal, float2(0));
-    return hazy(paint(hit.color) * (frame.sun_light * sun + bounced(hit_position, hit.normal)), direction, hit.far);
+    return hazy(hit.color * (frame.sun_light * sun + bounced(hit_position, hit.normal)), direction, hit.far);
 }
 
 float waveHeight(float2 large, float2 small, float pixel_size) {

@@ -21,8 +21,15 @@ float3 fromWorldToBox(Box box, float3 vector) {
     return tilt(turn(vector, -box.yaw), -box.pitch);
 }
 
+float3 boxColor(Box box) {
+    return pow(float3(box.color & 255, box.color >> 8 & 255, box.color >> 16 & 255) / 255, 2.2);
+}
+
 /// The nearest box along a ray. Few enough boxes to simply try all of them, on any GPU.
 void traceBoxes(float3 from, float3 direction, uint box_count, inout Hit hit) {
+    float nearest = hit.far;
+    float3 normal = 0;
+    uint which = box_count;
     for (uint i = 0; i < box_count; i++) {
         Box box = frame.boxes[i];
         float3 start = from - box.center;
@@ -40,11 +47,12 @@ void traceBoxes(float3 from, float3 direction, uint box_count, inout Hit hit) {
         float3 leaves = middle + half_way;
         float enter = max(max(enters.x, enters.y), enters.z);
         float leave = min(min(leaves.x, leaves.y), leaves.z);
-        if (enter > leave || leave < 0 || max(enter, 0) >= hit.far) continue;
+        if (enter > leave || leave < 0 || max(enter, 0) >= nearest) continue;
 
-        hit.far = max(enter, 0);
+        which = i;
+        nearest = max(enter, 0);
         float3 axis = enters.x == enter ? float3(1, 0, 0) : enters.y == enter ? float3(0, 1, 0) : float3(0, 0, 1);
-        hit.normal = turned ? fromBoxToWorld(box, axis * -sign(way)) : axis * -sign(way);
-        hit.color = box.color;
+        normal = turned ? fromBoxToWorld(box, axis * -sign(way)) : axis * -sign(way);
     }
+    if (which < box_count) hit = { nearest, normal, boxColor(frame.boxes[which]), false };
 }

@@ -42,9 +42,7 @@ void traceLand(float3 from, float3 direction, inout Hit hit) {
         if (which != 0) {
             Kind kind = frame.kinds[which];
             if (kind.surface < glass || kind.glow > 0) {
-                hit.far = far;
-                hit.normal = -axis * float3(step);
-                hit.color = block_mark | which;
+                hit = { far, -axis * float3(step), kind.color * 0.85, false };
                 return;
             }
         }

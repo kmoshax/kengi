@@ -20,12 +20,16 @@ float distanceToNode(Node node, float3 from, float3 inverse, float far) {
 /// The nearest triangle of the map, if it is nearer than what was hit before.
 void traceMap(float3 from, float3 direction, inout Hit hit) {
     static const int most_waiting = 24;
+    static const uint no_material = 0xffffffffu;
 
     float3 inverse = 1 / select(abs(direction) < 1e-7, 1e-7, direction);
     uint waiting[most_waiting] = {};
     int waiting_count = 0;
     uint current = 0;
-    if (distanceToNode(frame.nodes[0], from, inverse, hit.far) > nearly_out_of_reach) return;
+    float nearest = hit.far;
+    float3 normal = 0;
+    uint material = no_material;
+    if (distanceToNode(frame.nodes[0], from, inverse, nearest) > nearly_out_of_reach) return;
 
     while (true) {
         Node node = frame.nodes[current];
@@ -42,17 +46,17 @@ void traceMap(float3 from, float3 direction, inout Hit hit) {
                 float along_u = dot(from_corner, across_v) / determinant;
                 float along_v = dot(direction, across_u) / determinant;
                 float far = dot(triangle.v, across_u) / determinant;
-                if (along_u < 0 || along_v < 0 || along_u + along_v > 1 || far < 1e-4 || far >= hit.far) continue;
+                if (along_u < 0 || along_v < 0 || along_u + along_v > 1 || far < 1e-4 || far >= nearest) continue;
 
-                hit.far = far;
-                hit.normal = normalize(cross(triangle.u, triangle.v));
-                hit.color = dot(hit.normal, direction) > 0 ? back_side : map_mark | triangle.material;
+                nearest = far;
+                normal = cross(triangle.u, triangle.v);
+                material = triangle.material;
             }
         } else {
             uint left = node.first;
             uint right = node.first + 1;
-            float to_left = distanceToNode(frame.nodes[left], from, inverse, hit.far);
-            float to_right = distanceToNode(frame.nodes[right], from, inverse, hit.far);
+            float to_left = distanceToNode(frame.nodes[left], from, inverse, nearest);
+            float to_right = distanceToNode(frame.nodes[right], from, inverse, nearest);
             uint nearer = to_left <= to_right ? left : right;
             uint other = to_left <= to_right ? right : left;
 
@@ -63,7 +67,12 @@ void traceMap(float3 from, float3 direction, inout Hit hit) {
             }
         }
 
-        if (waiting_count == 0) return;
+        if (waiting_count == 0) break;
         current = waiting[--waiting_count];
     }
+    if (material == no_material) return;
+
+    bool is_back = dot(normal, direction) > 0;
+    float3 color = is_back ? 0 : frame.materials[material].tint * 0.85;
+    hit = { nearest, normalize(normal), color, is_back };
 }

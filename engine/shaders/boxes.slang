@@ -48,7 +48,7 @@ BoxPoint boxVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) 
     output.place = mul(frame.view, float4(corner.position, 1));
     output.world = corner.position;
     output.normal = corner.normal;
-    output.color = paint(box.color);
+    output.color = boxColor(box);
     return output;
 }
 
