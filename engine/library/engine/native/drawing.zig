@@ -42,7 +42,7 @@ pub fn camera(eye: Vec3, look: anytype) void {
 
 pub fn box(at: Vec3, size: Vec3, color: Vec3, facing: anytype) void {
     const to = canvas() orelse return;
-    to.shared.box(@floatCast(at), @floatCast(size), anglesOf(facing), @floatCast(color));
+    to.shared.box(to.painter, @floatCast(at), @floatCast(size), anglesOf(facing), @floatCast(color));
 }
 
 pub fn panel(at: Vec2, size: Vec2, color: Vec3) void {

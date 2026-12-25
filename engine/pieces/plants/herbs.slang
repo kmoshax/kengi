@@ -4,6 +4,7 @@
 // Roberts, "The Unreasonable Effectiveness of Quasirandom Sequences", 2018). Farther away only a first part of them is drawn, and each is
 // wider for it. So nothing jumps while the eye moves.
 import meadow;
+import moving;
 import noise;
 import plants.wind;
 __exported import seen;
@@ -143,6 +144,7 @@ struct BladePoint {
     float3 color : COLOR;
     float open : OPEN;
     float sun : SUN;
+    float2 moved : MOVED;
 };
 
 /// How much of the sun comes down between the blades. Neighbours lie in the same spots of light.
@@ -197,12 +199,19 @@ Shape shapeOf(Blade blade, float lean, float bend, float along) {
     return shape;
 }
 
-BladePoint pointOf(Blade blade, OnStrip on) {
+/// One place on a blade while the wind blows.
+struct OnBlade {
+    float3 position;
+    float3 normal;
+    float is_head;
+};
+
+OnBlade onBlade(Blade blade, OnStrip on, float time) {
     Herb herb = blade.herb;
     // Gusts press it down along the wind.
-    float gust = gustAt(blade.root.xz);
+    float gust = gustAt(blade.root.xz, time);
     float2 way = blade.way * (herb.lean * (0.3 + 1.4 * blade.own.z) + 0.2) + wind_way * gust * 0.75;
-    float lean = length(way) - 0.2 + trembling(blade.own.x + blade.own.y, 5) * (0.04 + 0.12 * gust);
+    float lean = length(way) - 0.2 + trembling(blade.own.x + blade.own.y, 5, time) * (0.04 + 0.12 * gust);
     float bend = herb.bend * (0.45 + 0.9 * blade.own.x) * (1 + 0.5 * gust);
     way = normalize(way);
 
@@ -224,21 +233,31 @@ BladePoint pointOf(Blade blade, OnStrip on) {
         aside = normalize(lerp(aside, across, 0.35));
     }
     float3 normal = normalize(cross(aside, tangent));
-    position += aside * on.side * shape.width * blade.wider * 0.5;
 
-    float high = saturate((position.y - blade.root.y) / max(blade.around, 0.01));
-    float3 color = lerp(blade.color, herb.head_color, herb.form == leafy ? 0 : shape.is_head);
-
-    BladePoint output;
-    output.place = mul(frame.view, float4(position, 1));
+    OnBlade output;
+    output.position = position + aside * on.side * shape.width * blade.wider * 0.5;
     // Folded along the middle.
     output.normal = normalize(normal + aside * on.side * 0.45);
+    output.is_head = shape.is_head;
+    return output;
+}
+
+BladePoint pointOf(Blade blade, OnStrip on) {
+    Herb herb = blade.herb;
+    OnBlade here = onBlade(blade, on, frame.time);
+    float high = saturate((here.position.y - blade.root.y) / max(blade.around, 0.01));
+    float3 color = lerp(blade.color, herb.head_color, herb.form == leafy ? 0 : here.is_head);
+
+    BladePoint output;
+    output.place = mul(frame.view, float4(here.position, 1));
+    output.normal = here.normal;
     output.color = color * lerp(0.55, 1.1, high);
     output.open = lerp(0.10, 1, high * high);
-    output.sun = sunBetween(position, 1 - high, blade.around);
+    output.sun = sunBetween(here.position, 1 - high, blade.around);
+    output.moved = movedFrom(onBlade(blade, on, frame.before.time).position, here.position);
     return output;
 }
 
 Seen bladeSeen(BladePoint input) {
-    return { input.color, 0.42, normalize(input.normal), thin, 1, input.open, input.sun };
+    return { input.color, 0.42, normalize(input.normal), thin, 1, input.open, input.sun, input.moved };
 }

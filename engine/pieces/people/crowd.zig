@@ -96,12 +96,13 @@ pub const Crowd = struct {
             if (look.model >= self.dolls.len) continue;
             const doll = &self.dolls[look.model];
             const body = try self.bodyOf(.{ .model = look.model, .key = look.key }, doll.model);
+            const was_there = body.last_used + 1 == shot.count;
             body.last_used = shot.count;
             body.step(look, around, shot.shared.walls(), self.pile, shot.dt);
             if (shot.watch) |watch| body.examination.look(body, look, shot.shared.walls(), watch, shot.dt);
 
             const is_near = math.length(@as(V3, look.feet) - eye) < face_reach;
-            casts.items[self.shown_count] = self.describe(shot.room, doll, body, is_near) orelse break;
+            casts.items[self.shown_count] = self.describe(shot.room, doll, body, was_there, is_near) orelse break;
             self.shown[self.shown_count] = doll;
             self.are_wet[self.shown_count] = math.length(body.eyes() - eye) * shot.frame.tan_y < wet_reach;
             self.shown_count += 1;
@@ -143,15 +144,18 @@ pub const Crowd = struct {
     }
 
     /// Nothing when there is no room left.
-    fn describe(self: *Crowd, room: *Room, doll: *const Doll, body: *const Body, is_near: bool) ?layout.Cast {
+    fn describe(self: *Crowd, room: *Room, doll: *const Doll, body: *Body, was_there: bool, is_near: bool) ?layout.Cast {
         const model = doll.model;
         const has_face = is_near and model.soft_count > 0;
-        const joints = room.take(layout.Bone, model.parts.joints.len) orelse return null;
+        const joints = room.take(layout.Bone, body.joints.len) orelse return null;
+        const before = room.take(layout.Bone, body.joints.len) orelse return null;
         const soft = room.take(layout.Soft, if (has_face) model.soft_count else 0) orelse return null;
         // Up close every character has materials of its own, because expressions may change them.
         const toons = room.take(layout.Toon, if (has_face) model.parts.materials.len else 0) orelse return null;
 
-        body.writeJoints(joints.items);
+        @memcpy(before.items, body.joints);
+        body.writeJoints(body.joints);
+        @memcpy(joints.items, body.joints);
         if (has_face) {
             body.face.writeMaterials(body, toons.items);
             const sums = self.sums[0..model.soft_count];
@@ -162,6 +166,7 @@ pub const Crowd = struct {
             .vertices = doll.vertices.address,
             .toons = if (has_face) toons.address else doll.toons.address,
             .joints = joints.address,
+            .joints_before = if (was_there) before.address else joints.address,
             .soft = soft.address,
             .wet = doll.wet.address,
             .soft_first = model.first_soft,

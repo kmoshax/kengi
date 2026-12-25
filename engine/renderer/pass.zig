@@ -27,9 +27,12 @@ pub fn beginSolid(commands: c.VkCommandBuffer, targets: *const Targets, size: [2
 
 /// What lets the light behind it shine through. It can read how far away everything solid is.
 pub fn beginClear(commands: c.VkCommandBuffer, targets: *const Targets, size: [2]u32) void {
-    const light = attached(targets.hdr(), c.VK_ATTACHMENT_LOAD_OP_LOAD, c.VK_ATTACHMENT_STORE_OP_STORE);
+    const colors = [_]c.VkRenderingAttachmentInfo{
+        attached(targets.hdr(), c.VK_ATTACHMENT_LOAD_OP_LOAD, c.VK_ATTACHMENT_STORE_OP_STORE),
+        attached(targets.moved(), c.VK_ATTACHMENT_LOAD_OP_LOAD, c.VK_ATTACHMENT_STORE_OP_STORE),
+    };
     const depth = attached(targets.depth, c.VK_ATTACHMENT_LOAD_OP_LOAD, c.VK_ATTACHMENT_STORE_OP_NONE);
-    begin(commands, .{ .extent = .{ .width = size[0], .height = size[1] } }, &.{light}, &depth);
+    begin(commands, .{ .extent = .{ .width = size[0], .height = size[1] } }, &colors, &depth);
 }
 
 fn attached(image: vk.Image, begins: c.VkAttachmentLoadOp, ends: c.VkAttachmentStoreOp) c.VkRenderingAttachmentInfo {

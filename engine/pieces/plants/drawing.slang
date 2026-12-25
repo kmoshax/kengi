@@ -62,7 +62,7 @@ float4 leafShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanc
     Tree tree = chosen.trees[packed & 0xfffff];
     Kind kind = plants.kinds[tree.kind];
     OnTree point = leafAt(tree, kind, kind.models[tree.model], leafOf(vertex, packed), onStrip(vertex % strip_corners, pieces));
-    return inShadowMap(placeOn(tree, swayed(tree, kind, point.at)));
+    return inShadowMap(placeOn(tree, swayed(tree, kind, point.at, frame.time)));
 }
 
 [shader("fragment")]

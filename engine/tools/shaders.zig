@@ -55,7 +55,7 @@ fn namesIn(comptime Namespace: type) []const []const u8 {
 }
 
 fn declarations(comptime Namespace: type) []const u8 {
-    @setEvalBranchQuota(100_000);
+    @setEvalBranchQuota(200_000);
     var out: []const u8 = "\n";
     for (namesIn(Namespace)) |name| out = out ++ declaration(Namespace, name);
     return out;

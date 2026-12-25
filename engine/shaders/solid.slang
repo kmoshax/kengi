@@ -104,19 +104,27 @@ float3 skyAlong(float3 direction) {
     return isInMurk(direction) ? murky(0, direction, endless) : heaven(direction);
 }
 
+/// The sunlight that hangs in the air in front of a pixel.
+float3 sunBefore(int2 pixel, float along, float3 direction) {
+    if (!is_strong || frame.dust <= 0.02) return 0;
+    float mist = 0.0022 * frame.dust;
+    return frame.sun_light * airAt(pixel, along).sun * mist * (0.35 + 1.2 * pow(saturate(dot(direction, frame.sun_direction) * 0.5 + 0.5), 5));
+}
+
 float3 colorAt(int2 pixel) {
     float3 way = wayThrough((pixel + 0.5) / float2(frame.drawn));
     float3 direction = normalize(way);
-    if (textures[depth].Load(int3(pixel, 0)).r == 0) return skyAlong(direction);
-
     float along = distanceAt(pixel);
+    float3 in_air = sunBefore(pixel, along, direction);
+    if (textures[depth].Load(int3(pixel, 0)).r == 0) return skyAlong(direction) + in_air;
+
     float far = along * length(way);
     Seen seen = seenAt(pixel);
-    if (seen.nature == shining) return hazy(textures[hdr].Load(int3(pixel, 0)).rgb, direction, far);
+    if (seen.nature == shining) return hazy(textures[hdr].Load(int3(pixel, 0)).rgb, direction, far) + in_air;
 
     // Corners get little light from around, but sunlight and lamps reach them all the same.
     if (is_strong) seen.open *= airAt(pixel, along).open;
-    return hazy(lightFrom(seen, frame.eye + way * along, -direction), direction, far);
+    return hazy(lightFrom(seen, frame.eye + way * along, -direction), direction, far) + in_air;
 }
 
 [shader("compute")] [numthreads(8, 8, 1)]

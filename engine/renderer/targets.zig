@@ -26,6 +26,8 @@ pub const Targets = struct {
     air: vk.Image,
     /// What shines, each a quarter the size of the last.
     glow: [3]vk.Image,
+    /// All pictures so far in one, and the same without the newest one. They change places after each picture.
+    gathered: [2]vk.Image,
     /// The finished colours.
     screen: vk.Image,
 
@@ -51,6 +53,7 @@ pub const Targets = struct {
                 try .init(gpu, smaller(full, 16)),
                 try .init(gpu, smaller(full, 64)),
             },
+            .gathered = .{ try .init(gpu, with(full, .{ .usage = computed | read })), try .init(gpu, with(full, .{ .usage = computed | read })) },
             .screen = try .init(gpu, with(full, .{ .usage = computed | copied, .format = screen_format })),
         };
     }
@@ -70,6 +73,10 @@ pub const Targets = struct {
         });
     }
 
+    pub fn moved(self: *const Targets) vk.Image {
+        return self.solid[solid_count - 2];
+    }
+
     /// All light that comes to the eye.
     pub fn hdr(self: *const Targets) vk.Image {
         return self.solid[solid_count - 1];
@@ -80,13 +87,14 @@ pub const Targets = struct {
     }
 
     pub fn free(self: *const Targets, gpu: *vk.Gpu) void {
-        for (self.always()) |image| image.free(gpu);
+        for (self.always() ++ self.gathered) |image| image.free(gpu);
         if (self.behind) |behind| behind.free(gpu);
     }
 
-    /// All of them are drawn from scratch in every picture.
-    pub fn discard(self: *const Targets, commands: c.VkCommandBuffer) void {
+    /// Before anything can be drawn to them. Only what was gathered goes from one picture to the next.
+    pub fn discard(self: *const Targets, commands: c.VkCommandBuffer, keeps_gathered: bool) void {
         for (self.always()) |image| vk.discard(commands, image);
+        if (!keeps_gathered) for (self.gathered) |image| vk.discard(commands, image);
         if (self.behind) |behind| vk.discard(commands, behind);
     }
 
@@ -108,6 +116,8 @@ pub const Targets = struct {
             .glow_widest_read = self.glow[2],
             .behind = behind,
             .sky_read = sky,
+            .gathered_read = self.gathered[0],
+            .other_gathered_read = self.gathered[1],
         }), .init(.{
             .screen = self.screen,
             .hdr_written = self.hdr(),
@@ -117,6 +127,8 @@ pub const Targets = struct {
             .glow_widest_written = self.glow[2],
             .behind_written = behind,
             .sky_written = sky,
+            .gathered_written = self.gathered[0],
+            .other_gathered_written = self.gathered[1],
         }));
     }
 };

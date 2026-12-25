@@ -9,10 +9,23 @@ float distanceAt(int2 pixel) {
     return near / max(is_drawn ? textures[depth].Load(int3(pixel, 0)).r : 0, 1e-6);
 }
 
-/// The way from the eye through a place in the picture, 1 long along the view.
+/// The way from the eye through a place in the picture that is drawn now, 1 long along the view.
 float3 wayThrough(float2 uv) {
-    float2 on_screen = uv * 2 - 1;
+    float2 on_screen = uv * 2 - 1 - frame.offset;
     return frame.forward + frame.right * on_screen.x * frame.tan_x - frame.up * on_screen.y * frame.tan_y;
+}
+
+/// Which of the two holds this picture together with all before it, and which one all but this.
+static int gathered_now = int(frame.tick & 1);
+static int gathered_before = 1 - gathered_now;
+
+/// Pressed together, so that one very bright point does not outshine all others that it is mixed with (Brian Karis, "Tone Mapping", 2013).
+float3 mild(float3 light) {
+    return light / (1 + max(light.r, max(light.g, light.b)));
+}
+
+float3 fromMild(float3 light) {
+    return light / max(1 - max(light.r, max(light.g, light.b)), 1e-4);
 }
 
 /// What `air` found around a pixel.

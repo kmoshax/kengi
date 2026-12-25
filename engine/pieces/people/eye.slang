@@ -7,6 +7,7 @@ __exported import people.flesh;
 struct EyePoint {
     float4 place : SV_Position;
     float3 world : WORLD;
+    float3 before : BEFORE;
     /// Seen from in front, with 1 at the edge of the ball.
     float2 on_eye : ON_EYE;
     nointerpolation float3 across : ACROSS;
@@ -27,6 +28,7 @@ EyePoint eyePoint(uint which) {
     Posed point = posed(which, own_joint);
     EyePoint output;
     output.world = point.world;
+    output.before = point.before;
     output.place = toScreen(point.world);
     output.on_eye = point.from.uv;
     output.across = turned(point.bone, float3(1, 0, 0));

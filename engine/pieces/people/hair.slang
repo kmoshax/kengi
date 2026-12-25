@@ -4,6 +4,7 @@ __exported import people.flesh;
 struct HairPoint {
     float4 place : SV_Position;
     float3 world : WORLD;
+    float3 before : BEFORE;
     float3 along : ALONG;
     /// From the root at 0 to the tip at 1.
     float part : PART;
@@ -28,6 +29,7 @@ HairPoint hairPoint(uint which) {
 
     HairPoint output;
     output.world = point.world + aside * sign(point.from.uv.x) * seen;
+    output.before = output.world - point.world + point.before;
     output.place = toScreen(output.world);
     output.along = point.normal;
     output.part = part;

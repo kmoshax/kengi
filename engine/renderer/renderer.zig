@@ -14,6 +14,7 @@ const view = @import("view.zig");
 const Air = @import("air.zig").Air;
 const Light = @import("light.zig").Light;
 const LampCells = @import("lamp_cells.zig").LampCells;
+const Movement = @import("movement.zig").Movement;
 const Resolution = @import("resolution.zig").Resolution;
 const Scans = @import("scans.zig").Scans;
 const Shadows = @import("shadows.zig").Shadows;
@@ -60,6 +61,10 @@ const Marks = drawing.Pipelines("marks", .{
 
 const Puffs = drawing.Pipelines("puffs", .{
     .soft = Drawing{ .vertex = "puffVertex", .pixel = "puffPixel", .clear = true },
+});
+
+const Gather = drawing.Pipelines("gather", .{
+    .gather = Computing{ .shader = "gather" },
 });
 
 const Finish = drawing.Pipelines("finish", .{
@@ -112,7 +117,9 @@ pub const Renderer = struct {
     solid: Solid = .{},
     marks: Marks = .{},
     puffs: Puffs = .{},
+    gather: Gather = .{},
     finish: Finish = .{},
+    movement: Movement,
     shadows: Shadows,
     targets: Targets,
     /// How bright the picture is made, and since when.
@@ -167,6 +174,7 @@ pub const Renderer = struct {
             .shadows = shadows,
             .targets = images,
             .adapted = adapted,
+            .movement = .{ .gpa = gpa },
             .pieces = settings.pieces,
             .scans = .{ .shelf = settings.shelf, .of_world = settings.scans },
             .air = air,
@@ -195,7 +203,9 @@ pub const Renderer = struct {
         self.solid.free(gpu);
         self.marks.free(gpu);
         self.puffs.free(gpu);
+        self.gather.free(gpu);
         self.finish.free(gpu);
+        self.movement.free();
         self.kept.free(gpu);
         self.bindings.free(self.gpa, gpu);
         for (self.turns) |turn| turn.free(gpu);
@@ -237,6 +247,7 @@ pub const Renderer = struct {
         try self.solid.refresh(&workshop);
         try self.marks.refresh(&workshop);
         try self.puffs.refresh(&workshop);
+        try self.gather.refresh(&workshop);
         try self.finish.refresh(&workshop);
         inline for (piece_names, &self.present) |name, *is_present| {
             const piece = &@field(self.pieces, name);
@@ -257,6 +268,7 @@ pub const Renderer = struct {
         const new: Targets = try .init(gpu, width, height, looks_behind);
         old.free(gpu);
         self.targets = new;
+        self.movement.forget();
         self.targets.bind(&self.bindings, self.shadows.image, self.air.sky);
     }
 
@@ -359,9 +371,10 @@ pub const Renderer = struct {
         const level = boxes[0..@min(shared.level_count, boxes.len)];
 
         const shape = @as(f32, @floatFromInt(self.targets.width)) / @as(f32, @floatFromInt(self.targets.height));
-        var frame = view.look(camera, shape, shared, time);
-        self.shadows.describe(&frame, self.count);
         self.drawn = self.resolution.of(self.targets.width, self.targets.height);
+        var frame = view.look(camera, shape, Movement.offsetOf(self.count, self.drawn), shared, time);
+        try self.movement.describe(&frame, room, boxes);
+        self.shadows.describe(&frame, self.count);
         frame.tick = @truncate(self.count);
         frame.drawn = self.drawn;
         frame.adapted = self.adapted.address;
@@ -450,7 +463,7 @@ pub const Renderer = struct {
         self.computePieces(&canvas);
         clock.finish(commands, .pieces);
 
-        self.targets.discard(commands);
+        self.targets.discard(commands, frame.before.is_known != 0);
         self.drawShadows(&canvas, counts);
         clock.finish(commands, .shadows);
 
@@ -463,6 +476,7 @@ pub const Renderer = struct {
         self.drawWorld(&canvas, counts);
         clock.finish(commands, .world);
 
+        self.gatherPicture(commands, frame);
         self.finishPicture(&canvas);
     }
 
@@ -489,7 +503,7 @@ pub const Renderer = struct {
 
         pass.beginClear(canvas.commands, images, self.drawn);
         self.drawClear(canvas, counts);
-        pass.end(canvas.commands, &.{images.hdr()});
+        pass.end(canvas.commands, &.{ images.hdr(), images.moved() });
     }
 
     fn lightSolid(self: *Renderer, canvas: *const drawing.Canvas) void {
@@ -545,6 +559,12 @@ pub const Renderer = struct {
         const corners = 3 * 6;
         vk.use(commands, pipeline);
         device.CmdDraw(commands, corners, count, 0, 0);
+    }
+
+    /// Adds this picture to all before it.
+    fn gatherPicture(self: *Renderer, commands: c.VkCommandBuffer, frame: *const shaders.Frame) void {
+        vk.compute(commands, self.gather.get(.gather), groups(self.targets.width, 8), groups(self.targets.height, 8));
+        vk.finishWriting(commands, self.targets.gathered[frame.tick % 2]);
     }
 
     /// From light to the colours of the screen.

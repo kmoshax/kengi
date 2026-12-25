@@ -5,6 +5,7 @@ __exported import people.body;
 struct FleshPoint {
     float4 place : SV_Position;
     float3 world : WORLD;
+    float3 before : BEFORE;
     float3 normal : NORMAL;
     float2 uv : UV;
     /// Lips, blood, dark and oil.
@@ -19,6 +20,7 @@ FleshPoint fleshPoint(uint which) {
 
     FleshPoint output;
     output.world = point.world;
+    output.before = point.before;
     output.place = toScreen(point.world);
     output.normal = point.normal;
     output.uv = point.from.uv;

@@ -7,6 +7,8 @@ pub const Cast = extern struct {
     vertices: At(gpu.Vertex),
     toons: At(Toon),
     joints: At(Bone),
+    /// Where they were in the last picture.
+    joints_before: At(Bone),
     soft: At(Soft),
     /// Nowhere when nobody can see so well.
     wet: At(Wet),
@@ -18,7 +20,7 @@ pub const Cast = extern struct {
     mouth: f32 = 0,
     /// The size of the pupils, as a share of what is coloured around them.
     pupil: f32 = 0.35,
-    unused: [3]f32 = @splat(0),
+    unused: f32 = 0,
     features: Features = .{},
 };
 

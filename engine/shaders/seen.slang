@@ -12,6 +12,8 @@ struct Seen {
     /// How much of the light from around, and of the sun, comes past what is too small for the shadow maps.
     float open = 1;
     float sun = 1;
+    /// How far it moved by itself since the last picture, as a part of the screen. `moving.slang` knows it.
+    float2 moved = 0;
 };
 
 Seen seenOf(Surface surface, float3 normal, float open) {
@@ -23,7 +25,6 @@ struct Told {
     float4 color : SV_Target0;
     float4 nature : SV_Target1;
     float2 facing : SV_Target2;
-    /// How far it moved by itself since the last picture, as a part of the screen.
     float2 moved : SV_Target3;
 };
 
@@ -39,6 +40,17 @@ struct Stain {
     float4 nature : SV_Target1;
     float4 facing : SV_Target2;
 };
+
+/// Something clear that moves with `Drawing.moves`. Whoever looks through it sees what it did, and not what is behind it.
+struct Clear {
+    float4 light : SV_Target0;
+    float4 moved : SV_Target1;
+};
+
+/// As long as it hides less than half, what is behind it counts.
+Clear clearOf(float4 light, float2 moved) {
+    return { light, float4(moved, 0, light.a > 0.5 ? 1 : 0) };
+}
 
 /// A direction as a place on a square: the lower half of an octahedron is folded over the upper one.
 float2 folded(float3 direction) {
@@ -73,7 +85,7 @@ Told told(Seen seen) {
     out.color = float4(seen.color, roughAcrossPixel(seen.rough, seen.normal));
     out.nature = float4(seen.nature / 255.0, seen.share, seen.open, seen.sun);
     out.facing = folded(seen.normal);
-    out.moved = 0;
+    out.moved = seen.moved;
     return out;
 }
 
@@ -82,9 +94,9 @@ Shining onlyLit(Seen seen) {
     return { told(seen), float4(0) };
 }
 
-/// `light` is what it sends to the eye, without the haze in front of it.
-Shining sending(float3 light) {
-    return { { float4(0), float4(shining / 255.0, 0, 1, 1), float2(0), float2(0) }, float4(light, 1) };
+/// `light` is what it sends to the eye, without the haze in front of it, and `moved` is as in `Seen`.
+Shining sending(float3 light, float2 moved) {
+    return { { float4(0), float4(shining / 255.0, 0, 1, 1), float2(0), moved }, float4(light, 1) };
 }
 
 Stain stainOf(float3 color, float3 normal, float open, float hides) {

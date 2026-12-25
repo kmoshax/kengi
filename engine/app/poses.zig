@@ -64,5 +64,5 @@ fn holdStick(shared: *Shared, body: *DrawBody) void {
     body.bar_yaw = body.yaw;
     body.right_hand = 0.22;
     body.left_hand = 0.5;
-    shared.box(begin + ahead * splat(0.45), .{ 0.04, 0.06, 0.9 }, .{ .yaw = body.yaw }, .{ 0.25, 0.13, 0.06 });
+    shared.box(0, begin + ahead * splat(0.45), .{ 0.04, 0.06, 0.9 }, .{ .yaw = body.yaw }, .{ 0.25, 0.13, 0.06 });
 }

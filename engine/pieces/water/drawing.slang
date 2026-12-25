@@ -3,8 +3,10 @@ import behind;
 import heights;
 import lit;
 import mirror;
+import moving;
 import murk;
 import noise;
+import seen;
 import water.coast;
 import water.foam;
 import water.squares;
@@ -226,12 +228,12 @@ float4 seenFromBelow(WaterPoint input, float3 to_eye, float far) {
 }
 
 [shader("fragment")]
-float4 waterPixel(WaterPoint input) : SV_Target {
+Clear waterPixel(WaterPoint input) {
     if (isDry(float3(input.world.x, sea.level - 0.01, input.world.z))) discard;
 
     float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);
     to_eye /= far;
-    if (isInMurk(-to_eye)) return seenFromBelow(input, to_eye, far);
-    return seenFromAbove(input, to_eye, far);
+    float4 light = isInMurk(-to_eye) ? seenFromBelow(input, to_eye, far) : seenFromAbove(input, to_eye, far);
+    return clearOf(light, movedInFront(input.world, input.place.xy));
 }

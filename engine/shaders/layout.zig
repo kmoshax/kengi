@@ -100,8 +100,13 @@ pub const Box = extern struct {
     pitch: f32 = 0,
     /// Leans it to the left.
     roll: f32 = 0,
-    unused: [2]f32 = @splat(0),
+    /// Which thing drew it. It is the same from one picture to the next.
+    painter: u32 = 0,
+    unused: u32 = 0,
 };
+
+/// Where a box was in the last picture.
+pub const BoxBefore = extern struct { center: [3]f32, yaw: f32, pitch: f32, roll: f32 };
 
 pub const Vertex = extern struct {
     position: [3]f32,
@@ -226,10 +231,24 @@ pub const shadow_maps = 6;
 pub const finest_shadow = 12;
 pub const shadow_growth = 4;
 
+/// The picture before this one.
+pub const Before = extern struct {
+    view: [16]f32 = @splat(0),
+    offset: [2]f32 = @splat(0),
+    time: f32 = 0,
+    /// 0 when nothing in it can be found again, as in the first picture of all.
+    is_known: u32 = 0,
+};
+
 /// All that is the same for a whole picture.
 pub const Frame = extern struct {
     /// From the world to the screen.
     view: [16]f32,
+    /// How far everything on the screen is moved aside. It is less than a pixel, and another one in each picture, so that together they
+    /// know what is between the pixels.
+    offset: [2]f32 = @splat(0),
+    unused: [2]f32 = @splat(0),
+    before: Before = .{},
     /// From the world to each of the shadow maps.
     suns: [shadow_maps][16]f32 = undefined,
     eye: [3]f32,
@@ -246,6 +265,7 @@ pub const Frame = extern struct {
     /// How much of a shadow map one of its texels is.
     shadow_texel: f32 = 0,
     boxes: At(Box) = .nowhere,
+    boxes_before: At(BoxBefore) = .nowhere,
     probes: At(Probe) = .nowhere,
     /// Probes in each direction, metres between them, and where the first one is.
     grid: [3]i32 = @splat(0),
@@ -348,13 +368,16 @@ pub const Read = enum(u32) {
     glow_widest_read,
     behind,
     sky_read,
+    /// All pictures so far in one. They take turns: one is read while the other is written.
+    gathered_read,
+    other_gathered_read,
 };
 
 /// Pictures the shaders write.
-pub const Written = enum(u32) { screen, hdr_written, air_written, glow_written, glow_wide_written, glow_widest_written, behind_written, sky_written };
+pub const Written = enum(u32) { screen, hdr_written, air_written, glow_written, glow_wide_written, glow_widest_written, behind_written, sky_written, gathered_written, other_gathered_written };
 
 /// Places for each of the two. Every one is filled, because a shader may only declare places that hold something.
-pub const picture_places = 13;
+pub const picture_places = 15;
 
 /// The most pieces that the world can be made of.
 pub const piece_places = 8;

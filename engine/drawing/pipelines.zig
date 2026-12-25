@@ -9,14 +9,18 @@ const device = vk.device;
 /// The images that are drawn to.
 pub const hdr_format = c.VK_FORMAT_R16G16B16A16_SFLOAT;
 pub const depth_format = c.VK_FORMAT_D32_SFLOAT;
+const moved_format = c.VK_FORMAT_R16G16_SFLOAT;
 /// What solid things tell about themselves, in the order of `Told` in shaders/seen.slang, and last the light that some send by themselves.
 pub const solid_formats = [_]c.VkFormat{
     c.VK_FORMAT_R8G8B8A8_SRGB,
     c.VK_FORMAT_R8G8B8A8_UNORM,
     c.VK_FORMAT_R16G16_SNORM,
-    c.VK_FORMAT_R16G16_SFLOAT,
+    moved_format,
     hdr_format,
 };
+
+/// What clear things are drawn to: light, and how they moved.
+pub const clear_formats = [_]c.VkFormat{ hdr_format, moved_format };
 
 const MakeError = @typeInfo(@typeInfo(@TypeOf(vk.check)).@"fn".return_type.?).error_union.error_set || std.Io.Cancelable;
 
@@ -192,6 +196,10 @@ pub const Drawing = struct {
     stains: bool = false,
     /// Lets through what is behind it. Its pixels are light, and how much they hide.
     clear: bool = false,
+    /// Something clear that hides most of what is behind it. Its pixels are `Clear` and tell how it moved.
+    moves: bool = false,
+    /// Something clear whose nearest part hides all others of it.
+    hides_itself: bool = false,
     /// Which sides of a triangle are drawn is chosen while drawing.
     picks_sides: bool = false,
 };
@@ -272,7 +280,7 @@ pub const Workshop = struct {
         };
         const rasterization = rasterizationOf(wanted);
         const depth = depthOf(wanted);
-        const formats: []const c.VkFormat = if (wanted.shadow) &.{} else if (wanted.clear) &.{hdr_format} else &solid_formats;
+        const formats: []const c.VkFormat = if (wanted.shadow) &.{} else if (wanted.clear) &clear_formats else &solid_formats;
         const mixing = mixingOf(wanted);
         const blend = c.VkPipelineColorBlendStateCreateInfo{
             .sType = c.VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
@@ -333,7 +341,7 @@ fn depthOf(wanted: Drawing) c.VkPipelineDepthStencilStateCreateInfo {
     return .{
         .sType = c.VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
         .depthTestEnable = 1,
-        .depthWriteEnable = @intFromBool(!wanted.clear and !wanted.stains),
+        .depthWriteEnable = @intFromBool(wanted.hides_itself or !(wanted.clear or wanted.stains)),
         .depthCompareOp = if (wanted.shadow) c.VK_COMPARE_OP_LESS_OR_EQUAL else c.VK_COMPARE_OP_GREATER_OR_EQUAL,
     };
 }
@@ -354,7 +362,7 @@ fn mixingOf(wanted: Drawing) [solid_formats.len]c.VkPipelineColorBlendAttachment
     mixed_open.colorWriteMask = c.VK_COLOR_COMPONENT_B_BIT;
 
     if (wanted.pixel == null) return @splat(kept);
-    if (wanted.clear) return @splat(mixed);
+    if (wanted.clear) return .{ mixed, if (wanted.moves) mixed else kept, kept, kept, kept };
     if (wanted.stains) return .{ mixed, mixed_open, mixed, kept, kept };
     return .{ new, new, new, new, if (wanted.shines) new else kept };
 }

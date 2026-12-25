@@ -10,11 +10,9 @@ float brightness(float3 color) {
     return dot(color, float3(0.2126, 0.7152, 0.0722));
 }
 
-/// How much of the large picture is used, in each direction.
-float2 usedPart() {
-    uint width, height;
-    textures[hdr].GetDimensions(width, height);
-    return float2(frame.drawn) / float2(width, height);
+/// All light that comes to a place in the picture.
+float3 lightThrough(float2 uv) {
+    return fromMild(textures[gathered_read + gathered_now].SampleLevel(smooth, uv, 0).rgb);
 }
 
 /// Bright areas roll off softly and lose colour, like on film, and no colour turns into another one on the way (AgX, by Troy Sobotka).
@@ -84,8 +82,7 @@ void adapt() {
     for (int i = 0; i < sample_count; i++) {
         // Steps of the golden ratio spread evenly. The middle of the picture matters most.
         float2 uv = float2((i + 0.5) / sample_count, frac(i * 0.61803399)) * 0.8 + 0.1;
-        uv *= usedPart();
-        float3 color = textures[hdr].SampleLevel(smooth, uv, 0).rgb;
+        float3 color = lightThrough(uv);
         sum += log2(clamp(brightness(color), 0.002, 8));
     }
 
@@ -106,23 +103,19 @@ void glow(uint3 id : SV_DispatchThreadID) {
     images[glow_written + level].GetDimensions(width, height);
     if (id.x >= width || id.y >= height) return;
 
-    int from = level == 0 ? hdr : glow_read + level - 1;
+    int from = level == 0 ? gathered_read + gathered_now : glow_read + level - 1;
     uint from_width, from_height;
     textures[from].GetDimensions(from_width, from_height);
     float2 from_pixel = 1 / float2(from_width, from_height);
     float2 uv = (id.xy + 0.5) * 4 * from_pixel;
-    float2 end = 1;
-    if (level == 0) {
-        uv *= usedPart();
-        end = (float2(frame.drawn) - 0.5) * from_pixel;
-    }
 
     float3 sum = 0;
     float total = 0;
     for (int y = -2; y <= 2; y++) {
         for (int x = -2; x <= 2; x++) {
             float2 offset = float2(x, y) * 1.6;
-            float3 color = textures[from].SampleLevel(smooth, min(uv + offset * from_pixel, end), 0).rgb;
+            float3 color = textures[from].SampleLevel(smooth, uv + offset * from_pixel, 0).rgb;
+            if (level == 0) color = fromMild(color);
             // One very bright dot must not flicker over half the picture.
             float weight = exp(-dot(offset, offset) * 0.16) / (level == 0 ? 1 + dot(color, float3(0.2, 0.7, 0.1)) * 0.25 : 1);
             sum += min(color, 60) * weight;
@@ -132,30 +125,22 @@ void glow(uint3 id : SV_DispatchThreadID) {
     images[glow_written + level][id.xy] = float4(sum / total, 1);
 }
 
-/// Drawn smaller than the screen: gives edges back some of their sharpness, without going past their surroundings.
-float3 sharpened(float3 color, float2 uv, float2 used, float2 size) {
+/// Gives edges back the sharpness that they lost while many pictures were put together, without going past their surroundings.
+float3 sharpened(int2 pixel, int2 size) {
+    static const float strength = 0.35;
+    static const int2 ways[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+    int from = gathered_read + gathered_now;
+    float3 color = textures[from].Load(int3(pixel, 0)).rgb;
     float3 low = color;
     float3 high = color;
     float3 sum = 0;
     for (int i = 0; i < 4; i++) {
-        float2 offset = float2(i == 0 ? 1 : i == 1 ? -1 : 0, i == 2 ? 1 : i == 3 ? -1 : 0);
-        float3 neighbour = textures[hdr].SampleLevel(smooth, clamp(uv * used + offset / size, 0, used - 0.5 / size), 0).rgb;
+        float3 neighbour = textures[from].Load(int3(clamp(pixel + ways[i], 0, size - 1), 0)).rgb;
         low = min(low, neighbour);
         high = max(high, neighbour);
         sum += neighbour;
     }
-    return clamp(color + (color - sum / 4) * 0.7, low, high);
-}
-
-/// Adds the sunlight that hangs in the air.
-float3 withAir(float3 color, float2 uv) {
-    if (frame.dust <= 0.02) return color;
-    int2 pixel = int2(uv * float2(frame.drawn));
-    float sun_in_air = airAt(pixel, distanceAt(pixel)).sun;
-
-    float toward_sun = dot(normalize(wayThrough(uv)), frame.sun_direction);
-    float mist = 0.0022 * frame.dust;
-    return color + frame.sun_light * sun_in_air * mist * (0.35 + 1.2 * pow(saturate(toward_sun * 0.5 + 0.5), 5));
+    return fromMild(clamp(color + (color - sum / 4) * strength, low, high));
 }
 
 float3 withGlow(float3 color, float2 uv) {
@@ -182,20 +167,6 @@ float3 withPanels(float3 color, uint2 pixel, uint width, uint height) {
     return color;
 }
 
-/// The bits tell it even where the compiler believes that there are only numbers.
-bool isNumber(float value) {
-    return (asuint(value) & 0x7fffffff) <= 0x7f800000;
-}
-
-/// One such point spreads over everything that glows, so it is a fault however small it is.
-void countBroken(float3 color, float2 uv) {
-    if (isNumber(color.r) && isNumber(color.g) && isNumber(color.b)) return;
-
-    uint before;
-    InterlockedAdd(frame.broken.count, 1, before);
-    if (before == 0) frame.broken.at = frame.eye + wayThrough(uv) * distanceAt(int2(uv * float2(frame.drawn)));
-}
-
 [shader("compute")] [numthreads(8, 8, 1)]
 void finish(uint3 id : SV_DispatchThreadID) {
     uint width, height;
@@ -204,12 +175,7 @@ void finish(uint3 id : SV_DispatchThreadID) {
 
     float2 size = float2(width, height);
     float2 uv = (id.xy + 0.5) / size;
-    float2 used = usedPart();
-    float3 color = textures[hdr].SampleLevel(smooth, min(uv * used, used - 0.5 / size), 0).rgb;
-    if (frame.broken != nullptr) countBroken(color, uv);
-    if (frame.drawn.y < height) color = sharpened(color, uv, used, size);
-    if (is_strong) color = withAir(color, uv);
-    color = withGlow(color, uv);
+    float3 color = withGlow(sharpened(int2(id.xy), int2(size)), uv);
 
     // Darker toward the corners, as through a lens.
     float2 from_middle = uv - 0.5;

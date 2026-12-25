@@ -3,6 +3,7 @@
 // The leaves of a tree lie in no order. From afar only a first part of them is drawn, and each is larger for it, so a tree gets lighter with
 // every step away and never changes at once (after Robert Cook and others, "Stochastic Simplification of Aggregate Detail", 2007).
 import noise;
+import moving;
 import plants.wind;
 __exported import seen;
 __exported import plants.squares;
@@ -52,23 +53,24 @@ float3 turnedWith(Tree tree, float3 way) {
 }
 
 /// Where the wind carries a place on a tree. The higher and the farther from the stem, the more it moves.
-float3 swayed(Tree tree, Kind kind, float3 at) {
-    float gust = gustAt(tree.at.xz);
+float3 swayed(Tree tree, Kind kind, float3 at, float time) {
+    float gust = gustAt(tree.at.xz, time);
     float high = at.y / kind.height;
     float outward = length(at.xz) / kind.reach;
     float own = dot(tree.at.xz, float2(0.37, 0.71));
 
-    float lean = kind.sways * kind.height * high * high * (0.05 * gust + 0.006 * trembling(own, 1.1));
+    float lean = kind.sways * kind.height * high * high * (0.05 * gust + 0.006 * trembling(own, 1.1, time));
     float3 moved = float3(wind_way.x, 0, wind_way.y) * lean;
     // Each branch swings in its own time.
     float branch = own + floor(at.y / kind.height * 5) * 0.37 + atan2(at.z, at.x) * 0.5;
-    moved.y += kind.sways * kind.reach * outward * outward * 0.05 * trembling(branch, 1.7) * (0.3 + gust);
+    moved.y += kind.sways * kind.reach * outward * outward * 0.05 * trembling(branch, 1.7, time) * (0.3 + gust);
     return at + moved;
 }
 
 struct LeafPoint {
     float4 place : SV_Position;
     float3 world : WORLD;
+    float3 before : BEFORE;
     float3 normal : NORMAL;
     /// Across the leaf, from -1 to 1, and along it, from 0 to 1.
     float2 on_leaf : ON_LEAF;
@@ -133,16 +135,18 @@ OnTree leafAt(Tree tree, Kind kind, Model model, uint index, OnStrip on) {
     return point;
 }
 
+/// Leaves flutter when a gust comes. `own` is a number from 0 to 1 for each of them.
+float3 leafInWind(Tree tree, Kind kind, OnTree point, float along, float own, float time) {
+    float gust = gustAt(tree.at.xz, time);
+    float flutter = trembling(own * 9, 6, time) * (0.10 + 0.5 * gust) * kind.sways;
+    return placeOn(tree, swayed(tree, kind, point.at, time) + point.normal * flutter * along * kind.leaf_length * tree.larger * 0.5);
+}
+
 LeafPoint leafPoint(Tree tree, uint index, OnStrip on) {
     Kind kind = plants.kinds[tree.kind];
     Model model = kind.models[tree.model];
     OnTree point = leafAt(tree, kind, model, index, on);
     float3 own = uneven(uint3(index, tree.model, 10));
-
-    // Leaves flutter when a gust comes.
-    float gust = gustAt(tree.at.xz);
-    float flutter = trembling(own.x * 9, 6) * (0.10 + 0.5 * gust) * kind.sways;
-    float3 at = swayed(tree, kind, point.at) + point.normal * flutter * on.along * kind.leaf_length * tree.larger * 0.5;
 
     // From the middle of the crown outward. Large leaves stand for many small ones, which together are lit like a part of a ball.
     float3 middle = float3(0, lerp(model.leaves_from, model.height, 0.45), 0);
@@ -150,7 +154,8 @@ LeafPoint leafPoint(Tree tree, uint index, OnStrip on) {
     float together = saturate((tree.larger - 1) * 0.35) * 0.75;
 
     LeafPoint output;
-    output.world = placeOn(tree, at);
+    output.world = leafInWind(tree, kind, point, on.along, own.x, frame.time);
+    output.before = leafInWind(tree, kind, point, on.along, own.x, frame.before.time);
     output.place = mul(frame.view, float4(output.world, 1));
     float3 normal = turnedWith(tree, point.normal);
     outward = turnedWith(tree, outward);
@@ -183,12 +188,13 @@ Seen leafSeen(LeafPoint input) {
     float near = saturate(1.5 - far * 0.25);
     float3 color = input.color * (1 + (middle * 0.6 + veins * 0.25) * near);
 
-    return { color, input.rough, normalize(input.normal), thin, 1 - middle * near * 0.6, input.open };
+    return { color, input.rough, normalize(input.normal), thin, 1 - middle * near * 0.6, input.open, 1, movedFrom(input.before, input.world) };
 }
 
 struct StickPoint {
     float4 place : SV_Position;
     float3 world : WORLD;
+    float3 before : BEFORE;
     float3 normal : NORMAL;
     /// Around the stem and along it, in metres.
     float2 on_bark : ON_BARK;
@@ -222,8 +228,8 @@ StickPoint stickPoint(Tree tree, uint index, uint corner, uint sides) {
     float shown = max(radius * roots, pixel * 0.4 / tree.size);
 
     StickPoint output;
-    float3 place = swayed(tree, kind, at) + normal * shown;
-    output.world = placeOn(tree, place);
+    output.world = placeOn(tree, swayed(tree, kind, at, frame.time) + normal * shown);
+    output.before = placeOn(tree, swayed(tree, kind, at, frame.before.time) + normal * shown);
     output.place = mul(frame.view, float4(output.world, 1));
     output.normal = turnedWith(tree, normal);
     output.on_bark = float2(turn / 6.28319, at.y);
@@ -255,5 +261,5 @@ Seen barkSeen(StickPoint input) {
     float moss = smoothstep(0.45, 0.75, softNoise(input.world.xz * 1.3 + input.world.y * 0.4, pixel_size) + 0.25 * saturate(1 - input.on_bark.y * 0.5) - 0.12);
     color = lerp(color, float3(0.035, 0.055, 0.014) * (0.6 + fine), moss * 0.6 * saturate(input.radius * 10));
 
-    return { color, 0.9, normal, plain, 0, input.open * lerp(0.4, 1, furrows) };
+    return { color, 0.9, normal, plain, 0, input.open * lerp(0.4, 1, furrows), 1, movedFrom(input.before, input.world) };
 }

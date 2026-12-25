@@ -1,5 +1,6 @@
 // Characters. Whatever says what it is made of looks like the real thing, and all else is drawn the way the MToon description says.
 import mirror;
+import moving;
 import people.eye;
 import people.hair;
 import people.mouth;
@@ -16,13 +17,14 @@ static const float beside_body = 0.45;
 struct DollPoint {
     float4 place : SV_Position;
     float3 world : WORLD;
+    float3 before : BEFORE;
     float3 normal : NORMAL;
     float2 uv : UV;
 };
 
 DollPoint dollPoint(uint which) {
     Posed point = posed(which, own_joint);
-    DollPoint output = { toScreen(point.world), point.world, point.normal, point.from.uv };
+    DollPoint output = { toScreen(point.world), point.world, point.before, point.normal, point.from.uv };
     return output;
 }
 
@@ -60,6 +62,7 @@ DollPoint dollLineVertex(uint vertex : SV_VertexID) {
     else width *= saturate(6 / max(far, 0.01));
 
     output.world += output.normal * width;
+    output.before += output.normal * width;
     output.place = toScreen(output.world);
     return output;
 }
@@ -160,7 +163,7 @@ float4 toonColor(DollPoint input, bool front) {
 
 [shader("fragment")]
 Shining dollPixel(DollPoint input, bool front : SV_IsFrontFace) {
-    return sending(toonColor(input, front).rgb);
+    return sending(toonColor(input, front).rgb, movedFrom(input.before, input.world));
 }
 
 [shader("fragment")]
@@ -179,7 +182,7 @@ Shining dollLinePixel(DollPoint input) {
     float3 normal = normalize(input.normal);
     float3 light = bounced(input.world, normal)
         + frame.sun_light * toon_sun * saturate(dot(normal, frame.sun_direction)) * sunlit(input.world, normal, input.place.xy);
-    return sending(toon.outline * lerp(float3(1), light, toon.outline_mix));
+    return sending(toon.outline * lerp(float3(1), light, toon.outline_mix), movedFrom(input.before, input.world));
 }
 
 struct WetPoint {
@@ -242,17 +245,17 @@ FleshPoint fleshVertex(uint vertex : SV_VertexID) {
 
 [shader("fragment")]
 Shining skinPixel(FleshPoint input) {
-    return sending(skinLight(input));
+    return sending(skinLight(input), movedFrom(input.before, input.world));
 }
 
 [shader("fragment")]
 Shining gumsPixel(FleshPoint input) {
-    return sending(gumsLight(input));
+    return sending(gumsLight(input), movedFrom(input.before, input.world));
 }
 
 [shader("fragment")]
 Shining teethPixel(FleshPoint input) {
-    return sending(teethLight(input));
+    return sending(teethLight(input), movedFrom(input.before, input.world));
 }
 
 [shader("fragment")]
@@ -272,7 +275,7 @@ EyePoint eyeVertex(uint vertex : SV_VertexID) {
 
 [shader("fragment")]
 Shining eyePixel(EyePoint input) {
-    return sending(eyeColor(input));
+    return sending(eyeColor(input), movedFrom(input.before, input.world));
 }
 
 [shader("vertex")]
@@ -281,6 +284,6 @@ HairPoint hairVertex(uint vertex : SV_VertexID) {
 }
 
 [shader("fragment")]
-float4 hairPixel(HairPoint input) : SV_Target {
-    return hairSeen(input);
+Clear hairPixel(HairPoint input) {
+    return clearOf(hairSeen(input), movedInFront(input.before, input.place.xy));
 }

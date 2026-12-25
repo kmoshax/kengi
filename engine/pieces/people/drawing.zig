@@ -20,7 +20,7 @@ const Pipelines = drawing.Pipelines("people", .{
     .eye = Drawing{ .vertex = "eyeVertex", .pixel = "eyePixel", .picks_sides = true, .shines = true },
     .lids = Drawing{ .vertex = "fleshVertex", .pixel = "lidsPixel", .picks_sides = true, .clear = true },
     .tears = Drawing{ .vertex = "fleshVertex", .pixel = "tearsPixel", .picks_sides = true, .clear = true },
-    .hair = Drawing{ .vertex = "hairVertex", .pixel = "hairPixel", .picks_sides = true, .clear = true },
+    .hair = Drawing{ .vertex = "hairVertex", .pixel = "hairPixel", .picks_sides = true, .clear = true, .moves = true },
 });
 
 pub const Piece = struct {
