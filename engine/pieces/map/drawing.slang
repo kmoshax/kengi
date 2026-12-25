@@ -67,13 +67,17 @@ Told meshPixel(MeshPoint input) {
     return told(seenOf(look.surface, look.normal, look.shade));
 }
 
-/// Each lamp of the map looks around, one direction at a time. `thing` is the first of them.
+/// Each lamp of the map looks around, four directions at a time. `thing` is the first of them.
 [shader("compute")] [numthreads(64, 1, 1)]
 void lookAround(uint3 id : SV_DispatchThreadID) {
-    int2 at = int2(id.x % sight_size, id.x / sight_size);
     Lamp lamp = frame.lamps[thing + id.y];
-    Ray ray = { lamp.position, fromSquare((at + 0.5) / sight_size) };
-    Hit hit = nothingWithin(lamp.reach);
-    traceMap(ray, hit);
-    lamp.sights[sightIndex(at)] = hit.far;
+    uint packed = 0;
+    for (uint i = 0; i < 4; i++) {
+        uint index = id.x * 4 + i;
+        Ray ray = { lamp.position, fromSquare((float2(index % sight_size, index / sight_size) + 0.5) / sight_size) };
+        Hit hit = nothingWithin(lamp.reach);
+        traceMap(ray, hit);
+        packed |= uint(ceil(hit.far / lamp.reach * 255)) << (i * 8);
+    }
+    lamp.sights[id.x] = packed;
 }

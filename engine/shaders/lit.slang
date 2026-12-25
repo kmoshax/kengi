@@ -2,26 +2,6 @@
 __exported import light;
 __exported import seen;
 
-/// Everything mirrors more when seen from the side (Schlick): 0 from straight ahead, 1 along the surface.
-float grazing(float3 normal, float3 to_eye) {
-    return pow(1 - saturate(dot(normal, to_eye)), 5);
-}
-
-/// Shiny reflection of one light, the way most engines do it (GGX). `straight` is what is mirrored from straight ahead.
-float3 shine(float3 normal, float3 to_eye, float3 to_light, float rough, float3 straight) {
-    float3 halfway = normalize(to_eye + to_light);
-    float alpha = rough * rough;
-    float normal_halfway = saturate(dot(normal, halfway));
-    float normal_light = saturate(dot(normal, to_light));
-    float normal_eye = max(dot(normal, to_eye), 1e-3);
-
-    float spread = normal_halfway * normal_halfway * (alpha * alpha - 1) + 1;
-    float shadowing = alpha * 0.5;
-    float3 mirror_share = straight + (1 - straight) * grazing(halfway, to_eye);
-    return mirror_share * (alpha * alpha / (3.14159 * spread * spread)) * 0.25
-        / ((normal_light * (1 - shadowing) + shadowing) * (normal_eye * (1 - shadowing) + shadowing));
-}
-
 /// What is green lets through light that is a little more yellow.
 float3 throughLeaf(float3 color) {
     return color * float3(1.35, 1.25, 0.55);
@@ -48,7 +28,8 @@ float3 lightOnThin(Seen seen, float3 world, float3 to_eye) {
     // It stands among others of its kind, so most of what is left comes from above.
     float3 around = bouncedAround(world, normalize(normal * 0.7 + up)) * seen.open;
     float3 mirrored = around * (straight + 0.25 * grazing(normal, to_eye)) * saturate(normal.y + 0.4);
-    return light + (seen.color + through * 0.5) * around + seen.color * lamplight(world, normal) + mirrored;
+    FromLamps lamps = lightOfLamps(world, normal, to_eye, seen.rough, straight, frame.lamp_count);
+    return light + (seen.color + through * 0.5) * around + seen.color * lamps.arriving + lamps.shining + mirrored;
 }
 
 float3 lightOnPlain(Seen seen, float3 world, float3 to_eye) {
@@ -56,7 +37,8 @@ float3 lightOnPlain(Seen seen, float3 world, float3 to_eye) {
     float3 straight = lerp(float3(0.04), seen.color, seen.share);
     float3 body = seen.color * (1 - seen.share);
 
-    float3 color = body * lamplight(world, normal);
+    FromLamps lamps = lightOfLamps(world, normal, to_eye, seen.rough, straight, frame.lamp_count);
+    float3 color = body * lamps.arriving + lamps.shining;
     float facing = saturate(dot(normal, frame.sun_direction));
     if (facing > 0) {
         float3 shining = 3.14159 * shine(normal, to_eye, frame.sun_direction, seen.rough, straight);

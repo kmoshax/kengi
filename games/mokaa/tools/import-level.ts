@@ -39,6 +39,11 @@ const SLANTED = 0.2;
 /** The light of the sun has at least this brightness on a map by day. */
 const DAY = 40;
 
+/** The light one metre in front of a lamp, for each step of its strength there. */
+const LAMP = 0.02;
+/** Nobody sees less light than this, so a lamp reaches no farther. */
+const DARK = 0.03;
+
 /** Who starts there. */
 const STARTS: Record<string, string> = { info_player_deathmatch: "anybody", info_player_allied: "allies", info_player_axis: "axis" };
 /** The origin of a start is at the feet, and a place is the middle of a player. */
@@ -206,7 +211,7 @@ function writeParts(): void {
 
 function importEntities(): void {
   for (const entity of level.entities) {
-    const { classname = "", origin, angle, light } = entity;
+    const { classname = "", origin, angle } = entity;
     const name = STARTS[classname];
     if (name) {
       // Yaw 0 looks along x there and along -z here.
@@ -214,9 +219,23 @@ function importEntities(): void {
       pack.add("places", { position: toMetres(add(parseVector(origin), FEET_TO_MIDDLE)), yaw, pitch: 0, name });
     }
     if (classname === "worldspawn") importSun(entity);
-    if (classname === "light" && Number(light) < 1000)
-      pack.add("lamps", { position: toMetres(parseVector(origin)), reach: Number(light) * METRES * 5, color: [6, 4.32, 2.52] });
+    if (classname === "light") importLamp(entity);
   }
+}
+
+/** Where a lamp has a target, it shines into a cone that is `radius` wide when it gets there. */
+function importLamp({ origin, light, _color, radius, target }: Entity): void {
+  const color = scale(parseVector(_color ?? "1 1 1").map(value => Math.max(value, 0) ** 2.2) as Vector3, Number(light ?? 300) * LAMP);
+  const strongest = Math.max(...color);
+  if (!(strongest > 0)) return;
+
+  const position = toMetres(parseVector(origin));
+  const lamp = { position, reach: Math.sqrt(strongest / DARK), color };
+  const aim = level.entities.find(entity => target !== undefined && entity.targetname === target);
+  const way = aim ? subtract(toMetres(parseVector(aim.origin)), position) : ([0, 0, 0] as Vector3);
+  const far = Math.hypot(...way);
+  if (far === 0) return void pack.add("lamps", { ...lamp, ahead: [0, -1, 0], narrow: -1 });
+  pack.add("lamps", { ...lamp, ahead: unit(way), narrow: Math.cos(Math.atan((Number(radius ?? 64) * METRES) / far)) });
 }
 
 /** The game looks for it by its name. A dark one shines on a map at night: it is our moon, which is always across from the sun. */

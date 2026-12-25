@@ -62,7 +62,8 @@ pub const Solid = extern struct {
 pub const Place = extern struct { position: [3]f32, yaw: f32, pitch: f32, name: [12]u8 };
 
 /// What it says about light is meant as in `Lamp` of shaders/layout.zig.
-pub const Lamp = extern struct { position: [3]f32, reach: f32, color: [3]f32 };
+/// A lamp shines into a cone around `ahead`, and `narrow` is the cosine of how far to the side. With -1 it shines everywhere.
+pub const Lamp = extern struct { position: [3]f32, reach: f32, color: [3]f32, ahead: [3]f32, narrow: f32 };
 
 /// Files may come from anywhere, so every number that points somewhere is looked at once, here.
 pub fn readMap(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Map {

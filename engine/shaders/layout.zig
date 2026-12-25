@@ -154,11 +154,29 @@ pub const Lamp = extern struct {
     /// From its middle to its own farthest corner. Nothing this near stands in its way.
     radius: f32 = 0,
     /// How far it sees in every direction, when neither it nor the walls around it ever move. Without this, rays find out.
-    sights: At(f32) = .nowhere,
+    /// Four directions share a number, and each has 255 steps to `reach`.
+    sights: At(u32) = .nowhere,
+    /// Where it shines to, and the cosine of how far to the side. With -1 it shines everywhere.
+    ahead: [3]f32 = .{ 0, -1, 0 },
+    narrow: f32 = -1,
 };
 
 /// A lamp remembers so many directions along each side of a square.
 pub const sight_size = 128;
+
+/// Around the eye the world is cut into cells, and each knows the lamps that reach into it. There are a few sizes of cells, and each one
+/// is twice as large as the one before.
+pub const lamp_cell_sizes = 4;
+pub const smallest_lamp_cell = 1.5;
+/// Cells of each size, along the ground and up.
+pub const lamp_cells_wide = 32;
+pub const lamp_cells_high = 16;
+pub const lamp_cells = lamp_cell_sizes * lamp_cells_wide * lamp_cells_high * lamp_cells_wide;
+/// All lamps of all cells together. The first place stands for the end of a list.
+pub const lamp_nodes = 1 << 19;
+
+/// One lamp in the list of a cell, and the place of the next one.
+pub const LampNode = extern struct { lamp: u32, next: u32 };
 
 /// Something less clear than air, such as water, with a surface that is nearly flat around the eye. The eye may be in it, above it,
 /// or see both at once.
@@ -250,6 +268,9 @@ pub const Frame = extern struct {
     lamps: At(Lamp) = .nowhere,
     lamp_count: u32 = 0,
     lasting_lamps: u32 = 0,
+    /// Where the list of each cell begins, and after them how many places of `lamp_nodes` are taken.
+    lamp_lists: At(u32) = .nowhere,
+    lamp_nodes: At(LampNode) = .nowhere,
 
     /// What each piece of the world wants its own shaders to read, by its place in the list.
     pieces: [piece_places]At(u32) = @splat(.nowhere),
@@ -308,8 +329,9 @@ pub const Push = extern struct {
     view: u32 = 0,
 };
 
-/// Points of the picture whose light is not a number, and where one of them is in the world.
-pub const Broken = extern struct { count: u32 = 0, at: [3]f32 = @splat(0) };
+/// Points of the picture whose light is not a number, and where one of them is in the world. And how often a lamp found no room in the
+/// list of a cell.
+pub const Broken = extern struct { count: u32 = 0, at: [3]f32 = @splat(0), lost_lamps: u32 = 0 };
 
 /// Pictures the shaders read, by number.
 pub const Read = enum(u32) {

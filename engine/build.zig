@@ -181,7 +181,7 @@ fn buildGame(settings: Maker, code: []const u8, kaflang: []const u8) void {
 
 /// The core's own shaders. Each file is compiled by itself, so a mistake in one holds up no other, and only what changed is
 /// made again.
-const shader_files = [_][]const u8{ "atmosphere", "probes", "boxes", "marks", "puffs", "solid", "finish" };
+const shader_files = [_][]const u8{ "atmosphere", "lamps", "probes", "boxes", "marks", "puffs", "solid", "finish" };
 
 fn buildShaders(b: *std.Build) void {
     const step = b.step("shaders", "Compile the shaders");

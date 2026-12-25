@@ -61,7 +61,7 @@ pub const Piece = struct {
     pub fn compute(self: *Piece, canvas: *const drawing.Canvas) void {
         if (self.lamps_have_looked) return;
         canvas.say(self.first_lamp, .{ 0, 0 });
-        vk.compute(canvas.commands, self.pipelines.get(.look), shaders.sight_size * shaders.sight_size / 64, @intCast(self.mesh.?.lamps.len));
+        vk.compute(canvas.commands, self.pipelines.get(.look), shaders.sight_size * shaders.sight_size / 4 / 64, @intCast(self.mesh.?.lamps.len));
         self.lamps_have_looked = true;
     }
 
