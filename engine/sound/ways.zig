@@ -49,7 +49,7 @@ pub const Finder = struct {
 
     /// Looks around from a new place. Nothing is done while the ear stays where it is.
     pub fn stand(self: *Finder, ear: V3) void {
-        const barely_moved = 0.15;
+        const barely_moved = 0.3;
         if (math.length(ear - self.ear) < barely_moved) return;
         self.ear = ear;
         self.seen_count = 0;
