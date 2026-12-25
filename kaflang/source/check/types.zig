@@ -56,20 +56,22 @@ pub const Type = struct {
         return self.is == .thing or self.is == .kind;
     }
 
-    /// Two copies would share memory, unless what is inside is copied as well. What an interface holds never
-    /// changes, so nobody can notice that it is shared.
+    /// Whoever owns such a value gives its memory back.
     pub fn holdsMemory(self: *const Type) bool {
         return switch (self.is) {
-            .list, .map => true,
+            .text, .list, .map, .function, .interface => true,
             .array => |array| array.of.holdsMemory(),
             .maybe => |inside| inside.holdsMemory(),
-            .fails => |fails| fails.value.holdsMemory(),
+            // A mistake may always have words.
+            .fails => true,
             .tuple => |parts| anyHoldsMemory(parts),
-            .structure => |structure| anyHoldsMemory(structure.fields),
+            // What is written in Zig knows by itself.
+            .structure => |structure| structure.declared.native or anyHoldsMemory(structure.fields),
             .enumeration => |enumeration| for (enumeration.cases) |case| {
-                if (anyHoldsMemory(case.carries)) break true;
+                const holds_more = case.inside != null and anyHoldsMemory(case.inside.?.fields);
+                if (holds_more or anyHoldsMemory(case.carries)) break true;
             } else false,
-            .nothing, .never, .null, .boolean, .letter, .text, .number, .range, .function, .interface, .thing, .kind => false,
+            .nothing, .never, .null, .boolean, .letter, .number, .range, .thing, .kind => false,
         };
     }
 

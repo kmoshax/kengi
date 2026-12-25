@@ -4,7 +4,8 @@ const Block = code.Block;
 const Expr = code.Expr;
 const Statement = code.Statement;
 
-/// `visitor` has a function `value` and a function `block`. Neither is asked to go deeper.
+/// `visitor` has a function `value` and a function `block`, and may have one for each `statement`. None is asked to go
+/// deeper.
 pub fn ofValue(value: *const Expr, visitor: anytype) !void {
     switch (value.is) {
         .whole, .decimal, .text, .letter, .boolean, .null, .local, .before, .constant, .named, .everyone => {},
@@ -74,7 +75,8 @@ pub fn ofValue(value: *const Expr, visitor: anytype) !void {
 }
 
 pub fn ofBlock(block: Block, visitor: anytype) !void {
-    for (block.statements) |statement| try ofStatement(statement, visitor);
+    const asks_statements = @hasDecl(@TypeOf(visitor.*), "statement");
+    for (block.statements) |statement| try if (asks_statements) visitor.statement(statement) else ofStatement(statement, visitor);
     if (block.value) |value| try visitor.value(value);
 }
 

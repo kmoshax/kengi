@@ -3,6 +3,7 @@ const std = @import("std");
 const borrowing = @import("borrowing.zig");
 const calls = @import("calls.zig");
 const code = @import("../check/code.zig");
+const homes = @import("homes.zig");
 const interfaces = @import("interfaces.zig");
 const lines = @import("lines.zig");
 const matches = @import("matches.zig");
@@ -16,88 +17,146 @@ const Local = @import("../check/program.zig").Local;
 const Type = @import("../check/types.zig").Type;
 const Writer = @import("writer.zig").Writer;
 
-/// The value is stored somewhere, so it shares nothing.
+/// What happens to a value once it is worked out.
+pub const Want = enum {
+    /// Somebody looks at it, and never drops it.
+    seen,
+    /// The same, but whoever looks at it drops it. It may show parts of what is still there then.
+    held,
+    /// It is stored, and shares nothing.
+    kept,
+};
+
 pub fn kept(w: *Writer, value: *const Expr) Error!void {
-    try copiedIf(w, value, borrowing.needsCopy(value));
+    try wanted(w, value, .kept);
 }
 
-pub fn copiedIf(w: *Writer, value: *const Expr, needs_copy: bool) Error!void {
-    if (!needs_copy) return write(w, value);
-    try w.print("core.copy(", .{});
-    try write(w, value);
-    try w.print(")", .{});
+pub fn held(w: *Writer, value: *const Expr) Error!void {
+    try wanted(w, value, .held);
 }
 
+/// It is only looked at, so it must belong to somebody already.
 pub fn write(w: *Writer, value: *const Expr) Error!void {
-    if (w.named.get(value)) |number| return w.print("at_{d}", .{number});
+    try wanted(w, value, .seen);
+}
+
+pub fn wanted(w: *Writer, value: *const Expr, want: Want) Error!void {
+    if (w.named.get(value)) |known| {
+        const is_given_away = known.is_own and want != .seen;
+        return if (is_given_away) w.print("core.take(&at_{d})", .{known.number}) else w.print("at_{d}", .{known.number});
+    }
+    if (want == .seen) return expression(w, value, .seen);
+    switch (borrowing.ownerOf(w, value)) {
+        .nobody => try expression(w, value, .seen),
+        .receiver => try expression(w, value, want),
+        .other => {
+            if (hasAnswers(value)) return expression(w, value, .kept);
+            if (w.given_away.contains(value)) {
+                try w.print("core.take(&", .{});
+                try place(w, value);
+                return w.print(")", .{});
+            }
+            try w.print("core.copy(", .{});
+            try expression(w, value, .seen);
+            try w.print(")", .{});
+        },
+    }
+}
+
+/// Each of its answers has an owner of its own.
+fn hasAnswers(value: *const Expr) bool {
+    return switch (value.is) {
+        .choice, .missing, .there, .match, .questions => true,
+        .convert => value.type.is == .maybe,
+        else => false,
+    };
+}
+
+fn expression(w: *Writer, value: *const Expr, want: Want) Error!void {
     try lines.comeTo(w, value);
     switch (value.is) {
         .whole => |whole| try typed(w, value.type, "{d}", .{whole}),
         .decimal => |decimal| try typed(w, value.type, "{e}", .{decimal}),
-        .text => |text| try w.print("@as([]const u8, \"{f}\")", .{std.zig.fmtString(text)}),
+        .text => |text| try w.print("core.Text.fixed(\"{f}\")", .{std.zig.fmtString(text)}),
         .letter => |letter| try w.print("@as(u21, {d})", .{letter}),
         .boolean => |boolean| try w.print("{}", .{boolean}),
         .null => try typed(w, value.type, "null", .{}),
         .join => |parts| {
+            const home = try homes.open(w, value, try operandsOf(w, parts, .seen));
             try w.print("core.join(.{{", .{});
-            try severalSeen(w, parts);
+            try several(w, parts, write);
             try w.print("}})", .{});
+            try homes.close(w, home);
         },
 
-        .local, .before, .field, .item, .held, .inside_state => try place(w, value),
+        .local, .before, .held, .inside_state => try place(w, value),
+        .field, .item, .some, .entry, .as => try part(w, value, want),
         .constant => |constant| try w.name(constant.name, constant.id),
         .named => |function| try calls.asValue(w, function, value.type),
         .case_field => |field| {
+            const home = try homes.open(w, value, &.{.{ .value = field.of }});
             try calls.caseFieldName(w, field.of.type.is.enumeration, field.index);
             try inBrackets(w, field.of);
-        },
-        .some => |some| try part(w, some.of, some.range),
-        .entry => |entry| {
-            if (entry.default != null) try w.print("(", .{});
-            try seen(w, entry.of, &.{entry.key});
-            try w.print(".get(", .{});
-            try write(w, entry.key);
-            try w.print(")", .{});
-            const default = entry.default orelse return;
-            try w.print(" orelse ", .{});
-            try write(w, default);
-            try w.print(")", .{});
+            try homes.close(w, home);
         },
 
-        .call => |call| try calls.write(w, call, value.type),
+        .call => |call| try calls.write(w, call, value, want),
         .call_value => |call| {
+            const home = try homes.open(w, value, try operandsBehind(w, .{ .value = call.of }, call.values, .seen));
             try write(w, call.of);
             try w.print(".run(.{{", .{});
-            try severalSeen(w, call.values);
+            try several(w, call.values, write);
             try w.print("}})", .{});
+            try homes.close(w, home);
         },
-        .ask => |ask| try interfaces.ask(w, ask),
+        .ask => |ask| try interfaces.ask(w, ask, value),
         .crash => |why| {
+            const home = try homes.open(w, value, &.{.{ .value = why }});
             try w.print("core.crash(", .{});
             try write(w, why);
-            try w.print(")", .{});
+            try w.print(".slice())", .{});
+            try homes.close(w, home);
         },
 
-        .make => |parts| try make(w, value.type, parts),
-        .case => |case| try makeCase(w, value.type, case.index, case.carries),
-        .list => |items| try list(w, value.type, items),
+        .make => |parts| {
+            const home = try homes.open(w, value, try operandsOf(w, parts, .kept));
+            try make(w, value.type, parts);
+            try homes.close(w, home);
+        },
+        .case => |case| {
+            const home = try homes.open(w, value, try operandsOf(w, case.carries, .kept));
+            try makeCase(w, value.type, case.index, case.carries);
+            try homes.close(w, home);
+        },
+        .list => |items| {
+            const home = try homes.open(w, value, try operandsOf(w, items, .kept));
+            try list(w, value.type, items);
+            try homes.close(w, home);
+        },
         .fill => |item| {
-            try start(w, value.type);
-            try w.print("@splat(", .{});
+            if (borrowing.ownerOf(w, item) == .nobody) {
+                try start(w, value.type);
+                try w.print("@splat(", .{});
+                try write(w, item);
+                return w.print("))", .{});
+            }
+            try w.print("core.everywhere(", .{});
+            try types.write(w, value.type);
+            try w.print(", ", .{});
             try kept(w, item);
-            try w.print("))", .{});
+            try w.print(")", .{});
         },
         .map => |pairs| {
+            const home = try homes.open(w, value, try operandsOf(w, try flat(w, pairs), .kept));
             try types.write(w, value.type);
             try w.print(".of(&.{{", .{});
             for (pairs) |pair| {
                 try w.print(".{{ ", .{});
-                try kept(w, pair[0]);
-                try w.print(", ", .{});
-                try kept(w, pair[1]);
+                try several(w, &pair, kept);
                 try w.print(" }}, ", .{});
             }
             try w.print("}})", .{});
+            try homes.close(w, home);
         },
         .range => |range| {
             try start(w, value.type);
@@ -125,11 +184,7 @@ pub fn write(w: *Writer, value: *const Expr) Error!void {
         },
         .sqrt => |of| try given(w, "@sqrt", of),
         .abs => |of| try given(w, "core.abs", of),
-        .convert => |inside| try convert(w, inside, value.type),
-        .as => |inside| if (inside.type.is == .kind)
-            try things.back(w, inside, value.type.is.maybe)
-        else
-            try interfaces.back(w, inside, value.type.is.maybe),
+        .convert => |inside| try convert(w, value, inside, want),
 
         .in_state => |state| {
             try w.print("core.inState(", .{});
@@ -137,11 +192,13 @@ pub fn write(w: *Writer, value: *const Expr) Error!void {
             try w.print(", \"{f}\")", .{std.zig.fmtString(state.of.type.is.enumeration.cases[state.index].name)});
         },
         .is_case => |case| {
+            const home = try homes.open(w, value, &.{.{ .value = case.of }});
             try w.print("(", .{});
             try write(w, case.of);
             try w.print(" == .", .{});
             try w.field(case.of.type.is.enumeration.cases[case.index].name);
             try w.print(")", .{});
+            try homes.close(w, home);
         },
         .everyone => try things.everyone(w, value.type.is.list),
         .remove => |thing| try things.remove(w, thing),
@@ -151,39 +208,114 @@ pub fn write(w: *Writer, value: *const Expr) Error!void {
             try w.print("(if (", .{});
             try write(w, choice.condition);
             try w.print(") ", .{});
-            try write(w, choice.yes);
+            try wanted(w, choice.yes, want);
             try w.print(" else ", .{});
-            try write(w, choice.no);
+            try wanted(w, choice.no, want);
             try w.print(")", .{});
         },
         .missing => |missing| {
             try w.print("(", .{});
-            try present(w, missing.of);
+            try present(w, missing.of, want);
             try w.print(" orelse ", .{});
-            try statements.valueOf(w, missing.then, value.type);
+            try statements.valueOf(w, missing.then, value.type, want);
             try w.print(")", .{});
         },
-        .there => |there| {
-            try w.print("(if (", .{});
-            try present(w, there.of);
-            try w.print(") |", .{});
-            try w.name(there.local.name, there.local.id);
-            try w.print("| ", .{});
-            try write(w, there.then);
-            try w.print(" else null)", .{});
-        },
+        .there => |there| try ifThere(w, there, want),
         .failed => |failed| try caught(w, failed, value.type),
         .attempt => |inside| try attempt(w, inside),
-        .match => |match| try matches.write(w, match, value.type),
-        .questions => |questions| try matches.questions(w, questions, value.type),
+        .match => |match| try matches.write(w, match, value.type, want),
+        .questions => |questions| try matches.questions(w, questions, value.type, want),
         .leave => |leave| try statements.leave(w, leave),
     }
 }
 
+pub fn operandsOf(w: *Writer, list_: []const *const Expr, how: homes.Operand.How) Error![]const homes.Operand {
+    const operands = try w.arena.alloc(homes.Operand, list_.len);
+    for (list_, operands) |value, *operand| operand.* = .{ .value = value, .how = how };
+    return operands;
+}
+
+pub fn operandsBehind(w: *Writer, first: homes.Operand, list_: []const *const Expr, how: homes.Operand.How) Error![]const homes.Operand {
+    return std.mem.concat(w.arena, homes.Operand, &.{ &.{first}, try operandsOf(w, list_, how) });
+}
+
+fn flat(w: *Writer, pairs: []const [2]*const Expr) Error![]const *const Expr {
+    var all: std.ArrayList(*const Expr) = .empty;
+    for (pairs) |pair| try all.appendSlice(w.arena, &pair);
+    return all.items;
+}
+
+/// What stands behind the dot or in brackets. When nobody owns the whole, only this part of it is kept.
+fn part(w: *Writer, value: *const Expr, want: Want) Error!void {
+    const home = try homes.open(w, value, switch (value.is) {
+        .field => |field| &.{.{ .value = field.of }},
+        .as => |of| &.{.{ .value = of }},
+        .item => |item| &.{ .{ .value = item.of }, .{ .value = item.at } },
+        .some => |some| &.{ .{ .value = some.of, .how = if (borrowing.isPlace(some.of)) .seen else .placed }, .{ .value = some.range.from }, .{ .value = some.range.to } },
+        .entry => |entry| &.{ .{ .value = entry.of }, .{ .value = entry.key } },
+        else => unreachable,
+    });
+    switch (value.is) {
+        .entry => |entry| try lookedUp(w, entry, want),
+        .field, .item => {
+            // The rest of it goes with its home.
+            if (want != .seen) try w.print("core.take(&", .{});
+            try place(w, value);
+            if (want != .seen) try w.print(")", .{});
+        },
+        else => {
+            if (want != .seen) try w.print("core.copy(", .{});
+            if (value.is == .some) try some_(w, value.is.some) else try back(w, value);
+            if (want != .seen) try w.print(")", .{});
+        },
+    }
+    try homes.close(w, home);
+}
+
+/// `counts[word]`
+fn lookedUp(w: *Writer, entry: @FieldType(Expr.Is, "entry"), want: Want) Error!void {
+    if (entry.default != null) try w.print("(", .{});
+    if (want != .seen) try w.print("core.copy(", .{});
+    try place(w, entry.of);
+    try w.print(".get(", .{});
+    try write(w, entry.key);
+    try w.print(")", .{});
+    if (want != .seen) try w.print(")", .{});
+    const default = entry.default orelse return;
+    try w.print(" orelse ", .{});
+    try wanted(w, default, want);
+    try w.print(")", .{});
+}
+
+fn back(w: *Writer, value: *const Expr) Error!void {
+    const of = value.is.as;
+    if (of.type.is == .kind) try things.back(w, of, value.type.is.maybe) else try interfaces.back(w, of, value.type.is.maybe);
+}
+
+/// `printer?.name`
+fn ifThere(w: *Writer, there: @FieldType(Expr.Is, "there"), want: Want) Error!void {
+    const is_own = borrowing.ownerOf(w, there.of) == .receiver;
+    try w.print("(if (", .{});
+    try present(w, there.of, if (is_own) .kept else .seen);
+    try w.print(") |", .{});
+    if (is_own) {
+        const number = w.helper();
+        try w.print("shared_{d}| there_{d}: {{\n", .{ there.local.id, number });
+        try statements.settle(w, there.local, .moved);
+        try w.print("break :there_{d} ", .{number});
+        try kept(w, there.then);
+        return w.print(";\n}} else null)", .{});
+    }
+    try w.name(there.local.name, there.local.id);
+    try w.print("| ", .{});
+    try wanted(w, there.then, want);
+    try w.print(" else null)", .{});
+}
+
 /// It may be missing. A thing that is gone is missing too, wherever it was kept.
-pub fn present(w: *Writer, value: *const Expr) Error!void {
+pub fn present(w: *Writer, value: *const Expr, want: Want) Error!void {
     const may_be_gone = value.type.is == .maybe and value.type.is.maybe.isThing();
-    if (!may_be_gone) return write(w, value);
+    if (!may_be_gone) return wanted(w, value, want);
     try w.print("core.there(", .{});
     try write(w, value);
     try w.print(")", .{});
@@ -209,18 +341,6 @@ pub fn several(w: *Writer, list_: []const *const Expr, comptime one: fn (*Writer
     }
 }
 
-/// It is only looked at, together with what stands beside it.
-pub fn seen(w: *Writer, value: *const Expr, beside: []const *const Expr) Error!void {
-    try copiedIf(w, value, borrowing.isDisturbedBy(value, beside));
-}
-
-fn severalSeen(w: *Writer, list_: []const *const Expr) Error!void {
-    for (list_, 0..) |value, i| {
-        if (i > 0) try w.print(", ", .{});
-        try seen(w, value, list_);
-    }
-}
-
 fn inBrackets(w: *Writer, value: *const Expr) Error!void {
     try w.print("(", .{});
     try write(w, value);
@@ -240,6 +360,7 @@ fn prefixed(w: *Writer, comptime sign: []const u8, value: *const Expr) Error!voi
 
 /// Something that can also stand on the left of `=`.
 pub fn place(w: *Writer, value: *const Expr) Error!void {
+    if (w.named.contains(value)) return write(w, value);
     switch (value.is) {
         .local => |used| try local(w, used),
         .before => try place(w, w.place.changed.?),
@@ -264,7 +385,7 @@ pub fn place(w: *Writer, value: *const Expr) Error!void {
             }
         },
         .item => |item| {
-            if (borrowing.isDisturbedBy(item.of, &.{item.at})) try copiedIf(w, item.of, true) else try place(w, item.of);
+            try place(w, item.of);
             if (item.of.type.is == .list) try w.print(".items", .{});
             try lines.comeTo(w, value);
             try w.print("[core.place(", .{});
@@ -272,12 +393,15 @@ pub fn place(w: *Writer, value: *const Expr) Error!void {
             try w.print(")]", .{});
         },
         .entry => |entry| {
+            const home = try homes.open(w, null, &.{ .{ .value = entry.of, .how = .lent }, .{ .value = entry.key }, .{ .value = entry.default.?, .how = .kept } });
             try place(w, entry.of);
             try w.print(".place(", .{});
             try write(w, entry.key);
             try w.print(", ", .{});
             try kept(w, entry.default.?);
-            try w.print(").*", .{});
+            try w.print(")", .{});
+            try homes.close(w, home);
+            try w.print(".*", .{});
         },
         else => try write(w, value),
     }
@@ -306,16 +430,17 @@ fn isSelf(w: *const Writer, used: *const Local) bool {
     return w.place.function != null and w.place.function.?.self == used;
 }
 
-fn part(w: *Writer, of: *const Expr, range: code.Range) Error!void {
+fn some_(w: *Writer, some: @FieldType(Expr.Is, "some")) Error!void {
+    const of = some.of;
     const is_list = of.type.is == .list;
     try w.print("core.List(", .{});
     try types.write(w, if (is_list) of.type.is.list else of.type.is.array.of);
-    try w.print(").view({s}", .{if (is_list) "" else "(&"});
-    try seen(w, of, &.{ range.from, range.to });
+    try w.print(").part({s}", .{if (is_list) "" else "(&"});
+    try write(w, of);
     try w.print("{s}[core.place(", .{if (is_list) ".items" else ")"});
-    try write(w, range.from);
-    try w.print(")..core.{s}(", .{if (range.reached) "after" else "place"});
-    try write(w, range.to);
+    try write(w, some.range.from);
+    try w.print(")..core.{s}(", .{if (some.range.reached) "after" else "place"});
+    try write(w, some.range.to);
     try w.print(")])", .{});
 }
 
@@ -384,6 +509,7 @@ fn operation(w: *Writer, value: *const Expr) Error!void {
     const right = value.is.two.right;
     const is_whole = left.type.is == .number and left.type.is.number.whole;
     const is_simple = isOneNumber(left.type) or left.type.is == .letter or left.type.is == .boolean;
+    const home = if (is_simple) null else try homes.open(w, value, &.{ .{ .value = left }, .{ .value = right } });
     switch (value.is.two.operator) {
         .@"&&" => try between(w, left, "and", right),
         .@"||" => try between(w, left, "or", right),
@@ -409,6 +535,7 @@ fn operation(w: *Writer, value: *const Expr) Error!void {
         inline .@"+", .@"-", .@"*", .@"+%", .@"-%", .@"*%", .@"&", .@"|", .@"^" => |same| try between(w, left, @tagName(same), right),
         .@"..<", .@"..=" => unreachable,
     }
+    try homes.close(w, home);
 }
 
 fn isOneNumber(type_: *const Type) bool {
@@ -425,25 +552,37 @@ fn between(w: *Writer, left: *const Expr, comptime sign: []const u8, right: *con
 
 fn called(w: *Writer, comptime function: []const u8, left: *const Expr, right: *const Expr) Error!void {
     try w.print(function ++ "(", .{});
-    try seen(w, left, &.{right});
+    try write(w, left);
     try w.print(", ", .{});
-    try seen(w, right, &.{left});
+    try write(w, right);
     try w.print(")", .{});
 }
 
-fn convert(w: *Writer, value: *const Expr, to: *const Type) Error!void {
+/// Whether what already has a name in Zig, which nobody has to drop here, is equal to this.
+pub fn isSame(w: *Writer, comptime other: []const u8, args: anytype, value: *const Expr) Error!void {
+    const home = try homes.open(w, value, &.{.{ .value = value }});
+    try w.print("core.equal(" ++ other ++ ", ", args);
+    try write(w, value);
+    try w.print(")", .{});
+    try homes.close(w, home);
+}
+
+fn convert(w: *Writer, whole: *const Expr, value: *const Expr, want: Want) Error!void {
+    const to = whole.type;
     switch (to.is) {
         .maybe => {
             try start(w, to);
-            try write(w, value);
+            try wanted(w, value, want);
             try w.print(")", .{});
         },
         .interface => |interface| try interfaces.into(w, interface, value),
         .kind => try things.into(w, value),
         .text => {
+            const home = try homes.open(w, whole, &.{.{ .value = value }});
             try w.print("core.written(", .{});
             try write(w, value);
             try w.print(")", .{});
+            try homes.close(w, home);
         },
         .letter, .number => {
             if (value.type.is == .tuple) return vector(w, value, to);
@@ -485,7 +624,7 @@ fn attempt(w: *Writer, inside: *const Expr) Error!void {
     const found = inside.type.is.fails.mistake;
 
     try w.print("(switch (", .{});
-    try write(w, inside);
+    try kept(w, inside);
     try w.print(") {{ .good => |good_{d}| good_{d}, .bad => |bad_{d}| return .{{ .bad = ", .{ number, number, number });
     const becomes_any = allowed == null and found != null;
     if (becomes_any) {
@@ -496,18 +635,18 @@ fn attempt(w: *Writer, inside: *const Expr) Error!void {
     try w.print(" }} }})", .{});
 }
 
+/// Whoever handles a mistake owns it, also without giving it a name.
 fn caught(w: *Writer, failed: @FieldType(Expr.Is, "failed"), type_: *const Type) Error!void {
     const number = w.helper();
     try w.print("(switch (", .{});
-    try write(w, failed.of);
-    try w.print(") {{ .good => |good_{d}| good_{d}, .bad => ", .{ number, number });
-    const mistake = failed.mistake orelse {
-        try statements.valueOf(w, failed.then, type_);
-        return w.print(" }})", .{});
-    };
-    try w.print("|", .{});
-    try w.name(mistake.name, mistake.id);
-    try w.print("| ", .{});
-    try statements.withUsed(w, &.{mistake}, failed.then, type_);
+    try kept(w, failed.of);
+    try w.print(") {{ .good => |good_{d}| good_{d}, .bad => |", .{ number, number });
+    if (failed.mistake) |mistake| {
+        try w.print("shared_{d}| ", .{mistake.id});
+        try statements.withOwn(w, mistake, failed.then, type_);
+    } else {
+        try w.print("bad_{d}| ", .{number});
+        try statements.withoutMistake(w, number, failed.then, type_);
+    }
     try w.print(" }})", .{});
 }

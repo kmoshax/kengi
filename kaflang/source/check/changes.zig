@@ -14,8 +14,9 @@ const Type = @import("types.zig").Type;
 
 /// Somebody changes a place, or calls a function on it that may do so.
 pub const Needed = struct {
-    /// Missing when somebody waits. Others are at work meanwhile, and may change whatever things hold.
+    /// Missing when somebody waits or sends. Others are at work meanwhile, and may change whatever things hold.
     place: ?*const Expr,
+    is_send: bool = false,
     /// The same number for everything that one call lends.
     call: usize,
     /// Missing when the place is changed for sure.
@@ -28,33 +29,57 @@ pub const Needed = struct {
     scope: Scope,
     span: Span,
 
-    const Asked = struct {
-        of: *const Type,
-        promise: usize,
-
-        /// Whether any of them waits.
-        fn waits(self: Asked) bool {
-            return switch (self.of.is) {
-                .interface => |interface| for (interface.answers.items) |answer| {
-                    const part = answer.parts[self.promise];
-                    if (part == .function and part.function.waits) break true;
-                } else false,
-                .kind => |kind| for (kind.things.items) |thing| {
-                    if (thing.answers.len == 0) continue;
-                    const function = thing.answers[self.promise] orelse kind.offers[self.promise].usual.?;
-                    if (function.waits) break true;
-                } else false,
-                else => unreachable,
-            };
-        }
-    };
-
     fn happens(self: Needed) bool {
-        if (self.asked) |asked| return asked.waits();
+        if (self.place == null) return self.waits() or self.sends();
         const function = self.called orelse return true;
-        return if (self.place == null) function.waits else function.changes_self;
+        return function.changes_self;
+    }
+
+    fn waits(self: Needed) bool {
+        if (self.asked) |asked| return asked.does(.waits);
+        return if (self.called) |function| function.waits else !self.is_send;
+    }
+
+    fn sends(self: Needed) bool {
+        if (self.asked) |asked| return asked.does(.sends);
+        return if (self.called) |function| function.sends else self.is_send;
+    }
+
+    /// Nobody else works before the function has ended in which this stands.
+    fn isLater(self: Needed) bool {
+        return self.place == null and !self.waits() and isAtWork(self.by);
     }
 };
+
+/// What an interface or a kind promises, and nobody knows who keeps it.
+pub const Asked = struct {
+    of: *const Type,
+    promise: usize,
+
+    /// Whether any of them does this.
+    pub fn does(self: Asked, comptime what: enum { waits, sends }) bool {
+        switch (self.of.is) {
+            .interface => |interface| for (interface.answers.items) |answer| {
+                const part = answer.parts[self.promise];
+                if (part == .function and @field(part.function, @tagName(what))) return true;
+            },
+            .kind => |kind| for (kind.things.items) |thing| {
+                if (thing.answers.len == 0) continue;
+                const function = thing.answers[self.promise] orelse kind.offers[self.promise].usual.?;
+                if (@field(function, @tagName(what))) return true;
+            },
+            else => unreachable,
+        }
+        return false;
+    }
+};
+
+/// Whether a handler runs, or something that only handlers call. A thing changes nowhere else.
+pub fn isAtWork(by: ?*const Function) bool {
+    const function = by orelse return false;
+    if (function.declared == .handler) return true;
+    return function.changes_self and function.self.?.type.is == .thing;
+}
 
 pub fn need(body: *Body, place: *const Expr, call: usize, called: ?*const Function, span: Span) Error!void {
     try body.checker.changes.append(body.checker.arena, .{
@@ -70,25 +95,33 @@ pub fn need(body: *Body, place: *const Expr, call: usize, called: ?*const Functi
 
 /// `wait` stands here.
 pub fn needWait(body: *Body, span: Span) Error!void {
-    return needOthers(body, null, null, span);
+    return needOthers(body, .{}, span);
 }
 
-/// Somewhere in this function there may be a `wait`.
+/// `send` or `remove()` stands here.
+pub fn needSend(body: *Body, span: Span) Error!void {
+    return needOthers(body, .{ .is_send = true }, span);
+}
+
+/// Somewhere in this function there may be a `wait` or a `send`.
 pub fn needCall(body: *Body, function: *const Function, span: Span) Error!void {
-    if (!function.native) return needOthers(body, function, null, span);
+    if (!function.native) return needOthers(body, .{ .called = function }, span);
 }
 
 /// The same for whoever answers.
 pub fn needAsk(body: *Body, of: *const Expr, promise: usize, span: Span) Error!void {
-    return needOthers(body, null, .{ .of = of.type, .promise = promise }, span);
+    return needOthers(body, .{ .asked = .{ .of = of.type, .promise = promise } }, span);
 }
 
-fn needOthers(body: *Body, called: ?*const Function, asked: ?Needed.Asked, span: Span) Error!void {
+const Others = struct { called: ?*const Function = null, asked: ?Asked = null, is_send: bool = false };
+
+fn needOthers(body: *Body, others: Others, span: Span) Error!void {
     try body.checker.changes.append(body.checker.arena, .{
         .place = null,
+        .is_send = others.is_send,
         .call = body.checker.newId(),
-        .called = called,
-        .asked = asked,
+        .called = others.called,
+        .asked = others.asked,
         .outside = false,
         .by = body.function,
         .scope = body.scope,
@@ -156,8 +189,10 @@ fn findWhatFunctionsDo(checker: *Checker) void {
 /// Whether something new is known about the function that does this.
 fn learn(by: *Function, needed: Needed) bool {
     const place = needed.place orelse {
-        defer by.waits = true;
-        return !by.waits;
+        const is_new = (needed.waits() and !by.waits) or (needed.sends() and !by.sends);
+        by.waits = by.waits or needed.waits();
+        by.sends = by.sends or needed.sends();
+        return is_new;
     };
     if (needed.outside or by.self == null or rootOf(place) != by.self) return false;
     const changes_state = if (needed.called) |function| function.changes_state else isState(place);
@@ -175,7 +210,7 @@ pub fn isState(place: *const Expr) bool {
 
 fn checkWatched(checker: *Checker, watched: Watched) error{OutOfMemory}!void {
     for (checker.changes.items[watched.from..watched.to]) |needed| {
-        if (!needed.happens() or !mayMeet(needed.place, watched.place)) continue;
+        if (!needed.happens() or needed.isLater() or !mayMeet(needed.place, watched.place)) continue;
         for (watched.locals) |local| {
             local.disturbed = true;
             if (local.lent) try checker.mistakes.add(watched.scope.file.source, needed.span, "{s} is a part of this, so it cannot change now", .{local.name});

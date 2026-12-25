@@ -109,6 +109,7 @@ fn onMember(body: *Body, of: *const Expr, found: members.Found, name: []const u8
         },
         .remove => {
             if (given.len > 0) return body.fail(span, "remove receives nothing", .{});
+            try changes.needSend(body, span);
             return body.expr(try body.plain(.nothing), .{ .remove = of });
         },
         .through => |way| {

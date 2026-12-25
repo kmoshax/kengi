@@ -194,6 +194,7 @@ fn localOf(checker: *Checker, name: tree.Name, field: program.Field) Error!*Loca
 /// `send printer.print(page)`. Without the thing, as in `send printer?.print(page)`, nothing is sent.
 pub fn send(body: *Body, written: *const tree.Expr) Error!code.Statement {
     const reached = try reachedBy(body, written);
+    try changes.needSend(body, written.span);
     const local = reached.local orelse {
         return .{ .send = try message(body, reached.to, reached.name, written.is.call.values, written.span) };
     };

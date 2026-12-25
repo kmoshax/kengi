@@ -10,33 +10,77 @@ pub const Letter = letters_.Letter;
 const Bytes = []const u8;
 
 pub const Text = struct {
-    pub fn letters(self: Bytes) List(u21) {
-        var found: List(u21) = .{ .items = process.space(u21, self.len)[0..0], .capacity = self.len };
-        var going: Going = .{ .text = self };
+    start: [*]const u8 = "",
+    size: Size = .{},
+
+    const Size = packed struct(u64) { count: u62 = 0, owner: Owner = .nobody };
+
+    /// Whose letters these are. Those that are written in the program belong to nobody.
+    const Owner = enum(u2) { nobody, itself, another };
+
+    pub fn fixed(written: Bytes) Text {
+        return .{ .start = written.ptr, .size = .{ .count = @intCast(written.len) } };
+    }
+
+    /// `memory` is given back together with the text.
+    pub fn own(memory: Bytes) Text {
+        return .{ .start = memory.ptr, .size = .{ .count = @intCast(memory.len), .owner = .itself } };
+    }
+
+    pub fn part(of: Bytes) Text {
+        return .{ .start = of.ptr, .size = .{ .count = @intCast(of.len), .owner = .another } };
+    }
+
+    pub fn slice(self: Text) Bytes {
+        return self.start[0..self.size.count];
+    }
+
+    pub fn copied(self: Text) Text {
+        if (self.size.owner == .nobody) return self;
+        const memory = process.space(u8, self.size.count);
+        @memcpy(memory, self.slice());
+        return .own(memory);
+    }
+
+    pub fn drop(self: *Text) void {
+        if (self.size.owner == .itself) process.memory.free(self.slice());
+    }
+
+    pub fn lent(self: Text) Text {
+        return if (self.size.owner == .nobody) self else .part(self.slice());
+    }
+
+    pub fn settle(self: *Text) void {
+        if (self.size.owner == .another) self.* = self.copied();
+    }
+
+    pub fn letters(self: Text) List(u21) {
+        var found: List(u21) = .empty(self.size.count);
+        var going: Going = .{ .text = self.slice() };
         while (going.next()) |letter| found.append(letter);
         return found;
     }
 
-    /// Whoever changes them makes a copy first.
-    pub fn bytes(self: Bytes) List(u8) {
-        return .view(self);
+    pub fn bytes(self: Text) List(u8) {
+        return .part(self.slice());
     }
 
-    pub fn contains(self: Bytes, wanted: Bytes) bool {
-        return std.mem.indexOf(u8, self, wanted) != null;
+    pub fn contains(self: Text, wanted: Text) bool {
+        return std.mem.indexOf(u8, self.slice(), wanted.slice()) != null;
     }
 
-    pub fn startsWith(self: Bytes, wanted: Bytes) bool {
-        return std.mem.startsWith(u8, self, wanted);
+    pub fn startsWith(self: Text, wanted: Text) bool {
+        return std.mem.startsWith(u8, self.slice(), wanted.slice());
     }
 
-    pub fn endsWith(self: Bytes, wanted: Bytes) bool {
-        return std.mem.endsWith(u8, self, wanted);
+    pub fn endsWith(self: Text, wanted: Text) bool {
+        return std.mem.endsWith(u8, self.slice(), wanted.slice());
     }
 
-    pub fn words(self: Bytes) List(Bytes) {
-        var found: List(Bytes) = .{};
-        var going: Going = .{ .text = self };
+    pub fn words(self: Text) List(Text) {
+        const all = self.slice();
+        var found: List(Text) = .{};
+        var going: Going = .{ .text = all };
         var start: ?usize = null;
         while (true) {
             const at = going.at;
@@ -46,51 +90,50 @@ pub const Text = struct {
                 if (start == null) start = at;
                 continue;
             }
-            if (start) |from| found.append(self[from..at]);
+            if (start) |from| found.append(.part(all[from..at]));
             start = null;
             if (letter == null) return found;
         }
     }
 
     /// Not put into its caller, whose line would be lost when this stops the program.
-    pub noinline fn split(self: Bytes, between: Bytes) List(Bytes) {
-        var found: List(Bytes) = .{};
-        if (between.len == 0) crash("a text is split at something");
-        var parts = std.mem.splitSequence(u8, self, between);
-        while (parts.next()) |part| found.append(part);
+    pub noinline fn split(self: Text, between: Text) List(Text) {
+        var found: List(Text) = .{};
+        if (between.size.count == 0) crash("a text is split at something");
+        var parts = std.mem.splitSequence(u8, self.slice(), between.slice());
+        while (parts.next()) |one| found.append(.part(one));
         return found;
     }
 
-    pub fn trimmed(self: Bytes) Bytes {
-        return std.mem.trim(u8, self, " \t\r\n");
+    pub fn trimmed(self: Text) Text {
+        return .part(std.mem.trim(u8, self.slice(), " \t\r\n"));
     }
 
-    pub fn lowercased(self: Bytes) Bytes {
-        return changed(self, letters_.lowercase);
+    pub fn lowercased(self: Text) Text {
+        return self.changed(letters_.lowercase);
     }
 
-    pub fn uppercased(self: Bytes) Bytes {
-        return changed(self, letters_.uppercase);
+    pub fn uppercased(self: Text) Text {
+        return self.changed(letters_.uppercase);
     }
 
-    fn changed(self: Bytes, change: fn (u21) u21) Bytes {
-        // A letter and its other form are equally long, as far as `letter.zig` knows them.
-        var writer: std.Io.Writer.Allocating = std.Io.Writer.Allocating.initCapacity(process.memory, self.len) catch @panic("there is no memory left");
-        var going: Going = .{ .text = self };
+    fn changed(self: Text, comptime change: fn (u21) u21) Text {
+        const scratch = process.beginText();
+        var going: Going = .{ .text = self.slice() };
         while (going.next()) |letter| {
             var encoded: [4]u8 = undefined;
             const length = std.unicode.utf8Encode(change(letter), &encoded) catch unreachable;
-            writer.writer.writeAll(encoded[0..length]) catch @panic("there is no memory left");
+            scratch.writeAll(encoded[0..length]) catch @panic("there is no memory left");
         }
-        return writer.written();
+        return process.endText();
     }
 
-    pub fn toInt(self: Bytes) ?i64 {
-        return std.fmt.parseInt(i64, self, 10) catch null;
+    pub fn toInt(self: Text) ?i64 {
+        return std.fmt.parseInt(i64, self.slice(), 10) catch null;
     }
 
-    pub fn toFloat(self: Bytes) ?f64 {
-        return std.fmt.parseFloat(f64, self) catch null;
+    pub fn toFloat(self: Text) ?f64 {
+        return std.fmt.parseFloat(f64, self.slice()) catch null;
     }
 };
 

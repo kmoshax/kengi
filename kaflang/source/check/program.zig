@@ -242,6 +242,8 @@ pub const Function = struct {
     changes_state: bool = false,
     /// Others may be at work before it ends.
     waits: bool = false,
+    /// The same, unless a handler has called it. What a handler sends arrives when that has ended.
+    sends: bool = false,
 
     pub const Declared = union(enum) {
         function: *const tree.Function,

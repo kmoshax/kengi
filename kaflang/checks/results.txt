@@ -1185,3 +1185,341 @@ fn main() {
 -- 37
 -- 20
 -- [10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+
+== what things hold, what they are sent, and what is left when they go
+kind room {
+    on hear(words: string, all: [string])
+    on tell(count: int) -> string
+    on leave
+}
+
+room Hall {
+    name: string
+    heard: [string] = []
+    guests: [string: int] = [:]
+
+    state open {
+        visitors = ["{1 + 1} walls"]
+
+        on hear(words, all) {
+            heard.append(words + "!")
+            visitors.append("{words} and {all.count}")
+            for word in all { guests[word, default: 0] += 1 }
+            if words == "stop{name}" { state = .closed(reason: "{name} heard {words}", last: visitors) }
+        }
+    }
+
+    state closed(reason: string, last: [string]) {
+        on hear(words, all) {
+            if all.isEmpty { return }
+            state = .open
+        }
+    }
+
+    on tell(count) {
+        return count == 0 ? name : "{heard} {guests}"
+    }
+    on leave {
+        remove()
+        heard.append("still here")
+    }
+}
+
+fn main() {
+    let one = Hall("one")
+    let two = Hall(name: "t" + "wo", heard: ["before"])
+    let words = "to {Hall.all.count}"
+    send one.hear(words, all: [words, "b", "b"])
+    for each in Room.all { send each.hear("stop{two.name}", all: [words]) }
+    print("{one.open?.visitors} {two.closed?.reason} {two.closed?.last}")
+    print(wait one.tell(0) + wait two.tell(0))
+    print(wait one.tell(1))
+    send two.hear("again", all: ["x{words}"])
+    print(two.open?.visitors)
+
+    for word in one.heard {
+        send one.hear("more {word}", all: [])
+        if one.heard.count > 3 { send one.leave() }
+        print(word)
+    }
+    print("{Hall.all}")
+    send one.hear("too late {words}", all: [words])
+    let three = Hall("three")
+    print("{three.heard} {three.name} {Hall.all.count}")
+}
+-- ["2 walls", "to 2 and 3", "stoptwo and 1"] two heard stoptwo ["2 walls", "stoptwo and 1"]
+-- onetwo
+-- ["to 2!", "stoptwo!"] ["to 2": 2, "b": 2]
+-- ["2 walls"]
+-- to 2!
+-- stoptwo!
+-- [Hall 2]
+-- [] three 2
+
+== leaving in the middle of something
+enum Trouble: Error {
+    empty
+    odd(word: string)
+
+    message => match self {
+        empty => "nothing there"
+        odd(word) => "{word} is odd"
+    }
+}
+
+fn find(words: [string], wanted: string) -> string? {
+    for word in words {
+        let louder = word + "!"
+        if louder == wanted + "!" { return louder }
+        let parts = [louder, word]
+        if parts.count > 9 { break }
+        if word == "skip" { continue }
+    }
+    return null
+}
+
+fn check(words: [string]) -> [string]! {
+    var checked: [string] = []
+    defer print("looked at {checked.count}")
+    for word in words {
+        let copy = "{word}{word}"
+        if word.isEmpty { fail Trouble.empty }
+        if word.letters.count == 3 { fail Trouble.odd(copy) }
+        checked.append(copy)
+    }
+    return checked
+}
+
+fn both(one: [string], _ two: [string]) -> [[string]]! => [try check(one), try check(two)]
+
+fn shown(words: [string]) -> string {
+    let list = check(words) catch why {
+        return "no: {why.message}"
+    }
+    return "{list} and {list.count}"
+}
+
+fn main() {
+    let words = ["one".uppercased(), "skip", "tw" + "o"]
+    print(find(words, wanted: "two") ?? "nobody")
+    print(find(words, wanted: "three") ?? "nobody".uppercased())
+    print(shown(["a" + "b", "cdef"]))
+    print(shown(["ab", "{words.count}bc"]))
+    print(both(["a"], ["b", ""]) catch [["nothing"]])
+    print(both(["a"], ["b"]) catch [["nothing"]])
+
+    var at = 0
+    while true {
+        at += 1
+        let line = "line {at}"
+        if at == 2 { continue }
+        if at > 3 { break }
+        print(line)
+    }
+}
+-- two!
+-- NOBODY
+-- looked at 2
+-- ["abab", "cdefcdef"] and 2
+-- looked at 1
+-- no: 3bc3bc is odd
+-- looked at 1
+-- looked at 1
+-- [["nothing"]]
+-- looked at 1
+-- looked at 1
+-- [["aa"], ["bb"]]
+-- line 1
+-- line 3
+
+== functions and interfaces that keep what they were made of
+interface Shape {
+    name: string
+    fn parts(count: int) -> [string]
+}
+
+struct Square: Shape {
+    label: string
+    sides: [int]
+
+    name => label
+    fn parts(count: int) -> [string] => sides.map(side => "{label}{side * count}")
+}
+
+enum Tree: Shape {
+    leaf(name: string)
+    pair(left: [Tree], right: [Tree])
+
+    name => match self {
+        leaf(name) => name
+        pair(left, right) => "{left.count + right.count}"
+    }
+
+    fn parts(count: int) -> [string] => match self {
+        leaf(name) => [name, "{count}"]
+        pair(left, right) => left[0].parts(count + 1)
+    }
+}
+
+fn adder(words: [string], end: string) -> fn(string) -> string {
+    let long = "{end}{end}"
+    return word => "{words} {word}{long}"
+}
+
+fn twice(change: fn(string) -> string, _ word: string) -> string => change(change(word))
+
+fn largest(shapes: [Shape]) -> Shape? {
+    var best: Shape? = null
+    for shape in shapes {
+        if shape.parts(2).count >= (best?.parts(1)?.count ?? 0) { best = shape }
+    }
+    return best
+}
+
+fn main() {
+    var words = ["a" + "b"]
+    let add = adder(words, end: "?" + "!")
+    words.append("c")
+    print(add("d"))
+    print(twice(add, "e"))
+    print(twice(word => word + "{words.count}", "f"))
+
+    let functions = [add, adder([], end: "."), word => word.uppercased()]
+    for each in functions { print(each("g")) }
+    print(functions.map(each => each("h")))
+
+    let square = Square("s" + "q", [1, 2])
+    let tree = Tree.pair(left: [.leaf("l" + "m")], right: [.leaf("n"), .pair(left: [], right: [])])
+    let shapes: [Shape] = [square, tree, Tree.leaf("o{words.count}")]
+    print("{largest(shapes)?.name} {largest([])?.name}")
+    print(shapes.map(shape => shape.parts(3)))
+    if let found = largest([square]) {
+        if let known = found as? Square { print(known.sides) }
+    }
+    let same = shapes
+    print("{same.count} {tree}")
+    print(shapes.sorted(.descending, by: shape => shape.name.letters.count).map(shape => shape.name))
+}
+-- ["ab"] d?!?!
+-- ["ab"] ["ab"] e?!?!?!?!
+-- f22
+-- ["ab"] g?!?!
+-- [] g..
+-- G
+-- ["["ab"] h?!?!", "[] h..", "H"]
+-- o2 null
+-- [["sq3", "sq6"], ["lm", "4"], ["o2", "3"]]
+-- [1, 2]
+-- 3 pair(left: [leaf(name: "lm")], right: [leaf(name: "n"), pair(left: [], right: [])])
+-- ["sq", "o2", "3"]
+
+== texts, lists and maps in places that change
+struct Page {
+    title: string
+    lines: [string] = []
+    notes: [string: [string]] = [:]
+    next: [Page] = []
+
+    longest: string? => lines.sorted(.descending, by: line => line.letters.count).first
+
+    fn write(_ line: string) -> string {
+        lines.append(line)
+        title = "{title}+"
+        return title
+    }
+
+    fn describe(_ one: string, _ two: string) -> string => "{one}|{two}|{title}"
+}
+
+fn swap(one: &string, _ two: &string) {
+    let before = one
+    one = two
+    two = before
+}
+
+fn grow(pages: &[Page]) -> string {
+    for i in 0..<20 { pages.append(Page("p{i}")) }
+    return "grown"
+}
+
+fn main() {
+    var page = Page("t" + "1")
+    print(page.describe(page.title, page.write("one")))
+    print("{page.title} {page.write("two and more")} {page.title}")
+    print("{page.longest} {page.lines.last ?? "none"} {page.lines.first?.uppercased()}")
+
+    page.notes["a{1}"] = ["x" + "y"]
+    page.notes["a1", default: []].append("z")
+    page.notes["b", default: ["usual"]].append(page.title)
+    page.notes["a1"] = page.notes["b"] ?? []
+    print(page.notes)
+    print("{page.notes.remove("b")} {page.notes.remove("b")} {page.notes.count}")
+
+    var one = "one{1}"
+    var two = "two{2}"
+    swap(&one, &two)
+    one, two = (two + one, one)
+    print("{one} {two}")
+
+    var pages = [page, Page("other")]
+    pages[0].lines[0] = grow(&pages)
+    pages[1].title = pages[0].title
+    print("{pages.count} {pages[0].lines} {pages[1].title}")
+    if let first = pages.first {
+        pages[0].title = "changed"
+        print("{first.title} {pages[0].title}")
+    }
+
+    page.next = [page, page]
+    page.next[1].next = [page]
+    page = page.next[1]
+    print("{page.next.count} {page.next[0].next.count}")
+    while let last = page.lines.removeLast() { print(last + "{page.lines.count}") }
+
+    for &each in pages { each.title = each.title + "{each.lines.count}" }
+    let title, lines = (pages[0].title, pages[0].lines)
+    pages = []
+    print("{title} {lines} {pages.isEmpty ? title : "no"}")
+
+    let long = title.letters.count > 100 ? title : lines[0] + "!"
+    let match_ = match long {
+        "grown!" => lines
+        else => [long]
+    }
+    print(match_)
+}
+-- t1|t1+|t1
+-- t1+ t1++ t1++
+-- two and more two and more ONE
+-- ["a1": ["usual", "t1++"], "b": ["usual", "t1++"]]
+-- ["usual", "t1++"] null 1
+-- one1two2 two2
+-- 22 ["grown", "two and more"] t1++
+-- t1++ changed
+-- 1 2
+-- two and more1
+-- one0
+-- changed2 ["grown", "two and more"] changed2
+-- ["grown", "two and more"]
+
+== a library that keeps its things itself knows nothing about who owns what is sent
+import stage.*
+
+guest Singer {
+    on hear(words) { print("{seat} hears {words}") }
+}
+
+guest Child {
+    on enter {
+        let singer = Singer()
+        let guest: Guest = singer
+        send singer.hear("one {seat}")
+        send guest.hear("two {seat}")
+        send guest.beat(4)
+        singer.remove()
+        send singer.hear("three {seat}")
+        send guest.hear("four {seat}")
+    }
+}
+-- 2 hears one 1
+-- 2 hears two 1

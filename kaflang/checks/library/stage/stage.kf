@@ -6,6 +6,7 @@ pub native kind guest(max: int = 2) {
 
     on enter
     on beat(count: int)
+    on hear(words: string)
 }
 
 pub native fn main()

@@ -1,5 +1,6 @@
 //! Things that there is only one of. Others know where a thing is, and notice when it is gone.
 const std = @import("std");
+const owning = @import("owning.zig");
 const process = @import("process.zig");
 const show = @import("show.zig");
 const List = @import("list.zig").List;
@@ -27,10 +28,11 @@ pub const At = struct {
     }
 
     /// It arrives when whoever is at work has finished. Nothing happens where nobody handles it.
+    /// What is given belongs to the message, and then to the handler.
     pub fn send(self: At, handler: anytype, given: anytype) void {
         const Sent = Message(@TypeOf(handler), @TypeOf(given));
-        const sent = process.keep(Sent{ .handler = handler, .to = self, .given = given });
-        messages.append(process.memory, .{ .sent = sent, .arrive = Sent.arrive }) catch @panic("there is no memory left");
+        const sent = keep(Sent{ .handler = handler, .to = self, .given = given });
+        addTo(&messages, .{ .sent = sent, .arrive = Sent.arrive });
         if (!is_working) finish();
     }
 
@@ -49,17 +51,24 @@ pub const At = struct {
     pub fn remove(self: At) void {
         if (!self.isThere()) return;
         self.header.is_leaving = true;
-        leaving.append(process.memory, self.header) catch @panic("there is no memory left");
+        addTo(&leaving, self.header);
         if (!is_working) finish();
     }
 
     fn answer(self: At, handler: anytype, given: anytype) Answer(@TypeOf(handler)) {
-        const known = if (@typeInfo(@TypeOf(handler)) == .optional) handler orelse return else handler;
+        const known = if (@typeInfo(@TypeOf(handler)) == .optional) handler orelse return owning.discard(given) else handler;
         self.header.is_busy = true;
         defer self.header.is_busy = false;
         return @call(.auto, known, .{self} ++ given);
     }
 };
+
+/// A library that keeps things itself does not know that what is sent has an owner.
+/// So it only hears of messages that somebody receives.
+pub fn send(at: anytype, handler: anytype, given: anytype) void {
+    const is_handled = @typeInfo(@TypeOf(handler)) != .optional or handler != null;
+    if (is_handled and at.isThere()) at.send(handler, given) else owning.discard(given);
+}
 
 fn Answer(comptime Handler: type) type {
     const Known = if (@typeInfo(Handler) == .optional) std.meta.Child(Handler) else Handler;
@@ -82,13 +91,14 @@ pub fn Thing(comptime Made: type) type {
         var made_count: u32 = 0;
 
         pub fn make(data: Made.Data) Self {
-            const place = empty.pop() orelse process.keep(Place{ .header = .{ .leave = leave }, .data = undefined });
+            const place = empty.pop() orelse keep(Place{ .header = .{ .leave = leave }, .data = undefined });
+            if (process.is_watching_memory and made_count == 0) addTo(&endings, giveBack);
             made_count += 1;
             place.header.number = made_count;
             place.data = data;
 
             const self: Self = .{ .at = .{ .header = &place.header, .life = place.header.life } };
-            living.append(process.memory, self) catch @panic("there is no memory left");
+            addTo(&living, self);
             return self;
         }
 
@@ -119,9 +129,22 @@ pub fn Thing(comptime Made: type) type {
             } else unreachable;
             _ = living.orderedRemove(index);
 
+            // Others may still ask whether it is there, so only what it holds is given back.
+            const place: *Place = @alignCast(@fieldParentPtr("header", header));
+            owning.drop(&place.data);
             header.life += 1;
             header.is_leaving = false;
-            empty.append(process.memory, @alignCast(@fieldParentPtr("header", header))) catch @panic("there is no memory left");
+            addTo(&empty, place);
+        }
+
+        fn giveBack() void {
+            for (living.items) |each| {
+                owning.drop(each.held());
+                process.lasting.destroy(@as(*Place, @alignCast(@fieldParentPtr("header", each.at.header))));
+            }
+            for (empty.items) |place| process.lasting.destroy(place);
+            living.deinit(process.lasting);
+            empty.deinit(process.lasting);
         }
     };
 }
@@ -148,7 +171,9 @@ pub fn Any(comptime Kind: type) type {
         pub fn all() List(Self) {
             var found: List(Self) = .{};
             inline for (Kind.things) |Known| {
-                for (Known.all().items) |thing| found.append(.{ .at = thing.at, .table = Known.table });
+                var known_things = Known.all();
+                defer known_things.drop();
+                for (known_things.items) |thing| found.append(.{ .at = thing.at, .table = Known.table });
             }
             return found;
         }
@@ -182,12 +207,17 @@ fn Message(comptime Handler: type, comptime Given: type) type {
 
         fn arrive(message: *anyopaque) void {
             const self: *@This() = @ptrCast(@alignCast(message));
-            defer process.memory.destroy(self);
-            if (!self.to.isThere()) return;
-            const given_back = self.to.answer(self.handler, self.given);
+            defer process.lasting.destroy(self);
+            if (!self.to.isThere()) return owning.discard(self.given);
+            var given_back = self.to.answer(self.handler, self.given);
+            defer owning.drop(&given_back);
             if (comptime mayFail(@TypeOf(given_back))) switch (given_back) {
                 .good => {},
-                .bad => |why| process.complain(show.join(.{why})),
+                .bad => |why| {
+                    var words = show.join(.{why});
+                    defer words.drop();
+                    process.complain(words);
+                },
             };
         }
     };
@@ -204,6 +234,26 @@ var arrived_count: usize = 0;
 var leaving: std.ArrayList(*Header) = .empty;
 /// Messages wait until whoever is at work has finished.
 var is_working = false;
+
+/// What is still there when the program ends is only given back when somebody watches.
+var endings: std.ArrayList(*const fn () void) = .empty;
+
+pub fn end() void {
+    for (endings.items) |giveBack| giveBack();
+    endings.deinit(process.lasting);
+    messages.deinit(process.lasting);
+    leaving.deinit(process.lasting);
+}
+
+fn keep(value: anytype) *@TypeOf(value) {
+    const place = process.lasting.create(@TypeOf(value)) catch @panic("there is no memory left");
+    place.* = value;
+    return place;
+}
+
+fn addTo(list: anytype, item: @typeInfo(@FieldType(@typeInfo(@TypeOf(list)).pointer.child, "items")).pointer.child) void {
+    list.append(process.lasting, item) catch @panic("there is no memory left");
+}
 
 fn finish() void {
     is_working = true;

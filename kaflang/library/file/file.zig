@@ -4,27 +4,27 @@ const core = @import("core");
 const files = std.Io.Dir.cwd;
 
 fn Result(comptime Good: type) type {
-    return core.Result(Good, []const u8);
+    return core.Result(Good, core.Text);
 }
 
-pub fn read(path: []const u8) Result([]const u8) {
-    const text = files().readFileAlloc(core.io.*, path, core.memory.*, .unlimited) catch |why| return .{ .bad = sentence("read", path, why) };
-    return .{ .good = text };
+pub fn read(path: core.Text) Result(core.Text) {
+    const text = files().readFileAlloc(core.io.*, path.slice(), core.memory.*, .unlimited) catch |why| return .{ .bad = sentence("read", path, why) };
+    return .{ .good = .own(text) };
 }
 
-pub fn open(path: []const u8) Result(File) {
-    const file = files().openFile(core.io.*, path, .{}) catch |why| return .{ .bad = sentence("open", path, why) };
-    return .{ .good = .{ .file = file, .path = path } };
+pub fn open(path: core.Text) Result(File) {
+    const file = files().openFile(core.io.*, path.slice(), .{}) catch |why| return .{ .bad = sentence("open", path, why) };
+    return .{ .good = .{ .file = file, .path = path.copied() } };
 }
 
-pub fn create(path: []const u8) Result(File) {
-    const file = files().createFile(core.io.*, path, .{}) catch |why| return .{ .bad = sentence("create", path, why) };
-    return .{ .good = .{ .file = file, .path = path } };
+pub fn create(path: core.Text) Result(File) {
+    const file = files().createFile(core.io.*, path.slice(), .{}) catch |why| return .{ .bad = sentence("create", path, why) };
+    return .{ .good = .{ .file = file, .path = path.copied() } };
 }
 
 pub const File = struct {
     file: std.Io.File,
-    path: []const u8,
+    path: core.Text,
 
     pub fn read(self: File, into: anytype) Result(i64) {
         const count = self.file.readStreaming(core.io.*, &.{into}) catch |why| switch (why) {
@@ -44,12 +44,12 @@ pub const File = struct {
     }
 };
 
-fn sentence(comptime what: []const u8, path: []const u8, why: anyerror) []const u8 {
+fn sentence(comptime what: []const u8, path: core.Text, why: anyerror) core.Text {
     const reason: []const u8 = switch (why) {
         error.FileNotFound => "there is no such file",
         error.AccessDenied, error.PermissionDenied => "that is not allowed",
         error.IsDir => "it is a folder",
         else => @errorName(why),
     };
-    return core.join([_][]const u8{ "cannot " ++ what ++ " ", path, ": ", reason });
+    return core.join([_]core.Text{ .fixed("cannot " ++ what ++ " "), path, .fixed(": "), .fixed(reason) });
 }

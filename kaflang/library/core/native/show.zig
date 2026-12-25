@@ -5,31 +5,32 @@ const List = @import("list.zig").List;
 
 const there = @import("things.zig").there;
 
+const Text = @import("text.zig").Text;
 const Writer = std.Io.Writer;
-const Text = []const u8;
 /// No number has this size.
 const Letter = u21;
 
 /// Puts texts and other values one after another.
 pub fn join(parts: anytype) Text {
-    var writer: Writer.Allocating = .init(process.memory);
-    inline for (parts) |part| plain(&writer.writer, part) catch @panic("there is no memory left");
-    return writer.written();
+    const scratch = process.beginText();
+    inline for (parts) |part| plain(scratch, part) catch @panic("there is no memory left");
+    return process.endText();
 }
 
 pub fn written(letters: anytype) Text {
     if (@TypeOf(letters) == Letter) return join(.{letters});
-    if (@TypeOf(letters) == List(u8)) return List(u8).of(letters.items).items;
 
-    var writer: Writer.Allocating = .init(process.memory);
-    for (letters.items) |letter| plain(&writer.writer, letter) catch @panic("there is no memory left");
-    return writer.written();
+    const scratch = process.beginText();
+    if (@TypeOf(letters) == List(u8))
+        scratch.writeAll(letters.items) catch @panic("there is no memory left")
+    else for (letters.items) |letter| plain(scratch, letter) catch @panic("there is no memory left");
+    return process.endText();
 }
 
 /// A text is only its letters.
 pub fn plain(out: *Writer, value: anytype) Writer.Error!void {
     switch (@TypeOf(value)) {
-        Text => try out.writeAll(value),
+        Text => try out.writeAll(value.slice()),
         Letter => {
             var bytes: [4]u8 = undefined;
             const length = std.unicode.wtf8Encode(value, &bytes) catch return out.writeAll("\u{fffd}");
@@ -44,7 +45,7 @@ pub fn plain(out: *Writer, value: anytype) Writer.Error!void {
 /// As it could be written in code: a text inside something else has its signs around it.
 pub fn show(out: *Writer, value: anytype) Writer.Error!void {
     const Value = @TypeOf(value);
-    if (Value == Text) return out.print("\"{s}\"", .{value});
+    if (Value == Text) return out.print("\"{s}\"", .{value.slice()});
     if (Value == Letter) {
         try out.writeByte('\'');
         try plain(out, value);
@@ -74,7 +75,7 @@ pub fn show(out: *Writer, value: anytype) Writer.Error!void {
             if (@hasDecl(Value, "is_map")) return showEntries(out, value);
             if (@hasDecl(Value, "is_range")) return showRange(out, value);
             if (@hasDecl(Value, "is_thing")) return out.print("{s} {d}", .{ value.name(), value.number() });
-            if (@hasDecl(Value, "is_interface")) return value.table.show(value.value, out);
+            if (@hasDecl(Value, "is_interface")) return value.table.show(value.hidden.value.?, out);
             if (@hasDecl(Value, "kaf_name")) try out.writeAll(Value.kaf_name);
             if (info.is_tuple) try showParts(out, value) else try showFields(out, value);
         },

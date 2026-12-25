@@ -39,7 +39,7 @@ pub const Command = struct {
     }
 
     pub fn run(self: Command, path: []const u8, arguments: []const [:0]const u8) !u8 {
-        const finished = try self.make(.{ .path = path }, try self.placeFor(path), .debug) orelse return 1;
+        const finished = try self.make(.{ .path = path }, try self.placeFor(path), .debug, .trusted) orelse return 1;
         try self.out.flush();
 
         const words = try std.mem.concat(self.arena, []const u8, &.{ &.{finished}, arguments });
@@ -51,7 +51,7 @@ pub const Command = struct {
     }
 
     pub fn build(self: Command, path: []const u8) !u8 {
-        const finished = try self.make(.{ .path = path }, try self.placeFor(path), .safe) orelse return 1;
+        const finished = try self.make(.{ .path = path }, try self.placeFor(path), .safe, .trusted) orelse return 1;
         try self.out.print("{s}\n", .{finished});
         return 0;
     }
@@ -61,7 +61,7 @@ pub const Command = struct {
         const program = try self.understand(.{ .path = path }) orelse return 1;
         if (!try self.hasMain(program)) return 1;
 
-        const text = try zig.write(self.arena, program);
+        const text = try zig.write(self.arena, program, .trusted);
         const before = current().readFileAlloc(self.io, to, self.arena, .unlimited) catch "";
         if (std.mem.eql(u8, text, before)) return 0;
 
@@ -70,13 +70,13 @@ pub const Command = struct {
         return 0;
     }
 
-    /// Everything that a program prints, or what is wrong with it.
+    /// Everything that a program prints, or what is wrong with it, also with its memory.
     pub fn printedBy(self: Command, source: *const Source, name: []const u8) ![]const u8 {
         var said: std.Io.Writer.Allocating = .init(self.arena);
         var quiet = self;
         quiet.out = &said.writer;
         const place: Place = .{ .folder = try self.pathOf(&.{ self.home, ".made" }), .name = name };
-        const finished = try quiet.make(.{ .source = source }, place, .debug) orelse return said.written();
+        const finished = try quiet.make(.{ .source = source }, place, .debug, .watched) orelse return said.written();
 
         const result = try std.process.run(self.arena, self.io, .{ .argv = &.{finished} });
         return std.mem.concat(self.arena, u8, &.{ result.stdout, result.stderr });
@@ -109,11 +109,11 @@ pub const Command = struct {
     }
 
     /// Gives the finished program.
-    fn make(self: Command, written: Written, place: Place, speed: Speed) !?[]const u8 {
+    fn make(self: Command, written: Written, place: Place, speed: Speed, memory: zig.Memory) !?[]const u8 {
         const program = try self.understand(written) orelse return null;
         if (!try self.hasMain(program)) return null;
 
-        const text = try zig.write(self.arena, program);
+        const text = try zig.write(self.arena, program, memory);
         try current().createDirPath(self.io, place.folder);
 
         const finished = try self.pathOf(&.{ place.folder, place.name });

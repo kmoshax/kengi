@@ -31,7 +31,7 @@ fn stop(why: []const u8, from: debug.StackUnwindOptions) noreturn {
     // Even telling about it went wrong.
     if (is_crashing) std.process.exit(broken);
     is_crashing = true;
-    process.end();
+    process.flush();
 
     var addresses: [128]usize = undefined;
     const trace = debug.captureCurrentStackTrace(from, &addresses);

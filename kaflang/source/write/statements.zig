@@ -2,6 +2,7 @@
 const std = @import("std");
 const borrowing = @import("borrowing.zig");
 const code = @import("../check/code.zig");
+const homes = @import("homes.zig");
 const things = @import("things.zig");
 const types = @import("types.zig");
 const values = @import("values.zig");
@@ -34,25 +35,51 @@ fn inBraces(w: *Writer, block: code.Block) Error!void {
 }
 
 /// What happens instead: it is worth something, or leaves.
-pub fn valueOf(w: *Writer, block: code.Block, type_: *const Type) Error!void {
+pub fn valueOf(w: *Writer, block: code.Block, type_: *const Type, want: values.Want) Error!void {
     const value = block.value orelse return inBraces(w, block);
-    if (type_.is != .nothing or value.type.is == .never) return values.write(w, value);
+    if (type_.is != .nothing or value.type.is == .never) return values.wanted(w, value, want);
     try w.print("{{ ", .{});
     try do(w, value);
     try w.print("}}", .{});
 }
 
+/// What has to be done first.
+const Beginning = union(enum) {
+    /// Zig gave names to parts of something that stays where it is.
+    show: []const *const Local,
+    /// Zig gave a name to something that has no owner yet.
+    own: *const Local,
+    /// The number of a mistake that nobody asks for.
+    forget: usize,
+};
+
 /// The same, after names that Zig already gave to something.
-pub fn withUsed(w: *Writer, locals: []const *const Local, block: code.Block, type_: *const Type) Error!void {
+pub fn withUsed(w: *Writer, locals: []const *const Local, block: code.Block, type_: *const Type, want: values.Want) Error!void {
+    try valueAfter(w, .{ .show = locals }, block, type_, want);
+}
+
+pub fn withOwn(w: *Writer, local: *const Local, block: code.Block, type_: *const Type) Error!void {
+    try valueAfter(w, .{ .own = local }, block, type_, .kept);
+}
+
+pub fn withoutMistake(w: *Writer, number: usize, block: code.Block, type_: *const Type) Error!void {
+    try valueAfter(w, .{ .forget = number }, block, type_, .kept);
+}
+
+fn valueAfter(w: *Writer, first: Beginning, block: code.Block, type_: *const Type, want: values.Want) Error!void {
     const number = w.helper();
     const has_worth = block.value != null and type_.is != .nothing and block.value.?.type.is != .never;
     if (has_worth) try w.print("worth_{d}: ", .{number});
     try w.print("{{\n", .{});
-    for (locals) |local| try use(w, local);
+    switch (first) {
+        .show => |locals| for (locals) |local| try use(w, local),
+        .own => |local| try settle(w, local, .moved),
+        .forget => |mistake| try w.print("core.discard(bad_{d});\n", .{mistake}),
+    }
 
     if (has_worth) {
         try w.print("break :worth_{d} ", .{number});
-        try values.write(w, block.value.?);
+        try values.wanted(w, block.value.?, want);
         try w.print(";\n", .{});
     } else {
         try all(w, block.statements);
@@ -68,7 +95,20 @@ fn use(w: *Writer, local: *const Local) Error!void {
     try w.print(";\n", .{});
 }
 
+/// It goes at the end of the block that it was made in.
+fn own(w: *Writer, local: *const Local) Error!void {
+    if (!local.type.holdsMemory()) return use(w, local);
+    try w.print("defer core.drop(&", .{});
+    try w.name(local.name, local.id);
+    try w.print(");\n", .{});
+}
+
 fn do(w: *Writer, value: *const Expr) Error!void {
+    if (borrowing.ownerOf(w, value) == .receiver) {
+        try w.print("core.discard(", .{});
+        try values.held(w, value);
+        return w.print(");\n", .{});
+    }
     const gives_something = value.type.is != .nothing and value.type.is != .never;
     if (gives_something) try w.print("_ = ", .{});
     try values.write(w, value);
@@ -81,6 +121,7 @@ fn write(w: *Writer, statement: code.Statement) Error!void {
         .change => |change| try changed(w, change.to, change.value),
         .do => |value| try do(w, value),
         .later => |value| {
+            try w.place.later.append(w.arena, value);
             try w.print("defer {{ ", .{});
             try do(w, value);
             try w.print("}}\n", .{});
@@ -122,7 +163,7 @@ fn variables(w: *Writer, locals: []const *Local, value: *const Expr) Error!void 
     for (locals, 0..) |local, i| {
         try beginVariable(w, local);
         try w.print("parts_{d}[{d}];\n", .{ number, i });
-        try use(w, local);
+        try own(w, local);
     }
 }
 
@@ -130,7 +171,7 @@ fn variable(w: *Writer, local: *const Local, value: *const Expr) Error!void {
     try beginVariable(w, local);
     try values.kept(w, value);
     try w.print(";\n", .{});
-    try use(w, local);
+    try own(w, local);
 }
 
 fn beginVariable(w: *Writer, local: *const Local) Error!void {
@@ -143,34 +184,44 @@ fn beginVariable(w: *Writer, local: *const Local) Error!void {
 
 /// Also writes what is done then.
 fn condition(w: *Writer, asked: code.Condition, then: code.Block) Error!void {
+    const has_owner = asked.local == null or borrowing.ownerOf(w, asked.value) != .receiver;
     try w.print("(", .{});
-    try values.present(w, asked.value);
+    try values.present(w, asked.value, if (has_owner) .seen else .kept);
     try w.print(") ", .{});
     const local = asked.local orelse return inBraces(w, then);
 
+    const how: Settled = if (has_owner) howToShow(local) else .moved;
     try w.print("|", .{});
-    try captured(w, local);
+    try captured(w, local, how);
     try w.print("| {{\n", .{});
-    try settle(w, local);
+    try settle(w, local, how);
     try all(w, then.statements);
     try w.print("}}", .{});
 }
 
-fn needsOwn(local: *const Local) bool {
-    return local.disturbed and !local.lent;
+/// How a name of kaflang gets what Zig found.
+pub const Settled = enum {
+    /// It stays where it is.
+    shown,
+    /// What it comes from changes meanwhile.
+    copied,
+    /// It had no owner before.
+    moved,
+};
+
+pub fn howToShow(local: *const Local) Settled {
+    return if (local.disturbed and !local.lent) .copied else .shown;
 }
 
-pub fn captured(w: *Writer, local: *const Local) Error!void {
-    if (needsOwn(local)) try w.print("shared_{d}", .{local.id}) else try w.name(local.name, local.id);
+pub fn captured(w: *Writer, local: *const Local, how: Settled) Error!void {
+    if (how == .shown) try w.name(local.name, local.id) else try w.print("shared_{d}", .{local.id});
 }
 
-/// Gives a captured value its own memory, when what it comes from changes meanwhile.
-pub fn settle(w: *Writer, local: *const Local) Error!void {
-    if (needsOwn(local)) {
-        try beginVariable(w, local);
-        try w.print("core.copy(shared_{d});\n", .{local.id});
-    }
-    try use(w, local);
+pub fn settle(w: *Writer, local: *const Local, how: Settled) Error!void {
+    if (how == .shown) return use(w, local);
+    try beginVariable(w, local);
+    try w.print("{s}(shared_{d});\n", .{ if (how == .copied) "core.copy" else "", local.id });
+    try own(w, local);
 }
 
 fn counted(w: *Writer, range: *const Expr, local: *const Local, inside: code.Block) Error!void {
@@ -185,22 +236,22 @@ fn counted(w: *Writer, range: *const Expr, local: *const Local, inside: code.Blo
     try w.print("}}\n}}\n", .{});
 }
 
-fn goThrough(w: *Writer, each: @FieldType(code.Statement, "each")) Error!void {
-    const locals = each.locals;
-    if (each.of.type.is == .range) return counted(w, each.of, locals[0], each.body);
+const Each = @FieldType(code.Statement, "each");
 
-    const number = w.helper();
-    // What the loop goes through stays as it was at the beginning.
-    const is_disturbed = locals[0].disturbed and !each.lent;
-    if (each.of.type.is == .map) return throughMap(w, each, number, is_disturbed);
+fn goThrough(w: *Writer, each: Each) Error!void {
+    if (each.of.type.is == .range) return counted(w, each.of, each.locals[0], each.body);
+    if (each.of.type.is == .map) return throughMap(w, each);
 
+    const home = try homeOf(w, each);
     try w.print("for (", .{});
-    if (each.lent) try values.place(w, each.of) else try values.copiedIf(w, each.of, is_disturbed);
-    const sign = if (each.lent) "*" else "";
-    try w.print("{s}) |{s}", .{ if (each.of.type.is == .list) ".items" else if (each.lent) "[0..]" else "", sign });
+    if (home) |number| try w.print("of_{d}", .{number}) else if (each.lent) try values.place(w, each.of) else try values.write(w, each.of);
+    const ending = if (each.of.type.is == .list) ".items" else if (each.lent) "[0..]" else "";
+    try w.print("{s}) |{s}", .{ ending, if (each.lent) "*" else "" });
+
+    const locals = each.locals;
+    const number = w.helper();
     if (locals.len == 1) try w.name(locals[0].name, locals[0].id) else try w.print("item_{d}", .{number});
     try w.print("| {{\n", .{});
-
     if (locals.len > 1) for (locals, 0..) |local, i| {
         try w.print("const ", .{});
         try w.name(local.name, local.id);
@@ -208,12 +259,31 @@ fn goThrough(w: *Writer, each: @FieldType(code.Statement, "each")) Error!void {
     };
     for (locals) |local| try use(w, local);
     try all(w, each.body.statements);
-    try w.print("}}\n", .{});
+    try w.print("}}\n{s}", .{if (home != null) "}\n" else ""});
 }
 
-fn throughMap(w: *Writer, each: @FieldType(code.Statement, "each"), number: usize, is_disturbed: bool) Error!void {
+/// What a loop goes through stays as it was at the beginning. When that needs a variable, a block of Zig begins here.
+fn homeOf(w: *Writer, each: Each) Error!?usize {
+    if (each.lent) return null;
+    const is_disturbed = each.locals[0].disturbed;
+    const has_owner = borrowing.ownerOf(w, each.of) != .receiver;
+    if (has_owner and !is_disturbed) return null;
+
+    const number = w.helper();
+    const holds_memory = each.of.type.holdsMemory();
+    try w.print("{{\n{s} of_{d} = ", .{ if (holds_memory) "var" else "const", number });
+    const may_show_parts = !has_owner and !borrowing.isChangedIn(w, each.of, each.body);
+    if (may_show_parts) try values.held(w, each.of) else try values.kept(w, each.of);
+    try w.print(";\n", .{});
+    if (holds_memory) try w.print("defer core.drop(&of_{d});\n", .{number});
+    return number;
+}
+
+fn throughMap(w: *Writer, each: Each) Error!void {
+    const home = try homeOf(w, each);
+    const number = w.helper();
     try w.print("{{\nconst map_{d} = ", .{number});
-    try values.copiedIf(w, each.of, is_disturbed);
+    if (home) |of| try w.print("of_{d}", .{of}) else try values.write(w, each.of);
     try w.print(";\nfor (map_{d}.keys(), map_{d}.held()) |", .{ number, number });
     for (each.locals, 0..) |local, i| {
         if (i > 0) try w.print(", ", .{});
@@ -222,14 +292,14 @@ fn throughMap(w: *Writer, each: @FieldType(code.Statement, "each"), number: usiz
     try w.print("| {{\n", .{});
     for (each.locals) |local| try use(w, local);
     try all(w, each.body.statements);
-    try w.print("}}\n}}\n", .{});
+    try w.print("}}\n}}\n{s}", .{if (home != null) "}\n" else ""});
 }
 
 /// Places first, then the value, then the change. So nothing is worked out twice or too late.
 fn changed(w: *Writer, to: []const *const Expr, value: *const Expr) Error!void {
     const number = w.helper();
     try w.print("{{\n", .{});
-    for (to) |place| try findPlace(w, place);
+    for (to) |place| try homes.nameWithin(w, place, value);
 
     const before = w.place.changed;
     w.place.changed = to[0];
@@ -241,47 +311,33 @@ fn changed(w: *Writer, to: []const *const Expr, value: *const Expr) Error!void {
     w.place.changed = before;
 
     for (to, 0..) |place, i| {
-        const is_whole_entry = place.is == .entry and place.is.entry.default == null;
-        if (is_whole_entry) {
-            try values.place(w, place.is.entry.of);
-            try w.print(".set(", .{});
-            try values.write(w, place.is.entry.key);
-            try w.print(", ", .{});
-        } else {
-            try values.place(w, place);
-            try w.print(" = ", .{});
-        }
+        const ending = try beginChange(w, place);
         try w.print("new_{d}", .{number});
         if (to.len > 1) try w.print("[{d}]", .{i});
-        try w.print("{s};\n", .{if (is_whole_entry) ")" else ""});
+        try w.print("{s};\n", .{ending});
     }
     try w.print("}}\n", .{});
-    w.named.clearRetainingCapacity();
 }
 
-/// Gives a name to every index and key on the way.
-fn findPlace(w: *Writer, place: *const Expr) Error!void {
-    switch (place.is) {
-        .field => |field| try findPlace(w, field.of),
-        .item => |item| {
-            try findPlace(w, item.of);
-            try nameValue(w, item.at);
-        },
-        .entry => |entry| {
-            try findPlace(w, entry.of);
-            try nameValue(w, entry.key);
-        },
-        else => {},
+/// Whatever was in the place is dropped. Gives what has to stand behind the new value.
+fn beginChange(w: *Writer, place: *const Expr) Error![]const u8 {
+    const is_whole_entry = place.is == .entry and place.is.entry.default == null;
+    if (is_whole_entry) {
+        try values.place(w, place.is.entry.of);
+        try w.print(".set(", .{});
+        try values.write(w, place.is.entry.key);
+        try w.print(", ", .{});
+        return ")";
     }
-}
-
-fn nameValue(w: *Writer, value: *const Expr) Error!void {
-    if (value.is == .whole or value.is == .text) return;
-    const number = w.helper();
-    try w.print("const at_{d} = ", .{number});
-    try values.write(w, value);
-    try w.print(";\n", .{});
-    try w.named.put(w.arena, value, number);
+    if (!place.type.holdsMemory()) {
+        try values.place(w, place);
+        try w.print(" = ", .{});
+        return "";
+    }
+    try w.print("core.put(&", .{});
+    try values.place(w, place);
+    try w.print(", ", .{});
+    return ")";
 }
 
 fn finish(w: *Writer, leave_: code.Leave) Error!void {
@@ -298,7 +354,8 @@ pub fn leave(w: *Writer, leave_: code.Leave) Error!void {
             try w.print("return{s}", .{if (may_fail) " .{ .good = " else ""});
             if (given) |value| {
                 try w.print(" ", .{});
-                try values.copiedIf(w, value, borrowing.needsCopyToLeave(value));
+                try giveAway(w, value);
+                try values.kept(w, value);
             } else if (may_fail) try w.print("{{}}", .{});
             if (may_fail) try w.print(" }}", .{});
         },
@@ -307,5 +364,32 @@ pub fn leave(w: *Writer, leave_: code.Leave) Error!void {
             try values.kept(w, mistake);
             try w.print(" }}", .{});
         },
+    }
+}
+
+/// What belongs to this function goes with it, so whoever is given it may as well have it.
+fn giveAway(w: *Writer, value: *const Expr) Error!void {
+    switch (value.is) {
+        .local, .field, .item => if (isDying(w, value)) try w.given_away.put(w.arena, value, {}),
+        .convert => |of| if (value.type.is == .maybe) try giveAway(w, of),
+        .choice => |choice| {
+            try giveAway(w, choice.yes);
+            try giveAway(w, choice.no);
+        },
+        else => {},
+    }
+}
+
+fn isDying(w: *const Writer, place: *const Expr) bool {
+    switch (place.is) {
+        .field => |field| return isDying(w, field.of),
+        .item => |item| return isDying(w, item.of),
+        .local => |local| {
+            const is_outside = w.place.inner != null and std.mem.indexOfScalar(*const Local, w.place.inner.?.uses, local) != null;
+            if (!local.owned or is_outside) return false;
+            for (w.place.later.items) |value| if (borrowing.looksAt(value, local)) return false;
+            return true;
+        },
+        else => return false,
     }
 }

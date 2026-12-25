@@ -13,7 +13,7 @@ pub fn write(w: *Writer, type_: *const Type) Error!void {
         .null => try w.print("@TypeOf(null)", .{}),
         .boolean => try w.print("bool", .{}),
         .letter => try w.print("u21", .{}),
-        .text => try w.print("[]const u8", .{}),
+        .text => try w.print("core.Text", .{}),
         .number => |one| try number(w, one),
         .range => |of| try wrapped(w, "core.Range(", of),
         .list => |of| try wrapped(w, "core.List(", of),
@@ -114,7 +114,6 @@ fn native(w: *Writer, structure: *const program.Struct) Error!void {
 /// Where the functions of a type are that are written in Zig.
 pub fn home(w: *Writer, type_: *const Type) Error!void {
     switch (type_.is) {
-        .text => try w.print("core.Text", .{}),
         .letter => try w.print("core.Letter", .{}),
         else => try write(w, type_),
     }

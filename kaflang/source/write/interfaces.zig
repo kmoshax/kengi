@@ -1,6 +1,7 @@
 //! A value behind an interface is a pointer to it, and a table of functions for its type.
 const std = @import("std");
 const calls = @import("calls.zig");
+const homes = @import("homes.zig");
 const lines = @import("lines.zig");
 const program = @import("../check/program.zig");
 const types = @import("types.zig");
@@ -15,7 +16,7 @@ pub fn declare(w: *Writer, interface: *const Interface) Error!void {
     try lines.leave(w);
     try w.print("\nconst ", .{});
     try types.write(w, interface.type);
-    try w.print(" = struct {{\nvalue: *const anyopaque,\ntable: *const Table,\npub const is_interface = true;\n", .{});
+    try w.print(" = struct {{\nhidden: core.Hidden,\ntable: *const Table,\npub const is_interface = true;\n", .{});
 
     try w.print("const Table = struct {{\nshow: core.Show,\n", .{});
     for (interface.promises, 0..) |promise, i| {
@@ -64,10 +65,7 @@ fn table(w: *Writer, interface: *const Interface, answer: Interface.Answer, inde
                 try w.print("(self.*)", .{});
             },
             .function => |function| {
-                try calls.begin(w, function);
-                try w.print("self.*, ", .{});
-                for (0..promise.receives.len) |given| try w.print("given_{d}, ", .{given});
-                try calls.end(w, function, function.gives);
+                try calls.passOn(w, function, "given_{d}", .{}, "self.*");
             },
         }
         try w.print(";\n}} }}.ask,\n", .{});
@@ -91,7 +89,7 @@ pub fn into(w: *Writer, interface: *const Interface, value: *const Expr) Error!v
 /// What follows is a value of `type_`.
 pub fn beginInto(w: *Writer, interface: *const Interface, type_: *const Type) Error!void {
     try values.start(w, interface.type);
-    try w.print(".{{ .value = core.keep(", .{});
+    try w.print(".{{ .hidden = core.Hidden.of(", .{});
     try values.start(w, type_);
 }
 
@@ -112,15 +110,14 @@ pub fn back(w: *Writer, value: *const Expr, to: *const Type) Error!void {
     try w.print(")", .{});
 }
 
-pub fn ask(w: *Writer, asked: @FieldType(Expr.Is, "ask")) Error!void {
+pub fn ask(w: *Writer, asked: @FieldType(Expr.Is, "ask"), whole: *const Expr) Error!void {
+    const home = try homes.open(w, whole, try values.operandsBehind(w, .{ .value = asked.of }, asked.values, .seen));
     const number = w.helper();
     try w.print("(asked_{d}: {{ const of_{d} = ", .{ number, number });
     try values.write(w, asked.of);
-    const who = if (asked.of.type.is == .kind) "at" else "value";
+    const who = if (asked.of.type.is == .kind) "at" else "hidden.value.?";
     try w.print("; break :asked_{d} of_{d}.table.ask_{d}(of_{d}.{s}, ", .{ number, number, asked.promise, number, who });
-    for (asked.values) |value| {
-        try values.seen(w, value, asked.values);
-        try w.print(", ", .{});
-    }
+    try values.several(w, asked.values, values.write);
     try w.print("); }})", .{});
+    try homes.close(w, home);
 }

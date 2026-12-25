@@ -3,6 +3,7 @@ const std = @import("std");
 const crash_ = @import("native/crash.zig");
 const list = @import("native/list.zig");
 const map = @import("native/map.zig");
+const owning = @import("native/owning.zig");
 const text = @import("native/text.zig");
 const values = @import("native/values.zig");
 const function = @import("native/function.zig");
@@ -15,6 +16,7 @@ pub const Map = map.Map;
 pub const Text = text.Text;
 pub const Letter = text.Letter;
 pub const Function = function.Function;
+pub const Hidden = owning.Hidden;
 
 pub const print = process.print;
 pub const start = process.start;
@@ -25,9 +27,15 @@ pub const Panic = crash_.Panic;
 pub const fellOver = crash_.fellOver;
 pub const io = &process.io;
 pub const memory = &process.memory;
-pub const keep = process.keep;
 
-pub const copy = values.copy;
+pub const copy = owning.copy;
+pub const drop = owning.drop;
+pub const discard = owning.discard;
+pub const owned = owning.owned;
+pub const take = owning.take;
+pub const put = owning.put;
+pub const everywhere = owning.everywhere;
+
 pub const equal = values.equal;
 pub const before = values.before;
 pub const join = show.join;
@@ -38,6 +46,7 @@ pub const showing = show.showing;
 pub const At = things.At;
 pub const Thing = things.Thing;
 pub const Any = things.Any;
+pub const send = things.send;
 pub const there = things.there;
 pub const inState = things.inState;
 
@@ -81,7 +90,7 @@ pub fn Range(comptime Item: type) type {
 /// What is behind an interface, if it is one of these.
 pub fn back(comptime Value: type, of: anytype, table: @TypeOf(of.table)) ?Value {
     if (of.table != table) return null;
-    const value: *const Value = @ptrCast(@alignCast(of.value));
+    const value: *const Value = @ptrCast(@alignCast(of.hidden.value.?));
     return value.*;
 }
 

@@ -3,6 +3,7 @@ const std = @import("std");
 const code = @import("../check/code.zig");
 const program = @import("../check/program.zig");
 const calls = @import("calls.zig");
+const homes = @import("homes.zig");
 const lines = @import("lines.zig");
 const types = @import("types.zig");
 const values = @import("values.zig");
@@ -145,11 +146,11 @@ fn beginning(w: *Writer, thing: *const Thing) Error!void {
     const defaults = try w.arena.alloc(*const Expr, fields.len);
     for (fields, defaults) |field, *default| default.* = field.default orelse return;
     try w.print("pub fn begin() Data {{\nreturn ", .{});
-    try values.write(w, &.{ .type = thing.fields.type, .is = .{ .make = defaults } });
+    try values.kept(w, &.{ .type = thing.fields.type, .is = .{ .make = defaults } });
     try w.print(";\n}}\n", .{});
 }
 
-/// Finds the one that answers in this state, and for these values.
+/// Finds the one that answers in this state, and for these values. What it received goes when that is done.
 fn handlerFunction(w: *Writer, thing: *const Thing, handler: *const Handler) Error!void {
     try w.print("\nfn ", .{});
     try handlerName(w, handler);
@@ -159,6 +160,9 @@ fn handlerFunction(w: *Writer, thing: *const Thing, handler: *const Handler) Err
     try w.print(" {{\nconst self: ", .{});
     try types.write(w, thing.type);
     try w.print(" = .{{ .at = at }};\n", .{});
+    for (handler.receives, 0..) |field, i| if (field.type.holdsMemory()) {
+        try w.print("defer core.discard(given_{d});\n", .{i});
+    };
 
     for (handler.answers.items) |answer| {
         const is_always = try condition(w, thing, answer);
@@ -184,9 +188,9 @@ fn condition(w: *Writer, thing: *const Thing, answer: Handler.Answer) Error!bool
     }
     for (answer.wanted, 0..) |wanted, i| {
         const value = wanted orelse continue;
-        try w.print("if (core.equal(given_{d}, ", .{i});
-        try values.write(w, value);
-        try w.print(")) ", .{});
+        try w.print("if (", .{});
+        try values.isSame(w, "given_{d}", .{i}, value);
+        try w.print(") ", .{});
         is_always = false;
     }
     return is_always;
@@ -234,29 +238,25 @@ fn at(w: *Writer, value: *const Expr) Error!void {
 
 /// `send` and `wait` are written alike.
 pub fn reach(w: *Writer, comptime how: enum { send, wait }, message: code.Message) Error!void {
-    const how_name = "." ++ @tagName(how);
+    const home = try homes.open(w, null, try values.operandsBehind(w, .{ .value = message.to }, message.values, .kept));
+    const number = w.helper();
+    try w.print("(reached_{d}: {{ const to_{d} = ", .{ number, number });
+    try values.write(w, message.to);
+    try w.print("; break :reached_{d} ", .{number});
+    switch (how) {
+        .send => try w.print("core.send(to_{d}.at, ", .{number}),
+        .wait => try w.print("to_{d}.at.wait(", .{number}),
+    }
     switch (message.handler) {
         .own => |handler| {
-            try at(w, message.to);
-            try w.print(how_name ++ "(&", .{});
+            try w.print("&", .{});
             try handlerName(w, handler);
-            try given(w, message.values);
         },
-        .promise => |index| {
-            const number = w.helper();
-            const name = message.to.type.is.kind.promises[index].name;
-            try w.print("(reached_{d}: {{ const to_{d} = ", .{ number, number });
-            try values.write(w, message.to);
-            try w.print("; break :reached_{d} to_{d}.at" ++ how_name ++ "(to_{d}.table.on_{s}", .{ number, number, number, name });
-            try given(w, message.values);
-            try w.print("; }})", .{});
-        },
+        .promise => |index| try w.print("to_{d}.table.on_{s}", .{ number, message.to.type.is.kind.promises[index].name }),
     }
-}
-
-/// Whoever receives it may change what it came from.
-fn given(w: *Writer, list: []const *const Expr) Error!void {
+    // They belong to whoever receives them.
     try w.print(", .{{ ", .{});
-    try values.several(w, list, values.kept);
-    try w.print(" }})", .{});
+    try values.several(w, message.values, values.kept);
+    try w.print(" }}); }})", .{});
+    try homes.close(w, home);
 }

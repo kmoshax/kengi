@@ -1,7 +1,7 @@
 //! Functions as Zig sees them: how they are named, called, and handed around.
 const std = @import("std");
-const borrowing = @import("borrowing.zig");
 const code = @import("../check/code.zig");
+const homes = @import("homes.zig");
 const interfaces = @import("interfaces.zig");
 const program = @import("../check/program.zig");
 const statements = @import("statements.zig");
@@ -15,42 +15,65 @@ const Writer = @import("writer.zig").Writer;
 
 const Call = @FieldType(Expr.Is, "call");
 
-pub fn write(w: *Writer, call: Call, type_: *const Type) Error!void {
-    if (!borrowing.mayLosePlace(call)) return direct(w, call, type_);
+pub fn write(w: *Writer, call: Call, value: *const Expr, want: values.Want) Error!void {
+    const home = try homes.open(w, value, try operands(w, call));
+    const may_be_part = mayGivePart(call.function) and (want == .kept or home != null or value.type.is == .fails);
+    if (may_be_part) try w.print("core.owned(", .{});
+    try direct(w, call, value.type);
+    if (may_be_part) try w.print(")", .{});
+    try homes.close(w, home);
+}
 
-    const number = w.helper();
-    try w.print("(made_{d}: {{ ", .{number});
-    for (call.values) |value| {
-        if (value.is == .lend) continue;
-        const own = w.helper();
-        try w.print("const at_{d} = ", .{own});
-        try values.kept(w, value);
-        try w.print("; ", .{});
-        try w.named.put(w.arena, value, own);
-    }
-    try w.print("break :made_{d} ", .{number});
-    try direct(w, call, type_);
-    try w.print("; }})", .{});
+/// What is written in Zig may give a part of what it only looks at.
+fn mayGivePart(function: *const Function) bool {
+    return function.native and !function.changes_self and function.gives.holdsMemory();
+}
+
+fn operands(w: *Writer, call: Call) Error![]const homes.Operand {
+    var all: std.ArrayList(homes.Operand) = .empty;
+    if (call.self) |self| try all.append(w.arena, .{ .value = self, .how = if (lendsSelf(call)) .lent else .seen });
+    for (call.values) |value| try all.append(w.arena, switch (value.is) {
+        .lend => |place| .{ .value = place, .how = .lent },
+        else => .{ .value = value, .how = if (keeps(call.function)) .kept else .seen },
+    });
+    return all.items;
+}
+
+fn lendsSelf(call: Call) bool {
+    return call.function.changes_self and !call.self.?.type.isThing();
+}
+
+/// Native code that changes something owns what it is given.
+fn keeps(function: *const Function) bool {
+    return function.native and function.changes_self;
 }
 
 fn direct(w: *Writer, call: Call, type_: *const Type) Error!void {
     const function = call.function;
     try begin(w, function);
-
     if (call.self) |self| {
-        if (function.changes_self and !self.type.isThing()) {
+        if (lendsSelf(call)) {
             try w.print("&", .{});
             try values.place(w, self);
-        } else try values.copiedIf(w, self, borrowing.isDisturbedIn(call, self));
+        } else try values.write(w, self);
         try w.print(", ", .{});
     }
-    // Native code that changes something keeps what it is given.
-    const is_kept = function.native and function.changes_self;
     for (call.values) |value| {
-        try values.copiedIf(w, value, borrowing.isDisturbedIn(call, value) or (is_kept and borrowing.needsCopy(value)));
+        if (keeps(function)) try values.kept(w, value) else try values.write(w, value);
         try w.print(", ", .{});
     }
     try end(w, function, type_);
+}
+
+/// Passes on everything that somebody else received. What comes back shares nothing.
+pub fn passOn(w: *Writer, function: *const Function, comptime given_name: []const u8, args: anytype, self: ?[]const u8) Error!void {
+    const may_be_part = mayGivePart(function);
+    if (may_be_part) try w.print("core.owned(", .{});
+    try begin(w, function);
+    if (self) |name| try w.print("{s}, ", .{name});
+    for (0..function.receives.len) |i| try w.print(given_name ++ ", ", args ++ .{i});
+    try end(w, function, function.gives);
+    if (may_be_part) try w.print(")", .{});
 }
 
 /// Up to the opening bracket.
@@ -107,14 +130,12 @@ pub fn caseFieldName(w: *Writer, enumeration: *const program.Enum, index: usize)
 pub fn asValue(w: *Writer, function: *const Function, type_: *const Type) Error!void {
     const number = w.helper();
     try values.start(w, type_);
-    try w.print(".{{ .uses = undefined, .call = struct {{ fn call_{d}(_: *const anyopaque, given_{d}: ", .{ number, number });
+    try w.print(".{{ .call = struct {{ fn call_{d}(_: ?*const anyopaque, given_{d}: ", .{ number, number });
     try types.given(w, type_.is.function.receives);
     try w.print(") ", .{});
     try types.write(w, function.gives);
     try w.print(" {{ _ = &given_{d}; return ", .{number});
-    try begin(w, function);
-    for (0..function.receives.len) |i| try w.print("given_{d}[{d}], ", .{ number, i });
-    try end(w, function, function.gives);
+    try passOn(w, function, "given_{d}[{d}]", .{number}, null);
     try w.print("; }} }}.call_{d} }})", .{number});
 }
 
@@ -130,11 +151,13 @@ pub fn inner(w: *Writer, function: @FieldType(Expr.Is, "function"), type_: *cons
         try w.print(", ", .{});
     }
 
-    try w.print("fn call_{d}(from_{d}: *const anyopaque, given_{d}: ", .{ number, number, number });
+    try w.print("fn call_{d}(from_{d}: ?*const anyopaque, given_{d}: ", .{ number, number, number });
     try types.given(w, type_.is.function.receives);
     try w.print(") ", .{});
     try types.write(w, gives);
-    try w.print(" {{\nconst uses_{d}: *const @This() = @ptrCast(@alignCast(from_{d})); _ = &uses_{d}; _ = &given_{d};\n", .{ number, number, number, number });
+    try w.print(" {{\n_ = &given_{d};\n", .{number});
+    const uses_something = function.uses.len > 0;
+    if (uses_something) try w.print("const uses_{d}: *const @This() = @ptrCast(@alignCast(from_{d}.?));\n", .{ number, number }) else try w.print("_ = from_{d};\n", .{number});
     for (function.receives, 0..) |local, i| {
         try w.print("const ", .{});
         try w.name(local.name, local.id);
@@ -150,14 +173,18 @@ pub fn inner(w: *Writer, function: @FieldType(Expr.Is, "function"), type_: *cons
 
     try w.print("}} }}; break :made_{d} ", .{number});
     try values.start(w, type_);
-    try w.print(".{{ .uses = core.keep(Uses_{d}{{ ", .{number});
-    for (function.uses) |used| {
-        const value: Expr = .{ .type = used.type, .is = .{ .local = used } };
-        try w.print(".", .{});
-        try w.name(used.name, used.id);
-        try w.print(" = ", .{});
-        try values.kept(w, &value);
-        try w.print(", ", .{});
+    try w.print(".{{ ", .{});
+    if (uses_something) {
+        try w.print(".uses = core.Hidden.of(Uses_{d}{{ ", .{number});
+        for (function.uses) |used| {
+            const value: Expr = .{ .type = used.type, .is = .{ .local = used } };
+            try w.print(".", .{});
+            try w.name(used.name, used.id);
+            try w.print(" = ", .{});
+            try values.kept(w, &value);
+            try w.print(", ", .{});
+        }
+        try w.print("}}), ", .{});
     }
-    try w.print("}}), .call = Uses_{d}.call_{d} }}); }})", .{ number, number });
+    try w.print(".call = Uses_{d}.call_{d} }}); }})", .{ number, number });
 }

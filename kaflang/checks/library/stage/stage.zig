@@ -87,7 +87,9 @@ pub fn Any(comptime Kind: type) type {
         pub fn all() core.List(Self) {
             var found: core.List(Self) = .{};
             inline for (things) |Known| {
-                for (Known.all().items) |thing| found.append(.{ .at = thing.at, .table = Known.table });
+                var known_things = Known.all();
+                defer known_things.drop();
+                for (known_things.items) |thing| found.append(.{ .at = thing.at, .table = Known.table });
             }
             return found;
         }
@@ -111,7 +113,9 @@ pub fn Any(comptime Kind: type) type {
 }
 
 pub fn taken() i64 {
-    return @intCast(program.kinds.guest.all().items.len);
+    var all = program.kinds.guest.all();
+    defer all.drop();
+    return @intCast(all.items.len);
 }
 
 /// One of each that needs nothing comes in, and then there are three beats.
@@ -120,6 +124,8 @@ pub fn main() void {
         if (Known.begin()) |guest| guest.at.send(Known.table.on_enter, .{});
     }
     for (1..4) |count| {
-        for (program.kinds.guest.all().items) |guest| guest.at.send(guest.table.on_beat, .{@as(i64, @intCast(count))});
+        var all = program.kinds.guest.all();
+        defer all.drop();
+        for (all.items) |guest| guest.at.send(guest.table.on_beat, .{@as(i64, @intCast(count))});
     }
 }
