@@ -1,5 +1,6 @@
 //! What the engine's library does in Zig.
 const drawing = @import("native/drawing.zig");
+const marked = @import("native/marked.zig");
 const things = @import("native/things.zig");
 const walls = @import("native/walls.zig");
 const work = @import("native/work.zig");
@@ -18,8 +19,10 @@ pub const slide = walls.slide;
 pub const distanceToWall = walls.distanceToWall;
 pub const distanceToMap = walls.distanceToMap;
 pub const distanceToBox = walls.distanceToBox;
-pub const placeOnMap = walls.placeOnMap;
 pub const noise = walls.noise;
+
+pub const countOnMap = marked.countOnMap;
+pub const markedOnMap = marked.markedOnMap;
 
 pub const camera = drawing.camera;
 pub const box = drawing.box;

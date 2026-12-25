@@ -2,9 +2,9 @@ import engine.*
 import math.*
 import people
 
-enum Team(coat: vec3) {
-    allies(rgb(0x5c6b40))
-    axis(rgb(0x595e6b))
+enum Team(name: string, coat: vec3) {
+    allies("allies", rgb(0x5c6b40))
+    axis("axis", rgb(0x595e6b))
 }
 
 entity Player(max: 64) {
@@ -26,7 +26,7 @@ entity Player(max: 64) {
 
     on join {
         team = slot % 2 == 0 ? .allies : .axis
-        position = placeOnMap(slot)
+        body = arrive()
     }
 
     state alive {
@@ -59,9 +59,15 @@ entity Player(max: 64) {
         on update {
             if !rest.isOver { return }
 
-            body = Walker(position: placeOnMap(slot + deaths), look: look)
+            body = arrive()
             state = .alive
         }
+    }
+
+    /// Maps for two teams have no spots for anybody.
+    fn arrive() -> Walker {
+        let spot = spotOnMap("anybody", slot + deaths) ?? spotOnMap(team.name, slot / 2 + deaths) ?? Spot()
+        return Walker(position: spot.position, look: spot.look)
     }
 
     on scored {

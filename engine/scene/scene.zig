@@ -34,8 +34,8 @@ pub const Solid = extern struct {
     },
 };
 
-/// Somewhere the game wants to find again, and which way to look there.
-pub const Place = extern struct { position: [3]f32, yaw: f32 };
+/// Somewhere the game wants to find again by its name, and which way to look there.
+pub const Place = extern struct { position: [3]f32, yaw: f32, name: [16]u8 };
 
 /// Files may come from anywhere, so every number that points somewhere is looked at once, here.
 pub fn readMap(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Map {

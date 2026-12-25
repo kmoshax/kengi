@@ -156,7 +156,7 @@ pub const Shared = extern struct {
     solids: [max_solids]pack.Solid,
     solid_groups: [max_solids * 2]pack.solids.Group,
     planes: [max_solids * 8]physics.Plane,
-    places: [64]pack.Place,
+    places: [256]pack.Place,
     /// What the game says about each piece of the world, by its name in the list. Zeros where it says nothing.
     pieces: Shares,
     ledger: Ledger,

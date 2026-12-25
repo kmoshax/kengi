@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
-// Turns a compiled level (.bsp) into a .kengi map:  bun games/shooter/tools/import-level.ts <level.bsp> <out.kengi>
-// Only shapes, solid parts, lamps and starting places are taken. Surfaces get our own materials, chosen by what they are made of.
+// Turns a compiled level (.bsp) into a .kengi map:
+//   bun games/shooter/tools/import-level.ts <level.bsp> <colours.json> <out.kengi>
+// Only shapes, solid parts, lamps and starting places are taken. Surfaces get our own materials, chosen by what they are made of, and
+// their average colour, which colours.ts has measured.
 import { Bytes } from "../../../engine/scene/authoring/bytes.ts";
 import { corner, repeatingUv } from "../../../engine/scene/authoring/corner.ts";
 import { Pack } from "../../../engine/scene/authoring/pack.ts";
@@ -8,13 +10,14 @@ import { add, cross, dot, subtract, type Vector3 } from "../../../engine/scene/a
 import { readBsp, type Brush, type Model, type Surface } from "./bsp.ts";
 import { trianglesOf, type Net, type Point } from "./cells.ts";
 import { addCrust } from "./crust.ts";
+import type { Colours } from "./colours.ts";
 import { flatten } from "./curve.ts";
 import { netsOf } from "./ground.ts";
 import { materialOf, type Material } from "./materials.ts";
 
-const [input, output] = process.argv.slice(2);
-if (!input || !output) {
-  console.error("bun games/shooter/tools/import-level.ts <level.bsp> <out.kengi>");
+const [input, measured, output] = process.argv.slice(2);
+if (!input || !measured || !output) {
+  console.error("bun games/shooter/tools/import-level.ts <level.bsp> <colours.json> <out.kengi>");
   process.exit(2);
 }
 
@@ -29,11 +32,13 @@ const CURVED_SURFACE = 2;
 const SOLID = 0x1;
 const STOPS_PLAYERS = 0x10000;
 
-const STARTS = ["info_player_deathmatch", "info_player_allied", "info_player_axis"];
+/** Who starts there. */
+const STARTS: Record<string, string> = { info_player_deathmatch: "anybody", info_player_allied: "allies", info_player_axis: "axis" };
 /** The origin of a start is at the feet, and a place is the middle of a player. */
 const FEET_TO_MIDDLE: Vector3 = [0, 0, 47];
 
 const level = readBsp(await Bun.file(input).arrayBuffer());
+const colours: Colours = await Bun.file(measured).json();
 const pack = new Pack();
 /** The corners of the triangles for each material, so that each is drawn in one go. */
 const groups = new Map<string, { material: Material; indices: number[] }>();
@@ -105,7 +110,7 @@ function importTriangles(points: Point[], indices: number[], shaderNumber: numbe
   if (!isDrawn(shaderNumber)) return void skippedSurfaces++;
 
   const shader = level.shaders[shaderNumber]!;
-  const material = materialOf(shader.name, shader.flags);
+  const material = materialOf(shader.name, shader.flags, colours);
   const group = indicesOf(material);
   const start = pack.count("vertices");
   for (const { position, normal, uv } of points) {
@@ -160,10 +165,11 @@ function writeParts(): void {
 
 function importEntities(): void {
   for (const { classname = "", origin, angle, light } of level.entities) {
-    if (STARTS.includes(classname)) {
+    const name = STARTS[classname];
+    if (name) {
       // Yaw 0 looks along x there and along -z here.
       const yaw = radians(Number(angle ?? 0) - 90);
-      pack.add("places", { position: toMetres(add(parseVector(origin), FEET_TO_MIDDLE)), yaw });
+      pack.add("places", { position: toMetres(add(parseVector(origin), FEET_TO_MIDDLE)), yaw, name });
     }
     if (classname === "light" && Number(light) < 1000)
       pack.add("lamps", { position: toMetres(parseVector(origin)), reach: Number(light) * METRES * 5 });

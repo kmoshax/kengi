@@ -148,12 +148,6 @@ fn hitFrom(world: anytype, from: math.V3, way: math.V3) ?math.V3 {
     return if (far < reach) from + way * math.splat(far) else null;
 }
 
-pub fn placeOnMap(number: i64) Place {
-    const places = work.shared.places[0..work.shared.place_count];
-    if (places.len == 0) return .{ 0, 2, 0 };
-    return @as(V3, places[@intCast(@mod(number, @as(i64, @intCast(places.len))))].position);
-}
-
 pub fn noise(point: Place) f64 {
     return math.noise(@floatCast(point));
 }

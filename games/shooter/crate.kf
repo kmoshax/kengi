@@ -6,15 +6,16 @@ const side = 0.8m
 const wall = rgb(0x8a6a42)
 const edge = rgb(0x5e4527)
 
-/// Two stacks beside the stairs to the tunnel. They move when somebody shoots them or walks into them.
-entity Crate(max: 8) {
+/// Stands where the map wants one. It moves when somebody shoots it or walks into it.
+entity Crate(max: 32) {
     using body = Body(size: (side, side, side), mass: 25kg)
 
     on start {
-        let isLeft = slot % 2 == 0
-        let floor: vec3<m> = isLeft ? (-4.4, 0, 7.2)m : (4.6, 0, 6.6)m
-        position = floor + up * (0.5 + slot / 2) * side
-        facing = Look(yaw: slot * 0.21rad)
+        if slot >= countOnMap("crate") { return remove() }
+
+        let spot = spotOnMap("crate", slot) ?? Spot()
+        position = spot.position
+        facing = spot.look
     }
 
     on shot(at: vec3<m>, along: vec3) {
