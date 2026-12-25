@@ -41,16 +41,16 @@ entity Player(max: 64) {
     noises = Noises()
     /// How much of the gun has no room, because a wall is near.
     tight: m = 0
-    /// The gun points down while it is loaded, from 0 to 1.
-    lowered = 0.0
+    /// The gun comes up and leans over while it is loaded, so that the hands see what they do. From 0 to 1.
+    lifted = 0.0
     /// How far it is out of sight while the hands take another one, from 0 to 1.
     hidden = 0.0
     /// How far the gun is up at the eye, from 0 to 1. Whoever aims shoots more exactly and walks more slowly.
     raised = 0.0
     loose: float => 1 - raised * 0.85
     /// It is held down in front of a wall.
-    aim: Look => sway.late(sight().tilted(rise).leaning(lowered * 0.4rad - inHand.knock * 0.05rad), loose)
-    rise: rad => kick * loose * 0.03rad - tight / make.long * 0.6rad - lowered * 0.3rad - hidden * 0.4rad - raised * make.slope + inHand.knock * 0.035rad
+    aim: Look => sway.late(sight().tilted(rise).leaning(lifted * make.works.lean - inHand.knock * 0.05rad), loose)
+    rise: rad => kick * loose * 0.03rad - tight / make.long * 0.6rad + lifted * 0.2rad - hidden * 0.4rad - raised * make.slope + inHand.knock * 0.035rad
 
     /// Another one comes with the next life.
     main = full(.garand)
@@ -58,6 +58,8 @@ entity Player(max: 64) {
     hasSide = false
     inHand: Held => hasSide ? side : main
     make: Make => makeOf(inHand.gun)
+    working: Working => workingOf(make, loading: inHand.done, age: lastShot, isEmpty: inHand.rounds == 0)
+    lastShot: s => shots.last?.what?.gun == inHand.gun ? shots.last?.age ?? 9s : 9s
     /// What the number keys said last.
     pick = 0
     /// Whether they look at the table of scores.
@@ -81,7 +83,7 @@ entity Player(max: 64) {
             walk(input, dt, past: self, pace: inHand.gun.pace * mix(1.0, to: 0.55, raised))
             if velocity.y < -deadly { die(Fall()) }
             tight = approach(tight, to: make.long - distanceToWall(eye, look.forward, reach: make.long), by: 5m/s * dt)
-            lowered = approach(lowered, to: inHand.isLoading ? 1 : 0, by: dt / 0.25s)
+            lifted = approach(lifted, to: inHand.isLoading ? 1 : 0, by: dt / 0.25s)
             hidden = approach(hidden, to: inHand.isComing ? 1 : 0, by: dt / 0.18s)
             raised = approach(raised, to: input.holds(aimed) && canAim ? 1 : 0, by: dt / 0.17s)
             noises.follow(body, walked: sway.walked, inHand, isRaised: raised > 0, hasSide)
@@ -204,7 +206,7 @@ entity Player(max: 64) {
 
     fn lookOut() {
         let part = ramp(raised, from: 0, to: 1)
-        let below = up * (ramp(hidden, from: 0, to: 1) * 0.35m + lowered * 0.05m + inHand.knock * 0.012m)
+        let below = up * (ramp(hidden, from: 0, to: 1) * 0.35m - lifted * 0.03m + inHand.knock * 0.012m)
         camera(eye, sight(), view: mix(1.2rad, to: 0.86rad, part))
         let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below)
         drawGun(at: place)
@@ -243,7 +245,7 @@ entity Player(max: 64) {
         if !isDead { drawGun(at: shoulder + aim.forward * make.ahead) }
     }
 
-    fn holdsAt(_ place: vec3<m>) -> people.Bar => people.Bar(stock(place), along: aim, right: make.right, left: make.left)
+    fn holdsAt(_ place: vec3<m>) -> people.Bar => people.Bar(stock(place), along: aim, right: working.right, left: working.left)
 
     /// Where the gun begins when it has room at that place.
     fn stock(_ place: vec3<m>) -> vec3<m> {
@@ -252,7 +254,7 @@ entity Player(max: 64) {
 
     fn drawGun(at: vec3<m>) {
         let begin = stock(at)
-        make.shape.draw(at: begin, facing: aim)
+        make.draw(at: begin, facing: aim, working)
         let end = inFrontOfWalls(begin + aim.forward * make.muzzle)
         for shot in shots.all() { drawShot(shot.what, shot.age, from: end) }
     }
