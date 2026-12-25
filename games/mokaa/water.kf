@@ -1,5 +1,6 @@
 //! The water of the maps: dark and slow, so nobody sees much of what is in it.
 import engine.*
+import math.*
 import water.*
 
 const canal = waterOnMap("canal", waves: 3cm, color: rgb(0x243029), sight: 2.2m)
@@ -7,3 +8,9 @@ const sludge = waterOnMap("sludge", waves: 1cm, color: rgb(0x2b2a1a), sight: 0.9
 const dock = waterOnMap("dock", waves: 4cm, color: rgb(0x16272b), sight: 3m)
 const harbour = waterOnMap("sea", waves: 12cm, color: rgb(0x14303a), sight: 6m)
 const still = waterOnMap("water", waves: 1cm, color: rgb(0x243029), sight: 2m)
+
+/// How deep somebody stands in water with those feet.
+fn depthAt(_ feet: vec3<m>) -> m => still.depth(feet)
+
+/// Up to the hips people lose nearly half of their speed.
+fn wading(_ feet: vec3<m>) -> float => 1 - 0.45 * ramp(depthAt(feet), from: 0.1m, to: 1m)

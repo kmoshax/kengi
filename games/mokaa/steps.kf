@@ -135,4 +135,4 @@ fn hearFall(_ feet: vec3<m>, _ age: s) {
 fn isFresh(_ age: s) -> bool => age >= 0s && age < fresh
 
 /// Who stands on no wall stands on a crate.
-fn stuffUnder(_ feet: vec3<m>) -> Stuff => firstWall(feet + up * 0.3m, -up, 0.8m)?.stuff ?? .wood
+fn stuffUnder(_ feet: vec3<m>) -> Stuff => depthAt(feet) > 6cm ? .water : firstWall(feet + up * 0.3m, -up, 0.8m)?.stuff ?? .wood

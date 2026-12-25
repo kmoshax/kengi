@@ -81,7 +81,7 @@ fn move(share: *piece.Share, mover: *Mover, life: u16, center: V3, size: V3, clo
     const wide = @sqrt(size[0] * size[2]) / 2;
     if (!was_wet) {
         mover.trail = .none;
-        if (is_same) splash(share, mover, center, wide, fell, clock);
+        if (is_same) mover.trail = splash(share, .none, center, wide, fell, clock);
         return begin(mover, center, clock);
     }
 
@@ -130,11 +130,12 @@ fn isWet(share: *const piece.Share, center: V3, bottom: f32, clock: f64) bool {
 }
 
 /// Whatever falls into water throws it aside at once.
-fn splash(share: *piece.Share, mover: *Mover, center: V3, wide: f32, speed: f32, clock: f64) void {
-    if (speed < 1) return;
-    // The water closes above whatever goes in deeper than it is wide.
-    const depth = @min(speed * @sqrt(wide / gravity) * filled * 0.5, wide);
-    mover.trail = share.pushes.add(mover.trail, .{ .place = onMap(center), .size = wide, .depth = depth, .air = airAt(speed) }, piece.inPeriod(clock));
+pub fn splash(share: *piece.Share, trail: piece.Trail, center: V3, wide: f32, speed: f32, clock: f64) piece.Trail {
+    if (speed < 1) return trail;
+    // The water closes above whatever goes in deeper, and no wave stays up that is steeper.
+    const steepest = 0.5;
+    const depth = @min(speed * @sqrt(wide / gravity) * filled * 0.5, wide * steepest);
+    return share.pushes.add(trail, .{ .place = onMap(center), .size = wide, .depth = depth, .air = airAt(speed) }, piece.inPeriod(clock));
 }
 
 /// Slow things slip through water without a bubble.

@@ -4,6 +4,7 @@ const engine = @import("engine");
 const math = @import("math");
 const movers = @import("movers.zig");
 const piece = @import("water");
+const splashes = @import("splashes.zig");
 const V3 = math.V3;
 
 /// The game calculates with twice as many digits.
@@ -102,6 +103,7 @@ pub const PartOfWorld = struct {
         if (!share().isMade(wanted)) share().make(wanted);
         if (is_new) share().pushes.clear();
         movers.forget();
+        splashes.forget();
     }
 
     pub fn step(_: f32) void {
@@ -128,6 +130,39 @@ pub const Water = struct {
         const near: V3 = @floatCast(place);
         if (isDry(near)) return 0;
         return @max(0, share().surface(near, engine.clock()).height - near[1]);
+    }
+
+    pub fn distance(_: Self, from: Place, along: Place, reach: f64) ?f64 {
+        const eye: V3 = @floatCast(from);
+        const way: V3 = @floatCast(along);
+        if (!share().is_there or way[1] >= 0) return null;
+
+        var nearest: ?f32 = null;
+        if (share().has_sea) nearest = distanceTo(&share().look, eye, way);
+        for (share().allPools()) |*pool| {
+            const far = distanceTo(&pool.look, eye, way) orelse continue;
+            if (nearest == null or far < nearest.?) nearest = far;
+        }
+        const far = nearest orelse return null;
+        return if (far <= reach) far else null;
+    }
+
+    /// Along a way that goes down, to the waves of the one water that has this look.
+    fn distanceTo(look: *const piece.Look, eye: V3, way: V3) ?f32 {
+        const under: V3 = .{ 0, 0.01, 0 };
+        var level = look.level;
+        for (0..3) |_| {
+            const place = eye + way * math.splat((level - eye[1]) / way[1]) - under;
+            if (share().lookAt(place) != look or isDry(place)) return null;
+            level = share().surface(place, engine.clock()).height;
+        }
+        return if (eye[1] > level) (level - eye[1]) / way[1] else null;
+    }
+
+    pub fn splash(_: Self, place: Place, age: f64, wide: f64, speed: f64) void {
+        const near: V3 = @floatCast(place);
+        if (isDry(near)) return;
+        splashes.add(share(), near, @floatCast(age), @floatCast(wide), @floatCast(speed), engine.shared.*.clock_ahead);
     }
 
     pub fn flow(_: Self, place: Place) Place {
