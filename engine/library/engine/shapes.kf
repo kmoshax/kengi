@@ -5,10 +5,11 @@ pub struct Shape {
     /// Its place among all of them.
     pub number: int
 
-    /// What is ahead in its file looks to where it faces. Anywhere else than in `on view` it does nothing.
-    pub fn draw(at: vec3<m>, facing: Look = Look()) {
-        drawShape(self, at, facing)
+    /// What is ahead in its file looks to where it faces. Whatever `isInFront` hides everything, however near a wall is, and throws no
+    /// shadow: that is for what somebody holds before their own eyes. Anywhere else than in `on view` it does nothing.
+    pub fn draw(at: vec3<m>, facing: Look = Look(), isInFront: bool = false) {
+        drawShape(self, at, facing, isInFront)
     }
 }
 
-native fn drawShape(_ shape: Shape, _ at: vec3<m>, _ facing: Look)
+native fn drawShape(_ shape: Shape, _ at: vec3<m>, _ facing: Look, _ isInFront: bool)

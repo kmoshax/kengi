@@ -17,6 +17,7 @@ const Flats = @import("flats.zig").Flats;
 pub const Shown = @import("flats.zig").Shown;
 const Light = @import("light.zig").Light;
 const LampCells = @import("lamp_cells.zig").LampCells;
+const Movement = @import("movement.zig").Movement;
 const Resolution = @import("resolution.zig").Resolution;
 const Scans = @import("scans.zig").Scans;
 const Shadows = @import("shadows.zig").Shadows;
@@ -53,12 +54,13 @@ const Boxes = drawing.Pipelines("boxes", .{
     .shadow = Drawing{ .vertex = "boxShadowVertex", .shadow = true },
 });
 
-const Background = drawing.Pipelines("background", .{
-    .sky = Drawing{ .vertex = "skyVertex", .pixel = "skyPixel", .writes_depth = false },
+const Solid = drawing.Pipelines("solid", .{
+    .air = Computing{ .shader = "air" },
+    .light = Computing{ .shader = "lightSolid" },
 });
 
 const Marks = drawing.Pipelines("marks", .{
-    .flat = Drawing{ .vertex = "markVertex", .pixel = "markPixel", .clear = true },
+    .flat = Drawing{ .vertex = "markVertex", .pixel = "markPixel", .stains = true },
 });
 
 const Puffs = drawing.Pipelines("puffs", .{
@@ -69,8 +71,11 @@ const Choosing = drawing.Pipelines("things", .{
     .choose = Computing{ .shader = "choose" },
 });
 
+const Gather = drawing.Pipelines("gather", .{
+    .gather = Computing{ .shader = "gather" },
+});
+
 const Finish = drawing.Pipelines("finish", .{
-    .air = Computing{ .shader = "air" },
     .glow = Computing{ .shader = "glow" },
     .adapt = Computing{ .shader = "adapt" },
     .finish = Computing{ .shader = "finish" },
@@ -104,17 +109,6 @@ pub const Ready = struct {
     since: i96,
 };
 
-/// Smooth edges and sharp shadows cost most, so a GPU inside the CPU gets less of both.
-const Quality = struct {
-    samples: u32,
-    /// Of each shadow map.
-    shadow_size: u32,
-
-    fn of(gpu: vk.Gpu) Quality {
-        return if (gpu.strong) .{ .samples = 4, .shadow_size = 2048 } else .{ .samples = 2, .shadow_size = 1024 };
-    }
-};
-
 pub const Renderer = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
@@ -122,7 +116,6 @@ pub const Renderer = struct {
     /// The folder with compiled shaders.
     shaders: []const u8,
     window: ?vk.Window,
-    quality: Quality,
     turns: [drawing.turns]Turn,
     /// How many pictures were drawn, and when the last one was.
     count: u64 = 0,
@@ -133,10 +126,12 @@ pub const Renderer = struct {
     things: drawing.Things,
     choosing: Choosing = .{},
     boxes: Boxes = .{},
-    background: Background = .{},
+    solid: Solid = .{},
     marks: Marks = .{},
     puffs: Puffs = .{},
+    gather: Gather = .{},
     finish: Finish = .{},
+    movement: Movement,
     shadows: Shadows,
     targets: Targets,
     /// How bright the picture is made, and since when.
@@ -161,7 +156,6 @@ pub const Renderer = struct {
 
     pub fn init(gpa: std.mem.Allocator, io: std.Io, settings: Settings) !Renderer {
         var gpu: vk.Gpu = try .init(gpa, settings.window, settings.gpu);
-        const quality: Quality = .of(gpu);
         var bindings: Bindings = try .init(&gpu);
         // It must come first, because the shaders look for it at picture 0.
         try addNoise(gpa, &gpu, &bindings);
@@ -172,11 +166,11 @@ pub const Renderer = struct {
         var turns: [drawing.turns]Turn = undefined;
         for (&turns, 0..) |*turn, place| turn.* = try .init(&gpu, place);
         gpu.who = "shadows";
-        const shadows: Shadows = try .init(&gpu, quality.shadow_size);
+        const shadows: Shadows = try .init(&gpu, if (gpu.strong) 2048 else 1024);
         gpu.who = "air";
         const air: Air = try .init(&gpu);
         gpu.who = "targets";
-        const images: Targets = try .init(&gpu, settings.width, settings.height, quality.samples, false);
+        const images: Targets = try .init(&gpu, settings.width, settings.height, false);
         images.bind(&bindings, shadows.image, air.sky);
         gpu.who = "probes";
         const light: Light = try .init(&gpu);
@@ -191,12 +185,12 @@ pub const Renderer = struct {
             .io = io,
             .shaders = settings.shaders,
             .window = if (settings.window) |sdl| .{ .sdl = sdl, .vsync = settings.vsync } else null,
-            .quality = quality,
             .turns = turns,
             .things = .{ .gpa = gpa },
             .shadows = shadows,
             .targets = images,
             .adapted = adapted,
+            .movement = .{ .gpa = gpa },
             .pieces = settings.pieces,
             .scans = .{ .shelf = settings.shelf, .of_world = settings.scans },
             .air = air,
@@ -226,10 +220,12 @@ pub const Renderer = struct {
         self.things.free(gpu);
         self.choosing.free(gpu);
         self.boxes.free(gpu);
-        self.background.free(gpu);
+        self.solid.free(gpu);
         self.marks.free(gpu);
         self.puffs.free(gpu);
+        self.gather.free(gpu);
         self.finish.free(gpu);
+        self.movement.free();
         self.kept.free(gpu);
         self.bindings.free(self.gpa, gpu);
         for (self.turns) |turn| turn.free(gpu);
@@ -258,7 +254,6 @@ pub const Renderer = struct {
             .layout = self.bindings.layout,
             .kept = &self.kept,
             .progress = &progress,
-            .samples = self.quality.samples,
             .constants = .{ .is_strong = @intFromBool(self.gpu.strong) },
         };
         inline for (piece_names, 0..) |name, place| {
@@ -270,9 +265,10 @@ pub const Renderer = struct {
         try self.choosing.refresh(&workshop);
         try self.lamp_cells.pipelines.refresh(&workshop);
         try self.boxes.refresh(&workshop);
-        try self.background.refresh(&workshop);
+        try self.solid.refresh(&workshop);
         try self.marks.refresh(&workshop);
         try self.puffs.refresh(&workshop);
+        try self.gather.refresh(&workshop);
         try self.finish.refresh(&workshop);
         try self.flats.pipelines.refresh(&workshop);
         inline for (piece_names, &self.present) |name, *is_present| {
@@ -291,9 +287,10 @@ pub const Renderer = struct {
         const gpu = &self.gpu;
         gpu.who = "targets";
         defer gpu.who = "core";
-        const new: Targets = try .init(gpu, width, height, self.quality.samples, looks_behind);
+        const new: Targets = try .init(gpu, width, height, looks_behind);
         old.free(gpu);
         self.targets = new;
+        self.movement.forget();
         self.targets.bind(&self.bindings, self.shadows.image, self.air.sky);
     }
 
@@ -311,7 +308,10 @@ pub const Renderer = struct {
             if (is_hidden) return null;
             image = try window.next(gpu, turn.acquired) orelse return null;
         }
-        if (turn.work > 0) self.takeTimes(turn);
+        if (turn.work > 0) {
+            self.takeTimes(turn);
+            self.report(turn.broken.items[0]);
+        }
         return .{ .image = image, .since = self.now() };
     }
 
@@ -329,6 +329,7 @@ pub const Renderer = struct {
         const turn = self.nextTurn();
         turn.ready_at = ready.since;
         turn.began_at = self.now();
+        turn.broken.items[0] = .{};
 
         const size = if (self.window) |window| .{ window.width, window.height } else .{ self.targets.width, self.targets.height };
         _ = try self.refreshPipelines(shared);
@@ -368,18 +369,39 @@ pub const Renderer = struct {
         self.times.age = milliseconds(self.finished_at - turn.ready_at);
     }
 
+    fn report(self: *Renderer, broken: shaders.Broken) void {
+        const watch = self.watch orelse return;
+        _ = watch.look(.{
+            .what = "points of the picture are not a number",
+            .amount = @floatFromInt(broken.count),
+            .limit = 0,
+            .at = broken.at,
+            .who = 0,
+        });
+        _ = watch.look(.{
+            .what = "lamps find no room in the lists of their cells",
+            .amount = @floatFromInt(broken.lost_lamps),
+            .limit = 0,
+            .at = broken.at,
+            .who = 0,
+        });
+    }
+
     /// Everything the shaders need to know about this picture.
     fn describe(self: *Renderer, turn: *Turn, room: *Room, camera: Camera, shared: *Shared, boxes: []const shaders.Box, time: f32) !shaders.Frame {
         const strong = self.gpu.strong;
         const level = boxes[0..@min(shared.level_count, boxes.len)];
 
         const shape = @as(f32, @floatFromInt(self.targets.width)) / @as(f32, @floatFromInt(self.targets.height));
-        var frame = view.look(camera, shape, shared, time);
-        self.shadows.describe(&frame, self.count);
         self.drawn = self.resolution.of(self.targets.width, self.targets.height);
+        var frame = view.look(camera, shape, Movement.offsetOf(self.count, self.drawn), shared, time);
+        frame.turn = Movement.turnOf(self.count);
+        try self.movement.describe(&frame, room, boxes);
+        self.shadows.describe(&frame, self.count);
         frame.tick = @truncate(self.count);
         frame.drawn = self.drawn;
         frame.adapted = self.adapted.address;
+        if (self.watch != null) frame.broken = turn.broken.address;
         frame.scattered = self.air.scattered.address;
         frame.boxes = turn.boxes.address;
         frame.picture = .{ @floatFromInt(self.targets.width), @floatFromInt(self.targets.height) };
@@ -465,7 +487,7 @@ pub const Renderer = struct {
         self.computePieces(&canvas);
         clock.finish(commands, .pieces);
 
-        self.targets.discard(commands);
+        self.targets.discard(commands, frame.before.is_known != 0);
         self.drawShadows(&canvas, counts);
         clock.finish(commands, .shadows);
 
@@ -478,6 +500,7 @@ pub const Renderer = struct {
         self.drawWorld(&canvas, counts);
         clock.finish(commands, .world);
 
+        self.gatherPicture(commands, frame);
         self.finishPicture(&canvas);
         clock.finish(commands, .finish);
 
@@ -512,17 +535,27 @@ pub const Renderer = struct {
         }
     }
 
-    /// What lets something shine through comes last. If it wants to read what is behind it, everything else has to be finished first.
+    /// Solid things tell what they are, and are lit all at once. What lets something shine through comes last.
     fn drawWorld(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
         const images = &self.targets;
-        pass.beginWorld(canvas.commands, images, self.drawn, if (images.behind) |behind| .{ .first = behind } else .whole);
+        pass.beginSolid(canvas.commands, images, self.drawn);
         self.drawSolid(canvas, counts);
-        if (images.behind) |behind| {
-            pass.end(canvas.commands, &.{ images.color, images.depth, behind.hdr, behind.far });
-            pass.beginWorld(canvas.commands, images, self.drawn, .second);
-        }
+        pass.end(canvas.commands, &(images.solid ++ .{images.depth}));
+
+        self.lightSolid(canvas);
+
+        pass.beginClear(canvas.commands, images, self.drawn);
         self.drawClear(canvas, counts);
-        pass.end(canvas.commands, &.{ images.hdr, images.far });
+        pass.end(canvas.commands, &.{ images.hdr(), images.moved() });
+    }
+
+    fn lightSolid(self: *Renderer, canvas: *const drawing.Canvas) void {
+        const images = &self.targets;
+        canvas.say(@intFromBool(images.behind != null), .{ 0, 0 });
+        if (self.gpu.strong) vk.compute(canvas.commands, self.solid.get(.air), groups(self.drawn[0], 16), groups(self.drawn[1], 16));
+        vk.compute(canvas.commands, self.solid.get(.light), groups(self.drawn[0], 8), groups(self.drawn[1], 8));
+        vk.finishWriting(canvas.commands, images.hdr());
+        if (images.behind) |behind| vk.finishWriting(canvas.commands, behind);
     }
 
     /// Whether a piece in the world reads what was drawn before it.
@@ -540,9 +573,6 @@ pub const Renderer = struct {
         canvas.say(0, .{ 0, 0 });
         vk.use(canvas.commands, self.marks.get(.flat));
         device.CmdDraw(canvas.commands, 6, counts.marks, 0, 0);
-
-        vk.use(canvas.commands, self.background.get(.sky));
-        device.CmdDraw(canvas.commands, 3, 1, 0, 0);
     }
 
     fn drawClear(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
@@ -574,11 +604,15 @@ pub const Renderer = struct {
         device.CmdDraw(commands, corners, count, 0, 0);
     }
 
+    /// Adds this picture to all before it.
+    fn gatherPicture(self: *Renderer, commands: c.VkCommandBuffer, frame: *const shaders.Frame) void {
+        vk.compute(commands, self.gather.get(.gather), groups(self.targets.width, 8), groups(self.targets.height, 8));
+        vk.finishWriting(commands, self.targets.gathered[frame.tick % 2]);
+    }
+
     /// From light to the colours of the screen.
     fn finishPicture(self: *Renderer, canvas: *const drawing.Canvas) void {
         const commands = canvas.commands;
-        canvas.say(0, .{ 0, 0 });
-        if (self.gpu.strong) vk.compute(commands, self.finish.get(.air), self.drawn[0] / 16 + 1, self.drawn[1] / 16 + 1);
         for (self.targets.glow, 0..) |image, level| {
             canvas.say(@intCast(level), .{ 0, 0 });
             vk.compute(commands, self.finish.get(.glow), groups(image.width, 8), groups(image.height, 8));
@@ -586,6 +620,7 @@ pub const Renderer = struct {
         vk.compute(commands, self.finish.get(.adapt), 1, 1);
         vk.compute(commands, self.finish.get(.finish), groups(self.targets.width, 8), groups(self.targets.height, 8));
         vk.finishWriting(commands, self.targets.screen);
+        showCpu(commands);
     }
 
     /// Reads back the newest picture as rows of red, green, blue, alpha. The caller frees it.
@@ -637,7 +672,11 @@ fn copyToCpu(commands: c.VkCommandBuffer, from: vk.Image, to: c.VkBuffer) void {
         .regionCount = 1,
         .pRegions = &region,
     });
+    showCpu(commands);
+}
 
+/// The CPU may read what was written, as soon as the GPU is done.
+fn showCpu(commands: c.VkCommandBuffer) void {
     const visible = c.VkMemoryBarrier2{
         .sType = c.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
         .srcStageMask = c.VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,

@@ -49,9 +49,10 @@ entity Player(max: 64) {
     /// How far the gun is up at the eye, from 0 to 1. Whoever aims shoots more exactly and walks more slowly.
     raised = 0.0
     loose: float => 1 - raised * 0.85
-    /// It is held down in front of a wall.
+    /// Others see how it is held back in front of a wall. Before one's own eyes it has room anywhere.
+    back: m => isLocal ? 0m : tight
     aim: Look => sway.late(sight().tilted(rise).leaning(lifted * make.works.lean - inHand.knock * 0.05rad), loose)
-    rise: rad => kick * loose * 0.03rad - tight / make.long * 0.6rad + lifted * 0.2rad - hidden * 0.4rad - raised * make.slope + inHand.knock * 0.035rad
+    rise: rad => kick * loose * 0.03rad - back / make.long * 0.6rad + lifted * 0.2rad - hidden * 0.4rad - raised * make.slope + inHand.knock * 0.035rad
 
     /// Another one comes with the next life.
     main = full(.garand)
@@ -228,8 +229,8 @@ entity Player(max: 64) {
         let seen = sight().tilted(sin(clock / 1s * 47rad) * shock * 0.03rad).leaning(sin(clock / 1s * 39rad) * shock * 0.03rad)
         camera(eye, seen, view: mix(1.2rad, to: 0.86rad, part))
         let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below)
-        drawGun(at: place)
-        drawInHand(eye, sight())
+        drawGun(at: place, isInFront: true)
+        drawInHand(eye, sight(), isInFront: true)
         if people.count > 0 { people.Arms(model: slot, eye, look: sight(), holds: holdsAt(place)).draw() }
     }
 
@@ -275,18 +276,18 @@ entity Player(max: 64) {
         return people.Bar(begin, along: aim, right: working.right, left: between(working.left, away, throwing.away))
     }
 
-    fn drawInHand(_ eye: vec3<m>, _ look: Look) {
-        if throwing.isInHand { shapeOf(team).draw(at: eye + look * throwing.hand(), facing: look.tilted(1.3rad)) }
+    fn drawInHand(_ eye: vec3<m>, _ look: Look, isInFront: bool = false) {
+        if throwing.isInHand { shapeOf(team).draw(at: eye + look * throwing.hand(), facing: look.tilted(1.3rad), isInFront) }
     }
 
     /// Where the gun begins when it has room at that place.
     fn stock(_ place: vec3<m>) -> vec3<m> {
-        return place - aim.forward * (kick * loose * 0.06m + tight * 0.45)
+        return place - aim.forward * (kick * loose * 0.06m + back * 0.45)
     }
 
-    fn drawGun(at: vec3<m>) {
+    fn drawGun(at: vec3<m>, isInFront: bool = false) {
         let begin = stock(at)
-        make.draw(at: begin, facing: aim, working)
+        make.draw(at: begin, facing: aim, working, isInFront)
         let end = inFrontOfWalls(begin + aim.forward * make.muzzle)
         for shot in shots.all() { drawShot(shot.what, shot.age, from: end) }
     }

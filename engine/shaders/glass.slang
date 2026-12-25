@@ -1,5 +1,6 @@
 // Panes of glass, with what they mirror.
 __exported import materials;
+import lit;
 import mirror;
 
 /// Light turns back at both sides of a pane.
@@ -21,9 +22,9 @@ float3 sparkOnPane(float3 world, float3 flat_normal, float3 normal, float3 to_ey
     return spark * frame.sun_light * light * sunlit(world, flat_normal, pixel);
 }
 
-/// The same as `lit`, for a look that can be a pane, or shine.
+/// The same as `lightFrom`, for a look that can be a pane, or shine.
 float3 litBehindGlass(float3 world, float3 flat_normal, Look look, float3 to_eye, float2 pixel) {
-    float3 light = lit(world, flat_normal, look.normal, to_eye, look.surface, pixel, look.shade) + look.shining;
+    float3 light = lightFrom(seenOf(look.surface, look.normal, look.shade), world, to_eye) + look.shining;
     if (look.glass <= 0) return light;
 
     float3 shown = shownByPane(world, flat_normal, look.normal, to_eye);

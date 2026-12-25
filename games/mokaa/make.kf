@@ -30,11 +30,11 @@ struct Make {
     /// How much room it needs in front of the eye.
     long: m => ahead + muzzle + 0.1m
 
-    fn draw(at: vec3<m>, facing: Look, _ now: Working) {
-        shape.draw(at, facing)
-        works.bolt?.draw(at: at - facing.forward * works.travel * now.back, facing: facing.leaning(now.turned * 1.1rad))
-        works.magazine?.draw(at: at + facing * now.fed, facing)
-        if now.seesRounds { works.rounds?.draw(at: at + facing * (works.seat + now.fed), facing) }
+    fn draw(at: vec3<m>, facing: Look, _ now: Working, isInFront: bool = false) {
+        shape.draw(at, facing, isInFront)
+        works.bolt?.draw(at: at - facing.forward * works.travel * now.back, facing: facing.leaning(now.turned * 1.1rad), isInFront)
+        works.magazine?.draw(at: at + facing * now.fed, facing, isInFront)
+        if now.seesRounds { works.rounds?.draw(at: at + facing * (works.seat + now.fed), facing, isInFront) }
     }
 }
 
