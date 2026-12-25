@@ -14,6 +14,7 @@ import { Packs, plain } from "./packs.ts";
 import { panesOf, type Grey } from "./panes.ts";
 import { readScripts, type Script } from "./scripts.ts";
 import { shapeOf } from "./shape.ts";
+import { takeOutTwigs } from "./snow.ts";
 
 /** By the name of a surface. */
 export type Paintings = Record<string, Painting>;
@@ -82,6 +83,7 @@ if (import.meta.main) {
     console.error("bun games/mokaa/tools/paint.ts <game folder> <folder of materials> <out.json> <level.bsp>...");
     process.exit(2);
   }
+  await takeOutTwigs(materials);
   await paintAll(await Packs.open(game), materials, output, levels);
 }
 

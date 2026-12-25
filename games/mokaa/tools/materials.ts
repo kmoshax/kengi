@@ -4,6 +4,7 @@ import { dot, scale, type Vector3 } from "../../../engine/scene/authoring/vector
 import type { Colours } from "./colours.ts";
 import { plain } from "./packs.ts";
 import type { Paintings } from "./paint.ts";
+import { WITHOUT_TWIGS } from "./snow.ts";
 
 export interface Material {
   /** One of `Surface` in engine/shaders/layout.zig, or a scanned material. */
@@ -88,7 +89,7 @@ const PEBBLES: Scan = { name: "gravelly_sand", wide: 2.48, stuff: "earth" };
 const EARTH: Scan = { name: "brown_mud_03", wide: 1.3, stuff: "earth" };
 const SHORT_GRASS: Scan = { name: "sparse_grass", wide: 2, stuff: "grass" };
 const BEACH: Scan = { name: "damp_beach_sand", wide: 2, stuff: "sand" };
-const FRESH_SNOW: Scan = { name: "snow_02", wide: 2, stuff: "snow" };
+const FRESH_SNOW: Scan = { name: WITHOUT_TWIGS, wide: 2, stuff: "snow" };
 
 /** Only where the picture of the original shows one whole thing. */
 const FITTED: [RegExp, string][] = [
