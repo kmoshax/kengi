@@ -218,12 +218,14 @@ entity Player(max: 64) {
         let push = blow?.what ?? 0
         let guess = feet + push * distanceToWall(position, push, reach: 0.7m)
         let body = people.placeOfFallen() ?? guess
-        let begin = eye - look.flat * 0.8m + up * 0.5m
+        let back = ramp(blow?.age ?? 1s, from: 0s, to: 0.2s)
+        let begin = eye + (up * 0.5m - look.flat * 0.8m) * smooth(back)
         let place = inFrontOfWalls(mix(begin, to: bestPlaceToWatch(guess, push), part))
         let way = mix(eye + look.forward * 3m, to: body + up * 0.3m, part) - place
         let level: vec2<m> = (way.x, way.z)
         camera(place, Look(yaw: angle((-way.z, -way.x)), pitch: angle((level.length, way.y))))
-        if people.count > 0 { drawPerson() }
+        // Before that we would look out of the own head.
+        if people.count > 0 && back > 0.5 { drawPerson() }
     }
 
     /// Around the body, from low and from high, where there is room and something to see.
@@ -242,12 +244,15 @@ entity Player(max: 64) {
         return best
     }
 
-    /// Best is a place with the whole body in front of it and whoever shot behind that. Where nothing stands far and wide the world ends.
+    /// Best is a place that sees the body wherever it comes to rest, and whoever shot behind it. Where nothing stands far and wide the
+    /// world ends.
     fn worthOf(_ place: vec3<m>, _ body: vec3<m>, _ toward: vec3, _ push: vec3) -> float {
         var worth = (body - place).length / 3.1m * 2 - toward.dot(push) * 1.5 + toward.dot(look.flat) * 0.2
-        for aside in -1..=1 {
-            let way = body + toward.cross(up) * (aside * 0.6m) + up * 0.3m - place
-            if distanceToWall(place, way.direction, reach: way.length) < way.length - 0.1m { worth -= 2 }
+        for i in 0..<9 {
+            let aside = toward.cross(up) * ((i % 3 - 1) * 0.6m) + toward * ((i / 3 - 1) * 0.6m)
+            let way = body + aside + up * 0.15m - place
+            let isHidden = distanceToWall(place, way.direction, reach: way.length) < way.length - 0.1m
+            if isHidden { worth -= i == 4 ? 6 : 1 }
         }
         let view = distanceToWall(place, toward, reach: 80m)
         return worth + (view < 80m ? min(view, 15m) / 15m * 1.5 : 0)
