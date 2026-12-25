@@ -137,6 +137,9 @@ pub const Kind = extern struct {
     /// How much light a metre of its crown takes away, as a power of e, and how high up that begins.
     dense: f32,
     leaves_from: f32,
+    /// Dead leaves stay on the lowest branches: their colour, and up to which part of the crown they hang.
+    withered: [3]f32,
+    withers: f32,
     unused: [2]u32 = @splat(0),
 };
 

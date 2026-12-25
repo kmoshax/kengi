@@ -49,10 +49,15 @@ metre for every metre of the way leaves a smooth wake, one for every two metres 
 slow down in shallow water, so a wake goes through a pier. It shrinks where the water is less than about a metre deep, and ends at the shore.
 
 **What it costs.** The last 4096 pushes are kept. Eight in a row of the same mover share one circle, and a place only asks those whose rings can
-have reached it. That is not measured yet. Before there were circles, a place looked at every push: with 20 boats and 40 swimmers near each other, 3000 to 4096 pushes, one height took 7.8 to 19.4 µs instead of 1.6 to 5.7 (one run, on a
-computer that was busy with much else; on a quiet one a height without wakes takes 0.9). For the picture a shader adds them up in two maps of
+have reached it. With 20 boats and 40 swimmers near each other, about 3000 pushes, one height
+takes 3 to 4 µs, and 1.1 of that are the waves. Without the circles it took 8 to 19. A grid of cells was thought of and left out: rings are wide, so every
+push would lie in very many cells. For the picture a shader adds them up in two maps of
 512x512 points around the eye, 20 and 80 cm apart; the whole water took 1.42 ms with that load. Nobody sees a push end: it fades over the last 40 %
 of its life.
+
+**What went wrong first.** Whoever swam on the spot stood in a wake a metre deep that lifted them. Two causes: bobbing up and down counted as a way
+through the water, and each push stood for a long time of gentle pressing, which at slow speeds is one hard blow. In nature those waves cancel each other out,
+so a wake now fades when `gravity * size / speed²` gets larger than 1. `check` measures it: no wake is higher than what makes it is wide.
 
 The server and a player do not have quite the same wakes: a player lets others push where it sees them, which is a moment ago. Whoever joins
 late sees no older ones.

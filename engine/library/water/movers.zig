@@ -16,6 +16,9 @@ const longest_pause = 1;
 /// Nobody goes so far between two moments. They were put somewhere else.
 const farthest_step = 10;
 
+/// Between two pictures there can be next to no time. So little says nothing about how fast something goes.
+const shortest_look = 0.04;
+
 /// Two pictures can show the same moment, or a slightly earlier one when the server corrects the clock. Farther back is another match.
 const clock_correction = 1;
 
@@ -61,7 +64,7 @@ pub fn follow(share: *piece.Share, clock: f64) void {
 fn move(share: *piece.Share, mover: *Mover, life: u16, center: V3, size: V3, clock: f64) void {
     const passed: f32 = @floatCast(clock - mover.clock);
     const is_known = mover.life == life and passed > -clock_correction;
-    if (is_known and passed <= 0) return;
+    if (is_known and passed < shortest_look) return;
 
     const is_same = is_known and math.length(center - mover.before) < farthest_step;
     const was_wet = is_same and mover.is_wet;
@@ -83,7 +86,8 @@ fn move(share: *piece.Share, mover: *Mover, life: u16, center: V3, size: V3, clo
 
     const pause: f32 = @floatCast(clock - mover.pushed_clock);
     const surface = share.surfaceOfWaves(center, clock);
-    const way = center - mover.pushed_at - surface.flow * splat(pause);
+    // Only the way across the water counts. Whoever bobs up and down in their own waves would make them higher and higher.
+    const way = onMap(center - mover.pushed_at - surface.flow * splat(pause));
     const far = math.length(way);
     if (far < wide) {
         if (pause > longest_pause) begin(mover, center, clock);
@@ -97,11 +101,18 @@ fn move(share: *piece.Share, mover: *Mover, life: u16, center: V3, size: V3, clo
     mover.trail = share.pushes.add(mover.trail, .{
         .place = onMap(center),
         .size = wide,
-        .depth = deep * filled * pause * pace,
-        .way = onMap(way) / @as(V2, @splat(pause)),
+        .depth = deep * filled * pause * pace * wakeOf(far / pause, wide),
+        .way = way / @as(V2, @splat(pause)),
         .air = airAt(far / pause) * @exp(-below / wide),
     }, piece.inPeriod(clock));
     begin(mover, center, clock);
+}
+
+/// How much of a wake something of that size leaves at that speed, from 0 to 1. The waves that keep up with it are `speed * speed / gravity`
+/// long for each radian. When that is less than its own size, they cancel each other out along it.
+fn wakeOf(speed: f32, size: f32) f32 {
+    const sizes = gravity * size / (speed * speed);
+    return @exp(-sizes * sizes / 2);
 }
 
 /// A push is round, and what pushes is a box as wide as two of its sizes: the part of its depth that is left when both hold as much.
@@ -120,7 +131,8 @@ fn isWet(share: *const piece.Share, center: V3, bottom: f32, clock: f64) bool {
 /// Whatever falls into water throws it aside at once.
 fn splash(share: *piece.Share, mover: *Mover, center: V3, wide: f32, speed: f32, clock: f64) void {
     if (speed < 1) return;
-    const depth = speed * @sqrt(wide / gravity) * filled * 0.5;
+    // The water closes above whatever goes in deeper than it is wide.
+    const depth = @min(speed * @sqrt(wide / gravity) * filled * 0.5, wide);
     mover.trail = share.pushes.add(mover.trail, .{ .place = onMap(center), .size = wide, .depth = depth, .air = airAt(speed) }, piece.inPeriod(clock));
 }
 

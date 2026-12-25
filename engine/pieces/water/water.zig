@@ -10,6 +10,7 @@ pub const Coast = @import("coast.zig").Coast;
 pub const Push = @import("pushes.zig").Push;
 pub const Pushes = @import("pushes.zig").Pushes;
 pub const Trail = @import("pushes.zig").Trail;
+pub const examine = @import("examine.zig").look;
 pub const Rings = @import("rings.zig").Rings;
 pub const Waves = @import("waves.zig").Waves;
 pub const inPeriod = @import("waves.zig").inPeriod;

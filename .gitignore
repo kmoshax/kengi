@@ -10,3 +10,4 @@ games/*/characters
 games/*/materials
 games/*/shapes/*.kengi
 games/*/sounds
+__pycache__/

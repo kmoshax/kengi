@@ -126,8 +126,78 @@ pub const Vertex = extern struct {
     open: u32 = 0,
 };
 
-/// A flat rectangle on the screen. The middle is 0, and the screen is 1 high with up as plus.
-pub const Panel = extern struct { center: [2]f32, size: [2]f32, color: [3]f32, unused: u32 = 0 };
+/// What happens to the whole picture on its way to the screen, as the game wants it.
+pub const Lens = extern struct {
+    /// How long the film sees the light. 0 is black, 1 as the eye would have it, and much more is white.
+    exposure: f32 = 1,
+    /// From 0 to 1, where only the largest shapes are left.
+    blur: f32 = 0,
+    /// 0 is gray.
+    color: f32 = 1,
+    /// How much darker the corners are than the middle.
+    edges: f32 = 1,
+};
+
+/// What a flat thing is: a box or an arc, a letter of a font, an outline that the game has drawn itself, or a picture.
+pub const FlatShape = enum(u32) { box, arc, letter, drawn, picture, band };
+
+/// Something flat on the picture, whose middle is 0. The picture is 1 high, and up is plus.
+pub const Flat = extern struct {
+    /// The middle of a box or an arc. For a letter, where it begins on its line.
+    at: [2]f32,
+    /// What is to the right for the thing itself, 1 long. The middle of an arc is there.
+    along: [2]f32,
+    /// Half of its width and height. For an arc, how far away the middle of its line is and half of how wide that is. For an outline, how
+    /// long one step of its numbers is.
+    half: [2]f32,
+    /// How round the corners are.
+    corner: f32 = 0,
+    /// The edge fades over this length. 0 is as sharp as the picture can be.
+    soft: f32 = 0,
+    /// Only a line of this width is left of a box, inside its edge. 0 is a full one.
+    border: f32 = 0,
+    /// Half of the angle of an arc. A whole ring has pi.
+    open: f32 = 0,
+    shape: FlatShape,
+    /// Which letter, outline or picture it is.
+    number: u32 = 0,
+    /// The picture of its relief. 0 is none.
+    relief: u32 = 0,
+    /// A band is wound around the inside of a drum and seen through a window. This is what stands in the middle of the window, and half of what
+    /// is seen of the drum. When nothing is, the whole band lies flat in the window.
+    turned: f32 = 0,
+    seen: f32 = 0,
+    /// Its colours at the lower and at the upper end, as 0xAABBGGRR. AA is how much of what is behind it cannot be seen.
+    low_color: u32,
+    high_color: u32,
+    /// Nothing of it is seen outside of this box: its middle, and half of its size. It fades there over `window_soft`.
+    window: [4]f32 = .{ 0, 0, 1e3, 1e3 },
+    window_soft: [2]f32 = .{ 0, 0 },
+};
+
+/// A small light over the picture, at which only things with a relief are lit up.
+pub const FlatLamp = extern struct { at: [2]f32, reach: f32, unused: u32 = 0, color: [3]f32, also_unused: u32 = 0 };
+
+/// A closed shape. Its corners are in steps, as its curves are.
+pub const Outline = extern struct {
+    low: [2]f32,
+    high: [2]f32,
+    /// It is cut into so many bands of the same size, first from bottom to top and then from left to right.
+    rows: u32,
+    columns: u32,
+    /// The first of them.
+    first: u32,
+    unused: u32 = 0,
+};
+
+/// The curves that touch a band, the one that reaches farthest first.
+pub const Band = extern struct { first: u32, count: u32 };
+
+/// Each place is two whole numbers of 16 bits.
+pub const Curve = extern struct { begin: u32, via: u32, end: u32 };
+
+/// Where shapes lie.
+pub const Outlines = extern struct { shapes: At(Outline) = .nowhere, bands: At(Band) = .nowhere, curves: At(Curve) = .nowhere };
 
 /// Something soft in the air, from `begin` to `end`, where it comes to a point: smoke, fire, or the way of something very fast.
 pub const Puff = extern struct {
@@ -137,8 +207,9 @@ pub const Puff = extern struct {
     /// How much of what is behind it cannot be seen, from 0 to 1. What shines hides nothing.
     thickness: f32,
     color: [3]f32,
-    shines: u32,
+    kind: PuffKind,
 };
+pub const PuffKind = enum(u32) { smoke, glow, flame };
 
 /// Where something went into a wall. `away` points out of the wall.
 pub const Mark = extern struct { at: [3]f32, width: f32, away: [3]f32, unused: u32 = 0 };
@@ -317,10 +388,16 @@ pub const Frame = extern struct {
     /// What each piece of the world wants its own shaders to read, by its place in the list.
     pieces: [piece_places]At(u32) = @splat(.nowhere),
 
-    panels: At(Panel) = .nowhere,
-    /// No panel is higher.
-    panel_top: f32 = -1,
-    panel_count: u32 = 0,
+    flats: At(Flat) = .nowhere,
+    flat_lamps: At(FlatLamp) = .nowhere,
+    flat_lamp_count: u32 = 0,
+    flats_unused: u32 = 0,
+    /// How many pixels the finished picture has.
+    picture: [2]f32 = .{ 1, 1 },
+    /// Of all fonts, and those that the game has drawn for this picture.
+    letters: Outlines = .{},
+    drawn_shapes: Outlines = .{},
+    lens: Lens = .{},
     /// The first probe in each direction.
     window: [3]i32 = @splat(0),
     /// How much dust is in the air, from 0 to 1.

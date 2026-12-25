@@ -83,6 +83,9 @@ pub const Leaf = extern struct {
     in_rows: u32,
     color: [3]f32,
     rough: f32,
+    /// Dead ones that still hang, up to such a part of the crown.
+    withered: [3]f32,
+    withers: f32,
     /// Its kind is `plaster` when no leaves were scanned.
     sheet: Material,
     /// How many leaves are on it from left to right and from top to bottom.
