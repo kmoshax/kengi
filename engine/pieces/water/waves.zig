@@ -13,15 +13,16 @@ const in_group = layout.waves_in_group;
 const count = layout.group_count * in_group;
 
 /// Everything begins again after so many seconds, so that the clock stays exact however long a match goes on.
-const period = 256;
+pub const period = 256;
 const gravity = 9.81;
 
 /// From one crest to the next, for waves that are one metre high.
 const longest_for_height = 30;
 const shortest_peak = 8;
 
-/// Where the wind blows to, as an angle around y.
-const wind = 0.7;
+/// Where the wind blows to.
+const wind_angle = 0.7;
+pub const wind: V2 = .{ @cos(wind_angle), @sin(wind_angle) };
 
 /// How steep all waves of about the same length are together (Phillips).
 const steepness = 0.0081;
@@ -44,15 +45,6 @@ const groups = [layout.group_count]Group{
     .{ .side = 0.121, .longest = 0.0135, .shortest = 0.003, .turn = 0.13, .spread = 3.1 },
 };
 
-/// What the water does over one place.
-pub const Surface = struct {
-    height: f32,
-    /// Straight out of the water.
-    away: V3,
-    /// Where the water itself goes, in metres each second.
-    flow: V3,
-};
-
 pub const Waves = extern struct {
     /// Radians for each metre along x and along z.
     along_x: [count]f32,
@@ -66,9 +58,19 @@ pub const Waves = extern struct {
     /// Where each group repeats.
     groups: [layout.group_count]layout.Square,
 
+    /// Metres from crest to crest, where most of the height is.
+    fn peakFor(height: f32) f32 {
+        return @max(height * longest_for_height, shortest_peak);
+    }
+
+    /// Seconds from crest to crest of those.
+    pub fn pauseFor(height: f32) f32 {
+        return @sqrt(std.math.tau * peakFor(height) / gravity);
+    }
+
     /// `height` is from trough to crest, of the large waves.
     pub fn init(height: f32) Waves {
-        const peak = @max(height * longest_for_height, shortest_peak);
+        const peak = peakFor(height);
         var self: Waves = undefined;
         var random: std.Random.DefaultPrng = .init(11);
         for (groups, 0..) |group, number| self.fill(number, group, peak, random.random());
@@ -89,7 +91,7 @@ pub const Waves = extern struct {
             const part = (@as(f32, @floatFromInt(place)) + random.float(f32)) / in_group;
             const wanted = std.math.tau / (peak * group.longest * std.math.pow(f32, group.shortest / group.longest, part));
             const stray = random.float(f32) + random.float(f32) - 1;
-            const angle = wind + stray * group.spread - group.turn;
+            const angle = wind_angle + stray * group.spread - group.turn;
 
             // Only whole numbers of waves fit into the square.
             const across = @round(V2{ @cos(angle), @sin(angle) } * @as(V2, @splat(wanted / step)));
@@ -119,31 +121,26 @@ pub const Waves = extern struct {
         for (&self.height) |*own| own.* *= factor;
     }
 
-    /// The clock, as long as all waves are where they were a period ago.
-    pub fn inPeriod(clock: f64) f32 {
-        return @floatCast(@mod(clock, period));
-    }
-
     /// Where in its turn each wave is at this moment.
-    pub fn turnOf(self: *const Waves, index: usize, clock: f64) f32 {
-        return @mod(self.start[index] - self.pace[index] * inPeriod(clock), std.math.tau);
+    pub fn turnOf(self: *const Waves, index: usize, time: f32) f32 {
+        return @mod(self.start[index] - self.pace[index] * time, std.math.tau);
     }
 
-    /// The surface over a place, where so much of the waves arrives.
-    pub fn surface(self: *const Waves, place: V2, reach: f32, clock: f64) Surface {
-        const time = inPeriod(clock);
-        const part: V2 = @splat(reach);
+    pub const Water = struct { height: f32, slope: V2, flow: V3 };
+
+    /// The water over a place, where so much of the waves arrives.
+    pub fn at(self: *const Waves, place: V2, share: f32, time: f32) Water {
+        const part: V2 = @splat(share);
 
         // Waves also move the water aside. So look for the water that is over this place now.
         var from = place;
         for (0..3) |_| from = place - self.sum(from, time).aside * part;
 
         const here = self.sum(from, time);
-        const slope = here.slope * part;
         return .{
-            .height = here.height * reach,
-            .away = math.normalize(V3{ -slope[0], 1 - here.squeeze * reach, -slope[1] }),
-            .flow = here.flow * math.splat(reach),
+            .height = here.height * share,
+            .slope = here.slope * part / @as(V2, @splat(@max(1 - here.squeeze * share, 0.35))),
+            .flow = here.flow * math.splat(share),
         };
     }
 
@@ -193,6 +190,11 @@ pub const Waves = extern struct {
         };
     }
 };
+
+/// All waves are where they were a period ago, so nobody needs to know more of the clock than this.
+pub fn inPeriod(clock: f64) f32 {
+    return @floatCast(@mod(clock, period));
+}
 
 /// Of many angles at once, because `@sin` works on one after the other.
 fn sineAndCosine(comptime wide: usize, angle: @Vector(wide, f32)) [2]@Vector(wide, f32) {
