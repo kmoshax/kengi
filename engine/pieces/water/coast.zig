@@ -119,8 +119,8 @@ pub const Coast = extern struct {
         return gravity / pace * @sqrt(std.math.tanh(pace * pace * @max(depth, on_beach) / gravity));
     }
 
-    /// Every point is reached by the wave that is there first (Zhao, "A Fast Sweeping Method for Eikonal Equations"). Gives whether an
-    /// earlier one was found anywhere.
+    /// Every point is reached by the wave that is there first (Zhang, Zhao and Qian, "High order fast sweeping methods for static
+    /// Hamilton-Jacobi equations", 2004, equation 2.3). Gives whether an earlier one was found anywhere.
     fn sweep(self: *Coast, swell: Swell) bool {
         var has_changed = false;
         for ([_]bool{ false, true }) |upward| for ([_]bool{ false, true }) |leftward| {

@@ -107,7 +107,7 @@ async function write(name: string, gun: Triangle[]): Promise<void> {
 
     const count = pack.count("indices") - first;
     if (count === 0) continue;
-    const look = isWood ? { tint: name === "p38" ? DARK : WALNUT, kind: wood } : { tint: STEEL, kind: "metal" };
+    const look = isWood ? { tint: name === "p38" ? DARK : WALNUT, kind: wood } : { tint: STEEL, kind: "steel" };
     pack.add("parts", { first, count, material: pack.add("material", look) });
   }
   await pack.write(`${output}/${name}.kengi`);

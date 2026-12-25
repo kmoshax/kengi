@@ -2,6 +2,7 @@
 // of it, and only counted, so that nothing flickers and water far away still looks rough.
 __exported import frame;
 __exported import water.layout;
+import water.pixel;
 
 /// One pixel of one level.
 struct SquarePixel {
@@ -38,11 +39,6 @@ float foamAfter(float before, float squeeze, float lost, float seconds) {
     return max(isfinite(before) ? before * exp(-seconds * fades) : 0, now);
 }
 
-Pixel packed(float4 value) {
-    uint4 halves = f32tof16(value);
-    return { halves.x | halves.y << 16, halves.z | halves.w << 16 };
-}
-
 void workOut(Sea sea, uint group, uint number) {
     if (number >= square_pixels) return;
     Square square = sea.squares[group];
@@ -72,9 +68,11 @@ void workOut(Sea sea, uint group, uint number) {
         squeeze += left * sharp * steep * cosine;
     }
 
-    square.slopes[number] = packed(float4(slope, squeeze, lost));
+    // Pictures are averaged when they are looked at, and squares may be averaged, but not a variance (Dupuy and Bruneton, "Real-time
+    // Animation and Rendering of Ocean Whitecaps", 2012).
+    square.slopes[number] = packed(float4(slope, squeeze, lost + dot(slope, slope)));
     if (group < lifting_groups) {
         float before = f16tof32(square.moves[number].high >> 16);
-        square.moves[number] = packed(float4(move, foamAfter(before, squeeze, lost, sea.dt)));
+        square.moves[number] = packed(float4(move, foamAfter(before, squeeze, lost, sea.waited)));
     }
 }

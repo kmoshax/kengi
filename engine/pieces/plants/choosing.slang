@@ -20,19 +20,61 @@ void forgetChosen() {
     chosen.tiles[1] = 1;
     chosen.tiles[2] = 1;
     chosen.tiles[trees_chosen] = 0;
+    if (!is_shadow) {
+        plants.sown[0] = 0;
+        plants.sown[1] = 1;
+        plants.sown[2] = 1;
+        plants.sown[near_blades] = 0;
+        plants.sown[far_blades] = 0;
+    }
     for (uint i = 0; i < drawn_count; i++) {
         chosen.draws[i].count = 0;
         chosen.draws[i].first = i * chosen.bunch_room;
     }
 }
 
+/// No more groups run than there was room for.
+void limitSown() {
+    plants.sown[3] = plants.sown[0];
+    plants.sown[0] = min(plants.sown[0], most_sown);
+}
+
 /// No more is drawn than there was room for.
 void limitChosen() {
+    if (!is_shadow) {
+        chosen.draws[blades_near].count = (min(plants.sown[near_blades], most_near_blades) + bunch - 1) / bunch;
+        chosen.draws[blades_far].count = (min(plants.sown[far_blades], most_far_blades) + bunch - 1) / bunch;
+        chosen.draws[blades_far].first = 0;
+        shareRoom();
+    }
     for (uint i = 0; i < drawn_count; i++) chosen.draws[i].count = min(chosen.draws[i].count, chosen.bunch_room);
 }
 
+static const uint most_far_blades = most_blades - most_near_blades;
+
+/// The next picture gets as many blades as there is room for.
+void shareRoom() {
+    float full = max(plants.sown[near_blades] / float(most_near_blades), plants.sown[far_blades] / float(most_far_blades));
+    float now = shareOfBlades();
+    float best = min(1, now * 0.95 / max(full, 0.01));
+    plants.sown[blades_share] = asuint(best < now ? best : lerp(now, best, 0.1));
+}
+
+/// Blade `number` of a bunch, if it can be seen.
+void chooseBlade(uint bunch_at, uint number) {
+    if (bunch_at >= most_sown) return;
+    uint packed = plants.sown[first_sown + bunch_at];
+    bool is_far = (packed >> 16 & 1) != 0;
+    Sprout sprout = sproutAt(plants.corner + int2(packed & 255, packed >> 8 & 255), (packed >> 20) * bunch + number);
+    if (sprout.length < 0.01 || !isSeen(sprout.root + float3(0, 0.5 * sprout.length, 0), sprout.length)) return;
+
+    uint place;
+    InterlockedAdd(plants.sown[is_far ? far_blades : near_blades], 1, place);
+    if (place < (is_far ? most_far_blades : most_near_blades)) plants.blades[is_far ? most_blades - 1 - place : place] = bladeOf(sprout);
+}
+
 /// `in_near` counts the squares around the eye.
-void chooseBladesIn(uint2 in_near) {
+void chooseSquare(uint2 in_near) {
     int2 at = plants.corner + int2(in_near);
     bool is_bare = squareAt(at).w == 0 && squareAt(at + int2(1, 0)).w == 0 && squareAt(at - int2(1, 0)).w == 0 && squareAt(at + int2(0, 1)).w == 0
         && squareAt(at - int2(0, 1)).w == 0;
@@ -44,8 +86,24 @@ void chooseBladesIn(uint2 in_near) {
     float far = max(0, length(middle - frame.eye) - radius);
     if (far > frame.blades_end || !isSeen(middle, radius)) return;
 
+    float ridge = 0;
+    float most_facing = -1;
+    for (int i = 0; i < 9; i++) {
+        float2 there = (at + float2(i % 3, i / 3) / 2) * square;
+        Ground ground = groundAt(there);
+        float3 on_ground = float3(there.x, ground.height, there.y);
+        ridge = max(ridge, ridgeAt(on_ground));
+        most_facing = max(most_facing, dot(groundNormal(ground.slope), normalize(frame.eye - on_ground)));
+    }
+    // The ground itself hides what grows behind a hill.
+    if (far > 15 && most_facing < -0.1) return;
+
     static const float detailed = 14;
-    addBunches(far < detailed ? blades_near : blades_far, in_near.x | in_near.y << 8, uint(ceil(bladesAt(far) / bunch)));
+    uint count = uint(ceil(bladesAt(far, ridge) / bunch));
+    uint first;
+    InterlockedAdd(plants.sown[0], count, first);
+    uint of = in_near.x | in_near.y << 8 | uint(far >= detailed) << 16;
+    for (uint i = 0; i < count && first + i < most_sown; i++) plants.sown[first_sown + first + i] = of | i << 20;
 }
 
 /// Tiles around the eye, the nearest first, so that they hide the others.
@@ -83,19 +141,71 @@ void chooseTile(uint number) {
     chosen.tiles[first_tile + place] = uint(tile.x + half_count) | uint(tile.y + half_count) << 16;
 }
 
-/// How crowded a tree stands, from 0 to 1, and on which side there is more room.
-void lookAround(int2 at, inout Tree tree) {
+/// Where neighbours of a tree stand, which are about as high or higher.
+struct Neighbours {
+    /// From 0 to 1.
+    float crowded;
+    /// Toward the side with fewer of them, and the longer the fewer.
+    float2 room;
+};
+
+Neighbours neighboursOf(int2 at, float height) {
     float2 toward = 0;
     float count = 0;
     for (int i = 0; i < 25; i++) {
-        int2 way = int2(i % 5, i / 5) - 2;
-        if (all(way == 0) || squareAt(at + way * 2).x == 0) continue;
-        count++;
-        toward += normalize(float2(way));
+        int2 way = (int2(i % 5, i / 5) - 2) * 2;
+        uint4 other = squareAt(at + way);
+        if (all(way == 0) || other.x == 0) continue;
+        float higher = plants.kinds[other.x - 1].height * other.y / float(size_parts) / height;
+        float counts = saturate(higher * 2 - 0.8);
+        count += counts;
+        toward += normalize(float2(way)) * counts;
     }
-    tree.crowded = saturate(count / 11);
-    tree.room = -toward / max(count, 1);
-    tree.narrow = lerp(1, 0.62, tree.crowded);
+    return { saturate(count / 11), -toward / max(count, 1) };
+}
+
+/// All crowns that reach over a square, as one box.
+Roof crownsOver(int2 at) {
+    float2 middle = (at + 0.5) * square;
+    Roof roof = { 1e9, 0, 0, 0 };
+    float most = 0;
+    for (int i = 0; i < 25; i++) {
+        int2 there = at + int2(i % 5, i / 5) - 2;
+        uint4 grows = squareAt(there);
+        if (grows.x == 0) continue;
+
+        Planted planted = plantedIn(there, grows);
+        Kind kind = plants.kinds[planted.kind];
+        // From the middle of the crown, 0, to its rim, 1.
+        float aside = length(planted.at - middle) / (kind.reach * planted.size * 0.8 + square * 0.4);
+        if (aside >= 1) continue;
+
+        float round = sqrt(1 - aside * aside);
+        float height = kind.height * planted.size;
+        float low = max(kind.leaves_from * planted.size, height * 0.45 * neighboursOf(there, height).crowded);
+        roof.low = min(roof.low, lerp((low + height) * 0.5, low, round));
+        roof.high = max(roof.high, lerp((low + height) * 0.5, height, round));
+        roof.dense = max(roof.dense, kind.dense / planted.size);
+        if (round * height > most) {
+            most = round * height;
+            roof.kind = planted.kind;
+        }
+    }
+    return roof;
+}
+
+/// Picks a model that grew where it was as crowded, and turns its open side toward the light.
+Model modelFor(Planted planted, Kind kind, Neighbours neighbours, inout Tree tree) {
+    static const uint alone = 0, edge = 1, inside = 2;
+
+    uint stand = neighbours.crowded < 0.4 ? alone : length(neighbours.room) > 0.28 ? edge : inside;
+    tree.model = stand * kind.models_each + uint(planted.pick * kind.models_each);
+    tree.wide = stand == alone ? 1 : stand == edge ? 0.85 : 0.7;
+    if (stand == edge) {
+        float2 aside = planted.turn * 0.3;
+        tree.turn = normalize(normalize(neighbours.room) + aside);
+    }
+    return kind.models[tree.model];
 }
 
 /// How many of the sticks are thicker than this. The thickest come first.
@@ -110,57 +220,72 @@ uint sticksOver(float radius, Model model) {
     return low;
 }
 
-/// How many leaves a tree shows, and how much larger they are. False when nothing of it is left.
-bool chooseLeaves(inout Tree tree, Kind kind, Model model, float pixel, float rank) {
-    // Smaller than this a leaf is never drawn. There are fewer instead. A shadow needs only enough of them to be closed.
-    float smallest = pixel * (is_shadow ? 6 : 4);
-    float all_leaves = model.spray_count * kind.together * tree.narrow * tree.narrow * lerp(1, 0.7, tree.crowded) * (is_shadow ? 0.5 : 1);
-    tree.larger = max(1, smallest / kind.leaf_length);
-    tree.leaves = all_leaves / (tree.larger * tree.larger) * lerp(1, 0.75, saturate(tree.larger * 0.1 - 0.1));
+/// From afar some trees stand for all, and are wider for it. False for those that are left out.
+bool staysAfar(inout Tree tree, float rank, float crown_pixels) {
+    static const float smallest_crown = 9;
+    float stays = saturate(crown_pixels * crown_pixels / (smallest_crown * smallest_crown));
+    if (rank >= stays) return false;
 
-    // When a tree is no more than a few leaves, some trees are left out as well.
-    static const float fewest = 3;
-    float stays = saturate(tree.leaves / fewest);
-    if (rank > stays) return false;
-    if (stays < 1) {
-        tree.leaves = fewest;
-        tree.larger = sqrt(all_leaves / fewest / stays);
-    }
+    // They stand unevenly, so they have to cover a little more to leave no gaps.
+    tree.wide *= lerp(1.4, 1, stays) / sqrt(stays);
+    // Whoever is left out next is already shrinking.
+    if (stays < 1) tree.size *= saturate((stays - rank) / (0.2 * stays));
     return true;
+}
+
+/// How many leaves a tree shows, how much larger they are, and how much of it is its body.
+void chooseLeaves(inout Tree tree, Kind kind, Model model, float pixel, float crown_pixels) {
+    // Smaller than this a leaf is never drawn. There are fewer instead. A shadow needs only enough of them to be closed.
+    // A young tree has fewer leaves too, and not smaller ones.
+    float leaf_pixels = kind.leaf_length / (pixel * tree.size);
+    float rim = smoothstep(0.5, 2.5, 1 / leaf_pixels);
+    float smallest = is_shadow ? 9 : lerp(6, 4, rim);
+    // The spots of light below a tree are soft, so fewer leaves can make them.
+    tree.larger = max(is_shadow ? 1.6 : 1, smallest / leaf_pixels) / tree.size;
+    tree.body = smoothstep(5, 2.5, leaf_pixels) + rim;
+
+    // The body stands for all leaves but those on its rim, and for the smallest trees also for them.
+    float on_rim = lerp(1, is_shadow ? 0 : 0.35, saturate(tree.body - 1));
+    float all_leaves = model.spray_count * kind.together * (is_shadow ? 0.5 : 1);
+    tree.leaves = all_leaves / (tree.larger * tree.larger) * on_rim * saturate(crown_pixels / 12 - 1);
 }
 
 void chooseTree(int2 at) {
     uint4 grows = squareAt(at);
     if (grows.x == 0) return;
 
-    Place place = placeIn(at, grows);
-    Kind kind = plants.kinds[place.kind];
-    Model model = kind.models[place.model];
+    Planted planted = plantedIn(at, grows);
+    Kind kind = plants.kinds[planted.kind];
     Tree tree;
-    tree.at = float3(place.at.x, groundAt(place.at).height - 0.05, place.at.y);
-    float3 middle = tree.at + float3(0, model.height * 0.5 * place.size, 0);
-    float radius = length(float2(model.reach, model.height * 0.5)) * place.size;
+    tree.at = float3(planted.at.x, groundAt(planted.at).height - 0.05, planted.at.y);
+    float3 middle = tree.at + float3(0, kind.height * 0.5 * planted.size, 0);
+    float radius = length(float2(kind.reach, kind.height * 0.5)) * planted.size;
     if (!isSeen(middle, radius)) return;
 
-    tree.far = max(length(middle - frame.eye) - radius * 0.6, 0.3);
-    float pixel = pixelAt(tree.far) / place.size;
-    lookAround(at, tree);
-    if (!chooseLeaves(tree, kind, model, pixel, place.rank)) return;
-    tree.size = place.size;
-    tree.turn = place.turn;
-    tree.kind = place.kind;
-    tree.model = place.model;
+    tree.size = planted.size;
+    tree.turn = planted.turn;
+    tree.kind = planted.kind;
+    Model model = modelFor(planted, kind, neighboursOf(at, kind.height * planted.size), tree);
+
+    tree.far = max(length(middle - frame.eye) - radius * 0.3, 0.3);
+    float pixel = pixelAt(tree.far) / planted.size;
+    float crown_pixels = model.reach * 2 / pixel;
+    if (!staysAfar(tree, planted.rank, crown_pixels)) return;
+    chooseLeaves(tree, kind, model, pixel, crown_pixels);
 
     uint number;
     InterlockedAdd(chosen.tiles[trees_chosen], 1, number);
     if (number >= chosen.tree_room) return;
     chosen.trees[number] = tree;
 
-    bool is_detailed = pixel * 14 < kind.leaf_length && !is_shadow;
+    if (tree.body > 0) addBunches(crown_pixels > 70 ? bodies_fine : crown_pixels > 16 ? bodies_middle : bodies_coarse, number, 1);
+
+    bool is_detailed = pixel * 11 < kind.leaf_length && !is_shadow;
     if (tree.leaves > 60) addBunches(is_detailed ? leaves_near : leaves_middle, number, uint(ceil(tree.leaves / bunch)));
     else addBunches(leaves_far, number, uint(ceil(tree.leaves / small_bunch)));
 
-    uint sticks = sticksOver(pixel * 0.35, model);
+    if (crown_pixels < 12) return;
+    uint sticks = sticksOver(pixel * (is_shadow ? 1 : 0.5), model);
     bool is_near = tree.far < 25 && !is_shadow;
     uint round = is_near ? min(sticks, 64) : 0;
     addBunches(sticks_round, number, (round + round_sticks - 1) / round_sticks);

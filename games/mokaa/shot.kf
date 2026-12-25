@@ -1,7 +1,7 @@
 import engine.*
 import math.*
 
-const flame: vec3 = (16, 6.5, 1.5)
+const burning: vec3 = (16, 6.5, 1.5)
 const brass = rgb(0xb5893c)
 
 /// One bullet: who sent it from where, and where it ended.
@@ -41,17 +41,16 @@ fn drawShot(_ shot: Shot, age: s, from: vec3<m>) {
     if shot.victim != null { drawBlood(shot, age) } else { drawImpact(shot, age) }
 }
 
-/// A flame ahead, smaller ones to all sides, and what shines around them. No two look the same.
+/// A flame ahead, a few torn ones to the sides, and the light that they throw.
 fn drawFire(from: vec3<m>, ahead: vec3, strength: float, _ seed: int) {
     let size = 0.75 + chance(seed) * 0.5
     light(from + ahead * 0.15m, reach: 9m, (11, 6, 2.4) * strength * size)
-    glow(from, to: from, width: 0.7m, flame * 0.03 * strength)
-    glow(from, to: from + ahead * 0.38m * strength * size, width: 0.13m, flame * 0.35 * strength)
-    glow(from, to: from + ahead * 0.2m * strength * size, width: 0.06m, flame * strength)
+    glow(from, to: from, width: 0.9m, burning * 0.02 * strength)
+    flame(from, to: from + ahead * 0.45m * size, width: 0.26m, burning * strength)
 
-    for i in 0..<5 {
-        let way = around(ahead, i * 1.257rad + chance(seed + 1) * 6rad, apart: 2 - chance(seed + i + 2) * 0.8)
-        glow(from, to: from + way * 0.11m * strength * size, width: 0.07m, flame * 0.4 * strength)
+    for i in 0..<3 {
+        let way = around(ahead, i * 2.1rad + chance(seed + 1) * 6rad, apart: 1.4)
+        flame(from, to: from + way * (0.08 + chance(seed + i + 2) * 0.12) * 1m, width: 0.12m, burning * 0.6 * strength)
     }
 }
 

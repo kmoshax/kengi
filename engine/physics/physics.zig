@@ -30,5 +30,6 @@ pub const TurnedBoxes = @import("turned.zig").TurnedBoxes;
 pub const Bodies = @import("bodies.zig").Bodies;
 pub const BodyId = @import("bodies.zig").BodyId;
 pub const Body = @import("body.zig").Body;
+pub const Fluid = @import("fluid.zig").Fluid;
 pub const Form = @import("form.zig").Form;
 pub const Hold = @import("joints.zig").Hold;

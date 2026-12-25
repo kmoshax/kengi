@@ -66,6 +66,7 @@ export const STUFF: Record<string, string> = {
   metal: "metal",
   ribbed: "metal",
   netting: "metal",
+  steel: "metal",
   gravel: "earth",
   soil: "earth",
   sand: "sand",
