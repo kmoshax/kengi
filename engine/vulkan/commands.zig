@@ -52,7 +52,17 @@ pub fn use(commands: c.VkCommandBuffer, pipeline: c.VkPipeline) void {
 pub fn compute(commands: c.VkCommandBuffer, pipeline: c.VkPipeline, wide: u32, high: u32) void {
     device.CmdBindPipeline(commands, c.VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     device.CmdDispatch(commands, wide, high, 1);
+    finishWritingBuffers(commands);
+}
 
+/// The same with as many groups as another compute shader has written into the first three numbers of a buffer.
+pub fn computeCounted(commands: c.VkCommandBuffer, pipeline: c.VkPipeline, counts: c.VkBuffer) void {
+    device.CmdBindPipeline(commands, c.VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    device.CmdDispatchIndirect(commands, counts, 0);
+    finishWritingBuffers(commands);
+}
+
+fn finishWritingBuffers(commands: c.VkCommandBuffer) void {
     const written = c.VkMemoryBarrier2{
         .sType = c.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
         .srcStageMask = c.VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,

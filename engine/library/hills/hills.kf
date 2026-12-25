@@ -7,14 +7,6 @@ pub interface Soil {
     material: Material
 }
 
-pub struct Material {
-    /// Before any light falls on it.
-    pub color: vec3
-    pub surface: Surface = .grass
-}
-
-pub enum Surface { grass, soil, gravel, rock, sand }
-
 /// The ground that everybody walks on. Each side of it is 1024m, 2048m, 4096m or 8192m long. `make` is asked about every fourth metre
 /// when the match begins, several times at once, and in between the ground is smooth. It has to give the same for the same place,
 /// because every computer makes its own.
@@ -36,6 +28,8 @@ pub native struct Spot<Kind> {
 }
 
 pub native struct Hills<Kind> {
+    /// Along each side.
+    pub native size: m
     /// How high the ground is above or below this place.
     pub native fn height(at: vec3<m>) -> m
 

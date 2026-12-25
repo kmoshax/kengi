@@ -125,10 +125,12 @@ const device_names = .{
     "CmdSetScissor",
     "CmdDraw",
     "CmdDrawIndexed",
+    "CmdDrawIndexedIndirect",
     "CmdBindIndexBuffer",
     "CmdSetCullMode",
     "CmdCopyBufferToImage2",
     "CmdDispatch",
+    "CmdDispatchIndirect",
     "CmdBlitImage2",
     "CmdCopyImageToBuffer2",
 };

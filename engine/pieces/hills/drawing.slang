@@ -1,7 +1,7 @@
 // Hills: near ones in small cells and far ones in large ones, without a seam between them.
 import heights;
 import hills.rays;
-import lit;
+import materials;
 import meadow;
 import noise;
 
@@ -63,33 +63,39 @@ float4 coversAt(float2 place) {
     return covers;
 }
 
-/// What lies on steep ground is seen from the side.
-float2 onSoil(float3 world, float3 normal) {
-    if (normal.y > 0.6) return world.xz;
-    return abs(normal.x) > abs(normal.z) ? world.zy : world.xy;
-}
+/// Grass covers its soil. Everything else is what the game says.
+Look soilAt(Material soil, Place place, float pixel_size) {
+    if (soil.kind != grass) return materialAt(soil, place);
 
-Surface soilAt(Material soil, float3 world, float3 normal, float pixel_size) {
-    Surface surface = surfaceOf(soil, onSoil(world, normal), pixel_size);
-    if (soil.kind == grass) surface.color = meadowColor(soil.tint, world.xz, pixel_size);
-    return surface;
+    float3 tint = frame.blades_end > 0 ? frame.grass : soil.tint;
+    float3 color = underGrass(tint, place.world.xz, length(place.world - frame.eye), pixel_size);
+    return { { color, 0.9, 0, 0 }, place.normal, 1, 0.5 };
 }
 
 /// Each soil lies over the ones before it.
-Surface surfaceAt(float3 world, float3 normal, float pixel_size) {
-    Surface surface = soilAt(hills.soils[0], world, normal, pixel_size);
-    float4 covers = coversAt(world.xz);
-    float rough = softNoise(world.xz * 0.9, pixel_size * 0.9) * 0.6 + softNoise(world.xz * 5, pixel_size * 5) * 0.4 - 0.5;
-    float soft = clamp(pixel_size * 0.2, 0.08, 0.5);
-    for (int i = 1; i < most_soils; i++) {
-        float share = smoothstep(0.5 - soft, 0.5 + soft, covers[i - 1] + rough * 0.5 * smoothstep(0, 0.25, covers[i - 1]));
-        if (share <= 0) continue;
-        Surface above = soilAt(hills.soils[i], world, normal, pixel_size);
-        surface.color = lerp(surface.color, above.color, share);
-        surface.rough = lerp(surface.rough, above.rough, share);
-        surface.height = lerp(surface.height, above.height, share);
+Look soilsAt(Place place, float pixel_size) {
+    float4 covers = coversAt(place.world.xz);
+    if (all(covers == 0)) return soilAt(hills.soils[0], place, pixel_size);
+
+    float rough = softNoise(place.world.xz * 0.9, pixel_size * 0.9) - 0.5;
+    float4 shares = saturate((covers + rough * 0.4 * smoothstep(0, 0.25, covers) - 0.5) * 3 + 0.5);
+
+    // Nothing can be seen of those that lie below a closed one.
+    int lowest = most_soils - 1;
+    while (lowest > 0 && shares[lowest - 1] < 1) lowest--;
+    Look look = soilAt(hills.soils[lowest], place, pixel_size);
+    for (int i = lowest + 1; i < most_soils; i++) {
+        float share = shares[i - 1];
+        if (share > 0) look = over(look, soilAt(hills.soils[i], place, pixel_size), share);
     }
-    return surface;
+    return look;
+}
+
+/// Soil and grass are never shiny, which leaves out half of `lit`.
+float3 matte(float3 world, float3 flat_normal, Look look, float2 pixel) {
+    float facing = saturate(dot(look.normal, frame.sun_direction));
+    float sun = facing > 0 && dot(flat_normal, frame.sun_direction) > 0 ? facing * sunlit(world, flat_normal, pixel) : 0;
+    return look.surface.color * (frame.sun_light * sun + flashlight(world, look.normal) + bounced(world, look.normal) * look.shade);
 }
 
 [shader("fragment")]
@@ -98,10 +104,8 @@ float4 hillPixel(HillPoint input) : SV_Target {
     float far = length(to_eye);
     to_eye /= far;
 
-    float3 smooth_normal = groundNormal(groundAt(input.world.xz).slope);
-    float pixel_size = max(length(ddx(input.world)), length(ddy(input.world)));
-    Surface surface = surfaceAt(input.world, smooth_normal, pixel_size);
-    float3 normal = lerp(bumped(input.world, smooth_normal, surface.height), smooth_normal, saturate(far / 60));
-    normal = normalize(normal);
-    return float4(hazy(lit(input.world, smooth_normal, normal, to_eye, surface, input.place.xy, 1), -to_eye, far), 1);
+    float3 normal = groundNormal(groundAt(input.world.xz).slope);
+    Place place = placeHere(input.world, normal);
+    Look look = soilsAt(place, max(length(place.to_right), length(place.to_below)));
+    return float4(hazy(matte(input.world, normal, look, input.place.xy), -to_eye, far), 1);
 }

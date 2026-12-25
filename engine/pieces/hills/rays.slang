@@ -2,6 +2,7 @@
 __exported import hit;
 __exported import hills.layout;
 import heights;
+import scans;
 
 /// Only for a world that has hills.
 Hills readHills() {
@@ -20,13 +21,17 @@ float heightWithin(float4 heights, float2 part) {
     return lerp(lerp(heights.x, heights.y, part.x), lerp(heights.z, heights.w, part.x), part.y);
 }
 
+float3 plainSoil(Material soil) {
+    return soil.kind == grass && frame.blades_end > 0 ? frame.grass : plainColor(soil);
+}
+
 /// The colour of all soils at one point together.
 float3 soilColor(Hills hills, int2 at) {
     int side = int(frame.heights_side);
     at = clamp(at, 0, side - 1);
     uint cover = hills.covers[at.y * side + at.x];
-    float3 color = hills.soils[0].tint;
-    for (int i = 1; i < most_soils; i++) color = lerp(color, hills.soils[i].tint, (cover >> (8 * (i - 1)) & 255) / 255.0);
+    float3 color = plainSoil(hills.soils[0]);
+    for (int i = 1; i < most_soils; i++) color = lerp(color, plainSoil(hills.soils[i]), (cover >> (8 * (i - 1)) & 255) / 255.0);
     return color;
 }
 
@@ -81,7 +86,7 @@ void traceHills(Ray ray, inout Hit hit) {
                 hit.far = lerp(far, end, saturate(above_first / max(above_first - above_last, 1e-6)));
                 float2 slope = float2(heights.y - heights.x + heights.w - heights.z, heights.z - heights.x + heights.w - heights.y) * 0.5 / heights_apart;
                 hit.normal = groundNormal(slope);
-                hit.color = ray.any ? float3(0) : soilColor(hills, cell) * 0.85;
+                hit.color = ray.any ? float3(0) : soilColor(hills, cell);
                 hit.is_back = false;
                 return;
             }
