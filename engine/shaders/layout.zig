@@ -47,6 +47,8 @@ pub const Surface = enum(u32) {
     leaves = 16,
     glass = 17,
     water = 18,
+    /// Metal that somebody looks after, so it never rusts.
+    steel = 19,
     _,
 
     pub fn hasHoles(self: Surface) bool {
@@ -124,8 +126,78 @@ pub const Vertex = extern struct {
     open: u32 = 0,
 };
 
-/// A flat rectangle on the screen. The middle is 0, and the screen is 1 high with up as plus.
-pub const Panel = extern struct { center: [2]f32, size: [2]f32, color: [3]f32, unused: u32 = 0 };
+/// What happens to the whole picture on its way to the screen, as the game wants it.
+pub const Lens = extern struct {
+    /// How long the film sees the light. 0 is black, 1 as the eye would have it, and much more is white.
+    exposure: f32 = 1,
+    /// From 0 to 1, where only the largest shapes are left.
+    blur: f32 = 0,
+    /// 0 is gray.
+    color: f32 = 1,
+    /// How much darker the corners are than the middle.
+    edges: f32 = 1,
+};
+
+/// What a flat thing is: a box or an arc, a letter of a font, an outline that the game has drawn itself, or a picture.
+pub const FlatShape = enum(u32) { box, arc, letter, drawn, picture, band };
+
+/// Something flat on the picture, whose middle is 0. The picture is 1 high, and up is plus.
+pub const Flat = extern struct {
+    /// The middle of a box or an arc. For a letter, where it begins on its line.
+    at: [2]f32,
+    /// What is to the right for the thing itself, 1 long. The middle of an arc is there.
+    along: [2]f32,
+    /// Half of its width and height. For an arc, how far away the middle of its line is and half of how wide that is. For an outline, how
+    /// long one step of its numbers is.
+    half: [2]f32,
+    /// How round the corners are.
+    corner: f32 = 0,
+    /// The edge fades over this length. 0 is as sharp as the picture can be.
+    soft: f32 = 0,
+    /// Only a line of this width is left of a box, inside its edge. 0 is a full one.
+    border: f32 = 0,
+    /// Half of the angle of an arc. A whole ring has pi.
+    open: f32 = 0,
+    shape: FlatShape,
+    /// Which letter, outline or picture it is.
+    number: u32 = 0,
+    /// The picture of its relief. 0 is none.
+    relief: u32 = 0,
+    /// A band is wound around the inside of a drum and seen through a window. This is what stands in the middle of the window, and half of what
+    /// is seen of the drum. When nothing is, the whole band lies flat in the window.
+    turned: f32 = 0,
+    seen: f32 = 0,
+    /// Its colours at the lower and at the upper end, as 0xAABBGGRR. AA is how much of what is behind it cannot be seen.
+    low_color: u32,
+    high_color: u32,
+    /// Nothing of it is seen outside of this box: its middle, and half of its size. It fades there over `window_soft`.
+    window: [4]f32 = .{ 0, 0, 1e3, 1e3 },
+    window_soft: [2]f32 = .{ 0, 0 },
+};
+
+/// A small light over the picture, at which only things with a relief are lit up.
+pub const FlatLamp = extern struct { at: [2]f32, reach: f32, unused: u32 = 0, color: [3]f32, also_unused: u32 = 0 };
+
+/// A closed shape. Its corners are in steps, as its curves are.
+pub const Outline = extern struct {
+    low: [2]f32,
+    high: [2]f32,
+    /// It is cut into so many bands of the same size, first from bottom to top and then from left to right.
+    rows: u32,
+    columns: u32,
+    /// The first of them.
+    first: u32,
+    unused: u32 = 0,
+};
+
+/// The curves that touch a band, the one that reaches farthest first.
+pub const Band = extern struct { first: u32, count: u32 };
+
+/// Each place is two whole numbers of 16 bits.
+pub const Curve = extern struct { begin: u32, via: u32, end: u32 };
+
+/// Where shapes lie.
+pub const Outlines = extern struct { shapes: At(Outline) = .nowhere, bands: At(Band) = .nowhere, curves: At(Curve) = .nowhere };
 
 /// Something soft in the air, from `begin` to `end`, where it comes to a point: smoke, fire, or the way of something very fast.
 pub const Puff = extern struct {
@@ -135,8 +207,9 @@ pub const Puff = extern struct {
     /// How much of what is behind it cannot be seen, from 0 to 1. What shines hides nothing.
     thickness: f32,
     color: [3]f32,
-    shines: u32,
+    kind: PuffKind,
 };
+pub const PuffKind = enum(u32) { smoke, glow, flame };
 
 /// Where something went into a wall. `away` points out of the wall.
 pub const Mark = extern struct { at: [3]f32, width: f32, away: [3]f32, unused: u32 = 0 };
@@ -164,11 +237,29 @@ pub const Lamp = extern struct {
     /// From its middle to its own farthest corner. Nothing this near stands in its way.
     radius: f32 = 0,
     /// How far it sees in every direction, when neither it nor the walls around it ever move. Without this, rays find out.
-    sights: At(f32) = .nowhere,
+    /// Four directions share a number, and each has 255 steps to `reach`.
+    sights: At(u32) = .nowhere,
+    /// Where it shines to, and the cosine of how far to the side. With -1 it shines everywhere.
+    ahead: [3]f32 = .{ 0, -1, 0 },
+    narrow: f32 = -1,
 };
 
 /// A lamp remembers so many directions along each side of a square.
 pub const sight_size = 128;
+
+/// Around the eye the world is cut into cells, and each knows the lamps that reach into it. There are a few sizes of cells, and each one
+/// is twice as large as the one before.
+pub const lamp_cell_sizes = 4;
+pub const smallest_lamp_cell = 1.5;
+/// Cells of each size, along the ground and up.
+pub const lamp_cells_wide = 32;
+pub const lamp_cells_high = 16;
+pub const lamp_cells = lamp_cell_sizes * lamp_cells_wide * lamp_cells_high * lamp_cells_wide;
+/// All lamps of all cells together. The first place stands for the end of a list.
+pub const lamp_nodes = 1 << 19;
+
+/// One lamp in the list of a cell, and the place of the next one.
+pub const LampNode = extern struct { lamp: u32, next: u32 };
 
 /// Something less clear than air, such as water, with a surface that is nearly flat around the eye. The eye may be in it, above it,
 /// or see both at once.
@@ -218,6 +309,33 @@ pub const shadow_maps = 6;
 pub const finest_shadow = 12;
 pub const shadow_growth = 4;
 
+/// The picture, and all shadow maps.
+pub const views = 1 + shadow_maps;
+
+/// Triangles that are drawn together or not at all, with a ball around them.
+pub const Thing = extern struct {
+    middle: [3]f32,
+    radius: f32,
+    /// It is drawn where a pixel shows at least so many metres, and less than so many. If there are rougher forms of the same thing,
+    /// each begins where the finer one ends, and the last one ends where a pixel shows all of it.
+    finest: f32 = 0,
+    coarsest: f32,
+    /// Its corners in the list that is bound.
+    first: u32,
+    count: u32,
+    /// The shaders that draw it get this as the number of the instance.
+    number: u32,
+};
+
+/// What the GPU tells itself to draw. Vulkan calls it VkDrawIndexedIndirectCommand.
+pub const Draw = extern struct {
+    indices: u32,
+    count: u32 = 0,
+    first_index: u32 = 0,
+    first_vertex: i32 = 0,
+    first: u32 = 0,
+};
+
 /// All that is the same for a whole picture.
 pub const Frame = extern struct {
     /// From the world to the screen.
@@ -258,14 +376,28 @@ pub const Frame = extern struct {
     lamps: At(Lamp) = .nowhere,
     lamp_count: u32 = 0,
     lasting_lamps: u32 = 0,
+    /// Where the list of each cell begins, and after them how many places of `lamp_nodes` are taken.
+    lamp_lists: At(u32) = .nowhere,
+    lamp_nodes: At(LampNode) = .nowhere,
+
+    /// What may be drawn, and a draw for each of them and each view.
+    things: At(Thing) = .nowhere,
+    draws: At(Draw) = .nowhere,
+    thing_count: u32 = 0,
 
     /// What each piece of the world wants its own shaders to read, by its place in the list.
     pieces: [piece_places]At(u32) = @splat(.nowhere),
 
-    panels: At(Panel) = .nowhere,
-    /// No panel is higher.
-    panel_top: f32 = -1,
-    panel_count: u32 = 0,
+    flats: At(Flat) = .nowhere,
+    flat_lamps: At(FlatLamp) = .nowhere,
+    flat_lamp_count: u32 = 0,
+    flats_unused: u32 = 0,
+    /// How many pixels the finished picture has.
+    picture: [2]f32 = .{ 1, 1 },
+    /// Of all fonts, and those that the game has drawn for this picture.
+    letters: Outlines = .{},
+    drawn_shapes: Outlines = .{},
+    lens: Lens = .{},
     /// The first probe in each direction.
     window: [3]i32 = @splat(0),
     /// How much dust is in the air, from 0 to 1.

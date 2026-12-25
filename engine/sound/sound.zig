@@ -12,8 +12,15 @@ pub const Mixer = @import("mixer.zig").Mixer;
 pub const Ear = @import("mixer.zig").Ear;
 pub const Stage = @import("stage.zig").Stage;
 pub const Picture = @import("stage.zig").Picture;
+pub const Around = @import("around.zig").Around;
+pub const Finder = @import("ways.zig").Finder;
+pub const Ways = @import("mixer.zig").Ways;
+pub const Surroundings = @import("surroundings.zig").Surroundings;
+pub const Room = @import("room.zig").Room;
+pub const rounded_from = @import("window.zig").rounded_from;
 pub const World = @import("world.zig").World;
 pub const Ring = @import("ring.zig").Ring;
 
 pub const units = @import("units.zig");
+pub const stuffs = @import("stuffs.zig");
 pub const wave = @import("wave.zig");

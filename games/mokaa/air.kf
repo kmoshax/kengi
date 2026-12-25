@@ -1,0 +1,46 @@
+import engine.*
+import math.*
+import sound.*
+
+/// Wind that goes over the level. It stands in the sky on three sides, so houses keep it off and it comes in through windows, and nobody
+/// has to mark what is inside.
+const windInTrees = steady(88dB, [recording("wind-trees"), hiss(from: 250Hz, to: 1800Hz, rises: 2.2s, louder: -3dB)])
+const windOverRoofs = steady(86dB, [hiss(from: 90Hz, to: 520Hz, rises: 3.1s)])
+const windFar = steady(84dB, [hiss(from: 40Hz, to: 210Hz, rises: 4.5s), hiss(from: 1200Hz, to: 4200Hz, rises: 1.7s, louder: -17dB)])
+
+/// The war beyond the hills. Over such a way only the deep part of it is left, and the land makes it long.
+const farCannon = sound(131dB, [blast(9ms), hiss(from: 25Hz, to: 140Hz, rises: 40ms, fades: 1.6s, louder: -4dB)])
+const farShell = sound(128dB, [blast(14ms), hiss(from: 30Hz, to: 260Hz, rises: 25ms, fades: 1.1s, louder: -2dB), blast(11ms, louder: -7dB, after: 0.42s)])
+const farMachineGun = sound(122dB, [
+    blast(2ms), blast(2ms, after: 0.11s), blast(2ms, after: 0.22s), blast(2ms, after: 0.33s), blast(2ms, after: 0.44s),
+    blast(2ms, after: 0.55s), blast(2ms, after: 0.66s), blast(2ms, after: 0.77s),
+])
+const farRifle = sound(122dB, [blast(2.5ms), hiss(from: 60Hz, to: 500Hz, fades: 260ms, louder: -5dB)])
+
+/// It changes only every few steps, so that the ways to it need not be looked for all the time.
+fn hearAir(eye: vec3<m>) {
+    let here: vec3<m> = (round(eye.x / 6m) * 6m, eye.y, round(eye.z / 6m) * 6m)
+    goOn(windInTrees, at: here + (34, 16, 12)m)
+    goOn(windOverRoofs, at: here + (-26, 22, 24)m)
+    goOn(windFar, at: here + (-8, 20, -36)m)
+
+    /// Two of these overlap, so that it never sounds like a clock.
+    hearFarBattle(here, every: 3.7s, salt: 0)
+    hearFarBattle(here, every: 6.1s, salt: 500000)
+}
+
+/// Everybody hears the same at the same time.
+fn hearFarBattle(_ here: vec3<m>, every: s, salt: int) {
+    let number = floor(clock / every)
+    let seed = salt + number * 5
+    if chance(seed) > 0.7 { return }
+
+    let age = clock - number * every - chance(seed + 1) * every * 0.8
+    if !isFresh(age) { return }
+
+    /// The front lies on one side.
+    let way = Look(yaw: (chance(seed + 2) - 0.5) * 2.4rad).forward
+    let place = here + way * (320m + chance(seed + 3) * 260m) + up * 30m
+    let kind = chance(seed + 4)
+    play(kind < 0.35 ? farCannon : kind < 0.55 ? farShell : kind < 0.8 ? farMachineGun : farRifle, at: place, age)
+}

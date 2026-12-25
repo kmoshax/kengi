@@ -12,12 +12,17 @@ pub const views = 1 + layout.shadow_maps_with_trees;
 /// Everything that grows, on the GPU.
 pub const Garden = struct {
     version: u32,
+    side: u32,
     squares: vk.Buffer(plants.Square),
     herbs: vk.Buffer(layout.Herb),
     swards: vk.Buffer(layout.Sward),
     /// The colour of the first sward, all herbs together.
     color: [3]f32,
     lights: vk.Buffer(layout.Around),
+    roofs: vk.Buffer(u32),
+    patches: vk.Buffer(layout.Patch),
+    sown: vk.Buffer(u32),
+    blades: vk.Buffer(layout.Blade),
 
     forest: Forest,
     indices: vk.Buffer(u32),
@@ -39,11 +44,16 @@ pub const Garden = struct {
         const corners = layout.near_squares + 1;
         return .{
             .version = share.version,
+            .side = share.side,
             .squares = try .with(gpu, share.squares[0 .. @as(usize, share.side) * share.side]),
             .herbs = try .with(gpu, &share.herbs),
             .swards = try .with(gpu, &share.swards),
             .color = colorOf(share.herbs[share.swards[0].first..][0..share.swards[0].count]),
             .lights = try .init(gpu, corners * corners, .gpu),
+            .roofs = try .init(gpu, @as(usize, share.side) * share.side, .gpu),
+            .patches = try .init(gpu, layout.near_patches * layout.near_patches, .gpu),
+            .sown = try .init(gpu, layout.first_sown + layout.most_sown, .gpu),
+            .blades = try .init(gpu, layout.most_blades, .gpu),
             .forest = try .init(gpa, gpu, share.kinds[0..share.kind_count]),
             .indices = try .with(gpu, patterns.indices),
             .chosen = chosen,
@@ -52,7 +62,7 @@ pub const Garden = struct {
     }
 
     pub fn free(self: *Garden, gpu: *vk.Gpu) void {
-        inline for (.{ self.squares, self.herbs, self.swards, self.lights, self.indices, self.views }) |buffer| buffer.free(gpu);
+        inline for (.{ self.squares, self.herbs, self.swards, self.lights, self.roofs, self.patches, self.sown, self.blades, self.indices, self.views }) |buffer| buffer.free(gpu);
         for (self.chosen) |choice| choice.free(gpu);
         self.forest.free(gpu);
     }
@@ -61,15 +71,19 @@ pub const Garden = struct {
         const half = layout.near_squares / 2;
         return .{
             .squares = self.squares.address.as(u32),
-            .side = share.side,
+            .side = self.side,
             .dense = share.dense,
             .herbs = self.herbs.address,
             .swards = self.swards.address,
             .chosen = self.views.address,
+            .roofs = self.roofs.address,
             .kinds = self.forest.kinds.address,
             .highest = self.forest.highest,
             .lights = self.lights.address,
             .corner = .{ squareOf(eye[0]) - half, squareOf(eye[2]) - half },
+            .patches = self.patches.address,
+            .sown = self.sown.address,
+            .blades = self.blades.address,
         };
     }
 
@@ -105,7 +119,7 @@ pub const Garden = struct {
 
 /// Room for what the GPU chooses.
 pub const Choice = struct {
-    draws: vk.Buffer(layout.Draw),
+    draws: vk.Buffer(shaders.Draw),
     tiles: vk.Buffer(u32),
     trees: vk.Buffer(layout.Tree),
     bunches: vk.Buffer(u32),
@@ -115,8 +129,8 @@ pub const Choice = struct {
         return .{
             .draws = try .with(gpu, &patterns.draws),
             .tiles = try .init(gpu, 4 + tiles_across * tiles_across, .gpu),
-            .trees = try .init(gpu, if (is_picture) 1 << 19 else 1 << 17, .gpu),
-            .bunches = try .init(gpu, layout.drawn_count * @as(usize, if (is_picture) 1 << 19 else 1 << 17), .gpu),
+            .trees = try .init(gpu, if (is_picture) 1 << 18 else 1 << 16, .gpu),
+            .bunches = try .init(gpu, layout.drawn_count * @as(usize, if (is_picture) 1 << 18 else 1 << 16), .gpu),
         };
     }
 

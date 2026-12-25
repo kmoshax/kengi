@@ -4,7 +4,7 @@
 //   engine/kengi check <game folder> <game folder> ...                   checks them all at the same time
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { basename, extname, resolve } from "node:path";
 import { spawn, type Subprocess } from "bun";
 
 const [mode = "", folder = "", ...options] = process.argv.slice(2);
@@ -31,14 +31,16 @@ const engineOptions = options.filter(option => option !== "--live");
 const materials = `${folder}/materials`;
 const code = resolve(made, "game.zig");
 const buildLanguage = ["zig", "build", "--build-file", `${kaflang}/build.zig`];
-const libraries = ["--library", `${engine}/library`, ...libraryOfMaterials()];
+const fonts = `${folder}/fonts`;
+const pictures = `${folder}/pictures`;
+const libraries = ["--library", `${engine}/library`, ...libraryOfFiles()];
 const writeCode = [`${kaflang}/zig-out/bin/kaf`, "write", ...libraries, "--to", code];
 
 const zigBuild = ["zig", "build", "--build-file", `${engine}/build.zig`];
 const buildCode = [`-Dcode=${code}`, `-Dkaflang=${resolve(kaflang, "library")}`, `-Dgame=${live ? "debug" : "safe"}`];
 const buildGame = [...zigBuild, "game", "-p", made, ...buildCode];
 
-mkdirSync(made, { recursive: true });
+mkdirSync(`${made}/shapes`, { recursive: true });
 await Promise.all([
   need(buildLanguage, [...writeCode, folder], buildGame),
   need([...zigBuild, "engine", "shaders"]),
@@ -64,7 +66,19 @@ if (mode === "check") {
   engineOptions.unshift("--problems", problems, "--turns", `${tmpdir()}/kengi-turns`);
 }
 
-const files = ["--game", `${made}/bin/game`, "--shaders", `${engine}/zig-out/shaders`, ...foundMap(), ...foundCharacters(), ...foundMaterials(), ...foundSounds()];
+const files = [
+  "--game",
+  `${made}/bin/game`,
+  "--shaders",
+  `${engine}/zig-out/shaders`,
+  ...foundMap(),
+  ...foundShapes(),
+  ...foundCharacters(),
+  ...foundMaterials(),
+  ...foundFonts(),
+  ...foundPictures(),
+  ...foundSounds(),
+];
 const match = spawn([`${engine}/zig-out/bin/kengi`, mode, ...files, ...engineOptions], { ...inherit, stdin: "inherit" });
 running.push(match);
 process.exit(await match.exited);
@@ -111,9 +125,42 @@ function outdatedMaps(): string[][] {
   const layouts = ["scene/scene.zig", "shaders/layout.zig", "physics/physics.zig"].map(file => `${engine}/${file}`);
   const tools = Math.max(...[...readdirSync(authoring).map(file => `${authoring}/${file}`), ...layouts].map(changed));
 
-  return mapSources()
-    .filter(source => changed(mapFile(source)) < Math.max(tools, changed(`${folder}/${source}`)))
-    .map(source => ["bun", `${folder}/${source}`, mapFile(source)]);
+  const files = [
+    ...mapSources().map(source => ({ source: `${folder}/${source}`, file: mapFile(source) })),
+    ...shapes().filter(shape => shape.source),
+  ];
+  return files
+    .filter(({ source, file }) => changed(file) < Math.max(tools, changed(source!)))
+    .map(({ source, file }) => ["bun", source!, file]);
+}
+
+interface Shape {
+  name: string;
+  file: string;
+  /** What it is written from. Missing when the file is there already. */
+  source?: string;
+}
+
+/** By their names. Their places in this list are what the game and the engine call them. */
+function shapes(): Shape[] {
+  const from = `${folder}/shapes`;
+  if (!existsSync(from)) return [];
+
+  const all = readdirSync(from).flatMap((file): Shape[] => {
+    const name = basename(file, extname(file));
+    if (file.endsWith(".ts")) return [{ name, file: `${made}/shapes/${name}.kengi`, source: `${from}/${file}` }];
+    return file.endsWith(".kengi") ? [{ name, file: `${from}/${file}` }] : [];
+  });
+  all.sort((a, b) => (a.name < b.name ? -1 : 1));
+
+  const twice = all.find((shape, i) => shape.name === all[i + 1]?.name);
+  if (twice) stop(`there are two shapes called ${twice.name} in ${from}`);
+  return all;
+}
+
+function foundShapes(): string[] {
+  const files = shapes().map(shape => shape.file);
+  return files.length > 0 ? ["--shapes", files.join(",")] : [];
 }
 
 function foundMap(): string[] {
@@ -132,23 +179,64 @@ function foundCharacters(): string[] {
   return models.length > 0 ? ["--characters", models.join(",")] : [];
 }
 
-/**
- * A library with a name for every scanned material that lies beside the game, so that a wrong name is found while compiling. How wide
- * a scan is stands in its `about.json`.
- */
-function libraryOfMaterials(): string[] {
-  const usesThem = readdirSync(folder).some(file => file.endsWith(".kf") && /^import materials\b/m.test(readFileSync(`${folder}/${file}`, "utf8")));
-  if (!usesThem) return [];
-  if (!existsSync(materials)) stop(`the scanned materials of this game are missing: there is no folder ${materials}`);
-
-  const scans = readdirSync(materials).filter(name => existsSync(`${materials}/${name}/color.jpg`) || existsSync(`${materials}/${name}/color.png`));
-  const lines = scans.sort().map(name => `pub const ${name[0]!.toLowerCase()}${name.slice(1)} = ${describeScan(name)}`);
+/** Libraries with a name for every file that lies beside the game, so that a wrong name is found while compiling. */
+function libraryOfFiles(): string[] {
   const library = resolve(made, "library");
-  mkdirSync(`${library}/materials`, { recursive: true });
-  writeFileSync(`${library}/materials/materials.kf`, ["//! Made from the folder `materials` of the game.", "import engine.*", "", ...lines, ""].join("\n"));
-  return ["--library", library];
+  rmSync(library, { recursive: true, force: true });
+  const write = (name: string, values: string[][], imported = "engine") => {
+    const lines = values.map(([value, meaning]) => `pub const ${nameOf(value!)} = ${meaning}`);
+    mkdirSync(`${library}/${name}`, { recursive: true });
+    const text = [`//! Made from the folder \`${name}\` of the game.`, `import ${imported}.*`, "", ...lines, ""].join("\n");
+    writeFileSync(`${library}/${name}/${name}.kf`, text);
+  };
+
+  const describeAll = () => scans().map(name => [name, describeScan(name)]);
+  const countAll = () => shapes().map(({ name }, number) => [name, `Shape(number: ${number})`]);
+  if (imports("materials")) write("materials", describeAll());
+  if (imports("shapes")) write("shapes", countAll());
+  if (imports("fonts")) write("fonts", describeFonts(), "screen");
+  if (imports("pictures")) write("pictures", describePictures(), "screen");
+  return existsSync(library) ? ["--library", library] : [];
 }
 
+/** Whether the game uses the files in this folder. */
+function imports(name: string): boolean {
+  const uses = new RegExp(`^import ${name}\\b`, "m");
+  const isUsed = readdirSync(folder).some(file => file.endsWith(".kf") && uses.test(readFileSync(`${folder}/${file}`, "utf8")));
+  if (isUsed && !existsSync(`${folder}/${name}`)) stop(`the ${name} of this game are missing: there is no folder ${folder}/${name}`);
+  return isUsed;
+}
+
+function scans(): string[] {
+  const isScan = (name: string) => ["color.jpg", "color.png"].some(file => existsSync(`${materials}/${name}/${file}`));
+  return readdirSync(materials).filter(isScan).sort();
+}
+
+function describeFonts(): string[][] {
+  const files = readdirSync(fonts).filter(file => file.endsWith(".ttf"));
+  return files.sort().map(file => [basename(file, ".ttf"), `Font("${basename(file, ".ttf")}")`]);
+}
+
+/** Those in folders inside of it too. The relief of a picture lies beside it and belongs to it. */
+function describePictures(): string[][] {
+  const files = [...new Bun.Glob("**/*.png").scanSync({ cwd: pictures, followSymlinks: true })];
+  const shown = files.filter(file => !file.endsWith("-relief.png")).sort();
+  return shown.map(file => [basename(file, ".png"), `Picture("${basename(file, ".png")}", wide: ${wideOf(`${pictures}/${file}`)})`]);
+}
+
+/** How wide a PNG is when it is 1 high. */
+function wideOf(file: string): number {
+  const head = readFileSync(file).subarray(0, 24);
+  return head.readUInt32BE(16) / head.readUInt32BE(20);
+}
+
+/** `pistolRound` for `pistol-round`. An underscore stays, because names of scans have it. */
+function nameOf(file: string): string {
+  const joined = file.replace(/[^A-Za-z0-9_]+(.)?/g, (_, next: string | undefined) => next?.toUpperCase() ?? "");
+  return joined[0]!.toLowerCase() + joined.slice(1);
+}
+
+/** How wide a scan is stands in its `about.json`. */
 function describeScan(name: string): string {
   const about = `${materials}/${name}/about.json`;
   const { wide, over } = existsSync(about) ? JSON.parse(readFileSync(about, "utf8")) : {};
@@ -159,6 +247,14 @@ function describeScan(name: string): string {
 
 function foundMaterials(): string[] {
   return existsSync(materials) ? ["--materials", materials, "--packed", `${made}/materials`] : [];
+}
+
+function foundFonts(): string[] {
+  return existsSync(fonts) ? ["--fonts", fonts] : [];
+}
+
+function foundPictures(): string[] {
+  return existsSync(pictures) ? ["--pictures", pictures] : [];
 }
 
 function foundSounds(): string[] {

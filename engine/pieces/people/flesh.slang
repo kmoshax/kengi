@@ -11,6 +11,7 @@ struct FleshPoint {
     float4 look : LOOK;
     /// Which way the place is open, and how much of it.
     float4 open : OPEN;
+    nointerpolation uint whose : WHOSE;
 };
 
 FleshPoint fleshPoint(uint which) {
@@ -24,6 +25,7 @@ FleshPoint fleshPoint(uint which) {
     output.uv = point.from.uv;
     output.look = fromBytes(point.from.color);
     output.open = float4(turned(point.bone, open.xyz * 2 - 1), open.w);
+    output.whose = whose;
     return output;
 }
 
@@ -63,7 +65,8 @@ float3 wandered(Flesh flesh, float3 to_light) {
     return (facing + sqrt(facing * facing + width * width)) * 0.5 / (1 + width * 0.35);
 }
 
-/// How much of a far light comes past nose, brows and lids, from 0 to 1. The place is open in a cone around `open.xyz`.
+/// How much comes from far away past nose, jaw and lids, from 0 to 1. The place is open in a cone around `open.xyz` (after Jimenez and
+/// others, "Practical Real-Time Strategies for Accurate Indirect Occlusion", 2016).
 float pastFace(Flesh flesh, float3 to_light) {
     static const float soft = 0.32;
     float widest = acos(sqrt(saturate(1 - flesh.open.w)));
@@ -71,8 +74,7 @@ float pastFace(Flesh flesh, float3 to_light) {
     return smoothstep(widest + soft, widest - soft, away);
 }
 
-/// Light that bounces between the sides of a fold takes on their colour (Jimenez and others, "Practical Real-Time Strategies for
-/// Accurate Indirect Occlusion", 2016).
+/// Light that bounces between the sides of a fold takes on their colour (Jimenez and others, 2016).
 float3 openFor(float3 color, float open) {
     float3 a = 2.0404 * color - 0.3324;
     float3 b = -4.7951 * color + 0.6417;
@@ -112,7 +114,7 @@ float withGrain(float rough, float grain) {
 }
 
 /// What mirrors on top, in two layers. The upper one is thin and much smoother, and its numbers follow from the lower one (Jimenez and von
-/// der Pahlen, "Next-Generation Character Rendering", 2013).
+/// der Pahlen, 2013).
 float3 outsideShine(Flesh flesh, float lower_rough, float grain) {
     static const float3 straight = float3(0.028);
     static const float upper_share = 0.15;
@@ -130,13 +132,10 @@ float3 outsideShine(Flesh flesh, float lower_rough, float grain) {
         sum += 3.14159 * shining * frame.sun_light * light * sun;
     }
 
-    // The mirror picture of everything around. Seen from the side, folds and jaws mirror only what hides the world from them (Jimenez and
-    // von der Pahlen, 2013).
+    // The mirror picture of everything around.
     float3 mirror = reflect(-to_eye, normal);
     float3 share = straight + (1 - straight) * grazing(normal, to_eye) * (1 - rough) * 0.7;
-    float facing = saturate(dot(normal, to_eye));
-    float seen = lerp(pow(flesh.open.w, 8), flesh.open.w, saturate(facing * facing - 0.3));
-    return sum + share * bouncedAround(flesh.world, normalize(lerp(mirror, normal, rough * rough))) * seen;
+    return sum + share * bouncedAround(flesh.world, normalize(lerp(mirror, normal, rough * rough))) * pastFace(flesh, mirror);
 }
 
 float4 seenFlesh(Flesh flesh, float3 color) {

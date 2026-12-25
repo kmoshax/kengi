@@ -37,6 +37,9 @@ const CURVED_SURFACE = 2;
 const SOLID = 0x1;
 const STOPS_PLAYERS = 0x10000;
 
+/** They only say where something happens: where it rains, where somebody can open a door. Everybody walks and shoots through them. */
+const ONLY_REGIONS = /^(trigger_|func_(rain|ladder)$)/;
+
 /** Round things are smooth, so their corners look a little past their sides. More than this is a mistake. */
 const SLANTED = 0.2;
 
@@ -44,6 +47,11 @@ const PANE: Material = { kind: "glass", tint: [1, 1, 1], fitted: false, stuff: "
 
 /** The light of the sun has at least this brightness on a map by day. */
 const DAY = 40;
+
+/** The light one metre in front of a lamp, for each step of its strength there. */
+const LAMP = 0.02;
+/** Nobody sees less light than this, so a lamp reaches no farther. */
+const DARK = 0.03;
 
 /** Who starts there. */
 const STARTS: Record<string, string> = { info_player_deathmatch: "anybody", info_player_allied: "allies", info_player_axis: "axis" };
@@ -70,13 +78,14 @@ const size = await pack.write(output);
 report(output, size);
 
 function importModels(): void {
-  /** Barrels and other parts that stand apart from the level are stored around zero. */
-  const origins = new Map(
-    level.entities
-      .filter(entity => entity.model?.startsWith("*"))
-      .map(entity => [Number(entity.model!.slice(1)), parseVector(entity.origin)]),
+  /** What owns a part of the level that stands apart from the rest, like a barrel. Those parts are stored around zero. */
+  const owners = new Map(
+    level.entities.filter(entity => entity.model?.startsWith("*")).map(entity => [Number(entity.model!.slice(1)), entity]),
   );
-  level.models.forEach((model, i) => importModel(model, origins.get(i) ?? [0, 0, 0]));
+  level.models.forEach((model, i) => {
+    const { classname = "", origin } = owners.get(i) ?? {};
+    if (!ONLY_REGIONS.test(classname)) importModel(model, parseVector(origin));
+  });
 }
 
 function importModel(model: Model, origin: Vector3): void {
@@ -105,10 +114,9 @@ function isDrawn(shader: number): boolean {
   return isWater(name) || !colours[plain(name)]?.onlyShines;
 }
 
-/** Things only bullets hit are left out. */
+/** Things only bullets hit are left out. The sky stands around the whole map and keeps everybody in it. */
 function stopsPlayers(shader: number): boolean {
-  const { flags, contents } = level.shaders[shader]!;
-  return (contents & (SOLID | STOPS_PLAYERS)) !== 0 && !(flags & SKY);
+  return (level.shaders[shader]!.contents & (SOLID | STOPS_PLAYERS)) !== 0;
 }
 
 function importSurface(surface: Surface, origin: Vector3): void {
@@ -225,7 +233,8 @@ function importBrush(brush: Brush, origin: Vector3): void {
   }
   if (![...low, ...high].every(Number.isFinite)) throw new Error("a solid part has no end");
 
-  const letsRaysThrough = !(level.shaders[brush.shader]!.contents & SOLID);
+  const { flags, contents } = level.shaders[brush.shader]!;
+  const letsRaysThrough = !(contents & SOLID) || (flags & SKY) !== 0;
   pack.add("solids", { low, high, first, planes: { count: brush.sides, lets_rays_through: letsRaysThrough }, stuff: stuffOf(sides) });
 }
 
@@ -255,7 +264,7 @@ function writeParts(): void {
 
 function importEntities(): void {
   for (const entity of level.entities) {
-    const { classname = "", origin, angle, light } = entity;
+    const { classname = "", origin, angle } = entity;
     const name = STARTS[classname];
     if (name) {
       // Yaw 0 looks along x there and along -z here.
@@ -263,9 +272,23 @@ function importEntities(): void {
       pack.add("places", { position: toMetres(add(parseVector(origin), FEET_TO_MIDDLE)), yaw, pitch: 0, name });
     }
     if (classname === "worldspawn") importSun(entity);
-    if (classname === "light" && Number(light) < 1000)
-      pack.add("lamps", { position: toMetres(parseVector(origin)), reach: Number(light) * METRES * 5, color: [6, 4.32, 2.52] });
+    if (classname === "light") importLamp(entity);
   }
+}
+
+/** Where a lamp has a target, it shines into a cone that is `radius` wide when it gets there. */
+function importLamp({ origin, light, _color, radius, target }: Entity): void {
+  const color = scale(parseVector(_color ?? "1 1 1").map(value => Math.max(value, 0) ** 2.2) as Vector3, Number(light ?? 300) * LAMP);
+  const strongest = Math.max(...color);
+  if (!(strongest > 0)) return;
+
+  const position = toMetres(parseVector(origin));
+  const lamp = { position, reach: Math.sqrt(strongest / DARK), color };
+  const aim = level.entities.find(entity => target !== undefined && entity.targetname === target);
+  const way = aim ? subtract(toMetres(parseVector(aim.origin)), position) : ([0, 0, 0] as Vector3);
+  const far = Math.hypot(...way);
+  if (far === 0) return void pack.add("lamps", { ...lamp, ahead: [0, -1, 0], narrow: -1 });
+  pack.add("lamps", { ...lamp, ahead: unit(way), narrow: Math.cos(Math.atan((Number(radius ?? 64) * METRES) / far)) });
 }
 
 /** The game looks for it by its name. A dark one shines on a map at night: it is our moon, which is always across from the sun. */
@@ -275,7 +298,9 @@ function importSun({ sundirection, suncolor }: Entity): void {
   const [pitch, yaw] = parseVector(sundirection).map(radians) as Vector3;
   const toLight = turn([Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), -Math.sin(pitch)]);
   const isNight = Math.max(...parseVector(suncolor ?? "70 70 70")) < DAY;
-  const [x, y, z] = scale(toLight, isNight ? -1 : 1);
+  // Some levels put a dark one under the ground themselves.
+  const isAbove = toLight[1] > 0;
+  const [x, y, z] = scale(toLight, isNight === isAbove ? -1 : 1);
   pack.add("places", { position: [0, 0, 0], yaw: Math.atan2(-x, -z), pitch: Math.asin(y), name: "sun" });
 }
 

@@ -55,6 +55,15 @@ pub fn between(a: V3, b: V3) Q {
     return math.normalize(Q{ axis[0], axis[1], axis[2], 1 + alike });
 }
 
+/// The turn that brings x, y and z to these three, which are at right angles (Shepperd, 1978).
+pub fn ofAxes(x: V3, y: V3, z: V3) Q {
+    const all = x[0] + y[1] + z[2];
+    if (all > 0) return math.normalize(Q{ y[2] - z[1], z[0] - x[2], x[1] - y[0], 1 + all });
+    if (x[0] >= y[1] and x[0] >= z[2]) return math.normalize(Q{ 1 + x[0] - y[1] - z[2], x[1] + y[0], z[0] + x[2], y[2] - z[1] });
+    if (y[1] >= z[2]) return math.normalize(Q{ x[1] + y[0], 1 + y[1] - x[0] - z[2], y[2] + z[1], z[0] - x[2] });
+    return math.normalize(Q{ z[0] + x[2], y[2] + z[1], 1 + z[2] - x[0] - y[1], x[1] - y[0] });
+}
+
 /// Part of the way from `a` to `b`, the short way around.
 pub fn mix(a: Q, b: Q, t: f32) Q {
     const near = if (math.dot(a, b) < 0) -b else b;

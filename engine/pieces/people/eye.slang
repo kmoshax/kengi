@@ -12,6 +12,7 @@ struct EyePoint {
     nointerpolation float3 across : ACROSS;
     nointerpolation float3 up : UP;
     nointerpolation float3 ahead : AHEAD;
+    nointerpolation uint whose : WHOSE;
 };
 
 /// Everything here is counted in radiuses of the eyeball.
@@ -32,6 +33,7 @@ EyePoint eyePoint(uint which) {
     output.across = turned(point.bone, float3(1, 0, 0));
     output.up = turned(point.bone, float3(0, 1, 0));
     output.ahead = turned(point.bone, float3(0, 0, 1));
+    output.whose = whose;
     return output;
 }
 

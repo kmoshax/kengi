@@ -6,6 +6,7 @@ const std = @import("std");
 const math = @import("math");
 const Body = @import("body.zig").Body;
 const Contact = @import("contacts.zig").Contact;
+const fluid = @import("fluid.zig");
 const Hull = @import("hull.zig").Hull;
 const Links = @import("links.zig").Links;
 const Memory = @import("contacts.zig").Memory;
@@ -195,6 +196,24 @@ pub fn Bodies(comptime limits: Limits) type {
         fn startMoving(self: *Self, body: u16) void {
             self.states[body] = .awake;
             self.stillness[body] = .{ .position = self.list[body].position, .rotation = self.list[body].rotation };
+        }
+
+        /// Lets everything swim that is in a fluid. Belongs before each step. `world.fluid(place)` gives the `Fluid` of a place, or null.
+        pub fn swim(self: *Self, world: anytype, seconds: f32) void {
+            for (&self.list, self.states, 0..) |*body, state, index| {
+                if (state == .empty) continue;
+                var mover: Mover = .of(body, true);
+                const inside = fluid.carry(&mover, body.form, world, self.gravity, seconds);
+                if (inside == 0) continue;
+
+                // What lies on the ground below may sleep on, but at the surface nothing is ever still.
+                if (state == .asleep) {
+                    if (inside == 1) continue;
+                    self.wake(@fromBackingInt(@intCast(index)));
+                }
+                body.velocity = mover.velocity;
+                body.spin = mover.spin;
+            }
         }
 
         /// Moves everything on by `seconds`. `world` is what `slide` takes.

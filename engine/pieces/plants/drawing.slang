@@ -12,14 +12,36 @@ void lightHerbs(uint3 id : SV_DispatchThreadID) {
     plants.lights[id.y * (near_squares + 1) + id.x].color = bounced(position, groundNormal(ground.slope));
 }
 
+[shader("compute")] [numthreads(8, 8, 1)]
+void growPatches(uint3 id : SV_DispatchThreadID) {
+    plants.patches[id.y * near_patches + id.x] = patchFor(first_patch + int2(id.xy));
+}
+
+/// Once, when something was sown.
+[shader("compute")] [numthreads(8, 8, 1)]
+void coverSquares(uint3 id : SV_DispatchThreadID) {
+    if (any(id.xy >= plants.side)) return;
+    plants.roofs[id.y * plants.side + id.x] = packedRoof(crownsOver(int2(id.xy) - int(plants.side / 2)));
+}
+
 [shader("compute")] [numthreads(1, 1, 1)]
 void beginChoosing() {
     forgetChosen();
 }
 
 [shader("compute")] [numthreads(8, 8, 1)]
-void chooseBlades(uint3 id : SV_DispatchThreadID) {
-    if (all(id.xy < near_squares)) chooseBladesIn(id.xy);
+void chooseSquares(uint3 id : SV_DispatchThreadID) {
+    if (all(id.xy < near_squares)) chooseSquare(id.xy);
+}
+
+[shader("compute")] [numthreads(1, 1, 1)]
+void endSowing() {
+    limitSown();
+}
+
+[shader("compute")] [numthreads(bunch, 1, 1)]
+void chooseBlades(uint3 group : SV_GroupID, uint3 id : SV_GroupThreadID) {
+    chooseBlade(group.x, id.x);
 }
 
 [shader("compute")] [numthreads(64, 1, 1)]
@@ -45,10 +67,11 @@ static uint strip_corners = pieces * 2 + 1;
 
 [shader("vertex")]
 BladePoint bladeVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) {
-    uint packed = chosen.bunches[which];
-    int2 at = plants.corner + int2(packed & 255, packed >> 8 & 255);
-    uint index = (packed >> 20) * bunch + vertex / strip_corners;
-    return pointOf(bladeAt(at, index), onStrip(vertex % strip_corners, pieces));
+    uint index = which * bunch + vertex / strip_corners;
+    bool is_far = numbers.y == blades_far;
+    // The last bunch is not full.
+    bool is_there = index < plants.sown[is_far ? far_blades : near_blades];
+    return pointOf(plants.blades[is_far ? most_blades - 1 - index : index], onStrip(is_there ? vertex % strip_corners : 0, pieces));
 }
 
 [shader("fragment")]
@@ -56,29 +79,103 @@ float4 bladePixel(BladePoint input) : SV_Target {
     return bladeColor(input);
 }
 
+static bool is_near_leaf = numbers.y == leaves_near;
+static uint leaf_corners = is_near_leaf ? strip_corners : diamond_corners;
+
 /// Which leaf of its tree a corner belongs to.
 uint leafOf(uint vertex, uint packed) {
-    return (packed >> 20) * (numbers.y == leaves_far ? small_bunch : bunch) + vertex / strip_corners;
+    return (packed >> 20) * (numbers.y == leaves_far ? small_bunch : bunch) + vertex / leaf_corners;
+}
+
+OnStrip onLeaf(uint vertex) {
+    uint corner = vertex % leaf_corners;
+    return is_near_leaf ? onStrip(corner, pieces) : onDiamond(corner);
+}
+
+/// Much cheaper than to find out where its corners are.
+bool isLeafSeen(Tree tree, uint index) {
+    if (index >= tree.leaves) return false;
+
+    Kind kind = plants.kinds[tree.kind];
+    Model model = kind.models[tree.model];
+    static const float most_swaying = 0.4;
+    return isSeen(placeOn(tree, model.sprays[index % model.spray_count].at), kind.leaf_length * tree.larger * tree.size * 2 + most_swaying);
+}
+
+/// Outside of every picture.
+static const float4 nowhere = float4(2, 2, 2, 1);
+
+LeafPoint leafCornerOf(uint vertex, uint which) {
+    uint packed = chosen.bunches[which];
+    Tree tree = chosen.trees[packed & 0xfffff];
+    uint leaf = leafOf(vertex, packed);
+    if (!isLeafSeen(tree, leaf)) {
+        LeafPoint nothing = {};
+        nothing.place = nowhere;
+        return nothing;
+    }
+    return leafPoint(tree, leaf, onLeaf(vertex), is_near_leaf);
 }
 
 [shader("vertex")]
-LeafPoint leafVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) {
-    uint packed = chosen.bunches[which];
-    return leafPoint(chosen.trees[packed & 0xfffff], leafOf(vertex, packed), onStrip(vertex % strip_corners, pieces));
+LeafPoint nearLeafVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) {
+    return leafCornerOf(vertex, which);
+}
+
+/// Farther away a leaf has only a few pixels, so its corners are enough to light it.
+struct LitPoint {
+    float4 place : SV_Position;
+    centroid float3 color : COLOR;
+};
+
+[shader("vertex")]
+LitPoint leafVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) {
+    LeafPoint leaf = leafCornerOf(vertex, which);
+    if (all(leaf.place == nowhere)) return { nowhere, 0 };
+    return { leaf.place, leafColor(leaf, leaf.color).rgb };
 }
 
 [shader("vertex")]
 float4 leafShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) : SV_Position {
     uint packed = chosen.bunches[which];
     Tree tree = chosen.trees[packed & 0xfffff];
+    uint leaf = leafOf(vertex, packed);
+    if (!isLeafSeen(tree, leaf)) return nowhere;
+
     Kind kind = plants.kinds[tree.kind];
-    OnTree point = leafAt(tree, kind, kind.models[tree.model], leafOf(vertex, packed), onStrip(vertex % strip_corners, pieces));
+    OnTree point = leafCorner(tree, kind, kind.models[tree.model], leaf, onLeaf(vertex), false);
     return inShadowMap(placeOn(tree, swayed(tree, kind, point.at)));
 }
 
 [shader("fragment")]
-float4 leafPixel(LeafPoint input) : SV_Target {
-    return leafColor(input);
+float4 leafPixel(LitPoint input) : SV_Target {
+    return float4(input.color, 1);
+}
+
+[shader("fragment")]
+float4 nearLeafPixel(LeafPoint input, out uint samples : SV_Coverage) : SV_Target {
+    return nearLeafColor(input, samples);
+}
+
+Tree treeOf(uint which) {
+    return chosen.trees[chosen.bunches[which] & 0xfffff];
+}
+
+[shader("vertex")]
+BodyPoint bodyVertex(uint corner : SV_VertexID, uint which : SV_VulkanInstanceID) {
+    return bodyPoint(treeOf(which), corner);
+}
+
+[shader("vertex")]
+float4 bodyShadowVertex(uint corner : SV_VertexID, uint which : SV_VulkanInstanceID) : SV_Position {
+    Tree tree = treeOf(which);
+    Kind kind = plants.kinds[tree.kind];
+    return inShadowMap(placeOn(tree, swayed(tree, kind, bodyAt(tree, kind.models[tree.model], corner))));
+}
+
+[shader("fragment")]
+float4 bodyPixel(BodyPoint input) : SV_Target {
+    return bodyColor(input);
 }
 
 static uint sides = numbers.y == sticks_round ? round_sides : thin_sides;

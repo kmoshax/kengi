@@ -294,6 +294,8 @@ fn openDevice(chosen: Choice, with_window: bool) !c.VkDevice {
             .shaderInt64 = 1,
             .shaderStorageImageWriteWithoutFormat = 1,
             .depthClamp = 1,
+            .multiDrawIndirect = 1,
+            .drawIndirectFirstInstance = 1,
             .samplerAnisotropy = 1,
             .textureCompressionBC = 1,
         },

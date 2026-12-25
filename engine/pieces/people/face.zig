@@ -163,13 +163,15 @@ pub const Face = struct {
         for (out, from, to) |*value, a, b| value.* += (b - a) * weight;
     }
 
-    /// How far each point in the soft range has moved.
+    /// How far each of the first points that faces can move has moved.
     pub fn addPoints(self: *const Face, body: *const Body, out: []layout.Soft) void {
+        const end = body.model.first_soft + out.len;
         @memset(out, std.mem.zeroes(layout.Soft));
         for (body.model.parts.faces, 0..) |face, i| {
             const weight = self.shown[i];
             if (@abs(weight) < least) continue;
             for (face.moves) |point| {
+                if (point.vertex >= end) break;
                 const soft = &out[point.vertex - body.model.first_soft];
                 inline for (0..3) |k| {
                     soft.position[k] += point.position[k] * weight;
