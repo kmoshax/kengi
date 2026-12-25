@@ -143,8 +143,13 @@ const REST: [RegExp, Scan][] = [
 const BROKEN_WALL = /^(wall)?core\d|wallcore/;
 const MASONRY: Vector3 = [0.2, 0.175, 0.14];
 
-/** Not water of the engine yet, but it mirrors the sky and shows the ground beneath. */
-const WATER = /^(canal_(water|sludge)|subpen_(water|opaque|clear|transition)|deepbluesea)/;
+/** What is painted on top of water, and the name under which the game says what such water looks like. */
+const WATERS: [RegExp, string][] = [
+  [/^canal_water/, "canal"],
+  [/^canal_sludge/, "sludge"],
+  [/^subpen_(water|opaque|clear|transition)/, "dock"],
+  [/^deepbluesea/, "sea"],
+];
 
 /** These look better alone than under a small picture of the same. */
 const BETTER_ALONE = new Set([
@@ -163,7 +168,7 @@ export interface Under {
 /** Nothing when the picture is not needed. */
 export function underPicture(shader: string, flags: number, isClear: boolean): Under | undefined {
   const name = plain(shader).split("/").at(-1)!;
-  if (BROKEN_WALL.test(name) || WATER.test(name)) return undefined;
+  if (BROKEN_WALL.test(name) || waterName(name)) return undefined;
   if (firstFor(FITTED, name) || flags & (GRILL | GLASS)) {
     const isMetal = flags & (METAL | GRILL) && !(flags & (WOOD | GLASS));
     return { scan: isMetal ? PAINTED_METAL : FURNITURE, takes: "all" };
@@ -177,8 +182,8 @@ export function underPicture(shader: string, flags: number, isClear: boolean): U
   return { scan: kind, takes: ONLY_PATCHES.has(kind) ? "patches" : "all" };
 }
 
-export function isWater(shader: string): boolean {
-  return WATER.test(plain(shader).split("/").at(-1)!);
+export function waterName(shader: string): string | undefined {
+  return firstFor(WATERS, plain(shader).split("/").at(-1)!);
 }
 
 /** Which of our own materials takes the place of a surface of the original. What stands around says nothing about what it is made of. */
@@ -202,7 +207,6 @@ export function materialOf(shader: string, colours: Colours, paintings: Painting
 
 function madeOf(name: string, flags: number): Scan | string {
   if (BROKEN_WALL.test(name)) return FIELD_STONES;
-  if (WATER.test(name)) return "glass";
   const named = firstFor(NAMES, name);
   if (named) return named;
   if (flags & WOOD) return /fl|deck/.test(name) ? FLOOR_BOARDS : /plank|board|siding/.test(name) ? BOARDS : FURNITURE;

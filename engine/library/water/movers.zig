@@ -74,13 +74,14 @@ fn move(share: *piece.Share, mover: *Mover, life: u16, center: V3, size: V3, clo
     mover.clock = clock;
 
     const bottom = center[1] - size[1] / 2;
-    mover.is_wet = bottom < share.look.level + share.look.height * 1.5 and isWet(share, center, bottom, clock);
+    const look = share.lookAt(center);
+    mover.is_wet = look != null and bottom < look.?.level + look.?.height * 1.5 and isWet(share, center, bottom, clock);
     if (!mover.is_wet) return;
 
     const wide = @sqrt(size[0] * size[2]) / 2;
     if (!was_wet) {
         mover.trail = .none;
-        if (is_same) splash(share, mover, center, wide, fell, clock);
+        if (is_same) mover.trail = splash(share, .none, center, wide, fell, clock);
         return begin(mover, center, clock);
     }
 
@@ -103,7 +104,7 @@ fn move(share: *piece.Share, mover: *Mover, life: u16, center: V3, size: V3, clo
         .size = wide,
         .depth = deep * filled * pause * pace * wakeOf(far / pause, wide),
         .way = way / @as(V2, @splat(pause)),
-        .air = airAt(far / pause) * @exp(-below / wide),
+        .air = airAt(far / pause) * churned(wide) * @exp(-below / wide),
     }, piece.inPeriod(clock));
     begin(mover, center, clock);
 }
@@ -129,11 +130,18 @@ fn isWet(share: *const piece.Share, center: V3, bottom: f32, clock: f64) bool {
 }
 
 /// Whatever falls into water throws it aside at once.
-fn splash(share: *piece.Share, mover: *Mover, center: V3, wide: f32, speed: f32, clock: f64) void {
-    if (speed < 1) return;
-    // The water closes above whatever goes in deeper than it is wide.
-    const depth = @min(speed * @sqrt(wide / gravity) * filled * 0.5, wide);
-    mover.trail = share.pushes.add(mover.trail, .{ .place = onMap(center), .size = wide, .depth = depth, .air = airAt(speed) }, piece.inPeriod(clock));
+pub fn splash(share: *piece.Share, trail: piece.Trail, center: V3, wide: f32, speed: f32, clock: f64) piece.Trail {
+    if (speed < 1) return trail;
+    // The water closes above whatever goes in deeper, and no wave stays up that is steeper.
+    const steepest = 0.5;
+    const depth = @min(speed * @sqrt(wide / gravity) * filled * 0.5, wide * steepest);
+    return share.pushes.add(trail, .{ .place = onMap(center), .size = wide, .depth = depth, .air = airAt(speed) }, piece.inPeriod(clock));
+}
+
+/// Whoever wades is too narrow to break the waves around them, unlike a ship.
+fn churned(wide: f32) f32 {
+    const wide_enough = 0.9;
+    return @min(wide / wide_enough, 1);
 }
 
 /// Slow things slip through water without a bubble.

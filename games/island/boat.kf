@@ -60,7 +60,7 @@ entity Boat(max: 1) {
     fn drive(dt: s) {
         let ahead = facing.flat
         let drifts = velocity.dot(facing.right)
-        push(ahead * power * 9000kg*m/s/s * dt, at: stern)
+        push(ahead * power * 22000kg*m/s/s * dt, at: stern)
         push(facing.right * -drifts * mass * dt / 0.6s, at: position)
         spin.y += (rudder * -0.45rad/s - spin.y) * dt / 0.7s
     }

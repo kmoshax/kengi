@@ -62,12 +62,26 @@ pub const patch_quads = 16;
 /// How far a patch is away at least, counted in its own size.
 pub const patch_distance = 2;
 
-/// All water in one picture.
-pub const Sea = extern struct {
+/// One water: the sea, or what fills a pool and ends at its sides.
+pub const Body = extern struct {
     color: [3]f32,
     level: f32,
     /// The share of each colour that is lost on every metre.
     thickness: [3]f32,
+    /// How deep a pool is. The sea has a coast instead.
+    depth: f32,
+    low: [2]f32,
+    high: [2]f32,
+    /// How much of the height of the waves is here.
+    share: f32,
+    is_sea: u32,
+};
+
+/// All water in one picture.
+pub const Sea = extern struct {
+    bodies: At(Body),
+    /// Of the water whose mirror is worked out for the whole picture.
+    calm_level: f32,
     /// Seconds. It begins again now and then, when all waves do.
     clock: f32,
     waves: At(Wave),
@@ -82,7 +96,7 @@ pub const Sea = extern struct {
     wakes: [wake_maps]At(Pixel),
     /// Metres between two points of the coast.
     coast_spacing: f32,
-    /// Of the large waves out on the sea, from trough to crest.
+    /// Of the large waves, from trough to crest, where all of their height is.
     wave_height: f32,
     /// How high breakers are before they feel the ground, how many came in since everything began, and after how many it begins again.
     breaker_height: f32,
@@ -155,5 +169,6 @@ pub const Pixel = extern struct { low: u32, high: u32 };
 pub const Patch = extern struct {
     corner: [2]f32,
     side: f32,
-    unused: u32 = 0,
+    /// The number of the water that it is a piece of.
+    body: u32,
 };
