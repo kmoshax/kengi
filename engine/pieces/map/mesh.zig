@@ -2,6 +2,7 @@ const std = @import("std");
 const shaders = @import("shaders");
 const scene = @import("scene");
 const vk = @import("vulkan");
+const max_scans = @import("bridge").max_scans;
 const layout = @import("map").layout;
 const Grid = @import("drawing").Grid;
 const Tree = @import("tree.zig").Tree;
@@ -41,12 +42,23 @@ pub const Mesh = struct {
             .grid = .between(root.low, root.high, level),
             .vertices = try .with(gpu, file.list(.vertices)),
             .indices = try .with(gpu, file.list(.indices)),
-            .materials = try .with(gpu, file.list(.material)),
+            .materials = try materialsOf(gpa, gpu, file),
             .nodes = try .with(gpu, tree.nodes),
             .triangles = try .with(gpu, tree.triangles),
             .lamps = try .with(gpu, lamps),
             .sights = try .init(gpu, @max(1, lamps.len * directions), .gpu),
         };
+    }
+
+    /// The renderer lists the scans of the world after all that a game could name.
+    fn materialsOf(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map) !vk.Buffer(shaders.Material) {
+        const materials = try gpa.dupe(shaders.Material, file.list(.material));
+        defer gpa.free(materials);
+        for (materials) |*material| {
+            const kind = @backingInt(material.kind);
+            if (kind >= shaders.first_scan) material.kind = @fromBackingInt(kind + max_scans);
+        }
+        return .with(gpu, materials);
     }
 
     pub fn free(self: Mesh, gpu: *vk.Gpu) void {

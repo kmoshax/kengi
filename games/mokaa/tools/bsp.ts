@@ -1,5 +1,6 @@
-// Reads a compiled level (.bsp, version 19). Everything stays in its own units and directions.
+// Reads a compiled level (.bsp, version 19, or 21 of the two expansions). Everything stays in its own units and directions.
 import type { Vector2, Vector3 } from "../../../engine/scene/authoring/vectors.ts";
+import { float, int, rows, text, vector } from "./binary.ts";
 
 const enum Lump {
   Shaders,
@@ -12,19 +13,24 @@ const enum Lump {
   Brushes,
   Models,
   Entities,
+  Ground = 22,
   Props = 25,
 }
 
 export type Bsp = ReturnType<typeof readBsp>;
 export type Model = Bsp["models"][number];
 export type Surface = Bsp["surfaces"][number];
+export type Side = Bsp["sides"][number];
 export type Brush = Bsp["brushes"][number];
+export type Ground = Bsp["grounds"][number];
+export type Prop = Bsp["props"][number];
 
 export type Entity = Record<string, string>;
 
 export function readBsp(file: ArrayBuffer) {
   const header = new DataView(file);
-  if (header.getUint32(0, true) !== 0x35313032 || header.getInt32(4, true) !== 19) throw new Error("not a version 19 level");
+  const kind = `${text(header, 0, 4)} ${header.getInt32(4, true)}`;
+  if (kind !== "2015 19" && kind !== "EALA 21") throw new Error(`not a level that can be read: ${kind}`);
 
   const lump = (which: Lump) => new DataView(file, header.getInt32(12 + which * 8, true), header.getInt32(16 + which * 8, true));
   const entities = lump(Lump.Entities);
@@ -36,8 +42,8 @@ export function readBsp(file: ArrayBuffer) {
       contents: int(data, at + 68),
     })),
     planes: rows(lump(Lump.Planes), 16, (data, at) => ({ normal: vector(data, at), far: float(data, at + 12) })),
-    /** The plane of each side of a brush. */
-    sides: rows(lump(Lump.Sides), 12, int),
+    /** Of brushes. */
+    sides: rows(lump(Lump.Sides), 12, (data, at) => ({ plane: int(data, at), shader: int(data, at + 4) })),
     brushes: rows(lump(Lump.Brushes), 12, (data, at) => ({
       firstSide: int(data, at),
       sides: int(data, at + 4),
@@ -63,6 +69,14 @@ export function readBsp(file: ArrayBuffer) {
       vertices: int(data, at + 16),
       firstIndex: int(data, at + 20),
       indices: int(data, at + 24),
+      /** How many points a curved one has in each row of its net. */
+      wide: int(data, at + 96),
+    })),
+    /** Pieces of open ground: nine rows of nine heights, 64 apart. */
+    grounds: rows(lump(Lump.Ground), 388, (data, at) => ({
+      corner: [data.getInt8(at + 36) * 64, data.getInt8(at + 37) * 64, data.getInt16(at + 38, true)] as Vector3,
+      shader: data.getUint16(at + 40, true),
+      heights: Array.from({ length: 81 }, (_, i) => data.getUint8(at + 304 + i) * 2),
     })),
     entities: parseEntities(text(entities, 0, entities.byteLength)),
     props: rows(lump(Lump.Props), 164, (data, at) => ({
@@ -80,26 +94,4 @@ function parseEntities(text: string): Entity[] {
     const pairs = block[1]!.matchAll(/"([^"]*)"\s+"([^"]*)"/g);
     return Object.fromEntries([...pairs].map(pair => [pair[1]!, pair[2]!]));
   });
-}
-
-function rows<Row>(data: DataView, size: number, read: (data: DataView, at: number) => Row): Row[] {
-  return Array.from({ length: Math.floor(data.byteLength / size) }, (_, i) => read(data, i * size));
-}
-
-function int(data: DataView, at: number): number {
-  return data.getInt32(at, true);
-}
-
-function float(data: DataView, at: number): number {
-  return data.getFloat32(at, true);
-}
-
-function vector(data: DataView, at: number): Vector3 {
-  return [float(data, at), float(data, at + 4), float(data, at + 8)];
-}
-
-function text(data: DataView, at: number, size: number): string {
-  const bytes = new Uint8Array(data.buffer, data.byteOffset + at, size);
-  const end = bytes.indexOf(0);
-  return new TextDecoder("latin1").decode(end < 0 ? bytes : bytes.subarray(0, end));
 }

@@ -17,6 +17,6 @@ level.shape([near, far, ...near.map((corner, i) => [corner, near[(i + 1) % 4]!, 
 
 level.block([-6, 0, -5], [6, 2.2, -4.8], stone);
 level.block([-6, 0, -6], [6, 2.2, -5.8], stone);
-level.place([0, 1, 8], 0);
+level.place("start", [0, 1, 8], 0);
 
 await level.write(process.argv[2]!);

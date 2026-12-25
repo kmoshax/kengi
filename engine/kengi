@@ -59,7 +59,7 @@ if (live) {
 const problems = `${made}/problems`;
 if (mode === "check") {
   rmSync(problems, { recursive: true, force: true });
-  mkdirSync(problems);
+  mkdirSync(problems, { recursive: true });
   engineOptions.unshift("--problems", problems);
 }
 
@@ -107,7 +107,8 @@ function mapFile(source: string): string {
 function outdatedMaps(): string[][] {
   const changed = (file: string) => (existsSync(file) ? statSync(file).mtimeMs : 0);
   const authoring = `${engine}/scene/authoring`;
-  const tools = Math.max(...readdirSync(authoring).map(file => changed(`${authoring}/${file}`)), changed(`${engine}/scene/scene.zig`));
+  const layouts = ["scene/scene.zig", "shaders/layout.zig", "physics/physics.zig"].map(file => `${engine}/${file}`);
+  const tools = Math.max(...[...readdirSync(authoring).map(file => `${authoring}/${file}`), ...layouts].map(changed));
 
   return mapSources()
     .filter(source => changed(mapFile(source)) < Math.max(tools, changed(`${folder}/${source}`)))

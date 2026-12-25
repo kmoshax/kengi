@@ -11,6 +11,7 @@ const noise = @import("noise.zig");
 const pass = @import("pass.zig");
 const targets = @import("targets.zig");
 const view = @import("view.zig");
+const Air = @import("air.zig").Air;
 const Light = @import("light.zig").Light;
 const Resolution = @import("resolution.zig").Resolution;
 const Scans = @import("scans.zig").Scans;
@@ -81,6 +82,8 @@ pub const Settings = struct {
     pieces: Pieces,
     /// The scanned materials that the game may name.
     shelf: ?Shelf = null,
+    /// Those that the world itself names. They stay in memory as long as the renderer.
+    scans: []const bridge.Scan = &.{},
 };
 
 /// The GPU and the window can take another picture. Only `wait` gives this, so that nobody reads hands too early.
@@ -130,6 +133,7 @@ pub const Renderer = struct {
     /// Which of them are in the world, and have everything that it takes to draw them.
     present: [piece_names.len]bool = @splat(false),
     scans: Scans,
+    air: Air,
     light: Light,
 
     resolution: Resolution = .{},
@@ -154,9 +158,11 @@ pub const Renderer = struct {
         for (&turns, 0..) |*turn, place| turn.* = try .init(&gpu, place);
         gpu.who = "shadows";
         const shadows: Shadows = try .init(&gpu, quality.shadow_size);
+        gpu.who = "air";
+        const air: Air = try .init(&gpu);
         gpu.who = "targets";
         const images: Targets = try .init(&gpu, settings.width, settings.height, quality.samples, false);
-        images.bind(&bindings, shadows.image);
+        images.bind(&bindings, shadows.image, air.sky);
         gpu.who = "probes";
         const light: Light = try .init(&gpu);
         gpu.who = "core";
@@ -172,7 +178,8 @@ pub const Renderer = struct {
             .targets = images,
             .adapted = adapted,
             .pieces = settings.pieces,
-            .scans = .{ .shelf = settings.shelf },
+            .scans = .{ .shelf = settings.shelf, .of_world = settings.scans },
+            .air = air,
             .light = light,
             .bindings = bindings,
             .kept = try .read(gpa, io, &gpu, settings.shaders),
@@ -188,6 +195,7 @@ pub const Renderer = struct {
         inline for (piece_names) |name| @field(self.pieces, name).free(gpu);
         self.scans.free(self.gpa);
         self.light.free(gpu);
+        self.air.free(gpu);
         self.adapted.free(gpu);
         self.targets.free(gpu);
         self.shadows.free(gpu);
@@ -231,6 +239,7 @@ pub const Renderer = struct {
             workshop.constants.uses[place] = @intFromBool(@field(self.pieces, name).isUsed(shared));
         }
 
+        try self.air.pipelines.refresh(&workshop);
         try self.light.pipelines.refresh(&workshop);
         try self.boxes.refresh(&workshop);
         try self.background.refresh(&workshop);
@@ -256,7 +265,7 @@ pub const Renderer = struct {
         const new: Targets = try .init(gpu, width, height, self.quality.samples, looks_behind);
         old.free(gpu);
         self.targets = new;
-        self.targets.bind(&self.bindings, self.shadows.image);
+        self.targets.bind(&self.bindings, self.shadows.image, self.air.sky);
     }
 
     /// Waits until another picture can be made. Read hands and move things after this, so that the picture shows them as they are
@@ -336,13 +345,13 @@ pub const Renderer = struct {
         const level = boxes[0..@min(shared.level_count, boxes.len)];
 
         const shape = @as(f32, @floatFromInt(self.targets.width)) / @as(f32, @floatFromInt(self.targets.height));
-        var frame = view.look(camera, shape, shared.sky, time);
+        var frame = view.look(camera, shape, shared, time);
         self.shadows.describe(&frame, self.count);
         self.drawn = self.resolution.of(self.targets.width, self.targets.height);
-        frame.ground = shared.ground;
         frame.tick = @truncate(self.count);
         frame.drawn = self.drawn;
         frame.adapted = self.adapted.address;
+        frame.scattered = self.air.scattered.address;
         frame.boxes = turn.boxes.address;
         describePanels(&frame, turn, shared.panels[0..@min(shared.panel_count, bridge.max_panels)]);
         try describePuffs(&frame, room, shared.puffs[0..@min(shared.puff_count, bridge.max_puffs)]);
@@ -430,6 +439,7 @@ pub const Renderer = struct {
         clock.finish(commands, .shadows);
 
         canvas.say(0, .{ 0, 0 });
+        self.air.compute(commands);
         self.light.compute(commands, frame.updates);
         clock.finish(commands, .light);
 

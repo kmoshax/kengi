@@ -1,7 +1,8 @@
-//! The scanned materials of a game.
+//! The scanned materials of a game and of its map.
 const std = @import("std");
-const Shared = @import("bridge").Shared;
-const max_scans = @import("bridge").max_scans;
+const bridge = @import("bridge");
+const Shared = bridge.Shared;
+const Scan = bridge.Scan;
 const Shelf = @import("scans").Shelf;
 const Options = @import("options.zig").Options;
 
@@ -11,16 +12,30 @@ pub fn shelfOf(gpa: std.mem.Allocator, io: std.Io, options: Options) ?Shelf {
     return .{ .gpa = gpa, .io = io, .pictures = options.materials, .made = options.@"packed" };
 }
 
-/// Makes what the game has named ready before anybody plays, because the first time takes a while. A wrong name ends here.
-pub fn prepareScans(gpa: std.mem.Allocator, io: std.Io, options: Options, shared: *const Shared) !void {
-    const named = shared.namedScans();
-    if (named.len == 0) return;
+/// Those that the map names.
+pub fn scansOfWorld(options: Options) []const Scan {
+    return if (options.world) |map| map.list(.scans) else &.{};
+}
 
-    var names: [max_scans][]const u8 = undefined;
-    for (named, names[0..named.len]) |*scan, *name| name.* = std.mem.sliceTo(&scan.name, 0);
+/// Makes what the game and its map have named ready before anybody plays, because the first time takes a while. A wrong name ends here.
+pub fn prepareScans(gpa: std.mem.Allocator, io: std.Io, options: Options, shared: *const Shared) !void {
+    var names: [2 * bridge.max_scans][]const u8 = undefined;
+    var count: usize = 0;
+    for ([_][]const Scan{ shared.namedScans(), scansOfWorld(options) }) |named| for (named) |*scan| {
+        if (isAmong(names[0..count], scan.text())) continue;
+        names[count] = scan.text();
+        count += 1;
+    };
+    if (count == 0) return;
+
     const shelf = shelfOf(gpa, io, options) orelse {
-        std.log.err("the game names the scanned material {s}, but has no folder of materials", .{names[0]});
+        std.log.err("the scanned material {s} is named, but the game has no folder of materials", .{names[0]});
         return error.NoFolderOfMaterials;
     };
-    try shelf.prepare(names[0..named.len]);
+    try shelf.prepare(names[0..count]);
+}
+
+fn isAmong(names: []const []const u8, wanted: []const u8) bool {
+    for (names) |name| if (std.mem.eql(u8, name, wanted)) return true;
+    return false;
 }

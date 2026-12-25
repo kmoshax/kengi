@@ -1,5 +1,5 @@
 // Qantara Station: our own first map. An old railway station with a sunken track, a tunnel below it, a market on the south side.
-// engine/kengi makes it when it is needed. By hand: bun games/shooter/station.ts <out.kengi>
+// engine/kengi makes it when it is needed. By hand: bun games/mokaa/station.ts <out.kengi>
 //
 // The track runs along x. North is -z: the station building is there, and the market is across the track. The ground is at height 0.
 import { Level, look, type Look, type Opening } from "../../engine/scene/authoring/shapes.ts";
@@ -49,6 +49,7 @@ upperFloor();
 arcade();
 stationLamps();
 stationFurniture();
+looseCrates();
 for (const side of [-1, 1]) for (const x of [-15, 15]) platform(x, side);
 
 house({ x: -22, z: 12, width: 7, depth: 5, height: 3.2, look: clay, doors: { north: 2, east: 3 } });
@@ -371,6 +372,15 @@ function trackGates(): void {
   }
 }
 
+/** Two stacks beside the stairs to the tunnel. */
+function looseCrates(): void {
+  const side = 0.8;
+  for (let i = 0; i < 8; i++) {
+    const [x, z] = i % 2 === 0 ? [-4.4, 7.2] : [4.6, 6.6];
+    level.place("crate", [x!, (0.5 + Math.floor(i / 2)) * side, z!], i * 0.21);
+  }
+}
+
 /** Everyone starts looking at the middle of the map. */
 function startingPlaces(): void {
   for (const [x, z] of [
@@ -395,6 +405,6 @@ function startingPlaces(): void {
     const insideStation = z < -13.5 && z > -21 && Math.abs(x) < 12;
     // The middle of a standing player, not the feet.
     const height = insideStation ? 1.04 : 0.92;
-    level.place([x, height, z], Math.atan2(x, z));
+    level.place("anybody", [x, height, z], Math.atan2(x, z));
   }
 }
