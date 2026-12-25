@@ -135,6 +135,11 @@ export class Thing {
     });
   }
 
+  /** Makes all that is there so far as much darker as it says for each place. */
+  darken(shareAt: (position: Vector3) => number): void {
+    for (const { corners } of this.byLook.values()) for (const corner of corners) corner.dye *= shareAt(corner.position);
+  }
+
   private partOf(look: Look): Part {
     const known = this.byLook.get(look);
     if (known) return known;

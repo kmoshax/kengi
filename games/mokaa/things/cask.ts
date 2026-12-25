@@ -84,16 +84,21 @@ function hoop(thing: Thing, frame: Frame, ahead: number, wide: number): void {
 
 /** Boards that fill the end, seen from ahead, and the rim of the staves around them. */
 function head(thing: Thing, frame: Frame, dye: number): void {
-  thing.turned([[END - 0.002, DEEP - 0.001], [END - RIM, DEEP], [END - RIM - 0.004, 0]], frame, OAK, { around: 2 * STAVES, dye: dye * 0.9 });
+  const rim: Vector2[] = [[END - 0.002, DEEP - 0.001], [END - RIM, DEEP], [END - RIM - 0.004, 0]];
+  thing.turned(rim, frame, OAK, { around: 2 * STAVES, dye: dye * 0.9 });
 
   const count = 5;
   const far = END - RIM;
-  const groove = 0.004;
+  const seams = Array.from({ length: count + 1 }, (_, edge) => {
+    const isInside = edge > 0 && edge < count;
+    return far * ((2 * edge) / count - 1) + (isInside ? thing.between(-0.02, 0.02) : 0);
+  });
   for (let board = 0; board < count; board++) {
-    const [left, right] = [board, board + 1].map(edge => far * ((2 * edge) / count - 1)) as Vector2;
+    const [left, right] = [seams[board]!, seams[board + 1]!];
+    const groove = thing.between(0.0004, 0.0018);
     const moved: Vector2 = [thing.between(0, 5), thing.between(0, 5)];
     const flat = outlineBetween(left + groove, right - groove, far);
-    const own = Math.min(1, dye * (0.85 + 0.06 * (board % 3)));
+    const own = Math.min(1, dye * thing.between(0.75, 1.05));
     const faceOf = (points: Vector3[], dye: number) => ({
       points: points.map(point => placed(frame, point)),
       uv: points.map(([x, y]): Vector2 => [moved[0] + x, moved[1] + y]),
@@ -104,7 +109,8 @@ function head(thing: Thing, frame: Frame, dye: number): void {
       const points: Vector3[] = [[inner, high, 0], [inner, -high, 0], [outer, -low, -groove], [outer, low, -groove]];
       return outer > inner ? [...points].reverse() : points;
     };
-    thing.add([faceOf(flat, own), faceOf(edge(left + groove, left), GROOVE), faceOf(edge(right - groove, right), GROOVE)].map(turnedOver), OAK);
+    const edges = [edge(left + groove, left), edge(right - groove, right)];
+    thing.add([faceOf(flat, own), ...edges.map(points => faceOf(points, GROOVE))].map(turnedOver), OAK);
   }
 }
 
@@ -123,12 +129,14 @@ function highAt(x: number, far: number): number {
 }
 
 function tap(thing: Thing, frame: Frame): void {
-  thing.turned([[0.022, 0], [0.02, 0.012], [0.013, 0.02], [0.012, 0.085], [0.016, 0.09], [0.016, 0.105], [0, 0.108]], frame, BRASS, { around: 14 });
+  const pipe: Vector2[] = [[0.022, 0], [0.02, 0.012], [0.013, 0.02], [0.012, 0.085], [0.016, 0.09], [0.016, 0.105], [0, 0.108]];
+  thing.turned(pipe, frame, BRASS, { around: 14 });
   const down = lying(placed(frame, [0, 0, 0.08]), frame.ahead, opposite(frame.up));
   thing.turned([[0.012, 0], [0.01, 0.03], [0.0115, 0.045], [0.008, 0.045], [0.007, 0.03]], down, BRASS, { around: 12 });
   const up = lying(placed(frame, [0, 0, 0.055]), frame.ahead, frame.up);
   thing.turned([[0.009, 0], [0.008, 0.035], [0, 0.036]], up, BRASS, { around: 10 });
-  thing.board({ wide: 0.014, thick: 0.008, long: 0.075 }, lying(placed(frame, [0, 0.036, 0.055]), frame.up, frame.right), BRASS, { bevel: 0.003 });
+  const handle = lying(placed(frame, [0, 0.036, 0.055]), frame.up, frame.right);
+  thing.board({ wide: 0.014, thick: 0.008, long: 0.075 }, handle, BRASS, { bevel: 0.003 });
 }
 
 /** Two below and one above, on a stand of beams, 1.74 high. The taps are ahead. */

@@ -16,6 +16,7 @@ export function bulb(): Thing {
 
   const thread = Array.from({ length: 5 }, (_, i): Vector2[] => [[0.0142, 0.056 + i * 0.004], [0.0128, 0.058 + i * 0.004]]).flat();
   thing.turned([[0.0125, 0.052], ...thread], up, BRASS, { around: 16 });
-  thing.turned([[0.017, 0.074], [0.0205, 0.077], [0.0205, 0.108], [0.013, 0.12], [0.006, 0.126], [0.004, 0.135]], up, BRASS, { around: 18, dye: 0.55 });
+  const socket: Vector2[] = [[0.017, 0.074], [0.0205, 0.077], [0.0205, 0.108], [0.013, 0.12], [0.006, 0.126], [0.004, 0.135]];
+  thing.turned(socket, up, BRASS, { around: 18, dye: 0.55 });
   return thing;
 }

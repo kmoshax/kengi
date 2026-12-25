@@ -7,7 +7,7 @@ import { crate } from "../things/crate.ts";
 import type { Brush, Bsp } from "./bsp.ts";
 
 /** So many of each kind differ from each other. */
-const VARIANTS = 3;
+const VARIANTS = 4;
 
 /** By the name of a model. The number says which of the variants. */
 const FOR_MODELS: Record<string, (variant: number) => Thing> = {
@@ -23,6 +23,11 @@ export function thingFor(model: string, count: number): Thing | undefined {
   return make && once(`${model} ${count % VARIANTS}`, () => make(count % VARIANTS));
 }
 
+interface Plane {
+  normal: Vector3;
+  far: number;
+}
+
 export interface Crate {
   thing: Thing;
   frame: Frame;
@@ -32,7 +37,7 @@ export interface Crate {
 }
 
 /** A crate of the original is a box with pictures on it. Places are given in metres by `planeOf`. */
-export function crateOf(level: Bsp, brush: Brush, planeOf: (plane: number) => { normal: Vector3; far: number }, count: number): Crate | undefined {
+export function crateOf(level: Bsp, brush: Brush, planeOf: (plane: number) => Plane, count: number): Crate | undefined {
   const sides = level.sides.slice(brush.firstSide, brush.firstSide + brush.sides);
   const pictures = sides.map(side => level.shaders[side.shader]!.name).filter(isCrate);
   if (pictures.length === 0) return undefined;
@@ -47,7 +52,7 @@ export function crateOf(level: Bsp, brush: Brush, planeOf: (plane: number) => { 
   if (!above || beside.length !== 4) return undefined;
 
   // Which side is in front changes from one to the next, so that those in a pile do not look alike.
-  const front = beside[count % 4]!;
+  const front = beside[(count + Math.floor(count / VARIANTS)) % 4]!;
   const ahead = front.one.normal;
   const up: Vector3 = [0, 1, 0];
   const right = unit(cross(ahead, up));
