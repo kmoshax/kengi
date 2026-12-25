@@ -32,6 +32,15 @@ float3 lightOnThin(Seen seen, float3 world, float3 to_eye) {
     return light + (seen.color + through * 0.5) * around + seen.color * lamps.arriving + lamps.shining + mirrored;
 }
 
+/// Light that bounces between the sides of a fold or a corner takes on their colour (Jimenez and others, "Practical Real-Time Strategies for
+/// Accurate Indirect Occlusion", 2016).
+float3 openFor(float3 color, float open) {
+    float3 a = 2.0404 * color - 0.3324;
+    float3 b = -4.7951 * color + 0.6417;
+    float3 c = 2.7552 * color + 0.6903;
+    return max(float3(open), ((open * a + b) * open + c) * open);
+}
+
 float3 lightOnPlain(Seen seen, float3 world, float3 to_eye) {
     float3 normal = seen.normal;
     float3 straight = lerp(float3(0.04), seen.color, seen.share);
@@ -47,10 +56,11 @@ float3 lightOnPlain(Seen seen, float3 world, float3 to_eye) {
 
     // Around corners and inside joints less light arrives.
     Probe around = probeBeside(world, normal);
-    float3 arriving = lightOfProbe(around, normal) * seen.open;
-    float3 mirrored = lightOfProbe(around, reflect(-to_eye, normal)) * seen.open;
+    float3 arriving = lightOfProbe(around, normal);
+    float3 mirrored = lightOfProbe(around, reflect(-to_eye, normal));
     float3 mirror_share = straight + (1 - straight) * grazing(normal, to_eye) * (1 - seen.rough);
-    return color + body * arriving + mirror_share * lerp(mirrored, arriving, seen.rough) * (1 - 0.6 * seen.rough);
+    color += body * arriving * openFor(body, seen.open);
+    return color + mirror_share * lerp(mirrored, arriving, seen.rough) * (1 - 0.6 * seen.rough) * seen.open;
 }
 
 /// All light that something sends to the eye because it is lit.

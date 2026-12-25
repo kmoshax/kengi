@@ -71,15 +71,6 @@ float pastFace(Flesh flesh, float3 to_light) {
     return smoothstep(widest + soft, widest - soft, away);
 }
 
-/// Light that bounces between the sides of a fold takes on their colour (Jimenez and others, "Practical Real-Time Strategies for
-/// Accurate Indirect Occlusion", 2016).
-float3 openFor(float3 color, float open) {
-    float3 a = 2.0404 * color - 0.3324;
-    float3 b = -4.7951 * color + 0.6417;
-    float3 c = 2.7552 * color + 0.6903;
-    return max(float3(open), ((open * a + b) * open + c) * open);
-}
-
 /// What a place does not see of the world it sees of its own face. Cheeks and nose beside it look about where the place is open to, and
 /// throw the sun into its shade.
 float3 fromFace(Flesh flesh, float3 color) {

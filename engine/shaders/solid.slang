@@ -8,38 +8,52 @@ import shadows;
 /// Whether a piece reads what is behind it, so that a copy is needed. It is pushed to `lightSolid`.
 static bool looks_behind = thing != 0;
 
-/// How open a place is to its surroundings, from 0 to 1. `turn` is a different number for each pixel.
-float openToSurroundings(int2 pixel, float2 pixel_size, float3 position, float far, float turn) {
+/// How open a place is to its surroundings, from 0 to 1, for light that comes from everywhere. Along a few lines through the pixel it
+/// finds how high things rise on both sides, and what is left between those two horizons is counted exactly (Jimenez and others,
+/// "Practical Real-Time Strategies for Accurate Indirect Occlusion", 2016). `turn` is a different number for each pixel.
+float openToSurroundings(int2 pixel, float2 pixel_size, float3 position, float3 normal, float far, float turn) {
     static const float reach = 0.8;
-    static const int sample_count = 12;
+    static const int line_count = 2;
+    static const int step_count = 4;
+    static const float half_turn = 3.14159265;
 
     int2 size = int2(frame.drawn);
-    float left = distanceAt(pixel - int2(1, 0));
-    float right = distanceAt(pixel + int2(1, 0));
-    float up = distanceAt(pixel - int2(0, 1));
-    float down = distanceAt(pixel + int2(0, 1));
-
-    // The normal, from the neighbours that are most likely on the same surface.
-    float3 across = abs(left - far) < abs(right - far)
-        ? position - wayThrough((pixel + float2(-0.5, 0.5)) * pixel_size) * left
-        : wayThrough((pixel + float2(1.5, 0.5)) * pixel_size) * right - position;
-    float3 downward = abs(up - far) < abs(down - far)
-        ? position - wayThrough((pixel + float2(0.5, -0.5)) * pixel_size) * up
-        : wayThrough((pixel + float2(0.5, 1.5)) * pixel_size) * down - position;
-    float3 normal = normalize(cross(downward, across));
-    if (dot(normal, position) > 0) normal = -normal;
-
-    float radius = min(reach / (far * frame.tan_y) * 0.5 * size.y, 160);
+    float3 to_eye = normalize(-position);
+    float radius = min(reach / (far * frame.tan_y) * 0.5 * size.y, 256);
     float sum = 0;
-    for (int i = 0; i < sample_count; i++) {
-        float angle = 6.283 * turn + i * 2.39996;
-        float from_middle = radius * sqrt((i + turn) / sample_count);
-        int2 there = clamp(pixel + int2(float2(cos(angle), sin(angle)) * from_middle), 0, size - 1);
-        float3 to_there = wayThrough((there + 0.5) * pixel_size) * distanceAt(there) - position;
-        float squared = dot(to_there, to_there);
-        sum += max(0, dot(to_there, normal) - 0.004 * far - 0.015) / (squared + 0.02) * saturate(1 - squared / (reach * reach));
+    for (int i = 0; i < line_count; i++) {
+        float angle = half_turn * (i + turn) / line_count;
+        float2 on_screen = float2(cos(angle), sin(angle));
+        float3 along = frame.right * on_screen.x - frame.up * on_screen.y;
+
+        // The normal as it is in the plane of this line and the eye.
+        float3 across = normalize(cross(along, to_eye));
+        float3 in_plane = normal - across * dot(normal, across);
+        float share = length(in_plane);
+        float tilt = acos(clamp(dot(in_plane, to_eye) / max(share, 1e-4), -1, 1));
+        if (dot(in_plane, along - to_eye * dot(along, to_eye)) < 0) tilt = -tilt;
+
+        // The cosines of the horizons. No light from behind the surface counts, however open it is there.
+        float2 lowest = float2(cos(tilt + half_turn / 2), cos(tilt - half_turn / 2));
+        float2 horizon = lowest;
+        for (int step = 0; step < step_count; step++) {
+            float part = (step + frac(turn * 7.31 + step * 0.618)) / step_count;
+            float2 offset = on_screen * (part * part * radius + 1.5);
+            for (int side = 0; side < 2; side++) {
+                int2 there = clamp(int2(pixel + 0.5 + (side == 0 ? offset : -offset)), 0, size - 1);
+                float3 to_there = wayThrough((there + 0.5) * pixel_size) * distanceAt(there) - position;
+                float long = length(to_there);
+                float near = saturate(2 - 2 * long / reach);
+                float height = dot(to_there, to_eye) / max(long, 1e-4);
+                horizon[side] = max(horizon[side], lerp(lowest[side], height, near));
+            }
+        }
+
+        float2 ends = float2(acos(clamp(horizon.x, -1, 1)), -acos(clamp(horizon.y, -1, 1)));
+        float2 arcs = (cos(tilt) + 2 * ends * sin(tilt) - cos(2 * ends - tilt)) / 4;
+        sum += share * (arcs.x + arcs.y);
     }
-    return lerp(saturate(1 - sum * 0.20), 1, saturate(far / 40 - 1));
+    return lerp(saturate(sum / line_count), 1, saturate(far / 40 - 1));
 }
 
 /// How many metres of the air in front of a place the sun shines on.
@@ -74,7 +88,11 @@ void air(uint3 id : SV_DispatchThreadID) {
     float turn = frac(((id.x & 3) * 4 + (id.y & 3) * 7) / 16.0 + 0.03);
 
     float open = 1;
-    if (far < 80) open = openToSurroundings(pixel, pixel_size, position, far, turn);
+    if (far < 80) {
+        float3 normal = seenAt(pixel).normal;
+        if (dot(normal, position) > 0) normal = -normal;
+        open = openToSurroundings(pixel, pixel_size, position, normal, far, turn);
+    }
     float light = 0;
     if (frame.dust > 0.02) light = sunInAir(way, far, turn);
     images[air_written][id.xy] = float4(open, light, far, 0);
