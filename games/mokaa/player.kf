@@ -58,6 +58,8 @@ entity Player(max: 64) {
     make: Make => makeOf(inHand.gun)
     /// What the number keys said last.
     pick = 0
+    /// Whether they look at the table of scores.
+    reads = false
 
     bounds => alive == null ? null : Box(center: position, size)
 
@@ -71,6 +73,7 @@ entity Player(max: 64) {
 
         on update(input, dt) {
             pick = input.pick % 4
+            reads = input.holds(table)
             changeHands(wantsSide: pick == 3)
             sway.follow(from: look, to: input.look, speed: isGrounded ? flat.length : 0m/s, dt)
             walk(input, dt, past: self, pace: inHand.gun.pace * mix(1.0, to: 0.55, raised))
@@ -115,7 +118,8 @@ entity Player(max: 64) {
     state dead {
         rest = after(waiting)
 
-        on update {
+        on update(input) {
+            reads = input.holds(table)
             if !rest.isOver { return }
 
             body = arrive()

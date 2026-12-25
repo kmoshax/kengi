@@ -16,7 +16,8 @@ interface Triangle {
 }
 
 const STEEL = [0.09, 0.092, 0.097] as const;
-const WALNUT = [0.13, 0.062, 0.03] as const;
+/** The scan of the wood is a deep red with hardly any green and blue in it. This makes it brown. */
+const WALNUT = [0.08, 0.14, 0.07] as const;
 /** The grips of the P38 are of dark plastic. */
 const DARK = [0.022, 0.015, 0.012] as const;
 

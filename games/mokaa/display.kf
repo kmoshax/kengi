@@ -6,15 +6,18 @@ overlay Display {
     sight = Sight()
     instrument = Instrument()
     passing = Passing()
+    scores = Scores()
 
     on view(dt) {
         for player in Player.all {
             if !player.isLocal { continue }
 
-            sight.draw(Pane(), player, dt)
-            instrument.draw(Pane(), player, dt)
-            passing.draw(Pane(), player, dt)
-            drawNews(Pane())
+            let below = Pane().faded(to: 1 - scores.shown.value)
+            sight.draw(below, player, dt)
+            instrument.draw(below, player, dt)
+            passing.draw(below, player, dt)
+            drawNews(below)
+            scores.draw(Pane(), player, dt)
         }
     }
 }
