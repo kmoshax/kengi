@@ -7,8 +7,8 @@ What is marked "secondhand" was read in a summary or a wiki, and not in the sour
 |---|---|---|---|---|---|---|
 | 1 | Values stay apart when a neighbour changes their place | two wrong results are gone | measured | small | no | **applied** |
 | 2 | Make a program only when something changed | 230 ms becomes 17 ms | measured | small | no | **applied** |
-| 3 | Memory goes when its owner goes | programs that run for days | known from Nim, Lobster | large | no | apply |
-| 4 | Move at the last use instead of copying | fewer copies | known from Nim, Mojo | medium | no | apply, after 3 |
+| 3 | Memory goes when its owner goes | programs that run for days | measured | large | no | **applied**, but building after a change is slower |
+| 4 | Move at the last use instead of copying | fewer copies | known from Nim, Mojo | medium | no | apply next |
 | 5 | A function that is passed down needs no memory | `map` and `filter` cost less | a guess | medium | no | apply, after 3 |
 | 6 | Crashes name the .kf line | finding a mistake at once | measured | medium | no | **applied** |
 | 7 | A mistake inside kaf is said shortly, with the .kf line | less noise | tried | small, after 6 | no | **applied** |
@@ -81,27 +81,58 @@ debug kaf: 26 ms for `words.kf`.
 - **Proven wrong by:** a change that is not noticed. Tried by hand: a changed library file, `build` after `run`, and a deleted program are
   all made again.
 
-## 3. Memory goes when its owner goes
-Today nothing is freed. The plan needs no change of the language, and follows DESIGN.md: what a block makes goes when the block ends.
-- Every place in the program *wants* a value of its own, or only *looks at* one. The writer passes that down into both sides of a choice.
-- A place that is kept is copied. A new value is moved. A new value that is only looked at gets a hidden home that is dropped at the end of
-  the block.
-- A variable is dropped at the end of its block. `return x` takes it, which leaves zeros behind, and zeros hold nothing.
-- What is overwritten is dropped first. Interfaces and functions need `copy` and `drop` beside `show` in their tables.
-- Texts need a mark: fixed in the program, owned, or a view of another text. What `split`, `words`, `trimmed` and `bytes` give are views,
-  which become owned when they are kept.
+## 3. Memory goes when its owner goes (applied)
+Before, nothing was given back until the program ended. The language did not change. DESIGN.md said it already: what a block makes goes when
+the block ends.
+- Every value has one owner. `source/write/borrowing.zig` says who that is: nobody, somebody else, or whoever asked for it.
+- A value that is only looked at and has no owner gets a home, `source/write/homes.zig`. That is a variable of Zig that lives until whoever
+  looks at it has finished.
+- What is stored is copied, unless it is new. `return x` hands `x` over without a copy.
+- A text knows whether it is written in the program, owns its letters, or is a part of another text. `split`, `words` and `trimmed` give
+  parts, which are copied only when they are stored.
+- A thing gives back what it holds when it has left, and what an old state held when a new one replaces it. What was sent goes when the
+  handler has ended.
+
+| Program | Time before | Time after | Memory before | Memory after |
+|---|---|---|---|---|
+| bodies | 24.7 ms | 25.2 ms | 12 MB | 12 MB |
+| sieve | 107 ms | 99 to 122 ms, it differs from run to run | 70 MB | 33 MB |
+| texts | 51 ms | 46 ms | 133 MB | 12 MB |
+| people | 18 ms | 31 ms | 61 MB | 12 MB |
+| lexing | 296 ms | 312 ms | 596 MB | 45 MB |
+| words | 258 ms | 261 ms | 85 MB | 60 MB |
+
+`people` copies every person in every round. Before, such a copy was cheap, because nobody gave it back. Idea 4 is for that.
+
+**The price** is that Zig has more to compile after a change (release kaf, the whole of `kaf run`):
+
+| Functions | Before | After |
+|---|---|---|
+| 5 | 239 ms | 267 ms |
+| 1 000 | 399 ms | 539 ms |
+| 10 000 | 1.57 s | 2.93 s |
+
+These programs have a struct of their own for every few functions, and each needs its own code for copying and dropping. A real program has
+fewer types, so this is close to the worst case.
+
+**How it was proved**
+- The programs of `checks/results.txt` now run with an allocator that finds what is given back twice, too late or never. The three examples
+  that compile were run that way as well.
+- The memory code was broken on purpose in five ways, and the checks noticed all five.
+- 130 programs written at random were compared with what they printed before. 109 were the same, and 20 were refused by the checker. One
+  lost two texts, which was a real mistake and is repaired. It now differs only because a default is worked out earlier.
+- **Not proved:** things were not tried with random programs yet, only with written ones.
+
+**What it found on the way:** `counts[word, default: make()] += 1` called `make` twice. Now it is called once, and before the new value.
+
 - **Sources:** [Nim](https://nim-lang.org/docs/destructors.html) is the closest: destroy at the end of the scope, move at the last read.
   [Lobster](https://aardappel.github.io/lobster/memory_management.html) decides who owns what while it checks types, and removes about 95%
   of its counting. [Mojo](https://mojolang.org/docs/manual/lifecycle/death/) destroys right after the last use.
   [Mutable value semantics](https://arxiv.org/abs/2106.12678) and [Hylo](https://docs.hylo-lang.org/language-tour/functions-and-methods).
   [Second-class references](https://borretti.me/article/second-class-references) support our rule for `&`.
-- **Against it:** texts would be copied where they are shared for nothing today, and a mistake in the writer becomes a use after free. When
-  a function fails in the middle of building a value, the finished parts must not be lost.
-- **Proven wrong by:** a program that is much slower with it, or any finding of an allocator that looks for use after free, double free and
-  leaks over all checks and examples. Zig's `init.gpa` in debug mode does that.
+- **Against it:** a mistake in the writer is now a use after free, where it was only waste before. That is why the checks watch.
 - **Not Mojo's way:** Swift had to go back from very short lifetimes, because programs broke
   ([lexical lifetimes](https://forums.swift.org/t/54206)).
-- For `kind` and `state`: fields are dropped when the thing ends or the state is left. A handler that waits keeps its homes.
 
 ## 4. Move at the last use
 `people.append(person)`, where `person` is not used again, needs no copy. Walk each function backwards and remember what is still used.
