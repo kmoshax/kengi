@@ -1,6 +1,7 @@
 //! A value that is only looked at, and belongs to nobody yet, gets a home: a variable of Zig that lives until whoever
 //! looks at it has finished. Zig gives it back there, also when the function ends in the middle.
 const borrowing = @import("borrowing.zig");
+const calls = @import("calls.zig");
 const changes = @import("../check/changes.zig");
 const values = @import("values.zig");
 const Error = @import("writer.zig").Error;
@@ -32,16 +33,27 @@ pub fn open(w: *Writer, whole: ?*const Expr, operands: []const Operand) Error!?u
 
     const number = w.helper();
     try w.print("(made_{d}: {{ ", .{number});
-    for (operands[0..count], 0..) |operand, i| {
+    try nameAll(w, whole, operands[0..count]);
+    try w.print("break :made_{d} ", .{number});
+    return number;
+}
+
+fn nameAll(w: *Writer, whole: ?*const Expr, operands: []const Operand) Error!void {
+    for (operands, 0..) |operand, i| {
         if (operand.how == .lent) {
             try nameWithin(w, operand.value, whole);
             continue;
         }
-        const needs_name = needsHome(w, whole, operands, i) or !canWait(w, operand.value, operands[i + 1 .. count]);
+        const needs_name = needsHome(w, whole, operands, i) or !canWait(w, operand.value, operands[i + 1 ..]);
         if (needs_name) try name(w, operand, whole);
     }
-    try w.print("break :made_{d} ", .{number});
-    return number;
+}
+
+/// `text.trimmed().words()` shows parts of what is trimmed, so that lives as long as the words. A block of Zig is open.
+pub fn nameBehind(w: *Writer, value: *const Expr) Error!void {
+    if (value.is != .call or !calls.mayGivePart(value.is.call.function)) return;
+    const operands = try calls.operands(w, value.is.call);
+    try nameAll(w, value, operands[0..countToName(w, value, operands)]);
 }
 
 pub fn close(w: *Writer, opened: ?usize) Error!void {
@@ -113,6 +125,7 @@ fn name(w: *Writer, operand: Operand, whole: ?*const Expr) Error!void {
     const owner = borrowing.ownerOf(w, value);
     const needs_own = operand.how == .kept or isDisturbed(w, value, whole);
     const is_own = owner == .receiver or (owner == .other and needs_own);
+    if (!needs_own) try nameBehind(w, value);
 
     const number = w.helper();
     try w.print("{s} at_{d} = ", .{ if (is_own) "var" else "const", number });

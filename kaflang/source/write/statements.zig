@@ -271,8 +271,10 @@ fn homeOf(w: *Writer, each: Each) Error!?usize {
 
     const number = w.helper();
     const holds_memory = each.of.type.holdsMemory();
-    try w.print("{{\n{s} of_{d} = ", .{ if (holds_memory) "var" else "const", number });
     const may_show_parts = !has_owner and !borrowing.isChangedIn(w, each.of, each.body);
+    try w.print("{{\n", .{});
+    if (may_show_parts) try homes.nameBehind(w, each.of);
+    try w.print("{s} of_{d} = ", .{ if (holds_memory) "var" else "const", number });
     if (may_show_parts) try values.held(w, each.of) else try values.kept(w, each.of);
     try w.print(";\n", .{});
     if (holds_memory) try w.print("defer core.drop(&of_{d});\n", .{number});

@@ -24,6 +24,7 @@ pub const Owner = enum {
 
 pub fn ownerOf(w: *const Writer, value: *const Expr) Owner {
     if (!value.type.holdsMemory()) return .nobody;
+    if (w.named.contains(value)) return .other;
     return switch (value.is) {
         .local, .before, .constant, .held, .inside_state, .in_state => .other,
 

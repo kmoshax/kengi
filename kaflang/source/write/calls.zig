@@ -25,11 +25,11 @@ pub fn write(w: *Writer, call: Call, value: *const Expr, want: values.Want) Erro
 }
 
 /// What is written in Zig may give a part of what it only looks at.
-fn mayGivePart(function: *const Function) bool {
+pub fn mayGivePart(function: *const Function) bool {
     return function.native and !function.changes_self and function.gives.holdsMemory();
 }
 
-fn operands(w: *Writer, call: Call) Error![]const homes.Operand {
+pub fn operands(w: *Writer, call: Call) Error![]const homes.Operand {
     var all: std.ArrayList(homes.Operand) = .empty;
     if (call.self) |self| try all.append(w.arena, .{ .value = self, .how = if (lendsSelf(call)) .lent else .seen });
     for (call.values) |value| try all.append(w.arena, switch (value.is) {
