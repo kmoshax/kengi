@@ -4,6 +4,8 @@ const std = @import("std");
 pub const png = @import("png.zig");
 pub const jpeg = @import("jpeg.zig");
 pub const bc7 = @import("bc7.zig");
+pub const bc5 = @import("bc5.zig");
+pub const packedSize = @import("squares.zig").packedSize;
 pub const Picture = @import("picture.zig").Picture;
 pub const Texture = @import("texture.zig").Texture;
 
