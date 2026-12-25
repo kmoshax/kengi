@@ -77,6 +77,20 @@ fn finishWritingBuffers(commands: c.VkCommandBuffer) void {
     });
 }
 
+/// Fills an image from a buffer. Each region says where in it one level begins.
+pub fn fill(commands: c.VkCommandBuffer, image: Image, from: c.VkBuffer, regions: []const c.VkBufferImageCopy2) void {
+    discard(commands, image);
+    device.CmdCopyBufferToImage2(commands, &.{
+        .sType = c.VK_STRUCTURE_TYPE_COPY_BUFFER_TO_IMAGE_INFO_2,
+        .srcBuffer = from,
+        .dstImage = image.handle,
+        .dstImageLayout = vk.general,
+        .regionCount = @intCast(regions.len),
+        .pRegions = regions.ptr,
+    });
+    finishWriting(commands, image);
+}
+
 /// Everything drawn into the image before is finished, and it can be read.
 pub fn finishWriting(commands: c.VkCommandBuffer, image: Image) void {
     barrier(commands, image.handle, image.format, vk.general, vk.general);

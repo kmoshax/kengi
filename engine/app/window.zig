@@ -18,18 +18,19 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
     var renderer = try startRenderer(gpa, io, options, window);
     defer renderer.deinit();
     var player: Player = undefined;
-    try player.start(gpa, io, options);
+    try player.start(gpa, .{ .io = io }, options);
     defer player.end();
-    try renderer.refreshPipelines(player.host.shared);
+    try renderer.waitForPipelines(player.host.shared);
 
     var hands: Hands = .{ .window = window };
     hands.hold(true);
     var title: Title = .{ .window = window };
-    const began = net.now(io);
+    const began = net.realNow(io);
     var last = began;
     defer std.debug.print("{d} pictures in {d:.0} s\n", .{ renderer.count, seconds(last - began) });
 
     while (true) {
+        const ready = try renderer.wait();
         switch (hands.read()) {
             .play => {},
             .resized => if (renderer.window) |*shown| {
@@ -38,11 +39,17 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
             .leave => return,
         }
 
-        const time = net.now(io);
+        const time = net.realNow(io);
         player.advance(hands.input, seconds(time - last));
         last = time;
         if (player.client.state == .refused or player.client.state == .lost) return error.NoConnection;
-        try player.draw(&renderer, null, seconds(time - began));
+
+        const nobody_looks = ready == null;
+        if (nobody_looks) {
+            try std.Io.sleep(io, .fromMilliseconds(10), .awake);
+            continue;
+        }
+        try player.draw(&renderer, ready.?, null, seconds(time - began));
         try title.count(&renderer, time);
     }
 }

@@ -4,6 +4,7 @@ import hills.rays;
 import materials;
 import meadow;
 import noise;
+import seeing;
 
 static Hills hills = readHills();
 
@@ -43,7 +44,7 @@ HillPoint hillVertex(uint vertex : SV_VertexID) {
 
 [shader("vertex")]
 float4 hillShadowVertex(uint vertex : SV_VertexID) : SV_Position {
-    return mul(frame.sun, float4(hillPoint(vertex), 1));
+    return inShadowMap(hillPoint(vertex));
 }
 
 /// How much of each soil but the first lies there, before the edges between them are made rough.

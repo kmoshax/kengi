@@ -1,0 +1,98 @@
+# Scanned materials: what the best do, and what we take
+
+Read on 2026-12-25. **[W]** read whole, **[P]** read in part, **[S]** only a summary, or what another paper says about it, **[M]** from memory. Times
+of others are on their cards. Ours are from an RTX 4050 Laptop with 6 GB at 1600x900, and from 12 threads, with other programs running beside it.
+
+**Did not open**, so nothing here rests on them alone: Heitz and Neyret 2018, Golus 2017, Mix-Max 2024 and Wendling 2025 (their pages refused or were
+gone), LEAN 2010 (broke off). No other packer was run, so how fast ours is beside them is unknown.
+
+## The three questions, answered
+
+**Which way hides best that a picture repeats?** Hexagons whose edges follow the heights: what we have since `13ad951`. Tried on five of our scans,
+5 by 5 pictures wide. *Repeats* is how much a picture is like itself one width further, *strip* is where two patches are seen through each other.
+
+| Way | Repeats | Strip | On the card, whole scene |
+|---|---|---|---|
+| the picture as it is | 1.00 | – | 1.37 ms |
+| two reads and noise (Quilez, our first version) | 0.52 to 0.55 | 27 % | 1.39 ms |
+| hexagons, bright wins (Mikkelsen 2022) | 0.01 to 0.03 | 9 % | 1.85 ms, all three patches read everywhere |
+| hexagons, histogram kept (Heitz and Neyret 2018, Burley 2019) | 0.01 to 0.04 | 29 % | not tried on the card, needs tables too |
+| **hexagons, the higher wins (ours)** | 0.01 to 0.03 | 7 % | **1.52 ms**, only patches that can show are read |
+
+So the way by Quilez was wrong: half of the repeating stayed. In rock nothing is left to see. In leaves on the ground the twigs are whole, but *large
+stains* of green and orange show the shape of the hexagons from far away. No way in the table cures that, because it is in the scan.
+
+**How much worse is our packing than the best?** Other packers may not be downloaded here, so we wrote one that tries nearly every possibility, only to
+count what it misses. Crops of 512x512, all four numbers together, in dB:
+
+| | Rock | Leaves on the ground | Mossy rock | Grass | Sheet of leaves | Fern |
+|---|---|---|---|---|---|---|
+| ours (ways 5 and 6 of BC7) | 43.9 | 40.8 | 41.4 | 35.7 | 46.1 | 43.0 |
+| with way 4 too, searched | 44.5 | – | – | 37.4 | 47.4 | 45.5 |
+| the limit of BC7 | 44.6 | 41.5 | 42.7 | 37.8 | 49.0 | 48.3 |
+
+For ground and rock we are 0.6 to 1.3 dB below the limit, which nobody sees. **For grass and leaves it is 2 to 5 dB, and that is worth curing.**
+How our time compares with bc7e or ISPC is not known. Ours takes 73 to 207 ms on one thread for 2048x2048.
+
+**60 materials of 4096 pixels on 6 GB?** They are 64 MB each, 3.8 GB together, so they do not fit beside anything else. Today we halve *all* until they
+take less than 640 MB, so each would have 1024 pixels, and 400 MB would stay empty. Even 41 of 2048 pixels make everything half as sharp. That is bad.
+But 4096 is hardly ever seen: on a screen 1080 high a scan of 2 m needs 1024 pixels from 1.5 m on, 2048 from 0.75 m, and 4096 only nearer than that. It
+pays only for scans of 15 to 20 m, which are blurred nearer than 5 m today.
+
+## Repeating, and patches that meet
+
+| Method | Who, when | Gives | Costs | Take it? |
+|---|---|---|---|---|
+| Hexagons with random parts of the picture | [Mikkelsen 2022](https://jcgt.org/published/0011/03/05/) [W] | no repeating, any picture, no preparing | 3 reads for each picture, no times given | **have it**, with heights instead of brightness |
+| Blending that keeps the histogram | Heitz, Neyret 2018 [S, the page refused us], [Burley 2019](https://www.jcgt.org/published/0008/04/02/) [P] | no grey strips in noise such as sand | 3 reads and a table; colours apart may turn (red flowers in grass) | no: wide strips, and ghosts in whatever has shapes, as Burley says himself |
+| Each size of detail has a strip of its own width | [Wronski 2025](https://arxiv.org/abs/2502.13945) [P] | no ghosts, and no hard edge between stains | up to 0.13 ms at 4K on an RTX 4090 | a small form of it: only the widest detail apart. Softens our stains (edge 0.86 instead of 1.06 of what the scan has itself), one more read for each patch |
+| The larger of two priorities wins, also right when small | [Mix-Max, Fournier, Sauvage 2024](https://diglib.eg.org/handle/10.1111/cgf15193) [S] | what we do with heights, and correct from far away | two more numbers in each size | later. Ours is not correct from far away, but there the patches look alike |
+| Random choice of one patch or side | [Pharr and others 2024](https://arxiv.org/html/2407.06107v1) [P] | one read instead of up to nine | noise that needs something like DLSS over time | no: we have nothing that gathers over time |
+
+## Leaves
+
+| Method | Who, when | Gives | Costs | Take it? |
+|---|---|---|---|---|
+| Fill small sizes up until they cover as much | [Castaño 2010](http://the-witness.net/news/2010/09/computing-alpha-mipmaps/) [W] | leaves do not vanish | nothing | **have it, and it goes**, see below |
+| The greatest of a distance field | [lisyarus](https://lisyarus.github.io/blog/posts/exploring-ways-to-mipmap-alpha-tested-textures.html) [P] | keeps shapes longest | nothing | no: covers more and more, and leaves on one sheet run into each other |
+| A threshold by chance, fixed to the leaf | [Wyman, McGuire 2017](https://research.nvidia.com/sites/default/files/pubs/2017-02_Hashed-Alpha-Testing/Wyman2017Hashed.pdf) [W, the slides] | the true cover at every distance, in the mean | 0.08 instead of 0.06 ms | **yes**, faded in with distance |
+| Cover given to the samples of a pixel | Golus 2017 [S, the page refused us] | calm edges near the eye | nothing where samples are there anyway | yes, whoever draws leaves sets it |
+| Light that spreads inside of a leaf | [Habel and others 2007](https://www.cg.tuwien.ac.at/research/publications/2007/Habel_2007_RTT/Habel_2007_RTT-Preprint.pdf) [P] | veins and shadows seen from the back | 3 more numbers for each pixel, prepared | no. Their simple model, light from behind times what comes through, is what our `through` is for |
+
+Measured on our sheets: filled up, a fern that covers 0.14 covers 0.09 at 32 pixels and 0.08 at 16. Averaged and cut it covers nothing at 16. By chance
+it is 0.14 everywhere. In our picture from far away sheets become solid walls. That this is the reason is believed, not proved.
+
+## Bumps
+
+| Method | Who, when | Gives | Costs | Take it? |
+|---|---|---|---|---|
+| Lost length of a normal becomes roughness | [Toksvig 2004](https://developer.download.nvidia.com/whitepapers/2006/Mipmapping_Normal_Maps.pdf) [P] | far bumps do not glitter | nothing, done while packing | have it, **with a mistake**: his spread is (1 - N) / N, ours 1 - N, so far bumps shine too much |
+| Two slopes and their squares | LEAN, Olano, Baker 2010 [S] | also bumps that all run one way | 5 numbers in each pixel | no: only water and brushed metal need it |
+| Roughness from how fast the normal changes on the screen | [Tokuyoshi, Kaplanyan 2021](https://www.jcgt.org/published/0010/02/02/) [P] | no glitter on thin round things, which no picture knows of | a few lines, no reads | yes, but in `lit.slang`, so `light` decides |
+| Rays through the heights | parallax occlusion [M], [newer ways for rays 2025](https://arxiv.org/html/2502.02011v1) [P, 12 ms and more on an RTX 4090] | stones that hide each other | 8 to 30 reads for each pixel [M] | not now. It cannot change outlines, so stones made of triangles are better, and `valley` has those |
+
+## Loading only what is seen
+
+| Method | Who, when | Gives | Costs | Take it? |
+|---|---|---|---|---|
+| Each scan gets the size that it needs | ours, below | the budget is used, near scans stay sharp | nothing | **yes, now** |
+| Shaders say which size they read, a thread loads it | [Godot, experimental](https://docs.godotengine.org/en/latest/tutorials/rendering/texture_streaming.html) [P], [Unity](https://docs.unity3d.com/2022.2/Documentation/Manual/TextureStreaming) [S] | 60 of 4096 fit, as only a few are near | one number for each material, read back later | **next**, when a game names more than fits |
+| Only the tiles that are seen | [sampler feedback, Microsoft](https://microsoft.github.io/DirectX-Specs/d3d/SamplerFeedback.html) [P] | huge pictures that never repeat | a second table for each picture, much code | no: our pictures repeat, so nearly every tile of a size is seen at once |
+
+Discarding 99 % of such answers still tells enough (Microsoft), so one pixel in 64 would do. Our packed files already hold their sizes one after the other.
+
+## Where we are worse than the best, and what a cure costs
+
+1. Far leaves. True cover in the small sizes, chance in `leafAt` and `coverAt`: about 30 lines, and code goes away. **First.**
+2. One budget that halves everything: halve the scan with the most pixels for each metre, again and again until all fit. About 20 lines. **Second.**
+3. Toksvig's formula: one line. Packed files are then made again once.
+4. Grass and leaves lose 2 to 5 dB: way 4 of BC7, about 80 lines, and packing will take longer.
+5. Stains that show hexagons: first try to make the widest stains weaker while packing, which costs nothing later. If not enough, Wronski's way.
+6. Loading by what is seen: some 400 lines, and pictures must be exchanged without waiting for the card. Not before a game needs it.
+
+## What we do that nobody we read does
+
+- **Heights decide where patches and sides meet, and which of them are read at all.** Measured: the narrowest strips, and 0.33 ms less than reading all. The
+  detail kept in a strip is a little better than Mikkelsen's (0.70 to 0.81 against 0.65 to 0.70), and Burley keeps more (0.77 to 0.89).
+- **A look at the heights that finds rows by itself** was believed right, and is thrown away: it held for the first 50 scans, then missed bricks (0.06,
+  where planks reach 0.8) and could not tell shingles (0.35) from cobbles (0.31). `about.json` says it now, beside the width.

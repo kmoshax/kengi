@@ -29,7 +29,17 @@ pub const Head = extern struct {
     in_rows: u32,
     unused: u32 = 0,
 
-    const current = 1;
+    const current = 2;
+
+    /// Without so many of the largest levels. One always stays.
+    pub fn withoutLargest(self: Head, wanted: u32) Head {
+        const count = @min(wanted, self.levels - 1);
+        var head = self;
+        head.width = at(self.width, count);
+        head.height = at(self.height, count);
+        head.levels -= count;
+        return head;
+    }
 
     /// Of all parts, in bytes.
     pub fn size(self: Head) usize {
@@ -47,14 +57,9 @@ pub const Packed = struct {
         return self.bytes[@backingInt(wanted) * size ..][0..size];
     }
 
-    /// Without so many of the largest levels. It is a part of this one, and freed with it.
+    /// It is a part of this one, and freed with it.
     pub fn withoutLargest(self: Packed, wanted: u32) Smaller {
-        const count = @min(wanted, self.head.levels - 1);
-        var head = self.head;
-        head.width = at(head.width, count);
-        head.height = at(head.height, count);
-        head.levels -= count;
-        return .{ .head = head, .of = self };
+        return .{ .head = self.head.withoutLargest(wanted), .of = self };
     }
 
     pub const Smaller = struct {
