@@ -18,17 +18,30 @@ entity Player(max: 64) {
     team: Team = .allies
     kills = 0
     deaths = 0
-    shot: Moment<Impact>? = null
+    shots = Moments<Shot>()
     /// Which way the last bullet pushed that hit us.
     blow: Moment<vec3>? = null
 
-    kick: float => kickOf(shot?.age ?? 1s)
+    /// The gun jumps up at each shot, and a little to one side. Bullets go where it points.
+    fn sight() -> Look {
+        var above = 0rad
+        var aside = 0rad
+        for shot in shots.all() {
+            let push = shot.what.gun.recoil * pushOf(shot.age)
+            above += push
+            aside += push * (chance(shot.what.seed) - 0.5) * 0.9
+        }
+        return Look(yaw: look.yaw + aside, pitch: look.pitch + above)
+    }
+    kick: float => pushOf(shots.last?.age ?? 1s)
+
+    sway = Sway()
     /// How much of the gun has no room, because a wall is near.
     tight: m = 0
     /// The gun points down while it is loaded, from 0 to 1.
     lowered = 0.0
-    /// It jumps up and back, and is held down in front of a wall.
-    aim: Look => look.tilted(kick * 0.05rad - tight / long * 0.6rad - lowered * 0.5rad)
+    /// It is held down in front of a wall.
+    aim: Look => sway.late(sight().tilted(kick * 0.03rad - tight / long * 0.6rad - lowered * 0.5rad))
 
     /// Another one comes with the next life.
     main = full(.garand)
@@ -51,6 +64,7 @@ entity Player(max: 64) {
         on update(input, dt) {
             pick = input.pick % 4
             changeHands(wantsSide: pick == 3)
+            sway.follow(from: look, to: input.look, speed: isGrounded ? flat.length : 0m/s, dt)
             walk(input, dt, past: self, pace: inHand.gun.pace)
             tight = approach(tight, to: long - distanceToWall(eye, look.forward, reach: long), by: 5m/s * dt)
             lowered = approach(lowered, to: inHand.isLoading ? 1 : 0, by: dt / 0.25s)
@@ -58,7 +72,7 @@ entity Player(max: 64) {
             let wantsLoad = input.holds(load)
             let speed = flat.length / run
             let bullet = hasSide ? side.use(isPulled, wantsLoad, speed, dt) : main.use(isPulled, wantsLoad, speed, dt)
-            if let miss = bullet { shoot(inHand.gun.damage, missed(look, by: miss, round(clock / 0.001s) * 64 + slot)) }
+            if let miss = bullet { shoot(missed(sight(), by: miss, round(clock / 0.001s) * 64 + slot)) }
         }
 
         fn changeHands(wantsSide: bool) {
@@ -104,13 +118,16 @@ entity Player(max: 64) {
         kills += 1
     }
 
-    fn shoot(_ damage: int, _ way: vec3) {
+    fn shoot(_ way: vec3) {
         let hit = ray(eye, way, reach: 200m, past: self)
         let target = hit?.entity as? Player
+        let crate = hit?.entity as? Crate
         let end = hit?.place ?? eye + way * 200m
-        shot = now(Impact(place: end, victim: target))
-        if let victim = target { send victim.hurt(damage, from: self) }
-        if let crate = hit?.entity as? Crate { send crate.shot(at: end, along: way) }
+        let stuff = crate == null ? hit?.stuff ?? .unknown : .wood
+        shots.add(Shot(inHand.gun, from: eye, place: end, out: hit?.out ?? -way, stuff, victim: target))
+
+        if let victim = target { send victim.hurt(inHand.gun.damage, from: self) }
+        if let box = crate { send box.shot(at: end, along: way) }
     }
 
     on view {
@@ -125,9 +142,9 @@ entity Player(max: 64) {
     }
 
     fn lookOut() {
-        camera(eye, look.tilted(kick * 0.02rad))
-        drawRifle(at: eye + look * (0.17, 0, 0.12)m - up * 0.17m)
-        if let shot = shot {
+        camera(eye, sight())
+        drawRifle(at: eye + sight() * (sway.step() + (0.17, -0.17, 0.12)m))
+        for shot in shots.all() {
             if shot.what.victim != null { drawHitMarks(shot.age) }
         }
     }
@@ -147,7 +164,7 @@ entity Player(max: 64) {
     }
 
     fn drawPerson() {
-        let push = (blow?.what ?? 0) * kickOf(blow?.age ?? 1s) - look.forward * kick * 0.5
+        let push = (blow?.what ?? 0) * pushOf(blow?.age ?? 1s) - look.forward * kick * 0.5
         let shoulder = eye + look.right * 0.13m - up * 0.24m
         let isDead = alive == null
         people.Person(
@@ -172,7 +189,8 @@ entity Player(max: 64) {
     fn drawRifle(at: vec3<m>) {
         let begin = stock(at)
         draw(rifle, at: begin, facing: aim)
-        if let shot = shot { drawShot(from: inFrontOfWalls(begin + aim * muzzle), impact: shot.what, shot.age) }
+        let end = inFrontOfWalls(begin + aim * muzzle)
+        for shot in shots.all() { drawShot(shot.what, shot.age, from: end) }
     }
 
     fn inFrontOfWalls(place: vec3<m>) -> vec3<m> {
