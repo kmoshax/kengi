@@ -8,6 +8,9 @@ const blink = 0.45s
 /// A round is over: the level once more from high above, and the table over it, until it gets dark for the next one.
 struct Closing {
     flight: Flight? = null
+    /// Where the player was at the end. Whoever comes to life again afterwards does not move the view.
+    eye: vec3<m> = 0m
+    look = Look()
 
     fn draw(_ pane: Pane, _ player: Player) {
         let result = resultOfRound()
@@ -20,12 +23,16 @@ struct Closing {
         let dark = ramp(age, from: applause - 1s, to: applause - 0.1s)
         let light = age < blink ? 1 - smooth(age / blink) : ramp(age, from: blink, to: blink * 2.5)
         if age > blink { rise(player, away: ramp(age, from: blink, to: applause)) }
-        lens(exposure: light * (1 - 0.35 * ramp(age, from: 1.2s, to: 2s)), blur: dark, color: 0.75)
+        lens(exposure: light * (1 - 0.55 * ramp(age, from: 1.2s, to: 2s)), blur: dark, color: 0.75)
         pane.box(0, size: (halfWidth * 2, 1), rgb(0x050505), strength: dark)
     }
 
     fn rise(_ player: Player, away: float) {
-        if flight == null { flight = flightTo(player.eye, player.look) }
-        if let way = flight { way.show(player.eye, player.look, 0.3 * (1 - away)) }
+        if flight == null {
+            eye = player.eye
+            look = player.look
+            flight = flightTo(eye, look)
+        }
+        if let way = flight { way.show(eye, look, 0.3 * (1 - away)) }
     }
 }
