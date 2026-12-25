@@ -11,7 +11,7 @@ from PIL import Image
 out, numerals = sys.argv[1:3]
 chance = np.random.default_rng(1944)
 
-ENAMEL = (0.011, 0.0105, 0.0095)
+ENAMEL = (0.0050, 0.0047, 0.0042)
 BRASS = (0.62, 0.40, 0.14)
 STEEL = (0.17, 0.165, 0.16)
 PAINT = (0.80, 0.75, 0.62)
@@ -150,9 +150,9 @@ def keep(path, numbers):
 # Black enamel, rubbed off where hands touch it, so that brass comes through.
 def enamel(sheet, worn, dust):
     shape = sheet.height.shape
-    sheet.lay(np.ones(shape), ENAMEL, 0.60 + 0.22 * noise(shape, (40, 20)), PAINTED)
+    sheet.lay(np.ones(shape), ENAMEL, 0.74 + 0.22 * noise(shape, (40, 20)), PAINTED)
     grey = noise(shape, (180, 60))[..., None]
-    sheet.color += (np.asarray((0.032, 0.029, 0.023)) - sheet.color) * (dust * smooth(0.45, 0.8, grey))
+    sheet.color += (np.asarray((0.013, 0.012, 0.0095)) - sheet.color) * (dust * smooth(0.45, 0.8, grey))
     sheet.lay(worn, np.asarray(BRASS) * (0.75 + 0.4 * noise(shape, (30, 12)))[..., None], 0.30, METAL)
     fine = scratches(shape, shape[0] * shape[1] // 5200)
     sheet.lay(fine * 0.35, (0.16, 0.15, 0.13), 0.4, PAINTED)
@@ -285,7 +285,7 @@ def rim(name, tall, wide):
 def rail(name, tall, wide):
     sheet = Sheet((tall, wide))
     y = np.broadcast_to((np.arange(tall)[:, None] + 0.5) / tall * 2 - 1, (tall, wide))
-    worn = smooth(0.35, 0.7, np.abs(y)) * smooth(0.42, 0.62, noise((tall, wide), (80, 30)))
+    worn = smooth(0.35, 0.7, np.abs(y)) * (0.35 + 0.65 * smooth(0.35, 0.65, noise((tall, wide), (24, 30))))
     enamel(sheet, worn, 0.4)
     sheet.height += tall * 0.35 * np.sqrt(np.clip(1 - y * y, 0, 1)) - tall * 0.14 * smooth(0.45, 0.30, np.abs(y))
     sheet.lay(smooth(0.42, 0.34, np.abs(y)), (0.010, 0.0095, 0.009), 0.8, PAINTED)

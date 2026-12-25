@@ -4,6 +4,7 @@ import screen.*
 
 const chalk = rgb(0xf4efe2)
 const soot = rgb(0x0d0c0a)
+const alarm = rgb(0xb3261a)
 
 /// How large something is in the picture that is seen under an angle of 1, near the middle. The camera sees 1.2 from top to bottom.
 const perAngle = 0.731 / 1rad
@@ -24,6 +25,18 @@ struct Sight {
         for shot in player.shots.all() {
             if shot.what.victim != null { drawHit(pane, shot.age, isHead: shot.what.spot == .head) }
         }
+        if let blow = player.blow { drawFrom(pane, -blow.what, player.look, blow.age) }
+    }
+
+    /// On the side from which a bullet came. Below is behind.
+    fn drawFrom(_ pane: Pane, _ way: vec3, _ look: Look, _ age: s) {
+        let left = 1 - ramp(age, from: 0.35s, to: 0.9s)
+        if left == 0 { return }
+
+        let radius = 0.150 + 0.02 * exp(-age / 0.05s)
+        let mark = pane.turned(by: angle((way.dot(look.flat), -way.dot(look.right)))).faded(to: left)
+        mark.arc(0, radius: radius, width: 0.010, soot, toward: 90deg, open: 32deg, strength: 0.5, soft: 0.007)
+        mark.arc(0, radius: radius, width: 0.0058, alarm, toward: 90deg, open: 30deg, strength: 0.95)
     }
 
     fn drawLines(_ pane: Pane) {

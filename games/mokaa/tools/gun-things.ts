@@ -15,7 +15,7 @@ interface Triangle {
   isWood: boolean;
 }
 
-const STEEL = [0.05, 0.052, 0.058] as const;
+const STEEL = [0.09, 0.092, 0.097] as const;
 const WALNUT = [0.13, 0.062, 0.03] as const;
 /** The grips of the P38 are of dark plastic. */
 const DARK = [0.022, 0.015, 0.012] as const;
