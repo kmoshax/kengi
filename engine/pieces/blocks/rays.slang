@@ -1,6 +1,7 @@
 // A world of blocks, as rays see it.
 __exported import hit;
 __exported import blocks.layout;
+import scans;
 
 /// Only for a world that has blocks. Read it once, because every step through memory costs time.
 Land readLand() {
@@ -48,8 +49,9 @@ void traceBlocks(Ray ray, inout Hit hit) {
         uint which = cellAt(land, cell);
         if (which != 0) {
             Kind kind = land.kinds[which];
-            if (kind.surface < glass || kind.glow > 0) {
-                hit = { far, -axis * float3(step), kind.color * 0.85, false };
+            if (!isClear(kind.surface) || kind.glow > 0) {
+                Material material = { kind.color, kind.surface };
+                hit = { far, -axis * float3(step), plainColor(material), false };
                 return;
             }
         }

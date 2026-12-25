@@ -4,7 +4,6 @@ const core = @import("core");
 const engine = @import("engine");
 const math = @import("math");
 const piece = @import("blocks");
-const Surface = @import("shaders").Surface;
 const V3 = math.V3;
 
 /// The game calculates with twice as many digits.
@@ -52,20 +51,8 @@ fn looksOf(materials: anytype) []const piece.Kind {
 }
 
 fn lookOf(material: anytype) piece.Kind {
-    return .{
-        .color = brightnessOf(@floatCast(material.color)),
-        .glow = @floatCast(material.glow),
-        .surface = switch (material.surface) {
-            inline else => |surface| @field(Surface, @tagName(surface)),
-        },
-    };
-}
-
-/// Colours are written as they look on a screen. Light calculates with how bright they are.
-fn brightnessOf(color: V3) V3 {
-    var bright: [3]f32 = color;
-    for (&bright) |*part| part.* = std.math.pow(f32, part.*, 2.2);
-    return bright;
+    const known = engine.materialOf(material);
+    return .{ .color = known.tint, .glow = @floatCast(material.glow), .surface = known.kind };
 }
 
 /// What the engine's library asks.

@@ -1,5 +1,6 @@
 const std = @import("std");
 const bc7 = @import("bc7.zig");
+const squares = @import("squares.zig");
 const Picture = @import("picture.zig").Picture;
 
 /// A picture as the GPU wants it: packed, with smaller copies for far away.
@@ -25,8 +26,8 @@ pub const Texture = struct {
 
         var levels: u32 = 1;
         while (true) : (levels += 1) {
-            bc7.pack(level, try bytes.addManyAsSlice(gpa, bc7.packedSize(level.width, level.height)));
-            if (level.width <= bc7.side and level.height <= bc7.side) break;
+            bc7.pack(level, try bytes.addManyAsSlice(gpa, squares.packedSize(level.width, level.height)));
+            if (level.width <= squares.side and level.height <= squares.side) break;
             try shrink(gpa, &level);
         }
         return .{ .width = width, .height = height, .levels = levels, .holds = holds, .bytes = try bytes.toOwnedSlice(gpa) };
