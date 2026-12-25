@@ -1,12 +1,14 @@
 const std = @import("std");
 const Unit = @import("unit.zig").Unit;
 
-/// `int`, `float`, `u8`, or one of them with a unit.
+/// `int`, `float`, `u8`, or one of them with a unit. Also two, three or four of them side by side, as in `vec3<m>`.
 pub const Number = struct {
     whole: bool,
     signed: bool = true,
     bits: u8 = 64,
     unit: Unit = .none,
+    /// How many there are side by side.
+    wide: u8 = 1,
 
     pub const int: Number = .{ .whole = true };
     pub const float: Number = .{ .whole = false };
@@ -38,14 +40,25 @@ pub const Number = struct {
         return number;
     }
 
+    pub fn sideBySide(self: Number, wide: u8) Number {
+        var number = self;
+        number.wide = wide;
+        return number;
+    }
+
+    /// One of those that are side by side.
+    pub fn part(self: Number) Number {
+        return self.sideBySide(1);
+    }
+
     /// The same size, whatever it counts.
     pub fn sameKind(self: Number, other: Number) bool {
-        return self.whole == other.whole and self.signed == other.signed and self.bits == other.bits;
+        return self.whole == other.whole and self.signed == other.signed and self.bits == other.bits and self.wide == other.wide;
     }
 
     /// Any value of `other` can become one of these without being asked for: `int` a `float`, and `u8` an `int`.
     pub fn takes(self: Number, other: Number) bool {
-        if (!self.unit.eql(other.unit)) return false;
+        if (!self.unit.eql(other.unit) or self.wide != other.wide) return false;
         if (!self.whole) return other.whole or self.bits >= other.bits;
         if (!other.whole) return false;
         if (self.signed == other.signed) return self.bits >= other.bits;
@@ -61,6 +74,10 @@ pub const Number = struct {
     }
 
     pub fn format(self: Number, out: *std.Io.Writer) std.Io.Writer.Error!void {
+        if (self.wide > 1) {
+            const is_plain = self.part().sameKind(float) and self.unit.isNone();
+            return if (is_plain) out.print("vec{d}", .{self.wide}) else out.print("vec{d}<{f}>", .{ self.wide, self.part() });
+        }
         const is_usual = self.sameKind(if (self.whole) int else float);
         if (is_usual and !self.unit.isNone()) return out.print("{f}", .{self.unit});
 

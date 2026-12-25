@@ -72,6 +72,11 @@ functions inside functions, and `wait` for something slow. So far it only waits 
   speed, and `10m / speed` is a time. A unit may count whole things: with `unit piastre: int` and `unit egp = 100piastre`, adding up money
   is always exact.
 - One unit may follow a bracket and holds for everything in it: `(0.6, 1.75, 0.6)m`.
+- **Vectors:** `vec2`, `vec3` and `vec4` are numbers side by side, `vec3<m/s>` with a unit and `vec3<int>` with parts of another type.
+  `+ - * /` work on all parts at once, and `*` and `/` also with a single number. `(x, y, z)` is one where one is wanted, and so is `0`.
+  They have `length`, `direction`, `dot()` and `cross()`.
+- `T*T` is what comes out of a `T` times a `T`, so a function for any unit can say what it gives. `sqrt(9m*m)` is `3m`.
+- `import math` has angles, `sin()`, `mix()` and `ramp()`.
 - **Ranges** say where they end: `0..<10` stops before, `1..=9` reaches it. A bare `..` is a mistake. With sums in it, it has spaces:
   `top - 3 ..< top`.
 - **Texts** hold code in `{ }`, and `\{` is a brace. `"""` begins a long one. A text has no `[0]` and no length of its own: `text.letters`

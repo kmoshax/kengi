@@ -1,0 +1,28 @@
+pub native struct Vec2<T> {
+    pub length: T => sqrt(x * x + y * y)
+    /// As long as 1, or 0 when it leads nowhere.
+    pub direction: vec2 => length == 0 ? 0 : self / length
+
+    pub fn dot<U>(_ other: vec2<U>) -> T*U => x * other.x + y * other.y
+}
+
+pub native struct Vec3<T> {
+    pub length: T => sqrt(x * x + y * y + z * z)
+    /// As long as 1, or 0 when it leads nowhere.
+    pub direction: vec3 => length == 0 ? 0 : self / length
+
+    pub fn dot<U>(_ other: vec3<U>) -> T*U => x * other.x + y * other.y + z * other.z
+
+    /// Stands upright on both.
+    pub fn cross<U>(_ other: vec3<U>) -> vec3<T*U> {
+        return (y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x)
+    }
+}
+
+pub native struct Vec4<T> {
+    pub length: T => sqrt(x * x + y * y + z * z + w * w)
+    /// As long as 1, or 0 when it leads nowhere.
+    pub direction: vec4 => length == 0 ? 0 : self / length
+
+    pub fn dot<U>(_ other: vec4<U>) -> T*U => x * other.x + y * other.y + z * other.z + w * other.w
+}

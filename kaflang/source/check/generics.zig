@@ -39,41 +39,61 @@ const Search = struct {
     }
 
     /// Goes through both at the same time, and keeps what stands where a `T` is.
-    fn compare(self: *Search, written: *const tree.Type, actual: *const Type) void {
+    fn compare(self: *Search, written: *const tree.Type, actual: *const Type) Error!void {
         const type_ = if (written.maybe) actual.present() else actual;
         switch (written.is) {
             .name => |name| {
                 if (self.indexOf(name.text)) |index| return self.keep(index, .{ .type = type_ });
+                if (names.vectorWidth(name.text)) |wide| {
+                    if (name.of.len == 1 and name.of[0] == .type) return self.compareParts(name.of[0].type, type_, wide);
+                    return;
+                }
                 const given = givenOf(type_) orelse return;
                 for (name.of, 0..) |of, i| {
                     if (i == given.len) return;
                     if (of != .type) continue;
                     switch (given[i].is) {
-                        .type => |inside| self.compare(of.type, inside),
+                        .type => |inside| try self.compare(of.type, inside),
                         .number => |number| if (of.type.is == .name) {
                             if (self.indexOf(of.type.is.name.text)) |index| self.keep(index, .{ .number = number });
                         },
                     }
                 }
             },
-            .list => |of| if (type_.is == .list) self.compare(of, type_.is.list),
+            .list => |of| if (type_.is == .list) try self.compare(of, type_.is.list),
             .array => |array| if (type_.is == .array) {
-                self.compare(array.of, type_.is.array.of);
+                try self.compare(array.of, type_.is.array.of);
                 if (array.size.is != .name) return;
                 if (self.indexOf(array.size.is.name.text)) |index| self.keep(index, .{ .number = type_.is.array.size });
             },
             .map => |map| if (type_.is == .map) {
-                self.compare(map.from, type_.is.map.from);
-                self.compare(map.to, type_.is.map.to);
+                try self.compare(map.from, type_.is.map.from);
+                try self.compare(map.to, type_.is.map.to);
             },
             .tuple => |parts| if (type_.is == .tuple and type_.is.tuple.len == parts.len) {
-                for (parts, type_.is.tuple) |part, inside| self.compare(part.type, inside.type);
+                for (parts, type_.is.tuple) |part, inside| try self.compare(part.type, inside.type);
             },
             .function => |function| if (type_.is == .function) {
                 if (function.receives.len != type_.is.function.receives.len) return;
-                for (function.receives, type_.is.function.receives) |received, inside| self.compare(received, inside);
-                if (function.gives) |gives| self.compare(gives, type_.is.function.gives);
+                for (function.receives, type_.is.function.receives) |received, inside| try self.compare(received, inside);
+                if (function.gives) |gives| try self.compare(gives, type_.is.function.gives);
             },
+        }
+    }
+
+    /// `vec3<T>` with a vector, or with the three numbers that become one.
+    fn compareParts(self: *Search, written: *const tree.Type, actual: *const Type, wide: u8) Error!void {
+        switch (actual.is) {
+            .number => |number| if (number.wide == wide) try self.compare(written, try self.body.checker.types.number(number.part())),
+            .tuple => |parts| {
+                if (parts.len != wide) return;
+                // It has to hold the others too.
+                const widest = for (parts) |part| {
+                    if (part.type.is == .number and !part.type.is.number.whole) break part.type;
+                } else parts[0].type;
+                try self.compare(written, widest);
+            },
+            else => {},
         }
     }
 
@@ -111,7 +131,7 @@ const Search = struct {
         if (value.is == .function and written.is == .function) return self.lookInside(written.is.function, value);
         const inside = if (value.is == .lend) value.is.lend else value;
         const actual = try values.settled(self.body, inside, null);
-        if (actual.type.is != .null) self.compare(written, actual.type);
+        if (actual.type.is != .null) try self.compare(written, actual.type);
     }
 
     /// What a function gives shows once it is known what it receives.
@@ -122,7 +142,7 @@ const Search = struct {
 
         const function = value.is.function;
         const found = try values.innerFunction(self.body, function.receives, function.body, receives, null, value.span);
-        if (wanted.gives) |gives| self.compare(gives, found.type.is.function.gives);
+        if (wanted.gives) |gives| try self.compare(gives, found.type.is.function.gives);
     }
 };
 
@@ -162,7 +182,7 @@ fn search(body: *Body, scope: Scope, function: *const tree.Function, ordered: []
     }
 
     // What the values do not show, the place where the result goes may.
-    if (function.gives != null and wanted != null) searching.compare(function.gives.?, wanted.?);
+    if (function.gives != null and wanted != null) try searching.compare(function.gives.?, wanted.?);
 
     const own = try arena.alloc(Given, found.len);
     for (function.generics, found, own) |generic, is, *to| {

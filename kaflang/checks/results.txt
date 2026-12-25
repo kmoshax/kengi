@@ -900,3 +900,75 @@ fn main() {
 -- 2
 -- program.kf:10: there is no place 2 in a list of 2
 --     called from program.kf:17
+
+== vectors
+unit m, s
+
+struct Body {
+    pub var place: vec3<m> = 0
+    speed: vec3<m/s> = (3, 0, 4)m/s
+}
+
+fn double<T>(_ by: vec3<T>) -> vec3<T> => by * 2
+fn squared<T>(_ value: T) -> T*T => value * value
+
+fn main() {
+    var body = Body()
+    let dt = 0.5s
+    body.place += body.speed * dt
+    body.place.y -= 1m
+    print(body)
+    print("{body.place.length > 2m} {body.speed.length} {body.speed.direction}")
+
+    let up: vec3 = (0, 1, 0)
+    print(up.cross((1, 0, 0)))
+    print(up.dot(body.place))
+    print(double((1, 2, 3)m))
+    print(squared(body.speed.length))
+    print(body.place + up * 2m == (1.5, 1, 2)m)
+    print(up == 0)
+    print(-up + (0.5, 0, 0) - 1)
+
+    let cell: vec3<int> = floor(body.place / 1m)
+    print("{cell} {cell / 2} {cell % 2} {abs(cell - 3)} {cell == (1, -1, 2)}")
+    let half: vec2<f32> = (0.5, 1)
+    print("{half} {1 / half} {sqrt(2.25)} {sqrt(9m*m)} {abs(-3m)}")
+    let size = (0.6, 1.75, 0.6)m
+    let tall: vec3<m> = size
+    print("{size} {tall} {[up, up * 3]}")
+    var seen: [vec3<int>: string] = [:]
+    seen[cell] = "here"
+    print(seen[(1, -1, 2)])
+}
+-- Body(place: (1.5, -1, 2), speed: (3, 0, 4))
+-- true 5 (0.6, 0, 0.8)
+-- (0, 0, -1)
+-- -1
+-- (2, 4, 6)
+-- 25
+-- true
+-- false
+-- (-0.5, -2, -1)
+-- (1, -1, 2) (0, -1, 1) (1, 1, 0) (2, 4, 1) true
+-- (0.5, 1) (2, 1) 1.5 3 3
+-- (0.6, 1.75, 0.6) (0.6, 1.75, 0.6) [(0, 1, 0), (0, 3, 0)]
+-- here
+
+== the math library
+import math.*
+
+unit m, s
+
+fn main() {
+    print("{sin(30deg)} {cos(0)} {angle((0, 2)m) / 1deg}")
+    print("{mix(2m, to: 4m, 0.25)} {ramp(5, from: 0, to: 10)} {ramp(3m, from: 1m, to: 3m)} {ramp(0.5, from: 0, to: 1)} {clamp(12, 0, 10)}")
+    print("{approach(1m/s, to: 5m/s, by: 0.5m/s)} {approach(5.1, to: 5, by: 1)}")
+    print("{power(2, 10)} {log(exp(3))}")
+    let from: vec3<m> = (0, 0, 4)m
+    print(mix(from, to: (2, 0, 0)m, 0.5))
+}
+-- 0.49999999999999994 1 90
+-- 2.5 0.5 1 0.5 10
+-- 1.5 5
+-- 1024 3
+-- (1, 0, 2)

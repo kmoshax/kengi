@@ -105,12 +105,29 @@ pub fn builtIn(name: []const u8) ?Type.Is {
         .{ "string", Type.Is.text },
     });
     if (known.get(name)) |is| return is;
+    if (vectorWidth(name)) |wide| return .{ .number = Number.float.sideBySide(wide) };
     return if (Number.called(name)) |number| .{ .number = number } else null;
+}
+
+/// `vec3` has 3.
+pub fn vectorWidth(name: []const u8) ?u8 {
+    const is_vector = name.len == 4 and std.mem.startsWith(u8, name, "vec") and name[3] >= '2' and name[3] <= '4';
+    return if (is_vector) name[3] - '0' else null;
+}
+
+/// `vec3<m>`, `vec3<int>`
+fn vectorOf(checker: *Checker, scope: Scope, wide: u8, of: []const tree.Type.Of, span: Span) Error!*const Type {
+    if (of.len != 1 or of[0] != .type) return checker.fail(scope, span, "vec{d} takes the type of its parts, and nothing else", .{wide});
+    const part = try typeOf(checker, scope, of[0].type);
+    const number = part.number();
+    if (number == null or number.?.wide > 1) return checker.fail(scope, of[0].type.span, "a vec{d} is made of numbers, not of {f}", .{ wide, part });
+    return checker.types.number(number.?.sideBySide(wide));
 }
 
 fn namedType(checker: *Checker, scope: Scope, name: []const u8, of: []const tree.Type.Of, span: Span) Error!*const Type {
     if (builtIn(name)) |is| {
         if (of.len == 0) return checker.types.of(is);
+        if (vectorWidth(name)) |wide| return vectorOf(checker, scope, wide, of, span);
         const has_unit = is == .number and of.len == 1 and of[0] == .type and of[0].type.is == .name;
         if (!has_unit) return checker.fail(scope, span, "{s} takes one unit, and nothing else", .{name});
         const unit = try units.called(checker, scope, of[0].type.is.name.text, of[0].type.span);

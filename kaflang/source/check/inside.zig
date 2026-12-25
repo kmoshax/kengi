@@ -18,7 +18,7 @@ pub fn ofValue(value: *const Expr, visitor: anytype) !void {
         .inside_state => |state| try visitor.value(state.of),
         .in_state => |state| try visitor.value(state.of),
         .is_case => |case| try visitor.value(case.of),
-        .crash, .fill, .not, .minus, .flip, .lend, .convert, .as, .attempt, .held, .remove => |inside| try visitor.value(inside),
+        .crash, .fill, .sqrt, .abs, .not, .minus, .flip, .lend, .convert, .as, .attempt, .held, .remove => |inside| try visitor.value(inside),
         .round => |round| try visitor.value(round.value),
         .two => |two| try all(&.{ two.left, two.right }, visitor),
         .range => |range| try all(&.{ range.from, range.to }, visitor),

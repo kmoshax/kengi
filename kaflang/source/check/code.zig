@@ -79,7 +79,7 @@ pub const Expr = struct {
         constant: *Constant,
         /// A function that is used as a value.
         named: *Function,
-        /// Of a struct or a tuple.
+        /// Of a struct, a tuple or a vector.
         field: struct { of: *const Expr, index: usize },
         /// What every case of an enum has.
         case_field: struct { of: *const Expr, index: usize },
@@ -96,11 +96,11 @@ pub const Expr = struct {
         ask: struct { of: *const Expr, promise: usize, values: []const *const Expr },
         crash: *const Expr,
 
-        /// A struct or a tuple: one value for each field.
+        /// A struct, a tuple or a vector: one value for each field.
         make: []const *const Expr,
         case: struct { index: usize, carries: []const *const Expr },
         list: []const *const Expr,
-        /// The same value everywhere in an array.
+        /// The same value everywhere in an array or a vector.
         fill: *const Expr,
         map: []const [2]*const Expr,
         range: Range,
@@ -112,6 +112,8 @@ pub const Expr = struct {
         flip: *const Expr,
         lend: *const Expr,
         round: struct { how: enum { floor, ceil, round }, value: *const Expr },
+        sqrt: *const Expr,
+        abs: *const Expr,
         /// Into the type of this expression.
         convert: *const Expr,
         /// `shape as? Circle`: into what may be missing here.

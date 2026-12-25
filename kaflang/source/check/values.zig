@@ -326,6 +326,7 @@ pub fn ofValue(body: *Body, of: *const Expr, found: members.Found, name: []const
         .clash => |both| return body.fail(span, "both {s} and {s} have a {s}. Say which one is meant", .{ both[0], both[1], name }),
         .handler => return body.fail(span, "{s} is reached from outside, with send or wait", .{name}),
         .remove => return body.fail(span, "remove is a function, so it has brackets", .{}),
+        .part => |index| return body.expr(try body.checker.types.number(of.type.is.number.part()), .{ .field = .{ .of = of, .index = index } }),
         .case_field => |index| return body.expr(of.type.is.enumeration.has[index].type, .{ .case_field = .{ .of = of, .index = index } }),
         .promise => |index| {
             const promise = of.type.is.interface.promises[index];

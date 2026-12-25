@@ -36,6 +36,16 @@ pub const Unit = struct {
         return self.joined(arena, other, -1);
     }
 
+    /// Nothing when this times itself is no unit, as for `m`.
+    pub fn root(self: Unit, arena: std.mem.Allocator) error{OutOfMemory}!?Unit {
+        const parts = try arena.dupe(Part, self.parts);
+        for (parts) |*part| {
+            if (@mod(part.power, 2) != 0) return null;
+            part.power = @divExact(part.power, 2);
+        }
+        return .{ .parts = parts };
+    }
+
     fn joined(self: Unit, arena: std.mem.Allocator, other: Unit, sign: i8) error{OutOfMemory}!Unit {
         var parts: std.ArrayList(Part) = try .initCapacity(arena, self.parts.len + other.parts.len);
         for (self.parts) |part| {

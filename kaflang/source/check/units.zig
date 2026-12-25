@@ -14,9 +14,12 @@ const Unit = @import("unit.zig").Unit;
 pub const Measure = struct {
     unit: Unit = .none,
     factor: f64 = 1,
+    /// `T*T` is a number like `T`.
+    like: ?Number = null,
 
     /// Things that are counted whole are `int`, everything else `float`.
     pub fn number(self: Measure) Number {
+        if (self.like) |like| return like.with(self.unit);
         for (self.unit.parts) |part| if (!part.base.whole) return Number.float.with(self.unit);
         return (if (self.unit.isNone()) Number.float else Number.int).with(self.unit);
     }
@@ -37,6 +40,7 @@ pub fn find(checker: *Checker, scope: Scope, text: []const u8, span: Span) Error
         measure = .{
             .unit = if (divides) try measure.unit.per(checker.arena, part.unit) else try measure.unit.times(checker.arena, part.unit),
             .factor = if (divides) measure.factor / part.factor else measure.factor * part.factor,
+            .like = measure.like orelse part.like,
         };
         if (end == rest.len) return measure;
         divides = rest[end] == '/';
@@ -46,8 +50,14 @@ pub fn find(checker: *Checker, scope: Scope, text: []const u8, span: Span) Error
 
 fn single(checker: *Checker, scope: Scope, name: []const u8, span: Span) Error!?Measure {
     const found = try names.findDotted(checker, scope, name, span) orelse return null;
-    if (found != .declared or found.declared.item.is != .unit) return null;
-    return try measureOf(checker, found.declared, name);
+    switch (found) {
+        .given => |given| {
+            const number = (if (given.is == .type) given.is.type.number() else null) orelse return null;
+            return .{ .unit = number.unit, .like = number };
+        },
+        .declared => |declared| return if (declared.item.is == .unit) try measureOf(checker, declared, name) else null,
+        .module => return null,
+    }
 }
 
 fn measureOf(checker: *Checker, declared: Module.Declared, name: []const u8) Error!Measure {

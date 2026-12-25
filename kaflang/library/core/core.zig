@@ -90,6 +90,27 @@ pub fn back(comptime Value: type, of: anytype, table: @TypeOf(of.table)) ?Value 
     return value.*;
 }
 
+/// The same number in another type.
+pub fn number(comptime Number: type, value: anytype) Number {
+    const from_whole = @typeInfo(@TypeOf(value)) == .int;
+    const to_whole = @typeInfo(Number) == .int;
+    if (from_whole and to_whole) return @intCast(value);
+    return if (from_whole) @floatFromInt(value) else @floatCast(value);
+}
+
+/// The numbers of a tuple side by side.
+pub fn vector(comptime Vector: type, parts: anytype) Vector {
+    var made: Vector = undefined;
+    inline for (parts, 0..) |part, i| made[i] = number(@typeInfo(Vector).vector.child, part);
+    return made;
+}
+
+pub fn abs(value: anytype) @TypeOf(value) {
+    const Value = @TypeOf(value);
+    const Part = if (@typeInfo(Value) == .vector) @typeInfo(Value).vector.child else Value;
+    return if (@typeInfo(Part) == .int) @intCast(@abs(value)) else @abs(value);
+}
+
 /// A place in a list. What is below zero becomes too large for any list, so one check finds both.
 pub inline fn place(at: i64) usize {
     return @bitCast(at);

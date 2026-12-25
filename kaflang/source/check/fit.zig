@@ -4,6 +4,7 @@ const interfaces = @import("interfaces.zig");
 const Body = @import("body.zig").Body;
 const Error = @import("checker.zig").Error;
 const Expr = @import("code.zig").Expr;
+const Number = @import("number.zig").Number;
 const Span = @import("../source.zig").Span;
 const Type = @import("types.zig").Type;
 
@@ -23,6 +24,7 @@ pub fn tryFit(body: *Body, value: *const Expr, to: *const Type, span: Span) Erro
         },
         .text => return if (value.type.is == .letter) try body.expr(to, .{ .convert = value }) else null,
         .number => |number| {
+            if (value.type.is == .tuple) return partsAs(body, value, number, to);
             const from = value.type.number() orelse return null;
             return if (number.takes(from)) try body.expr(to, .{ .convert = value }) else null;
         },
@@ -37,4 +39,15 @@ pub fn tryFit(body: *Body, value: *const Expr, to: *const Type, span: Span) Erro
         },
         else => return null,
     }
+}
+
+/// `(x, y, z)` is a `vec3`, when all three are numbers that fit into it.
+fn partsAs(body: *Body, value: *const Expr, number: Number, to: *const Type) Error!?*const Expr {
+    const parts = value.type.is.tuple;
+    if (number.wide == 1 or parts.len != number.wide) return null;
+    for (parts) |part| {
+        const from = part.type.number() orelse return null;
+        if (part.name != null or !number.part().takes(from)) return null;
+    }
+    return try body.expr(to, .{ .convert = value });
 }

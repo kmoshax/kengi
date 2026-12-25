@@ -72,6 +72,8 @@ pub fn value(body: *Body, call: usize, written: *const tree.Expr, type_: *const 
 
     const place = try values.settled(body, written.is.lend, null);
     if (place.type != type_) return body.fail(written.span, "wanted {f}, found {f}", .{ type_, place.type });
+    const is_part = place.is == .field and place.is.field.of.type.is == .number;
+    if (is_part) return body.fail(written.span, "one part of a {f} cannot be lent by itself", .{place.is.field.of.type});
     try changes.need(body, place, call, null, written.span);
     return body.expr(type_, .{ .lend = place });
 }

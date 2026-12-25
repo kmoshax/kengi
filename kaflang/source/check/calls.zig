@@ -106,7 +106,7 @@ fn onMember(body: *Body, of: *const Expr, found: members.Found, name: []const u8
             const inside = try values.ofValue(body, of, way.step.*, name, name_span);
             return onMember(body, inside, way.then.*, name, given, wanted, name_span, span);
         },
-        .handler, .clash, .field, .case_field, .thing_field, .state, .state_field, .setting => {},
+        .handler, .clash, .field, .part, .case_field, .thing_field, .state, .state_field, .setting => {},
     }
     return onFunctionValue(body, try values.ofValue(body, of, found, name, name_span), given, span);
 }
@@ -272,6 +272,8 @@ const Known = enum {
     floor,
     ceil,
     round,
+    sqrt,
+    abs,
     crash,
 
     fn call(self: Known, body: *Body, given: Arguments, span: Span) Error!*const Expr {
@@ -283,18 +285,29 @@ const Known = enum {
 
         const value = try values.settled(body, written, null);
         const number = value.type.number() orelse return body.fail(written.span, "wanted a number, found {f}", .{value.type});
+        if (self == .abs) return body.expr(value.type, .{ .abs = value });
+        if (self == .sqrt) return root(body, value, number, written.span);
         if (number.whole) return body.fail(written.span, "{f} is whole already", .{value.type});
-        return body.expr(try body.checker.types.number(Number.int.with(number.unit)), .{ .round = .{
+        return body.expr(try body.checker.types.number(Number.int.with(number.unit).sideBySide(number.wide)), .{ .round = .{
             .how = switch (self) {
                 .floor => .floor,
                 .ceil => .ceil,
                 .round => .round,
-                .crash => unreachable,
+                .sqrt, .abs, .crash => unreachable,
             },
             .value = value,
         } });
     }
 };
+
+/// Of `m*m` it is `m`.
+fn root(body: *Body, value: *const Expr, number: Number, span: Span) Error!*const Expr {
+    const unit = try number.unit.root(body.checker.arena) orelse return body.fail(span, "nothing times itself is {f}", .{number.unit});
+    const kind = if (number.whole) Number.float.sideBySide(number.wide) else number;
+    const plain = try body.checker.types.number(kind.with(number.unit));
+    const of = if (number.whole) try body.expr(plain, .{ .convert = value }) else value;
+    return body.expr(try body.checker.types.number(kind.with(unit)), .{ .sqrt = of });
+}
 
 fn onlyOne(body: *Body, given: Arguments, span: Span) Error!*const tree.Expr {
     const is_one = given.len == 1 and given[0].name == null;
@@ -303,11 +316,16 @@ fn onlyOne(body: *Body, given: Arguments, span: Span) Error!*const tree.Expr {
 
 /// `u8(total)` and `string(letters)`
 fn converted(body: *Body, is: Type.Is, given: Arguments, span: Span) Error!*const Expr {
+    if (is == .number and is.number.wide > 1) return body.fail(span, "a vec{d} is written as its parts in brackets: ({s})", .{ is.number.wide, "x, y, z, w"[0 .. is.number.wide * 3 - 2] });
     const written = try onlyOne(body, given, span);
     const value = try values.settled(body, written, null);
     const from = value.type;
     const to = try body.plain(is);
-    if (from == to) return body.fail(span, "this is a {f} already", .{to});
+    if (from == to) {
+        // What is a `T` there can be anything.
+        const is_general = body.scope.given.len > 0;
+        return if (is_general) value else body.fail(span, "this is a {f} already", .{to});
+    }
 
     switch (is) {
         .text => {
@@ -318,6 +336,7 @@ fn converted(body: *Body, is: Type.Is, given: Arguments, span: Span) Error!*cons
         .number => |number| {
             if (from.is == .letter and number.whole) return body.expr(to, .{ .convert = value });
             const source = from.number() orelse return body.fail(written.span, "{f} is no number", .{from});
+            if (source.wide > 1) return body.fail(written.span, "{f} is more than one number", .{from});
             if (number.whole and !source.whole) return body.fail(written.span, "say how: floor( ), ceil( ) or round( )", .{});
             return body.expr(try body.checker.types.number(number.with(source.unit)), .{ .convert = value });
         },

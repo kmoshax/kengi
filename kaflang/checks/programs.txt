@@ -1003,3 +1003,52 @@ fn g(using walker: Walker) => seped
 -- 29:11 Player has no mots, but there is most
 -- 30:14 there is no type called Plyer, but there is Player
 -- 31:31 there is no seped here, but there is speed
+
+== what vectors refuse
+unit m, s
+struct Look { ahead: vec3 }
+fn change(value: &float) { value += 1 }
+
+fn a(place: vec3<m>) => place + 1
+fn b(place: vec3<m>) => place + 1m/s
+fn c(place: vec3<m>, flat: vec2<m>) => place + flat
+fn d(place: vec3<m>) => place.w
+fn e(place: vec2<string>) { }
+fn f(place: vec2<int, int>) { }
+fn g(place: vec3) => place < 1
+fn h() -> vec3 => (1, 2)
+fn i() -> vec3 => (x: 1, y: 2, z: 3)
+fn j() -> vec3<int> => (1.5, 2, 3)
+fn k(place: vec3) -> vec3<int> => place
+fn l() => vec3(1, 2, 3)
+fn n(area: m) => sqrt(area)
+fn o(place: vec3) -> float => float(place)
+fn p() -> vec3<m> => (1, 2, 3)
+fn q(list: [int], at: vec2<int>) => list[at]
+fn r(place: vec3<m>) => place.lenght
+fn t(size: m) -> vec3<m> => size
+fn u() { for i in 0..<(1, 2) { } }
+fn main() {
+    var place: vec3 = 0
+    change(&place.x)
+}
+-- 5:33 wanted m, so this needs a unit
+-- 6:33 wanted vec3<m>, found m/s
+-- 7:48 wanted vec3<m>, found vec2<m>
+-- 8:31 vec3<m> has no w
+-- 9:18 a vec2 is made of numbers, not of string
+-- 10:13 vec2 takes the type of its parts, and nothing else
+-- 11:22 vec3 has no order
+-- 12:19 wanted 3 numbers, found 2
+-- 13:20 the parts of a vec3 have no names here
+-- 14:25 wanted int, found float
+-- 15:35 wanted vec3<int>, found vec3
+-- 16:11 a vec3 is written as its parts in brackets: (x, y, z)
+-- 17:23 nothing times itself is m
+-- 18:37 vec3 is more than one number
+-- 19:23 wanted m, so this needs a unit
+-- 20:42 wanted int, found vec2<int>
+-- 21:31 vec3<m> has no lenght, but there is length
+-- 22:29 wanted vec3<m>, found m
+-- 23:23 wanted int, found (int, int)
+-- 26:12 one part of a vec3 cannot be lent by itself

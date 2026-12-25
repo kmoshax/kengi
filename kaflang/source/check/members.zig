@@ -8,12 +8,15 @@ const things = @import("things.zig");
 const Checker = @import("checker.zig").Checker;
 const Error = @import("checker.zig").Error;
 const Given = program.Given;
+const Number = @import("number.zig").Number;
 const Scope = program.Scope;
 const Type = @import("types.zig").Type;
 
 pub const Found = union(enum) {
     /// Its place in the struct.
     field: usize,
+    /// `x`, `y`, `z` or `w` of a `vec4`.
+    part: usize,
     /// What every case of an enum has.
     case_field: usize,
     /// Its place in the interface.
@@ -62,10 +65,17 @@ pub fn find(checker: *Checker, type_: *const Type, name: []const u8) Error!?Foun
             return if (kind.promiseIndex(name) != null) .handler else null;
         },
         else => {
+            if (type_.number()) |number| if (partCalled(name, number)) |index| return .{ .part = index };
             const structure = try coreStruct(checker, type_) orelse return null;
             return inList(structure.declared.members, structure.scope, name);
         },
     }
+}
+
+fn partCalled(name: []const u8, number: Number) ?usize {
+    if (number.wide == 1 or name.len != 1) return null;
+    const index = std.mem.indexOfScalar(u8, "xyzw", name[0]) orelse return null;
+    return if (index < number.wide) index else null;
 }
 
 fn inThing(checker: *Checker, thing: *program.Thing, name: []const u8) Error!?Found {
@@ -132,10 +142,18 @@ pub fn builtInOf(checker: *Checker, made: *const Type) Error!?*const Type {
     const name = made.is.structure.name;
     if (std.mem.eql(u8, name, "Text")) return try checker.types.of(.text);
     if (std.mem.eql(u8, name, "Letter")) return try checker.types.of(.letter);
+    for (vector_names, 2..) |vector, wide| {
+        if (!std.mem.eql(u8, name, vector)) continue;
+        const given = made.is.structure.scope.given[0].is.type;
+        const number = given.number() orelse return null;
+        return try checker.types.number(number.sideBySide(@intCast(wide)));
+    }
     return null;
 }
 
-/// The core library says what lists, texts and letters can do, in structs of these names.
+const vector_names = [_][]const u8{ "Vec2", "Vec3", "Vec4" };
+
+/// The core library says what lists, texts, letters and vectors can do, in structs of these names.
 pub fn coreStruct(checker: *Checker, type_: *const Type) Error!?*const program.Struct {
     const name: []const u8, const given: []const Given = switch (type_.is) {
         .text => .{ "Text", &.{} },
@@ -149,6 +167,10 @@ pub fn coreStruct(checker: *Checker, type_: *const Type) Error!?*const program.S
             .{ .name = "K", .is = .{ .type = map.from } },
             .{ .name = "V", .is = .{ .type = map.to } },
         } },
+        .number => |number| if (number.wide > 1)
+            .{ vector_names[number.wide - 2], &.{.{ .name = "T", .is = .{ .type = try checker.types.number(number.part()) } }} }
+        else
+            return null,
         else => return null,
     };
     const declared = checker.core.names.get(name) orelse return null;

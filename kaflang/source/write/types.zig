@@ -2,6 +2,7 @@
 const std = @import("std");
 const program = @import("../check/program.zig");
 const Error = @import("writer.zig").Error;
+const Number = @import("../check/number.zig").Number;
 const Type = @import("../check/types.zig").Type;
 const Writer = @import("writer.zig").Writer;
 
@@ -13,10 +14,7 @@ pub fn write(w: *Writer, type_: *const Type) Error!void {
         .boolean => try w.print("bool", .{}),
         .letter => try w.print("u21", .{}),
         .text => try w.print("[]const u8", .{}),
-        .number => |number| {
-            const kind = if (!number.whole) "f" else if (number.signed) "i" else "u";
-            try w.print("{s}{d}", .{ kind, number.bits });
-        },
+        .number => |one| try number(w, one),
         .range => |of| try wrapped(w, "core.Range(", of),
         .list => |of| try wrapped(w, "core.List(", of),
         .maybe => |of| {
@@ -66,6 +64,14 @@ pub fn write(w: *Writer, type_: *const Type) Error!void {
     }
 }
 
+pub fn number(w: *Writer, of: Number) Error!void {
+    const kind = if (!of.whole) "f" else if (of.signed) "i" else "u";
+    if (of.wide > 1)
+        try w.print("@Vector({d}, {s}{d})", .{ of.wide, kind, of.bits })
+    else
+        try w.print("{s}{d}", .{ kind, of.bits });
+}
+
 /// The interface that all mistakes follow.
 pub fn anyMistake(w: *const Writer) *const Type {
     return w.program.failure.?.is.structure.follows[0].type;
@@ -99,7 +105,7 @@ fn native(w: *Writer, structure: *const program.Struct) Error!void {
         if (i > 0) try w.print(", ", .{});
         switch (each.is) {
             .type => |type_| try write(w, type_),
-            .number => |number| try w.print("{d}", .{number}),
+            .number => |given_number| try w.print("{d}", .{given_number}),
         }
     }
     try w.print(")", .{});

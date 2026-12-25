@@ -54,6 +54,7 @@ pub fn equal(one: anytype, other: @TypeOf(one)) bool {
             return equal(inside, there(other) orelse return false);
         },
         .array => return sameItems(&one, &other),
+        .vector => return @reduce(.And, one == other),
         .@"union" => {
             if (std.meta.activeTag(one) != std.meta.activeTag(other)) return false;
             switch (one) {
@@ -123,6 +124,7 @@ fn addTo(hasher: *std.hash.Wyhash, value: anytype) void {
             if (value) |inside| addTo(hasher, inside);
         },
         .array => for (value) |item| addTo(hasher, item),
+        .vector => |vector| for (@as([vector.len]vector.child, value)) |part| addTo(hasher, part),
         .@"union" => {
             addTo(hasher, std.meta.activeTag(value));
             switch (value) {

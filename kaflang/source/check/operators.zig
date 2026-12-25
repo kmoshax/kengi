@@ -28,9 +28,9 @@ pub fn two(body: *Body, written: *const tree.Expr) Error!*const Expr {
     }
 
     // A bare number becomes whatever the other side is.
-    if (values.isBareNumber(parts.left) or parts.left.is == .case) {
+    if (adapts(parts.left)) {
         const right = try values.settled(body, parts.right, null);
-        const left = try values.adapted(body, parts.left, try likeOther(body, operator, right.type));
+        const left = try values.adapted(body, parts.left, try likeOther(body, operator, right.type, parts.left));
         return combine(body, operator, left, right, parts.right.span, written.span);
     }
     const left = try values.settled(body, parts.left, null);
@@ -43,9 +43,8 @@ pub fn withLeft(body: *Body, operator: Operator, left: *const Expr, left_span: S
     const asks_case = left.type.is == .enumeration and written_right.is == .case and (operator == .@"==" or operator == .@"!=");
     if (asks_case) return isCase(body, operator, left, written_right.is.case, written_right.span);
 
-    const adapts = values.isBareNumber(written_right) or written_right.is == .case;
-    const right = if (adapts)
-        try values.adapted(body, written_right, try likeOther(body, operator, left.type))
+    const right = if (adapts(written_right))
+        try values.adapted(body, written_right, try likeOther(body, operator, left.type, written_right))
     else
         try values.settled(body, written_right, null);
     return combine(body, operator, left, right, written_right.span, span);
@@ -62,11 +61,18 @@ fn isCase(body: *Body, operator: Operator, of: *const Expr, name: []const u8, sp
     return if (operator == .@"==") is_it else body.expr(boolean, .{ .not = is_it });
 }
 
+fn adapts(written: *const tree.Expr) bool {
+    return values.isBareNumber(written) or written.is == .case or written.is == .tuple;
+}
+
 /// What a bare number next to this type is. `10m * 2` is twice as much of the same unit.
-fn likeOther(body: *Body, operator: Operator, other: *const Type) Error!*const Type {
+fn likeOther(body: *Body, operator: Operator, other: *const Type, written: *const tree.Expr) Error!*const Type {
     const number = other.number() orelse return other.present();
     return switch (operator) {
-        .@"*", .@"*%", .@"/", .@"<<", .@">>" => body.checker.types.number(number.with(.none)),
+        .@"*", .@"*%", .@"/", .@"<<", .@">>" => {
+            const plain = number.with(.none);
+            return body.checker.types.number(if (values.isBareNumber(written)) plain.part() else plain);
+        },
         else => other,
     };
 }
@@ -104,7 +110,8 @@ fn equal(body: *Body, operator: Operator, left: *const Expr, right: *const Expr,
 fn ordered(body: *Body, operator: Operator, left: *const Expr, right: *const Expr, right_span: Span, span: Span) Error!*const Expr {
     const same = try alike(body, left, right, right_span, span);
     switch (same[0].type.is) {
-        .number, .letter, .text => {},
+        .letter, .text => {},
+        .number => |number| if (number.wide > 1) return body.fail(span, "{f} has no order", .{same[0].type}),
         else => return body.fail(span, "{f} has no order", .{same[0].type}),
     }
     return body.expr(try body.plain(.boolean), .{ .two = .{ .operator = operator, .left = same[0], .right = same[1] } });
@@ -113,7 +120,7 @@ fn ordered(body: *Body, operator: Operator, left: *const Expr, right: *const Exp
 fn range(body: *Body, operator: Operator, left: *const Expr, right: *const Expr, right_span: Span, span: Span) Error!*const Expr {
     const same = try alike(body, left, right, right_span, span);
     const type_ = same[0].type;
-    const counts = type_.is == .letter or (type_.is == .number and type_.is.number.whole);
+    const counts = type_.is == .letter or (type_.is == .number and type_.is.number.whole and type_.is.number.wide == 1);
     if (!counts) return body.fail(span, "a range counts whole numbers or letters, not {f}", .{type_});
     return body.expr(try body.plain(.{ .range = type_ }), .{ .range = .{ .from = same[0], .to = same[1], .reached = operator == .@"..=" } });
 }
@@ -131,8 +138,13 @@ fn calculated(body: *Body, operator: Operator, left: *const Expr, right: *const 
 
     const first = left.type.number() orelse return body.fail(span, "{f} has no {t}", .{ left.type, operator });
     const second = right.type.number() orelse return body.fail(right_span, "wanted a number, found {f}", .{right.type});
-    const plain_first = first.with(.none);
-    const plain_second = second.with(.none);
+    const wide = @max(first.wide, second.wide);
+    const scales = operator == .@"*" or operator == .@"/" or operator == .@"*%";
+    const goes_together = first.wide == second.wide or (scales and @min(first.wide, second.wide) == 1);
+    if (!goes_together) return body.fail(right_span, "wanted {f}, found {f}", .{ left.type, right.type });
+
+    const plain_first = first.with(.none).sideBySide(wide);
+    const plain_second = second.with(.none).sideBySide(wide);
     const kind = if (plain_first.takes(plain_second))
         plain_first
     else if (plain_second.takes(plain_first))

@@ -1,0 +1,33 @@
+pub unit rad
+pub unit deg = 0.017453292519943295rad
+
+pub native fn sin(_ angle: rad) -> float
+pub native fn cos(_ angle: rad) -> float
+pub native fn tan(_ angle: rad) -> float
+/// How far this turns away from `(1, 0)`.
+pub fn angle<T>(_ place: vec2<T>) -> rad {
+    let way = place.direction
+    return angleOf(way.y, way.x)
+}
+
+native fn angleOf(_ y: float, _ x: float) -> rad
+
+pub native fn power(_ value: float, _ exponent: float) -> float
+pub native fn exp(_ value: float) -> float
+pub native fn log(_ value: float) -> float
+
+/// From the first to the second, `part` of the way.
+pub fn mix<T>(_ from: T, to: T, _ part: float) -> T => from + (to - from) * part
+
+/// How far `value` is on the way, from 0 to 1. It begins and ends gently.
+pub fn ramp<T>(_ value: T, from: T, to: T) -> float {
+    let part = clamp(float(value - from) / float(to - from), 0, 1)
+    return part * part * (3 - 2 * part)
+}
+
+pub fn clamp<T>(_ value: T, _ low: T, _ high: T) -> T => max(low, min(value, high))
+
+/// One step nearer to the goal, and never beyond it.
+pub fn approach<T>(_ value: T, to: T, by: T) -> T {
+    return value < to ? min(value + by, to) : max(value - by, to)
+}

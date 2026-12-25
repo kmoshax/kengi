@@ -123,6 +123,8 @@ pub fn write(w: *Writer, value: *const Expr) Error!void {
             try write(w, round.value);
             try w.print(")))", .{});
         },
+        .sqrt => |of| try given(w, "@sqrt", of),
+        .abs => |of| try given(w, "core.abs", of),
         .convert => |inside| try convert(w, inside, value.type),
         .as => |inside| if (inside.type.is == .kind)
             try things.back(w, inside, value.type.is.maybe)
@@ -225,6 +227,11 @@ fn inBrackets(w: *Writer, value: *const Expr) Error!void {
     try w.print(")", .{});
 }
 
+fn given(w: *Writer, comptime function: []const u8, value: *const Expr) Error!void {
+    try w.print(function, .{});
+    try inBrackets(w, value);
+}
+
 fn prefixed(w: *Writer, comptime sign: []const u8, value: *const Expr) Error!void {
     try w.print("(" ++ sign, .{});
     try write(w, value);
@@ -248,7 +255,7 @@ pub fn place(w: *Writer, value: *const Expr) Error!void {
         .field => |field| {
             try place(w, field.of);
             switch (field.of.type.is) {
-                .tuple => try w.print("[{d}]", .{field.index}),
+                .tuple, .number => try w.print("[{d}]", .{field.index}),
                 .structure => |structure| {
                     try w.print(".", .{});
                     try w.field(structure.fields[field.index].name);
@@ -313,7 +320,7 @@ fn part(w: *Writer, of: *const Expr, range: code.Range) Error!void {
 }
 
 fn make(w: *Writer, type_: *const Type, parts: []const *const Expr) Error!void {
-    if (type_.is == .tuple) {
+    if (type_.is == .tuple or type_.is == .number) {
         try start(w, type_);
         try w.print(".{{ ", .{});
         try several(w, parts, kept);
@@ -376,7 +383,7 @@ fn operation(w: *Writer, value: *const Expr) Error!void {
     const left = value.is.two.left;
     const right = value.is.two.right;
     const is_whole = left.type.is == .number and left.type.is.number.whole;
-    const is_simple = left.type.is == .number or left.type.is == .letter or left.type.is == .boolean;
+    const is_simple = isOneNumber(left.type) or left.type.is == .letter or left.type.is == .boolean;
     switch (value.is.two.operator) {
         .@"&&" => try between(w, left, "and", right),
         .@"||" => try between(w, left, "or", right),
@@ -402,6 +409,10 @@ fn operation(w: *Writer, value: *const Expr) Error!void {
         inline .@"+", .@"-", .@"*", .@"+%", .@"-%", .@"*%", .@"&", .@"|", .@"^" => |same| try between(w, left, @tagName(same), right),
         .@"..<", .@"..=" => unreachable,
     }
+}
+
+fn isOneNumber(type_: *const Type) bool {
+    return type_.is == .number and type_.is.number.wide == 1;
 }
 
 fn between(w: *Writer, left: *const Expr, comptime sign: []const u8, right: *const Expr) Error!void {
@@ -435,6 +446,8 @@ fn convert(w: *Writer, value: *const Expr, to: *const Type) Error!void {
             try w.print(")", .{});
         },
         .letter, .number => {
+            if (value.type.is == .tuple) return vector(w, value, to);
+            if (to.is == .number and to.is.number.wide > 1 and isOneNumber(value.type)) return everywhere(w, value, to);
             const from_whole = value.type.is == .letter or value.type.is.number.whole;
             const to_whole = to.is == .letter or to.is.number.whole;
             const how = if (from_whole and to_whole) "@intCast(" else if (from_whole) "@floatFromInt(" else "@floatCast(";
@@ -445,6 +458,25 @@ fn convert(w: *Writer, value: *const Expr, to: *const Type) Error!void {
         },
         else => unreachable,
     }
+}
+
+/// A tuple of numbers, side by side.
+fn vector(w: *Writer, value: *const Expr, to: *const Type) Error!void {
+    try w.print("core.vector(", .{});
+    try types.write(w, to);
+    try w.print(", ", .{});
+    try write(w, value);
+    try w.print(")", .{});
+}
+
+/// One number in every part.
+fn everywhere(w: *Writer, value: *const Expr, to: *const Type) Error!void {
+    try start(w, to);
+    try w.print("@splat(core.number(", .{});
+    try types.number(w, to.is.number.part());
+    try w.print(", ", .{});
+    try write(w, value);
+    try w.print(")))", .{});
 }
 
 fn attempt(w: *Writer, inside: *const Expr) Error!void {

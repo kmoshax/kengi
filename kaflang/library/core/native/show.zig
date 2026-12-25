@@ -56,6 +56,12 @@ pub fn show(out: *Writer, value: anytype) Writer.Error!void {
         .bool => try out.print("{}", .{value}),
         .optional => if (there(value)) |inside| try show(out, inside) else try out.writeAll("null"),
         .array => try showItems(out, &value),
+        .vector => |vector| {
+            const parts: [vector.len]vector.child = value;
+            try out.writeByte('(');
+            try showSeveral(out, &parts);
+            try out.writeByte(')');
+        },
         .@"enum" => try out.writeAll(@tagName(value)),
         .@"union" => switch (value) {
             inline else => |inside, tag| {
@@ -78,11 +84,15 @@ pub fn show(out: *Writer, value: anytype) Writer.Error!void {
 
 fn showItems(out: *Writer, items: anytype) Writer.Error!void {
     try out.writeByte('[');
+    try showSeveral(out, items);
+    try out.writeByte(']');
+}
+
+fn showSeveral(out: *Writer, items: anytype) Writer.Error!void {
     for (items, 0..) |item, i| {
         if (i > 0) try out.writeAll(", ");
         try show(out, item);
     }
-    try out.writeByte(']');
 }
 
 fn showEntries(out: *Writer, map: anytype) Writer.Error!void {
