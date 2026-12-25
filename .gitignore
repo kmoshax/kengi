@@ -9,3 +9,4 @@ local.json
 games/*/characters
 games/*/materials
 games/*/shapes/*.kengi
+games/*/sounds

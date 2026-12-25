@@ -73,6 +73,7 @@ const files = [
   ...foundShapes(),
   ...foundCharacters(),
   ...foundMaterials(),
+  ...foundSounds(),
 ];
 const match = spawn([`${engine}/zig-out/bin/kengi`, mode, ...files, ...engineOptions], { ...inherit, stdin: "inherit" });
 running.push(match);
@@ -181,22 +182,14 @@ function libraryOfFiles(): string[] {
   const write = (name: string, values: string[][]) => {
     const lines = values.map(([value, meaning]) => `pub const ${value![0]!.toLowerCase()}${value!.slice(1)} = ${meaning}`);
     mkdirSync(`${library}/${name}`, { recursive: true });
-    writeFileSync(
-      `${library}/${name}/${name}.kf`,
-      [`//! Made from the folder \`${name}\` of the game.`, "import engine.*", "", ...lines, ""].join("\n"),
-    );
+    const text = [`//! Made from the folder \`${name}\` of the game.`, "import engine.*", "", ...lines, ""].join("\n");
+    writeFileSync(`${library}/${name}/${name}.kf`, text);
   };
 
-  if (imports("materials"))
-    write(
-      "materials",
-      scans().map(name => [name, describeScan(name)]),
-    );
-  if (imports("shapes"))
-    write(
-      "shapes",
-      shapes().map(({ name }, number) => [name, `Shape(number: ${number})`]),
-    );
+  const describeAll = () => scans().map(name => [name, describeScan(name)]);
+  const countAll = () => shapes().map(({ name }, number) => [name, `Shape(number: ${number})`]);
+  if (imports("materials")) write("materials", describeAll());
+  if (imports("shapes")) write("shapes", countAll());
   return existsSync(library) ? ["--library", library] : [];
 }
 
@@ -216,12 +209,17 @@ function scans(): string[] {
 /** How wide a scan is stands in its `about.json`. */
 function describeScan(name: string): string {
   const about = `${materials}/${name}/about.json`;
-  const { wide } = existsSync(about) ? JSON.parse(readFileSync(about, "utf8")) : {};
-  const isSheet = ["cover.jpg", "cover.png"].some(file => existsSync(`${materials}/${name}/${file}`));
+  const { wide, over } = existsSync(about) ? JSON.parse(readFileSync(about, "utf8")) : {};
+  const isSheet = !over && ["cover.jpg", "cover.png"].some(file => existsSync(`${materials}/${name}/${file}`));
   if (!wide && !isSheet) stop(`${about} has to say how many metres the pictures show from left to right: { "wide": 2 }`);
   return `${isSheet ? "sheet" : "scanned"}("${name}"${wide ? `, wide: ${wide}m` : ""})`;
 }
 
 function foundMaterials(): string[] {
   return existsSync(materials) ? ["--materials", materials, "--packed", `${made}/materials`] : [];
+}
+
+function foundSounds(): string[] {
+  const sounds = `${folder}/sounds`;
+  return existsSync(sounds) ? ["--sounds", sounds] : [];
 }

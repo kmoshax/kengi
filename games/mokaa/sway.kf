@@ -19,7 +19,11 @@ struct Sway {
         pace = approach(pace, to: clamp(speed / 4m/s, 0, 1), by: dt / 0.2s)
     }
 
-    fn late(_ look: Look) -> Look => Look(yaw: look.yaw - yaw * 0.6, pitch: look.pitch - pitch * 0.6, roll: look.roll)
+    /// `loose` is how freely it is held, from 0 to 1.
+    fn late(_ look: Look, loose: float) -> Look {
+        let part = 0.6 * loose
+        return Look(yaw: look.yaw - yaw * part, pitch: look.pitch - pitch * part, roll: look.roll)
+    }
 
     /// How far the last steps carry it to the side and down. Each foot pulls it to its own side.
     fn step() -> vec3<m> {

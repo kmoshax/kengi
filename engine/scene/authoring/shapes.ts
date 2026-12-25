@@ -22,7 +22,7 @@ export function look(kind: string, red: number, green: number, blue: number): Lo
 }
 
 /** Pictures of something real, in a folder of that name, which show `wide` metres from left to right. With a colour, that is what all of
- * it together looks like from far away. */
+ * it together looks like from far away. What is painted over scans needs corners of its own: see `Pack.scan`. */
 export function scanned(name: string, wide: number, stuff: string, color?: Vector3): Look {
   return { kind: { name, wide, colors: color ? "matched" : "dyed" }, tint: color ?? [1, 1, 1], stuff };
 }
