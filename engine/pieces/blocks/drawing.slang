@@ -128,7 +128,7 @@ Shining landPixel(LandPoint input) {
     float2 on_side = saturate(float2(in_land[across], in_land[along]) - block);
     float2 uv = axis == 0 ? float2(in_land.z, in_land.y) : axis == 1 ? in_land.xz : in_land.xy;
     float pixel_size = max(length(ddx(uv)), length(ddy(uv)));
-    if (kind.glow > 0) return sending(lampColor(kind, on_side, pixel_size), 0);
+    if (kind.glow > 0) return sending(lampColor(kind, on_side, pixel_size), flat_normal, 0, 0);
 
     Material material = { kind.color, kind.surface };
     Look look = sideAt(face, material, placeHere(input.world, flat_normal), in_land.y, uv, pixel_size, far);

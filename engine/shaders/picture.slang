@@ -19,6 +19,10 @@ float3 wayThrough(float2 uv) {
 static int gathered_now = int(frame.tick & 1);
 static int gathered_before = 1 - gathered_now;
 
+float brightness(float3 color) {
+    return dot(color, float3(0.2126, 0.7152, 0.0722));
+}
+
 /// Pressed together, so that one very bright point does not outshine all others that it is mixed with (Brian Karis, "Tone Mapping", 2013).
 float3 mild(float3 light) {
     return light / (1 + max(light.r, max(light.g, light.b)));

@@ -41,6 +41,14 @@ float3 openFor(float3 color, float open) {
     return max(float3(open), ((open * a + b) * open + c) * open);
 }
 
+/// As rough as can be, such as soil: it mirrors nothing.
+float3 lightOnMatte(Seen seen, float3 world) {
+    float facing = saturate(dot(seen.normal, frame.sun_direction));
+    float3 arriving = facing > 0 ? facing * sunOn(seen, world, seen.normal) : float3(0);
+    arriving += lamplight(world, seen.normal) + bounced(world, seen.normal) * openFor(seen.color, seen.open);
+    return seen.color * arriving;
+}
+
 float3 lightOnPlain(Seen seen, float3 world, float3 to_eye) {
     float3 normal = seen.normal;
     float3 straight = lerp(float3(0.04), seen.color, seen.share);
@@ -65,5 +73,6 @@ float3 lightOnPlain(Seen seen, float3 world, float3 to_eye) {
 
 /// All light that something sends to the eye because it is lit.
 float3 lightFrom(Seen seen, float3 world, float3 to_eye) {
-    return seen.nature == thin ? lightOnThin(seen, world, to_eye) : lightOnPlain(seen, world, to_eye);
+    if (seen.nature == thin) return lightOnThin(seen, world, to_eye);
+    return seen.rough == 1 ? lightOnMatte(seen, world) : lightOnPlain(seen, world, to_eye);
 }

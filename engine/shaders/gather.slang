@@ -41,8 +41,8 @@ struct Now {
 
 /// `at` is a place among the pixels of this picture.
 Now lookAround(float2 at, float larger) {
-    // A Gaussian that is nearly 0 one and a half pixels away.
-    static const float falls = 2.29;
+    // A Gaussian that is nearly 0 more than one pixel away.
+    static const float falls = 3;
     static const float usual = 3.14159 / falls;
 
     int2 middle = int2(at);
@@ -137,9 +137,11 @@ float bringNear(inout float3 color, Now now) {
 
 [shader("compute")] [numthreads(8, 8, 1)]
 void gather(uint3 id : SV_DispatchThreadID) {
-    /// So many pictures count, while nothing moves and otherwise.
+    /// So many pictures count: while nothing moves, while only the eye does, and for what moves by itself, such as blades in the wind. Each
+    /// of those goes its own way, so the old ones soon show something else.
     static const float most_still = 24;
-    static const float most_moving = 10;
+    static const float most_seen_moving = 10;
+    static const float most_moving = 3;
 
     uint width, height;
     images[gathered_written].GetDimensions(width, height);
@@ -154,7 +156,7 @@ void gather(uint3 id : SV_DispatchThreadID) {
     float2 moved = textures[moved_read].Load(int3(now.nearest, 0)).rg;
     float2 way = shownBefore(frame.eye + wayThrough(nearest) * distanceAt(now.nearest)) + moved - (nearest - frame.offset * 0.5);
     float2 before = uv + way;
-    bool moves = any(abs(moved) * size > 0.02);
+    bool moves = any(moved != 0);
 
     float3 color = now.color;
     float count = 0;
@@ -168,7 +170,8 @@ void gather(uint3 id : SV_DispatchThreadID) {
         float3 near = known.color;
         float too_far = bringNear(near, now);
         float calm = is_still ? calmness(now, known) : 0;
-        count = min(abs(gathered), is_still ? most_still : most_moving) / lerp(too_far, 1, calm);
+        float most = is_still ? most_still : moves || gathered < 0 ? most_moving : most_seen_moving;
+        count = min(abs(gathered), most) / lerp(too_far, 1, calm);
         color = lerp(lerp(near, known.color, calm), now.color, now.share / (count + now.share));
     }
 

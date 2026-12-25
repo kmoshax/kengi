@@ -13,6 +13,9 @@ float2 movedFrom(float3 before, float3 now) {
     return shownBefore(before) - shownBefore(now);
 }
 
+/// For `Seen.moved` of what always changes in a way that nobody can tell. Little is remembered of it.
+static const float2 changing = float2(1e-6, 0);
+
 /// For something clear that was at `before`. What is known about its pixel is how far away the solid thing behind it is.
 float2 movedInFront(float3 before, float2 pixel) {
     return movedFrom(before, frame.eye + wayThrough(pixel / float2(frame.drawn)) * distanceAt(int2(pixel)));

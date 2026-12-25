@@ -10,8 +10,6 @@ struct Behind {
 
 /// `pixel` is a place in the picture, counted in pixels.
 Behind behindPixel(float2 pixel) {
-    // Where a picture begins, as in renderer/view.zig.
-    static const float near = 0.05;
     float2 size;
     textures[behind].GetDimensions(size.x, size.y);
     float2 last = float2(frame.drawn) - 0.5;
@@ -19,8 +17,8 @@ Behind behindPixel(float2 pixel) {
 
     float2 on_screen = pixel / float2(frame.drawn) * 2 - 1 - frame.offset;
     float3 way = frame.forward + frame.right * on_screen.x * frame.tan_x - frame.up * on_screen.y * frame.tan_y;
-    float nearness = textures[depth].Load(int3(int2(pixel), 0)).r;
-    return { textures[behind].SampleLevel(smooth, pixel / size, 0).rgb, frame.eye + way * near / max(nearness, 1e-6) };
+    float far = textures[behind].Load(int3(int2(pixel), 0)).a;
+    return { textures[behind].SampleLevel(smooth, pixel / size, 0).rgb, frame.eye + way * far };
 }
 
 /// Where a point of the world is in the picture, counted in pixels.

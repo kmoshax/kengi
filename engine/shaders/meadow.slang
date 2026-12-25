@@ -13,9 +13,33 @@ float3 meadowColor(float3 tint, float2 place, float pixel_size) {
     return color * (0.8 + 0.4 * small);
 }
 
-/// What is seen of the ground where grass grows on it. Near the eye it is what lies dark between the blades, and far away the grass itself.
-float3 underGrass(float3 tint, float2 place, float far, float pixel_size) {
-    float3 grass = meadowColor(tint, place, pixel_size);
+/// How open to the sky it is down between the blades.
+static const float open_between = 0.10;
+
+/// How much of the sun comes down between the blades, from 0 to 1 `deep` in grass that is `around` metres high. Neighbours lie in the same spots of light.
+float sunBetween(float3 position, float deep, float around) {
+    float3 sun = frame.sun_direction;
+    float2 enters = position.xz + sun.xz / max(sun.y, 0.15) * deep * around;
+    float gaps = softNoise(enters * 9, 0.03) * 0.6 + softNoise(enters * 31, 0.1) * 0.4;
+    float slanted = min(1 / max(sun.y, 0.25), 1.6);
+    return smoothstep(0, 0.35, gaps - 0.62 * deep * slanted) * lerp(1, 0.6, deep);
+}
+
+/// What is seen of the ground where grass grows on it.
+struct UnderGrass {
+    float3 color;
+    float open;
+    float sun;
+};
+
+/// Near the eye it is what lies dark between the blades, and far away the grass itself.
+UnderGrass underGrass(float3 tint, float3 place, float far, float pixel_size) {
+    static const float usual_height = 0.3;
+    float3 grass = meadowColor(tint, place.xz, pixel_size);
+    if (frame.blades_end == 0) return { grass, 1, 1 };
+
     float3 between = tint * 0.25 + float3(0.012, 0.009, 0.005);
-    return frame.blades_end > 0 ? lerp(between, grass, smoothstep(0.35, 0.95, far / frame.blades_end)) : grass;
+    float is_grass = smoothstep(0.35, 0.95, far / frame.blades_end);
+    float sun = is_grass < 1 ? sunBetween(place, 1, usual_height) : 1;
+    return { lerp(between, grass, is_grass), lerp(open_between, 1, is_grass), lerp(sun, 1, is_grass) };
 }

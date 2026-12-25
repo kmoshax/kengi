@@ -5,6 +5,9 @@ import murk;
 import picture;
 import shadows;
 
+/// The largest number that a picture of light can hold.
+static const float farthest = 65504;
+
 /// Whether a piece reads what is behind it, so that a copy is needed. It is pushed to `lightSolid`.
 static bool looks_behind = thing != 0;
 
@@ -120,10 +123,14 @@ float3 colorAt(int2 pixel) {
 
     float far = along * length(way);
     Seen seen = seenAt(pixel);
-    if (seen.nature == shining) return hazy(textures[hdr].Load(int3(pixel, 0)).rgb, direction, far) + in_air;
 
     // Corners get little light from around, but sunlight and lamps reach them all the same.
-    if (is_strong) seen.open *= airAt(pixel, along).open;
+    float open = is_strong ? airAt(pixel, along).open : 1;
+    if (seen.nature == shining) {
+        float3 light = textures[hdr].Load(int3(pixel, 0)).rgb * lerp(1, open, seen.share);
+        return hazy(light, direction, far) + in_air;
+    }
+    seen.open *= open;
     return hazy(lightFrom(seen, frame.eye + way * along, -direction), direction, far) + in_air;
 }
 
@@ -132,7 +139,8 @@ void lightSolid(uint3 id : SV_DispatchThreadID) {
     int2 pixel = int2(id.xy);
     if (any(id.xy >= frame.drawn)) return;
 
-    float4 color = float4(colorAt(pixel), 1);
-    images[hdr_written][pixel] = color;
-    if (looks_behind) images[behind_written][pixel] = color;
+    float3 color = colorAt(pixel);
+    images[hdr_written][pixel] = float4(color, 1);
+    // Something clear that hides itself writes over the depth, so whoever looks behind it finds the distance here.
+    if (looks_behind) images[behind_written][pixel] = float4(color, min(distanceAt(pixel), farthest));
 }

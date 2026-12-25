@@ -3,6 +3,7 @@ __exported import surfaces;
 
 struct Seen {
     float3 color;
+    /// With 1 it mirrors nothing at all.
     float rough;
     float3 normal;
     /// One of `Nature`.
@@ -94,9 +95,10 @@ Shining onlyLit(Seen seen) {
     return { told(seen), float4(0) };
 }
 
-/// `light` is what it sends to the eye, without the haze in front of it, and `moved` is as in `Seen`.
-Shining sending(float3 light, float2 moved) {
-    return { { float4(0), float4(shining / 255.0, 0, 1, 1), float2(0), moved }, float4(light, 1) };
+/// `light` is what it sends to the eye, without the haze in front of it. `from_around` is the part of it, from 0 to 1, that came from
+/// everywhere: only that gets less in corners. `moved` is as in `Seen`.
+Shining sending(float3 light, float3 normal, float from_around, float2 moved) {
+    return { { float4(0), float4(shining / 255.0, from_around, 1, 1), folded(normal), moved }, float4(light, 1) };
 }
 
 Stain stainOf(float3 color, float3 normal, float open, float hides) {

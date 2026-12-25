@@ -69,8 +69,8 @@ Look soilAt(Material soil, Place place, float pixel_size) {
     if (soil.kind != grass) return materialAt(soil, place);
 
     float3 tint = frame.blades_end > 0 ? frame.grass : soil.tint;
-    float3 color = underGrass(tint, place.world.xz, length(place.world - frame.eye), pixel_size);
-    return { { color, 0.9, 0, 0 }, place.normal, 1, 0.5 };
+    UnderGrass under = underGrass(tint, place.world, length(place.world - frame.eye), pixel_size);
+    return { { under.color, 0.9, 0, 0 }, place.normal, under.open, 0.5, under.sun };
 }
 
 /// Each soil lies over the ones before it.
@@ -96,5 +96,9 @@ Look soilsAt(Place place, float pixel_size) {
 Told hillPixel(HillPoint input) {
     Place place = placeHere(input.world, groundNormal(groundAt(input.world.xz).slope));
     Look look = soilsAt(place, max(length(place.to_right), length(place.to_below)));
-    return told(seenOf(look.surface, look.normal, look.shade));
+    Seen seen = seenOf(look.surface, look.normal, look.shade);
+    seen.sun = look.sun;
+    // Soil and grass are never shiny.
+    seen.rough = 1;
+    return told(seen);
 }

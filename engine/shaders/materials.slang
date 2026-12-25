@@ -25,6 +25,8 @@ struct Look {
     float shade;
     /// From 0, the lowest of this material, to 1, the highest.
     float height;
+    /// How much of the sun comes past what grows on it.
+    float sun = 1;
 };
 
 /// Only while drawing pixels.
@@ -389,7 +391,8 @@ Look over(Look below, Look above, float share) {
         lerp(below.surface.metal, above.surface.metal, won), 0
     };
     return {
-        surface, normalize(lerp(below.normal, above.normal, won)), lerp(below.shade, above.shade, won), lerp(below.height, above.height, won)
+        surface, normalize(lerp(below.normal, above.normal, won)), lerp(below.shade, above.shade, won), lerp(below.height, above.height, won),
+        lerp(below.sun, above.sun, won)
     };
 }
 

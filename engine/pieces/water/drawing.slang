@@ -235,5 +235,5 @@ Clear waterPixel(WaterPoint input) {
     float far = length(to_eye);
     to_eye /= far;
     float4 light = isInMurk(-to_eye) ? seenFromBelow(input, to_eye, far) : seenFromAbove(input, to_eye, far);
-    return clearOf(light, movedInFront(input.world, input.place.xy));
+    return clearOf(light, changing);
 }

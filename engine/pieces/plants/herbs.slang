@@ -147,15 +147,6 @@ struct BladePoint {
     float2 moved : MOVED;
 };
 
-/// How much of the sun comes down between the blades. Neighbours lie in the same spots of light.
-float sunBetween(float3 position, float deep, float around) {
-    float3 sun = frame.sun_direction;
-    float2 enters = position.xz + sun.xz / max(sun.y, 0.15) * deep * around;
-    float gaps = softNoise(enters * 9, 0.03) * 0.6 + softNoise(enters * 31, 0.1) * 0.4;
-    float slanted = min(1 / max(sun.y, 0.25), 1.6);
-    return smoothstep(0, 0.35, gaps - 0.62 * deep * slanted) * lerp(1, 0.6, deep);
-}
-
 /// Where a strip of this length is after a part of its way, when it is bent like a piece of a circle: how far forward and how far up.
 float2 alongArc(float length, float lean, float bend, float part) {
     float angle = lean + bend * part;
@@ -252,7 +243,7 @@ BladePoint pointOf(Blade blade, OnStrip on) {
     output.place = mul(frame.view, float4(here.position, 1));
     output.normal = here.normal;
     output.color = color * lerp(0.55, 1.1, high);
-    output.open = lerp(0.10, 1, high * high);
+    output.open = lerp(open_between, 1, high * high);
     output.sun = sunBetween(here.position, 1 - high, blade.around);
     output.moved = movedFrom(onBlade(blade, on, frame.before.time).position, here.position);
     return output;

@@ -6,10 +6,6 @@ import spline;
 /// Which of the pictures of what shines is made.
 static uint glow_level = thing;
 
-float brightness(float3 color) {
-    return dot(color, float3(0.2126, 0.7152, 0.0722));
-}
-
 /// All light that comes to a place in the picture.
 float3 lightThrough(float2 uv) {
     return fromMild(textures[gathered_read + gathered_now].SampleLevel(smooth, uv, 0).rgb);
