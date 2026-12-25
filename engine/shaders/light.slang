@@ -1,4 +1,5 @@
 // The light that reaches a point: what bounces, lamps and the sun. And the haze in front of it.
+import murk;
 import sights;
 import world;
 __exported import sky;
@@ -138,7 +139,6 @@ float sunlit(float3 position, float3 normal, float2 pixel) {
 
 /// Dust in the air hides what is far away. In murk that happens much sooner.
 float3 hazy(float3 color, float3 direction, float far) {
-    Murk murk = frame.murk;
-    if (murk.thickness > 0) return lerp(murk.color * (daylight() + 0.03), color * murk.leaves, exp(-far * murk.thickness));
+    if (isInMurk(direction)) return murky(color, direction, far);
     return lerp(sky(direction), color, exp(-max(far - 15, 0) * frame.haze));
 }
