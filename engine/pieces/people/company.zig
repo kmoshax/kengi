@@ -9,6 +9,7 @@ const Body = @import("body.zig").Body;
 const Model = @import("model.zig").Model;
 const Pile = @import("limp.zig").Pile;
 const DrawBody = @import("share.zig").DrawBody;
+const Share = @import("share.zig").Share;
 const max_bodies = @import("share.zig").max_bodies;
 const TurnedBox = @import("physics").TurnedBox;
 const V3 = math.V3;
@@ -77,6 +78,17 @@ pub const Company = struct {
             if (moment.watch) |watch| body.examination.look(body, look, world, watch, moment.dt);
         }
         if (self.count % 256 == 0) self.forgetOld();
+    }
+
+    /// Tells the game where everybody lies who is limp now.
+    pub fn tellWhoLies(self: *const Company, share: *Share) void {
+        share.fallen_count = 0;
+        for (share.shown()) |look| {
+            const body = self.bodyOf(look) orelse continue;
+            if (body.limp == null) continue;
+            share.fallen[share.fallen_count] = .{ .key = look.key, .hips = body.middle() };
+            share.fallen_count += 1;
+        }
     }
 
     /// The body of somebody who was moved, and nothing when there is no such model.

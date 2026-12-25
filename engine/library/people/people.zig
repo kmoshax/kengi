@@ -41,6 +41,11 @@ pub fn drawArms(arms: anytype) void {
     show(body);
 }
 
+pub fn placeOfFallen() ?@Vector(3, f64) {
+    const hips = shared.*.pieces.people.hipsOf(painter() orelse return null) orelse return null;
+    return @as(math.V3, hips);
+}
+
 /// Nothing while there is no picture to draw in, or nobody to draw.
 fn painter() ?u32 {
     const canvas = engine.canvas() orelse return null;

@@ -98,6 +98,7 @@ pub const Crowd = struct {
             .things = shot.shared.movingThings(),
             .watch = shot.watch,
         });
+        self.company.tellWhoLies(&shot.shared.pieces.people);
         for (looks) |look| {
             const body = self.company.bodyOf(look) orelse continue;
             const doll = &self.dolls[look.model];
