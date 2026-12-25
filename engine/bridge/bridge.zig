@@ -202,8 +202,8 @@ pub const Shared = extern struct {
     }
 
     /// Writes a change into the ledger, where others can follow it.
-    pub fn change(self: *Shared, at: u64, now: u8) void {
-        self.ledger.add(at, now) catch {
+    pub fn change(self: *Shared, new: Change) void {
+        self.ledger.add(new) catch {
             self.dropped += 1;
         };
     }

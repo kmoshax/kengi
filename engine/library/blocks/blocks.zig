@@ -115,7 +115,8 @@ pub fn Blocks(comptime Kind: type) type {
             const x, const y, const z = cells.place(@floatCast(place));
             const is_the_same = cells.get(x, y, z) == @backingInt(kind);
             if (is_the_same or !cells.holds(x, y, z)) return;
-            engine.shared.*.change(@bitCast(piece.Spot{ .x = @intCast(x), .y = @intCast(y), .z = @intCast(z) }), @backingInt(kind));
+            const spot: piece.Spot = .{ .x = @intCast(x), .y = @intCast(y), .z = @intCast(z) };
+            engine.shared.*.change(.{ .at = @bitCast(spot), .now = @backingInt(kind) });
 
             const middle = cells.middle(.{ x, y, z });
             engine.changed(middle - math.splat(0.5), middle + math.splat(0.5));

@@ -29,6 +29,8 @@ pub fn clockAt(tick: u32) f64 {
 pub const every = 2;
 /// Others are drawn this many ticks in the past, so that one lost snapshot goes unnoticed.
 pub const behind = 6;
+/// So many changes of the ledger are on their way to a player at most, before the first of them has arrived.
+pub const changes_ahead = 64 * @import("server.zig").changes_in_packet;
 /// How many snapshots and inputs are remembered.
 pub const kept = 64;
 /// How many of the last inputs go into each packet, so one lost packet changes nothing.

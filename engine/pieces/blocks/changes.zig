@@ -3,12 +3,11 @@ const std = @import("std");
 const parts = @import("parts.zig");
 const Key = parts.Key;
 
-/// Where a block is, in the 64 bits that the ledger has for it.
-pub const Spot = packed struct(u64) {
+/// Where a block is, in the 56 bits that the ledger has for it.
+pub const Spot = packed struct(u56) {
     x: i24,
     z: i24,
     y: u8,
-    unused: u8 = 0,
 };
 
 /// Metres from the middle of the world to where it ends, because a `Spot` has no more bits.
@@ -23,7 +22,7 @@ pub const Changed = struct {
         y: u8,
         kind: u8,
         /// Which block of a far column it is. Only the last change of each counts.
-        block: u64,
+        block: u56,
         order: u32,
 
         fn comesFirst(_: void, a: Entry, b: Entry) bool {

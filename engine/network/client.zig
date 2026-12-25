@@ -31,6 +31,8 @@ pub const Client = struct {
     /// How many of our inputs the server has in line. Slightly more than one keeps it from ever running out.
     in_line: f32 = 3,
 
+    /// Changes have to be made in order, so those that come before others wait here, each by its number in the ledger.
+    early: []Early,
     received: History,
     newest: u32 = 0,
     assembly: Assembly,
@@ -40,14 +42,19 @@ pub const Client = struct {
     shown: struct { from: u32 = 0, to: u32 = 0 } = .{},
     prediction_error: PredictionError = .{},
 
+    const Early = struct { number: ?u32, change: bridge.Change };
+
     pub fn init(gpa: std.mem.Allocator, host: *Host, server: Address) !Client {
         host.shared.dt = net.step;
         host.call(.start);
+        const early = try gpa.alloc(Early, net.changes_ahead);
+        @memset(early, .{ .number = null, .change = undefined });
         return .{
             .gpa = gpa,
             .host = host,
             .wire = try .init(gpa, host.io, 0),
             .server = server,
+            .early = early,
             .received = try .init(gpa),
             .assembly = try .init(gpa),
             .heard = net.now(host.io),
@@ -59,6 +66,7 @@ pub const Client = struct {
         self.wire.deinit();
         self.assembly.free(self.gpa);
         self.gpa.free(self.received.bytes);
+        self.gpa.free(self.early);
     }
 
     fn sayGoodbye(self: *Client) void {
@@ -119,13 +127,19 @@ pub const Client = struct {
     }
 
     fn takeChanges(self: *Client, reader: *Reader) !void {
-        const shared = self.host.shared;
+        const ledger = &self.host.shared.ledger;
         const first = try reader.take(u32);
-        for (0..try reader.take(u16)) |i| {
-            const at = try reader.take(u64);
-            const now = try reader.take(u8);
-            // They must be done in order, so what comes after a gap waits until it is sent again.
-            if (first + @as(u32, @intCast(i)) == shared.ledger.change_count) shared.change(at, now);
+        const amount = reader.rest().len / @sizeOf(bridge.Change);
+        for (first..first + amount) |number| {
+            const change = try reader.take(u64);
+            const is_new = number >= ledger.change_count and number < ledger.change_count + net.changes_ahead;
+            if (is_new) self.early[number % net.changes_ahead] = .{ .number = @intCast(number), .change = @bitCast(change) };
+        }
+
+        while (true) {
+            const next = self.early[ledger.change_count % net.changes_ahead];
+            if (next.number != ledger.change_count) return;
+            try ledger.add(next.change);
         }
     }
 
