@@ -58,9 +58,8 @@ fn World(comptime parts: []const type) type {
 }
 
 fn worldOf(comptime parts: []const type) World(parts) {
-    const shared = work.shared;
     var world: World(parts) = undefined;
-    world[0] = .{ .list = shared.solids[0..shared.solid_count], .planes = shared.planes[0..shared.plane_count] };
+    world[0] = work.shared.map();
     inline for (parts, 1..) |Part, index| world[index] = Part.now();
     return world;
 }

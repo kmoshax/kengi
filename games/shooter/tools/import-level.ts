@@ -1,12 +1,15 @@
 #!/usr/bin/env bun
-// Turns a compiled level (.bsp, version 19) into a .kengi map:  bun games/shooter/tools/import-level.ts <level.bsp> <out.kengi>
+// Turns a compiled level (.bsp) into a .kengi map:  bun games/shooter/tools/import-level.ts <level.bsp> <out.kengi>
 // Only shapes, solid parts, lamps and starting places are taken. Surfaces get our own materials, chosen by what they are made of.
 import { Bytes } from "../../../engine/scene/authoring/bytes.ts";
 import { corner, repeatingUv } from "../../../engine/scene/authoring/corner.ts";
 import { Pack } from "../../../engine/scene/authoring/pack.ts";
 import { add, cross, dot, subtract, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
 import { readBsp, type Brush, type Model, type Surface } from "./bsp.ts";
+import { trianglesOf, type Net, type Point } from "./cells.ts";
+import { addCrust } from "./crust.ts";
 import { flatten } from "./curve.ts";
+import { netsOf } from "./ground.ts";
 import { materialOf, type Material } from "./materials.ts";
 
 const [input, output] = process.argv.slice(2);
@@ -37,6 +40,7 @@ const groups = new Map<string, { material: Material; indices: number[] }>();
 let skippedSurfaces = 0;
 
 importModels();
+importGrounds();
 writeParts();
 importEntities();
 importProps();
@@ -56,52 +60,66 @@ function importModels(): void {
 
 function importModel(model: Model, origin: Vector3): void {
   for (const surface of level.surfaces.slice(model.firstSurface, model.firstSurface + model.surfaces)) {
-    if (isDrawn(surface)) importSurface(surface, origin);
-    else skippedSurfaces++;
+    importSurface(surface, origin);
   }
   for (const brush of level.brushes.slice(model.firstBrush, model.firstBrush + model.brushes)) {
-    if (stopsPlayers(brush)) importBrush(brush, origin);
+    if (stopsPlayers(brush.shader)) importBrush(brush, origin);
   }
 }
 
-function isDrawn(surface: Surface): boolean {
-  const { name, flags } = level.shaders[surface.shader]!;
-  return !(flags & (SKY | NOT_DRAWN)) && !/treeline/.test(name) && [FLAT_SURFACE, CURVED_SURFACE].includes(surface.kind);
+function importGrounds(): void {
+  for (const { shader, net } of netsOf(level.grounds)) importNet(net, shader, [0, 0, 0]);
+}
+
+function isDrawn(shader: number): boolean {
+  const { name, flags } = level.shaders[shader]!;
+  return !(flags & (SKY | NOT_DRAWN)) && !/treeline/.test(name);
 }
 
 /** Things only bullets hit are left out. */
-function stopsPlayers(brush: Brush): boolean {
-  const { flags, contents } = level.shaders[brush.shader]!;
+function stopsPlayers(shader: number): boolean {
+  const { flags, contents } = level.shaders[shader]!;
   return (contents & (SOLID | STOPS_PLAYERS)) !== 0 && !(flags & SKY);
 }
 
 function importSurface(surface: Surface, origin: Vector3): void {
-  const shader = level.shaders[surface.shader]!;
-  const material = materialOf(shader.name, shader.flags);
-  const indices = indicesOf(material);
-  const { points: vertices, indices: triangles } = shapeOf(surface);
-
-  const start = pack.count("vertices");
-  for (const vertex of vertices) {
-    const position = toMetres(add(vertex.position, origin));
-    const normal = turn(vertex.normal);
-    pack.add("vertices", corner(position, normal, material.fitted ? vertex.uv : repeatingUv(position, normal)));
-  }
-
-  for (let i = 0; i < triangles.length; i += 3) {
-    const [a, b, c] = triangles.slice(i, i + 3) as Vector3;
-    const [first, second, third] = [vertices[a]!, vertices[b]!, vertices[c]!];
-    const facing = cross(subtract(second.position, first.position), subtract(third.position, first.position));
-
-    if (dot(facing, first.normal) > 0) indices.push(start + a, start + b, start + c);
-    else indices.push(start + a, start + c, start + b);
+  const points = level.vertices.slice(surface.firstVertex, surface.firstVertex + surface.vertices);
+  if (surface.kind === CURVED_SURFACE) importNet(flatten(points, surface.wide), surface.shader, origin);
+  if (surface.kind === FLAT_SURFACE) {
+    const indices = level.indices.slice(surface.firstIndex, surface.firstIndex + surface.indices);
+    importTriangles(placed(points, origin), indices, surface.shader);
   }
 }
 
-function shapeOf(surface: Surface) {
-  const points = level.vertices.slice(surface.firstVertex, surface.firstVertex + surface.vertices);
-  if (surface.kind === CURVED_SURFACE) return flatten(points, surface.wide);
-  return { points, indices: level.indices.slice(surface.firstIndex, surface.firstIndex + surface.indices) };
+function importNet(net: Net, shader: number, origin: Vector3): void {
+  const points = placed(net.points, origin);
+  importTriangles(points, trianglesOf(net.cells), shader);
+  if (stopsPlayers(shader)) addCrust(pack, { points, cells: net.cells });
+}
+
+function placed(points: Point[], origin: Vector3): Point[] {
+  return points.map(({ position, normal, uv }) => ({ position: toMetres(add(position, origin)), normal: turn(normal), uv }));
+}
+
+function importTriangles(points: Point[], indices: number[], shaderNumber: number): void {
+  if (!isDrawn(shaderNumber)) return void skippedSurfaces++;
+
+  const shader = level.shaders[shaderNumber]!;
+  const material = materialOf(shader.name, shader.flags);
+  const group = indicesOf(material);
+  const start = pack.count("vertices");
+  for (const { position, normal, uv } of points) {
+    pack.add("vertices", corner(position, normal, material.fitted ? uv : repeatingUv(position, normal)));
+  }
+
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = indices.slice(i, i + 3) as Vector3;
+    const [first, second, third] = [points[a]!, points[b]!, points[c]!];
+    const facing = cross(subtract(second.position, first.position), subtract(third.position, first.position));
+
+    if (dot(facing, first.normal) > 0) group.push(start + a, start + b, start + c);
+    else group.push(start + a, start + c, start + b);
+  }
 }
 
 function indicesOf(material: Material): number[] {

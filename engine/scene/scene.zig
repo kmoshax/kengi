@@ -5,7 +5,8 @@
 const std = @import("std");
 const gpu = @import("shaders");
 const physics = @import("physics");
-pub const Solids = @import("solids.zig").Solids;
+pub const solids = @import("solids.zig");
+pub const Solids = solids.Solids;
 
 pub const Map = File(struct {
     vertices: gpu.Vertex,

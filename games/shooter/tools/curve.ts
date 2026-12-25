@@ -1,37 +1,50 @@
-// Turns a curved surface into flat triangles. It is a net of points, and every three by three of them bend one smooth piece.
-import { unit, type Vector2, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
+// Turns a curved surface into flat cells. It is a net of points, and every three by three of them bend one smooth piece.
+import { add, length, scale, subtract, unit, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
+import type { Cell, Net, Point } from "./cells.ts";
 
-export interface Point {
-  position: Vector3;
-  normal: Vector3;
-  uv: Vector2;
+/** So far may a flat cell lie beside the true curve, in units of the level. */
+const TOLERANCE = 0.4;
+const MOST_STRIPS = 12;
+
+/** `points` go row by row, `wide` in each row. */
+export function flatten(points: Point[], wide: number): Net {
+  const deep = points.length / wide;
+  const rows = Array.from({ length: deep }, (_, y) => points.slice(y * wide, (y + 1) * wide));
+  const columns = Array.from({ length: wide }, (_, x) => rows.map(row => row[x]!));
+
+  const stripsAcross = stripsFor(rows);
+  const stripsDown = stripsFor(columns);
+  const across = ((wide - 1) / 2) * stripsAcross + 1;
+  const down = ((deep - 1) / 2) * stripsDown + 1;
+
+  return {
+    points: Array.from({ length: across * down }, (_, i) => pointAt(rows, (i % across) / stripsAcross, Math.floor(i / across) / stripsDown)),
+    cells: Array.from({ length: (across - 1) * (down - 1) }, (_, i): Cell => {
+      const first = i + Math.floor(i / (across - 1));
+      return [first, first + across, first + across + 1, first + 1];
+    }),
+  };
 }
 
-/** Into how many strips each smooth piece is cut, in both directions. */
-const STRIPS = 8;
+/** Into how many strips each smooth piece has to be cut along these lines. What is straight needs only one. */
+function stripsFor(lines: Point[][]): number {
+  const bends = lines.flatMap(line =>
+    line.slice(2).map((last, i) => (i % 2 === 0 ? bendOf(line[i]!.position, line[i + 1]!.position, last.position) : 0)),
+  );
+  return Math.min(Math.max(Math.ceil(Math.sqrt(Math.max(...bends) / TOLERANCE)), 1), MOST_STRIPS);
+}
 
-/** `net` has its points row by row, `wide` in each row. */
-export function flatten(net: Point[], wide: number): { points: Point[]; indices: number[] } {
-  const deep = net.length / wide;
-  const across = ((wide - 1) / 2) * STRIPS + 1;
-  const down = ((deep - 1) / 2) * STRIPS + 1;
-
-  const points = Array.from({ length: across * down }, (_, i) => pointAt(net, wide, (i % across) / STRIPS, Math.floor(i / across) / STRIPS));
-  const indices = Array.from({ length: (across - 1) * (down - 1) }, (_, i) => {
-    const corner = i + Math.floor(i / (across - 1));
-    return [corner, corner + across, corner + 1, corner + 1, corner + across, corner + across + 1];
-  });
-
-  return { points, indices: indices.flat() };
+/** How far the curve that three points bend goes away from a straight line. */
+function bendOf(first: Vector3, middle: Vector3, last: Vector3): number {
+  return length(subtract(add(first, last), scale(middle, 2))) / 4;
 }
 
 /** `x` and `y` count smooth pieces. */
-function pointAt(net: Point[], wide: number, x: number, y: number): Point {
-  const deep = net.length / wide;
-  const column = Math.min(Math.floor(x), (wide - 3) / 2);
-  const row = Math.min(Math.floor(y), (deep - 3) / 2);
+function pointAt(rows: Point[][], x: number, y: number): Point {
+  const column = Math.min(Math.floor(x), (rows[0]!.length - 3) / 2);
+  const row = Math.min(Math.floor(y), (rows.length - 3) / 2);
+  const nine = rows.slice(row * 2, row * 2 + 3).flatMap(line => line.slice(column * 2, column * 2 + 3));
   const shares = sharesAt(y - row).flatMap(down => sharesAt(x - column).map(across => down * across));
-  const nine = shares.map((_, i) => net[(row * 2 + Math.floor(i / 3)) * wide + column * 2 + (i % 3)]!);
 
   const mixed = <Numbers extends number[]>(of: (point: Point) => Numbers) =>
     of(nine[0]!).map((_, axis) => nine.reduce((sum, point, i) => sum + of(point)[axis]! * shares[i]!, 0)) as Numbers;
