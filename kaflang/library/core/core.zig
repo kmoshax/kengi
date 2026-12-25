@@ -21,6 +21,7 @@ pub const Hidden = owning.Hidden;
 pub const print = process.print;
 pub const start = process.start;
 pub const end = process.end;
+pub const flush = process.flush;
 pub const complain = process.complain;
 pub const crash = crash_.crash;
 pub const Panic = crash_.Panic;

@@ -178,7 +178,7 @@ const Report = struct {
             seconds(self.match.slowest_tick) * 1000,
             kilobytes / self.session.time() / player_count,
         });
-        try self.out.print("{d} lost events, {d} crashes, {d} code changes\n", .{ host.shared.dropped, host.crashes, host.reloads });
+        try self.out.print("{d} entities found no place, {d} crashes, {d} code changes\n", .{ host.shared.dropped, host.crashes, host.reloads });
     }
 
     fn writeDrawing(self: *Report) !void {

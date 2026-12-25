@@ -27,8 +27,9 @@ pub fn send(to: At, handler: anytype, given: anytype) void {
             notice(work.do(next, self.handler, self.given));
         }
     };
-    const message: Message = .{ .to = to, .sent = core.keep(Sent{ .handler = known, .given = given }), .arrive = Sent.arrive };
-    waiting.append(core.memory.*, message) catch @panic("there is no memory left");
+    const sent = core.memory.create(Sent) catch @panic("there is no memory left");
+    sent.* = .{ .handler = known, .given = given };
+    waiting.append(core.memory.*, .{ .to = to, .sent = sent, .arrive = Sent.arrive }) catch @panic("there is no memory left");
 }
 
 pub fn remove(at: At) void {

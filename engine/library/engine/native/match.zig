@@ -31,8 +31,8 @@ var from_server: struct { before: *World, after: *World, is_known: bool = false 
 /// Between two ticks, only for a picture.
 var shown: *World = undefined;
 
-pub fn main(arguments: core.List([]const u8)) void {
-    const shared = open(arguments) orelse return core.complain("the engine starts a game: engine/kengi play <its folder>");
+pub fn main(arguments: core.List(core.Text)) void {
+    const shared = open(arguments) orelse return core.complain(.fixed("the engine starts a game: engine/kengi play <its folder>"));
     ignoreCtrlC();
     work.shared = shared;
     makeWorlds();
@@ -44,9 +44,9 @@ pub fn main(arguments: core.List([]const u8)) void {
     obey(shared, &memory);
 }
 
-fn open(arguments: core.List([]const u8)) ?*bridge.Shared {
+fn open(arguments: core.List(core.Text)) ?*bridge.Shared {
     if (arguments.items.len != 1) return null;
-    const file = std.fmt.parseInt(i32, arguments.items[0], 10) catch return null;
+    const file = std.fmt.parseInt(i32, arguments.items[0].slice(), 10) catch return null;
     return bridge.open(file) catch null;
 }
 
@@ -72,6 +72,7 @@ fn obey(shared: *bridge.Shared, memory: *std.heap.ArenaAllocator) void {
             continue;
         }
         run(shared.command);
+        core.flush();
         _ = memory.reset(.retain_capacity);
         done = asked;
         @atomicStore(u32, &shared.answered, done, .release);
