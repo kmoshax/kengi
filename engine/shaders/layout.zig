@@ -94,6 +94,18 @@ pub const Vertex = extern struct {
     unused: u32,
 };
 
+/// What happens to the whole picture on its way to the screen, as the game wants it.
+pub const Lens = extern struct {
+    /// How long the film sees the light. 0 is black, 1 as the eye would have it, and much more is white.
+    exposure: f32 = 1,
+    /// From 0 to 1, where only the largest shapes are left.
+    blur: f32 = 0,
+    /// 0 is gray.
+    color: f32 = 1,
+    /// How much darker the corners are than the middle.
+    edges: f32 = 1,
+};
+
 /// What a flat thing is: a box or an arc, a letter of a font, or an outline that the game has drawn itself.
 pub const FlatShape = enum(u32) { box, arc, letter, drawn };
 
@@ -251,6 +263,7 @@ pub const Frame = extern struct {
     /// Of all fonts, and those that the game has drawn for this picture.
     letters: Outlines = .{},
     drawn_shapes: Outlines = .{},
+    lens: Lens = .{},
     /// The first probe in each direction.
     window: [3]i32 = @splat(0),
     /// How much light the haze takes away on each metre at height 0.

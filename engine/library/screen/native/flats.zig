@@ -16,6 +16,14 @@ pub fn pixel() f64 {
     return 1 / @max(1, engine.shared.*.picture_size[1]);
 }
 
+pub fn lens(exposure: f64, blur: f64, color: f64, edges: f64) void {
+    const all = &(engine.canvas() orelse return).shared.lens;
+    all.exposure *= @floatCast(@max(0, exposure));
+    all.blur = @max(all.blur, @as(f32, @floatCast(std.math.clamp(blur, 0, 1))));
+    all.color *= @floatCast(std.math.clamp(color, 0, 1));
+    all.edges = @max(all.edges, @as(f32, @floatCast(edges)));
+}
+
 /// Nothing when no picture is being made, when it is full, or when nobody could see it.
 pub fn add(flat: anytype, shape: gpu.FlatShape) ?*gpu.Flat {
     const overlay = &(engine.canvas() orelse return null).shared.overlay;

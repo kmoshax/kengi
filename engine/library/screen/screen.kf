@@ -16,6 +16,11 @@ pub native halfWidth: float
 /// How high one pixel is.
 pub native pixel: float
 
+/// What happens to the whole picture, but not to what lies over it. `exposure` is how much light there is: 0 is black, and much more than
+/// 1 is a flash. `blur` goes from 0 to 1. `color` is 0 for gray, and `edges` is how much darker the corners are. Said more than once, all of
+/// it counts.
+pub native fn lens(exposure: float = 1, blur: float = 0, color: float = 1, edges: float = 1)
+
 /// A place to draw on, as a sheet of glass over the picture. It can be moved, turned, made larger and fainter, and what is drawn on it
 /// goes along.
 pub struct Pane {

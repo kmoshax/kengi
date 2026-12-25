@@ -261,6 +261,13 @@ float3 withGlow(float3 color, float2 uv) {
     return lerp(color, glowing, 0.055);
 }
 
+/// As if the eye looked at something else. The pictures that make things glow are blurred already.
+float3 blurred(float3 color, float2 uv) {
+    float3 out_of_focus = color;
+    for (int i = 0; i < 3; i++) out_of_focus = lerp(out_of_focus, enlarged(glow_read + i, uv), saturate(frame.lens.blur * 3 - i));
+    return out_of_focus;
+}
+
 /// From an amount of light to the number a screen wants for it (sRGB).
 float3 forScreen(float3 color) {
     return select(color <= 0.0031308, color * 12.92, 1.055 * pow(color, 1 / 2.4) - 0.055);
@@ -279,10 +286,12 @@ void finish(uint3 id : SV_DispatchThreadID) {
     if (frame.drawn.y < height) color = sharpened(color, uv, used, size);
     if (is_strong) color = withAir(color, uv);
     color = withGlow(color, uv);
+    if (frame.lens.blur > 0) color = blurred(color, uv);
 
     // Darker toward the corners, as through a lens.
     float2 from_middle = uv - 0.5;
-    color = film(color * frame.adapted[0] * (1 - 0.7 * dot(from_middle, from_middle)));
+    color = film(color * frame.adapted[0] * frame.lens.exposure * saturate(1 - 0.7 * frame.lens.edges * dot(from_middle, from_middle)));
+    color = lerp(brightness(color), color, frame.lens.color);
     color = forScreen(color);
 
     // One step of noise, so slow gradients do not show bands.

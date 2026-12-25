@@ -26,6 +26,7 @@ pub fn begin() void {
     shared.box_count = 0;
     shared.clearPieces();
     shared.overlay.clear();
+    shared.lens = .{};
     shared.puff_count = 0;
     shared.flash_count = 0;
     shared.sky = .{ 0, 9, 1 };

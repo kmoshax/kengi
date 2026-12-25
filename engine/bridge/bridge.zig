@@ -147,6 +147,7 @@ pub const Shared = extern struct {
     picture_dt: f32,
     picture_size: [2]f32,
     overlay: Overlay,
+    lens: gpu.Lens,
     /// The engine fills these before the game starts.
     font_count: u32,
     fonts: [max_fonts]FontFile,

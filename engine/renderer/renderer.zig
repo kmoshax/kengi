@@ -294,6 +294,7 @@ pub const Renderer = struct {
         frame.adapted = self.adapted.address;
         frame.boxes = turn.boxes.address;
         frame.picture = .{ @floatFromInt(self.targets.width), @floatFromInt(self.targets.height) };
+        frame.lens = shared.lens;
         try self.flats.describe(&frame, room, shared);
         try describePuffs(&frame, room, shared.puffs[0..@min(shared.puff_count, bridge.max_puffs)]);
         frame.marks = try copied(shaders.Mark, room, shared.leftMarks());
