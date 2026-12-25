@@ -116,10 +116,10 @@ pub interface Kind {
 /// give the same for the same place, because every computer makes its own. `dense` is how many blades stand on a square metre where they
 /// are thickest.
 pub fn plants<Ground, Field: Sward, Tree: Kind>(on: Hills<Ground>, dense: float, _ sow: fn(Bed<Field, Tree>)) -> Plants {
-    return begin(on.size, dense, Field.all.map(field => field.herbs), Tree.all.map(tree => tree.plant), sow)
+    return begin(on, dense, Field.all.map(field => field.herbs), Tree.all.map(tree => tree.plant), sow)
 }
 
-native fn begin<Field, Tree>(_ size: m, _ dense: float, _ swards: [[Herb]], _ kinds: [Plant], _ sow: fn(Bed<Field, Tree>)) -> Plants
+native fn begin<Ground, Field, Tree>(_ on: Hills<Ground>, _ dense: float, _ swards: [[Herb]], _ kinds: [Plant], _ sow: fn(Bed<Field, Tree>)) -> Plants
 
 /// A square of 4 metres, while it is sown.
 pub native struct Bed<Field, Tree> {
