@@ -56,7 +56,7 @@ float3 carried(Bone bone, float3 position) {
 /// Moves one point with the face and the bones.
 Posed posed(uint which, uint first_joint) {
     Posed output;
-    output.from = cast.vertices[which];
+    output.from = which < cast.own_first ? cast.vertices[which] : cast.own[which - cast.own_first];
     float3 position = output.from.position;
     float3 normal = output.from.normal;
     uint soft_index = which - cast.soft_first;

@@ -15,6 +15,9 @@ pub const Cast = extern struct {
     wet: At(Wet),
     soft_first: u32,
     soft_count: u32,
+    /// The points from `own_first` on are where this person has them, and no longer among `vertices`.
+    own: At(gpu.Vertex),
+    own_first: u32,
     /// The first of its own pictures.
     picture: u32,
     /// How far the mouth is open, from 0 to 1.

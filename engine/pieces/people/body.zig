@@ -16,7 +16,6 @@ const Pile = @import("limp.zig").Pile;
 const Sway = @import("sway.zig").Sway;
 const Model = @import("model.zig").Model;
 const Bone = parts.Bone;
-const Somebody = parts.Somebody;
 const Side = @import("steps.zig").Side;
 const rotation = math.rotation;
 const Place = rotation.Place;
@@ -50,7 +49,7 @@ pub const Body = struct {
     gaze: Gaze,
     face: Face = .{},
     /// Nobody in particular when the file has only one.
-    somebody: ?Somebody = null,
+    somebody: ?usize = null,
     sway: Sway,
     examination: Examination = .{},
     last_used: u64 = 0,

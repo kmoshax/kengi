@@ -47,23 +47,16 @@ pub const Faces = struct {
                 try self.addAll1(person.expressions.custom);
             },
         }
-        const people = try self.addPeople();
+        const people = try self.readPeople();
         return .{ .faces = self.list.items, .people = people };
     }
 
-    /// Theirs come after all others.
-    fn addPeople(self: *Faces) ![]const Somebody {
+    fn readPeople(self: *Faces) ![]const Somebody {
         const from = self.document.description.extensions.KENGI_people.people;
         const out = try self.arena.alloc(Somebody, from.len);
         for (from, out) |known, *somebody| {
-            somebody.* = .{ .face = @intCast(self.list.items.len), .features = known.features };
-            try self.list.append(self.arena, .{
-                .expression = null,
-                .moves = try self.movesOf(&.{.{ .node = known.node, .index = known.index, .weight = 1 }}),
-                .changes = &.{},
-                .all_or_nothing = false,
-                .takes = .{},
-            });
+            const moves = try self.movesOf(&.{.{ .node = known.node, .index = known.index, .weight = 1 }});
+            somebody.* = .{ .moves = moves, .features = known.features };
         }
         return out;
     }

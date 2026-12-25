@@ -44,7 +44,8 @@ pub const Model = struct {
     arms: Level,
     /// The corners of the eyes of all levels.
     wet: []const Wet,
-    /// The points that faces can move begin here.
+    /// The points begin here that are elsewhere for each of the people who can wear this body, and then those that faces can move.
+    first_own: u32,
     first_soft: u32,
     link_count: u32,
     /// Between the eyes, from the joint of the head and turned with it.
@@ -76,6 +77,7 @@ pub const Model = struct {
             .levels = all.levels,
             .arms = all.arms,
             .wet = all.wet,
+            .first_own = all.first_own,
             .first_soft = all.first_soft,
             .link_count = linkCount(from.springs),
             .sees_from = seesFrom(from, rest, eyes),
@@ -97,10 +99,10 @@ pub const Model = struct {
         return chosen;
     }
 
-    /// After the last one comes the first again.
-    pub fn somebody(self: *const Model, number: u32) ?parts.Somebody {
+    /// The number of somebody among those who can wear this body. After the last one comes the first again.
+    pub fn somebody(self: *const Model, wanted: u32) ?usize {
         const people = self.parts.people;
-        return if (people.len > 0) people[number % people.len] else null;
+        return if (people.len > 0) wanted % people.len else null;
     }
 
     pub fn node(self: *const Model, bone: Bone) ?u16 {

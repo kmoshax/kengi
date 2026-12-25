@@ -86,8 +86,8 @@ pub const Face = struct {
 
 /// What makes somebody different from others with the same body and clothes.
 pub const Somebody = struct {
-    /// The number of the face that moves the points to where theirs are.
-    face: u32,
+    /// From where the points are in the file to where theirs are.
+    moves: []const Face.Move,
     features: layout.Features,
 };
 

@@ -27,6 +27,8 @@ const device = vk.device;
 const face_pixels = 55;
 /// The same for what eyes mirror.
 const wet_pixels = 150;
+/// More points than this are not moved by faces in one picture, which are 5 MB.
+const most_soft_points = 160_000;
 
 /// Everyone in the picture: the models on the GPU, and where each body is right now.
 pub const Crowd = struct {
@@ -38,6 +40,8 @@ pub const Crowd = struct {
     indices: vk.Buffer(u32),
     /// Where the points of one face are added up. The memory of the graphics card is slow to read, so it only gets the sums.
     sums: []layout.Soft,
+    /// So many more of them may move in this picture. Whoever comes later keeps a still face.
+    soft_left: usize = 0,
     /// Who is there now.
     shown: [max_bodies]Shown = undefined,
     shown_count: usize = 0,
@@ -104,6 +108,7 @@ pub const Crowd = struct {
             .things = shot.shared.movingThings(),
             .watch = shot.watch,
         });
+        self.soft_left = most_soft_points;
         for (looks) |look| {
             const body = self.company.bodyOf(look) orelse continue;
             const doll = &self.dolls[look.model];
@@ -174,7 +179,8 @@ pub const Crowd = struct {
         const doll = shown.doll;
         const model = doll.model;
         const level = shown.seen();
-        const has_face = moves and level.soft_count > 0;
+        const has_face = moves and level.soft_count > 0 and self.soft_left >= level.soft_count;
+        if (has_face) self.soft_left -= level.soft_count;
         const joints = room.take(layout.Bone, body.joints.len) orelse return null;
         const before = room.take(layout.Bone, body.joints.len) orelse return null;
         const soft = room.take(layout.Soft, if (has_face) level.soft_count else 0) orelse return null;
@@ -200,12 +206,14 @@ pub const Crowd = struct {
             .wet = doll.wet.address,
             .soft_first = model.first_soft,
             .soft_count = @intCast(soft.items.len),
+            .own = doll.pointsOf(body.somebody),
+            .own_first = model.first_own,
             .picture = doll.picture,
             .mouth = body.face.mouthOpen(model.parts.faces),
             .hair_width = level.hair_width,
             .is_in_front = @intFromBool(shown.only_arms),
             .first_scan = doll.first_scan,
-            .features = if (body.somebody) |somebody| somebody.features else .{},
+            .features = if (body.somebody) |number| model.parts.people[number].features else .{},
         };
     }
 

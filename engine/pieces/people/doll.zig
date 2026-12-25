@@ -9,6 +9,8 @@ const Texture = @import("images").Texture;
 const Bindings = @import("drawing").Bindings;
 const Picture = @import("drawing").Picture;
 const V3 = math.V3;
+const At = shaders.At;
+const Vertex = shaders.Vertex;
 
 /// Everything that is drawn with the same pipeline, in the order in which that happens.
 pub const Way = enum {
@@ -60,6 +62,8 @@ pub const Doll = struct {
     toons: vk.Buffer(layout.Toon),
     parts: vk.Buffer(layout.Part),
     wet: vk.Buffer(layout.Wet),
+    /// For each of the people who can wear this body, the points from `first_own` on.
+    people: []const vk.Buffer(Vertex),
     picture: u32,
     /// Where its scans begin in the list of all scans.
     first_scan: u32,
@@ -82,6 +86,7 @@ pub const Doll = struct {
             .toons = try .with(gpu, model.parts.materials),
             .parts = try .with(gpu, try partsOf(arena, levels)),
             .wet = try .with(gpu, model.wet),
+            .people = try peopleOf(arena, gpa, gpu, model),
             .picture = @intCast(first_picture),
             .first_scan = first_scan,
             .levels = portions[0..model.levels.len],
@@ -91,8 +96,32 @@ pub const Doll = struct {
 
     pub fn free(self: Doll, gpu: *vk.Gpu) void {
         inline for (.{ self.vertices, self.toons, self.parts, self.wet }) |buffer| buffer.free(gpu);
+        for (self.people) |points| points.free(gpu);
+    }
+
+    /// Where the points from `first_own` on are for somebody. Without anybody they are as in the file.
+    pub fn pointsOf(self: *const Doll, somebody: ?usize) At(Vertex) {
+        const number = somebody orelse return self.vertices.address.plus(self.model.first_own);
+        return self.people[number].address;
     }
 };
+
+fn peopleOf(arena: std.mem.Allocator, gpa: std.mem.Allocator, gpu: *vk.Gpu, model: *const Model) ![]const vk.Buffer(Vertex) {
+    const people = try arena.alloc(vk.Buffer(Vertex), model.parts.people.len);
+    const points = try gpa.alloc(Vertex, model.parts.vertices.len - model.first_own);
+    defer gpa.free(points);
+
+    for (model.parts.people, people) |somebody, *out| {
+        @memcpy(points, model.parts.vertices[model.first_own..]);
+        for (somebody.moves) |move| {
+            const point = &points[move.vertex - model.first_own];
+            point.position = @as(V3, point.position) + @as(V3, move.position);
+            point.normal = math.normalize(@as(V3, point.normal) + @as(V3, move.normal));
+        }
+        out.* = try .with(gpu, points);
+    }
+    return people;
+}
 
 fn partsOf(arena: std.mem.Allocator, levels: []const Level) ![]const layout.Part {
     var out: std.ArrayList(layout.Part) = .empty;
