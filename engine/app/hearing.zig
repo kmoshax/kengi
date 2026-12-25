@@ -17,8 +17,10 @@ pub const Hearing = struct {
     clock: net.Clock,
     shared: *Shared,
     shelf: sound.Shelf,
-    mixer: sound.Mixer = .{},
+    mixer: sound.Mixer,
     stage: sound.Stage,
+    around: sound.Around,
+    room: sound.Room,
 
     pictures: sound.Ring(sound.Picture, 4) = .{},
     /// Goes up with every picture, for the thread to wait for.
@@ -39,11 +41,16 @@ pub const Hearing = struct {
             .clock = clock,
             .shared = shared,
             .shelf = .init(gpa, clock.io, folder),
-            .stage = .{ .shelf = &self.shelf, .mixer = &self.mixer, .world = .{ .context = shared, .ray = ray } },
+            .mixer = .{ .room = &self.room },
+            .stage = .{ .shelf = &self.shelf, .mixer = &self.mixer, .around = &self.around },
+            .around = undefined,
+            .room = undefined,
             .edition = shared.sounds.edition,
             .made_in = 0,
         };
         errdefer self.shelf.deinit();
+        self.room.clear();
+        self.around.start(.{ .context = shared, .ray = ray, .look = look }, &self.room);
 
         const before = net.realNow(clock.io);
         try self.shelf.fill(shared.sounds.allRecipes());
@@ -113,6 +120,11 @@ pub const Hearing = struct {
     fn ray(context: *anyopaque, from: V3, direction: V3, reach: f32) f32 {
         const shared: *Shared = @ptrCast(@alignCast(context));
         return physics.ray(shared.wallsThatStay(), from, direction, reach);
+    }
+
+    fn look(context: *anyopaque, from: V3, direction: V3, reach: f32) ?physics.Hit {
+        const shared: *Shared = @ptrCast(@alignCast(context));
+        return physics.hit(shared.wallsThatStay(), from, direction, reach);
     }
 };
 

@@ -6,7 +6,7 @@ const rate = units.rate;
 const tau = std.math.tau;
 
 /// How much quieter something is when it counts as gone, in natural logarithms: 60 dB.
-const gone = 6.9078;
+pub const gone = 6.9078;
 
 /// No two are the same: pitches differ by so much, from one time to the next.
 const wobble = 0.025;

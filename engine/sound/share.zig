@@ -4,7 +4,7 @@ const std = @import("std");
 pub const max_sounds = 160;
 pub const max_layers = 10;
 /// Things that are said in one picture.
-pub const max_said = 512;
+pub const max_said = 1024;
 
 /// Sounds are laid over each other. What the numbers mean for each kind is told by the game's library.
 pub const Layer = extern struct {
@@ -32,6 +32,8 @@ pub const Recipe = extern struct {
     /// It has no end, and is heard for as long as it is said.
     is_steady: bool = false,
     layer_count: u32 = 0,
+    /// The other layers are only for when there is no recording.
+    is_replaced: bool = false,
     layers: [max_layers]Layer = @splat(.{ .kind = .hiss }),
 };
 

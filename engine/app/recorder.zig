@@ -9,6 +9,8 @@ const Hearing = @import("hearing.zig").Hearing;
 
 /// The highest pressure that a speaker can do.
 const full = 1.0;
+/// Short tips may be rounded, but when so much of a whole block is, one hears it as a rattle.
+const most_rounded = 0.5;
 /// How much sharper than what is around it a bend in the wave may be, where nothing begins.
 const sharpest = 4;
 /// Anything quieter than this is no click that somebody could hear.
@@ -63,10 +65,14 @@ pub const Recorder = struct {
             watch.second = units.seconds(number * units.block);
             const block = self.heard.items[number * units.block ..][0..units.block];
             var highest: f32 = 0;
+            var rounded: u32 = 0;
             for (block) |both| for (both) |sample| {
+                rounded += @intFromBool(@abs(sample) > sound.rounded_from);
                 highest = if (std.math.isFinite(sample)) @max(highest, @abs(sample)) else std.math.inf(f32);
             };
             _ = watch.look(.{ .what = "sound is cut off at the top", .amount = highest, .limit = full, .at = nowhere, .who = 0 });
+            const share = @as(f32, @floatFromInt(rounded)) / (2 * units.block);
+            _ = watch.look(.{ .what = "the wave has no tips left", .amount = share, .limit = most_rounded, .at = nowhere, .who = 0 });
             if (number < 2 or number + 2 > blocks or self.beginsNear(number)) continue;
 
             const around = @max(barely, self.sharpnessOf(number - 1), self.sharpnessOf(number + 1));

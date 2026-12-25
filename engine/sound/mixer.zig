@@ -6,6 +6,7 @@ const math = @import("math");
 const head = @import("head.zig");
 const lanes = @import("lanes.zig");
 const Ring = @import("ring.zig").Ring;
+const Room = @import("room.zig").Room;
 const Take = @import("shelf.zig").Take;
 const units = @import("units.zig");
 const Window = @import("window.zig").Window;
@@ -40,6 +41,8 @@ pub const Way = struct {
 
     /// In the middle of the head, as loud as 1 m away.
     pub const in_head: u32 = std.math.maxInt(u32);
+    /// Straight, but through something.
+    pub const behind_walls: u32 = 3;
 
     /// Metres to the ear.
     pub fn length(self: Way, ear: V3) f32 {
@@ -55,13 +58,23 @@ pub const Way = struct {
 };
 pub const Ways = [most_ways]Way;
 
-pub const Ear = struct { at: V3 = @splat(0), yaw: f32 = 0, pitch: f32 = 0 };
+pub const Ear = struct {
+    at: V3 = @splat(0),
+    yaw: f32 = 0,
+    pitch: f32 = 0,
+
+    fn right(self: Ear) V3 {
+        return .{ @cos(self.yaw), 0, -@sin(self.yaw) };
+    }
+};
 
 pub const Order = union(enum) {
     ear: Ear,
     begin: Begin,
     /// Whoever moves, or whose way to the ear changes. `goes_on` takes back a `stop`.
-    move: struct { voice: u32, pressure: f32, goes_on: bool, ways: Ways },
+    move: struct { voice: u32, pressure: f32, goes_on: bool, ways: Ways, open: f32 },
+    /// The place answers in another way from now on.
+    answer: u32,
     stop: u32,
 };
 
@@ -72,6 +85,8 @@ pub const Begin = struct {
     /// 1 m away.
     pressure: f32,
     ways: Ways,
+    /// The part of the pressure that goes into the place around the ear.
+    open: f32,
     /// When this was said, in nanoseconds, and how many seconds ago it had begun then. That may still be to come.
     said: i96,
     age: f32,
@@ -95,6 +110,10 @@ const Voice = struct {
     /// Samples since it began.
     age: f64,
     ways: Ways,
+    open: f32,
+    /// Samples after which the place around the ear has it, and the pressure that it was given at the end of the last block.
+    arrives: f32,
+    given: f32 = 0,
     now: [most_ways]WayNow = @splat(.{}),
     /// From 0 to 1, for what has no end.
     here: f32,
@@ -103,7 +122,7 @@ const Voice = struct {
     /// After the last way has brought its last sample.
     fn isOver(self: *const Voice) bool {
         if (self.is_steady or self.stops) return self.stops and self.here == 0;
-        var longest: f32 = 0;
+        var longest = self.arrives;
         for (self.now) |now| {
             if (now.key != 0) longest = @max(longest, now.moment.delay);
         }
@@ -147,6 +166,7 @@ pub const Mixer = struct {
     voices: [most_voices]?Voice = @splat(null),
     chosen: [most_voices * most_ways]Chosen = undefined,
     window: Window = .{},
+    room: *Room,
 
     /// Blocks mixed, ways in all of them, and the most ways in one.
     blocks: u64 = 0,
@@ -169,12 +189,33 @@ pub const Mixer = struct {
         const chosen = self.choose();
         var number: usize = 0;
         while (number < chosen.len) : (number += lanes.wide) self.mixEight(chosen[number..@min(number + lanes.wide, chosen.len)], &both);
-        self.window.pass(&both, out);
+        var answers: lanes.Both = @splat(@splat(0));
+        self.answer(&answers);
+        self.window.pass(&both, &answers, out);
 
         self.goOn();
         self.blocks += 1;
         self.all_ways += chosen.len;
         self.most = @max(self.most, chosen.len);
+    }
+
+    /// What the place around the ear sends back of everything.
+    fn answer(self: *Mixer, both: *lanes.Both) void {
+        const least = unheard / self.window.louder();
+        var all: [block]f32 = @splat(0);
+        for (&self.voices) |*place| {
+            const voice = if (place.*) |*known| known else continue;
+            const wanted = voice.pressure * voice.here * voice.open;
+            const is_heard = wanted * voice.course(voice.arrives) > least;
+            const from = voice.given;
+            voice.given = if (is_heard) wanted else 0;
+            if (from == 0 and !is_heard) continue;
+
+            // What begins just now has its own beginning.
+            const first = if (from == 0 and voice.age <= voice.arrives + block) wanted else from;
+            lanes.addPlain(voice.take, voice.is_steady, voice.age - voice.arrives, .{ first, voice.given }, &all);
+        }
+        self.room.mix(&all, self.ear.right(), both);
     }
 
     fn goOn(self: *Mixer) void {
@@ -194,8 +235,10 @@ pub const Mixer = struct {
             .move => |move| if (self.voices[move.voice]) |*voice| {
                 voice.pressure = move.pressure;
                 voice.ways = move.ways;
+                voice.open = move.open;
                 if (move.goes_on) voice.stops = false;
             },
+            .answer => |number| self.room.wanted = number,
             .stop => |number| if (self.voices[number]) |*voice| {
                 voice.stops = true;
             },
@@ -210,13 +253,15 @@ pub const Mixer = struct {
             .pressure = wanted.pressure,
             .age = @min(wanted.age + waited, wanted.arrives) * units.rate,
             .ways = wanted.ways,
+            .open = wanted.open,
+            .arrives = wanted.arrives * units.rate,
             .here = if (wanted.is_steady) 0 else 1,
         };
     }
 
     /// Only what somebody would notice.
     fn choose(self: *Mixer) []Chosen {
-        var least = unheard / self.window.louder;
+        var least = unheard / self.window.louder();
         var count: usize = 0;
         var loudest: f32 = 0;
         self.has_beginning = false;
@@ -292,7 +337,7 @@ pub const Mixer = struct {
         if (way.key == Way.in_head) return .inside;
         const toward = math.normalize(way.from - self.ear.at);
         const forward = math.aim(self.ear.yaw, self.ear.pitch);
-        const right: V3 = .{ @cos(self.ear.yaw), 0, -@sin(self.ear.yaw) };
+        const right = self.ear.right();
         return head.hear(.{ math.dot(toward, right), math.dot(toward, math.cross(right, forward)), math.dot(toward, forward) });
     }
 
