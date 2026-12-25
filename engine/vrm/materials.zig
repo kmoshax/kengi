@@ -18,13 +18,13 @@ pub fn read(
 
     for (from, all, 0..) |material, *out, i| {
         out.* = try plain(material, pictures, scratch);
+        if (material.extensions.KENGI_tissue) |made_of| out.mode.tissue = made_of.tissue;
         if (material.extensions.VRMC_materials_mtoon) |toon| {
             try addToon1(out, toon, pictures, scratch);
         } else if (toonOfVersion0(version, i)) |toon| {
             try addToon0(out, toon, pictures, scratch);
         } else if (material.extensions.KHR_materials_unlit != null) {
             out.shade = out.base[0..3].*;
-            out.mode.toon = true;
         }
     }
     return all;
@@ -83,7 +83,7 @@ fn plain(from: gltf.Material, pictures: *Pictures, scratch: std.mem.Allocator) !
             },
             .both_sides = from.doubleSided,
             .writes_depth = from.alphaMode != .BLEND,
-            .toon = false,
+            .tissue = .none,
             .line = 0,
         },
         .queue = 0,
@@ -120,7 +120,6 @@ fn addToon1(out: *Material, from: vrm1.Toon, pictures: *Pictures, scratch: std.m
     out.scroll_map = try pictures.number(scratch, indexOf(from.uvAnimationMaskTexture), .numbers);
 
     out.queue = from.renderQueueOffsetNumber;
-    out.mode.toon = true;
     out.mode.writes_depth = out.mode.writes_depth or from.transparentWithZWrite;
     out.mode.line = switch (from.outlineWidthMode) {
         .none => 0,
@@ -185,7 +184,7 @@ fn setMode0(out: *Material, from: vrm0.Toon) void {
         .see = if (clear) .clear else if (cut_out) .cut_out else .solid,
         .both_sides = numbers._CullMode == 0,
         .writes_depth = !clear_without_depth,
-        .toon = true,
+        .tissue = .none,
         .line = if (wide_in_world) 1 else if (wide_on_screen) 2 else 0,
     };
 }

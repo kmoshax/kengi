@@ -137,9 +137,9 @@ export class Level {
     this.wallRectangle(wall, built, length, low, high);
   }
 
-  /** Somewhere the game can find again. */
-  place(position: Vector3, yaw: number): void {
-    this.pack.add("places", { position, yaw });
+  /** Somewhere the game can find again by its name. */
+  place(name: string, position: Vector3, yaw: number): void {
+    this.pack.add("places", { position, yaw, pitch: 0, name });
   }
 
   lamp(position: Vector3, reach: number): void {

@@ -1,0 +1,64 @@
+//! A dark room with soft light from one side, where people sit for their portrait. Whoever changes how people look takes the same picture before
+//! and after it.
+import blocks.*
+import engine.*
+import math.*
+import people
+
+enum Wall(material: Material?): Block {
+    air(null)
+    soot(Material(rgb(0x302e2c), .concrete))
+    chalk(Material(rgb(0xf2efe9), .concrete))
+}
+
+const room = world(height: 32, build)
+
+/// The room is open on the left of whoever takes the picture. The sun comes over the roof onto a white wall in front of the opening, and
+/// what that throws back is the light.
+fn build(column: Column<Wall>) {
+    let isOutside = abs(column.x) > 16 || abs(column.z) > 16
+    if isOutside { return }
+
+    let isWhiteWall = column.x < -8
+    let isYard = column.x < -4 && !isWhiteWall
+    column.fill(isWhiteWall ? 0..<9 : 0..<1, isWhiteWall || isYard ? .chalk : .soot)
+
+    let isInside = abs(column.x) < 4 && abs(column.z) < 4
+    let isWall = !isInside && abs(column.x) < 5 && abs(column.z) < 5
+    let isOpening = column.x < -4 && abs(column.z) < 3
+    if isWall && !isOpening { column.fill(1..<5, .soot) }
+    if isInside || isWall { column.fill(5..<6, .soot) }
+}
+
+/// Everybody whom there is a file of, side by side, turned a little away from whoever takes the picture.
+entity Sitter(max: 1) {
+    on start {}
+
+    on view {
+        sky(sun: Look(yaw: -1.57rad, pitch: 0.8rad), dust: 0.1)
+        for model in 0..<people.count {
+            people.Person(model, feet: (model * 0.8m - 2.5m, 1m, 0m), look: Look(yaw: 2.62rad)).draw()
+        }
+    }
+}
+
+/// Whoever comes in may walk around them.
+entity Visitor(max: 32) {
+    position: vec3<m> = (2m, 2m, 2m)
+    velocity: vec3<m/s> = 0
+    look = Look()
+    isGrounded = false
+
+    on join {}
+
+    on update(input, dt) {
+        look = input.look
+        let across = input.way * 3m/s
+        let fall = isGrounded ? 0m/s : velocity.y - 20m/s/s * dt
+        position, velocity, isGrounded = slide(position, across + up * fall, dt, size: (0.5, 1.7, 0.5)m, step: 0.3m)
+    }
+
+    on view {
+        if isLocal { camera(position + up * 0.75m, look) }
+    }
+}

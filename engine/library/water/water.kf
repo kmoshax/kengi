@@ -14,6 +14,6 @@ pub native struct Water {
 }
 
 /// The large waves are so high from trough to crest. Deep water has the `color`, and nothing in it is seen from farther than `sight`.
-/// `reach` says how much of the waves arrives at a place, from 0 to 1. It has to give the same for the same place, because every
-/// computer asks for itself.
-pub native fn water(level: m, waves: m, color: vec3, sight: m, reach: fn(float, float) -> float) -> Water
+/// `ground` says how high the ground is at x and z. From that comes where waves rise, break and run up a beach, and which places they do
+/// not reach. It has to give the same for the same place, because every computer asks for itself.
+pub native fn water(level: m, waves: m, color: vec3, sight: m, ground: fn(m, m) -> m) -> Water

@@ -20,7 +20,8 @@ pub const help =
     \\  --gpu <name>   --size <w>x<h>      the picture, and --fast to not wait for the screen
     \\  --delay <ms>   --loss <percent>    pretend to have a bad connection (delay counts both ways)
     \\  --clock <seconds>                  start at another time of the game's day
-    \\  --seconds <n>  --picture <file>    for check, and --eye <x,y,z,yaw,pitch> to look from a fixed place
+    \\  --seconds <n>  --picture <file>    for check, and --eye <x,y,z,yaw,pitch,view> to look from a fixed place.
+    \\                                     The view is 1.2 from top to bottom, and less looks closer
     \\  --fly <metres per second>          with --eye, fly ahead from there after 8 seconds
     \\  --film <n>x<seconds>               put that many pictures, so far apart, on one sheet
     \\  --problems <folder>                where check puts a picture of everything that looks wrong
@@ -122,11 +123,12 @@ pub const Options = struct {
     }
 
     fn setEye(self: *Options, value: []const u8) !void {
-        var numbers: [5]f32 = @splat(0);
+        const usual: Camera = .{};
+        var numbers: [6]f32 = .{ 0, 0, 0, 0, 0, usual.view };
         var texts = std.mem.splitScalar(u8, value, ',');
         for (&numbers) |*number| number.* = try std.fmt.parseFloat(f32, texts.next() orelse break);
-        const x, const y, const z, const yaw, const pitch = numbers;
-        self.eye = .{ .position = .{ x, y, z }, .yaw = yaw, .pitch = pitch };
+        const x, const y, const z, const yaw, const pitch, const view = numbers;
+        self.eye = .{ .position = .{ x, y, z }, .yaw = yaw, .pitch = pitch, .view = view };
     }
 
     pub fn characterFiles(self: Options) std.mem.TokenIterator(u8, .scalar) {

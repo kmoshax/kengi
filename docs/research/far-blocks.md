@@ -8,8 +8,8 @@ How much of a source was read is in the last column of the table. "Part" means t
   surface seen from above, and a column says that in 4 to 12 bytes, with a height that stays exact to the metre at every distance.
 - **They are drawn as faces, and looked through by rays only for light.** The one fair comparison that exists (Malyshau 2026) has faces
   first on all five graphics cards.
-- **Our far columns are too poor.** Each shows the one real column in its middle. All others look at everything inside. This is the
-  cause of the single trees on lawn, the hard borders and the stripes on slopes, and it is changed now: see "What changes".
+- **Our far columns were too poor.** Each showed the one real column in its middle. All others look at everything inside. This was the
+  cause of the single trees on lawn, the hard borders and the stripes on slopes, and it is repaired: see the end.
 
 ## What others do
 | Method | What it gives | What it costs | Ours? | Take it? | Read |
@@ -49,22 +49,20 @@ Measured, everything there, seen from 60 m above the sea (1,556 parts of 32x32 c
   description and the changes in it, all levels at once. It is seen at 10 km after a few pictures. The price: whoever makes a part looks
   through all changes (about 1 ms for 250,000, estimated).
 - **How does it reach somebody who joins later?** In Distant Horizons the player asks for sections, and the server sends them whole,
-  compressed, with a limit per second. We send only the changes, because every computer makes the same land. That is far less, but we
-  send every change that ever was, 9 bytes each, in slow steps. A hundred
-  players who dig once a second fill the list, which holds 262,144, in 44 minutes.
+  compressed, with a limit per second. We send only the changes, because every computer makes the same land. That is far less. After a
+  hundred players dug once a second for an hour there are 360,000 of them, or 2.9 MB. With 100 ms of delay and 2 % loss, somebody who
+  joins has all of them after 15 to 17 s, about 25,000 a second (measured twice). The list holds two million, which is five and a half
+  such hours.
 - **What would double the distance again?** One level more: 180 parts, 5 MB, half a second. The horizon is not the limit any more. Twice
   as *fine* at every distance costs 4 times the parts: 130 MB and 4 times the work.
 
 ## Where we are worse
-1. **One sample for each far column.** A river of 10 m is a row of dots at 5 km, a forest is lawn with trees, borders are saws.
-   *Cost of a change:* 4 samples instead of 1. The game's code takes 1.7 to 3.9 µs a column, so making all land takes 4 times 5 s of
-   work. Heights that several samples share have to be asked once.
-2. **Sides are lit like walls.** Seen from far a slope of steps is one surface. Ours has a dark stripe for each step.
-   *Cost:* a normal for each column, 2 bytes.
-3. **The list of changes is a diary.** It should become the state: for each place only the last change.
-   *Cost:* a second way to send, only for those who join.
-4. **We draw what mountains hide.** Voxy and Aokana skip it with the depth of the last picture. *Gain here:* at most the 3 to 4 ms for the
+1. **The list of changes is a diary.** Whoever digs and builds at one place a thousand times leaves a thousand changes. It should become
+   the state: for each place only the last change. *Cost:* a second way to send, only for those who join.
+2. **We draw what mountains hide.** Voxy and Aokana skip it with the depth of the last picture. *Gain here:* at most the 3 to 4 ms for the
    world, and most of that is the light of what is seen. To be measured before it is built.
+3. **Four samples are not all.** A wall that is one block wide is gone from 200 m on, unless somebody built it: changes are counted by the
+   area that they cover, but the land itself is only asked at four places.
 
 ## What only we do
 - **Far land straight from the game's description**, without the fine land below it ever having been made. Better, measured: 49 km
@@ -73,8 +71,9 @@ Measured, everything there, seen from 60 m above the sea (1,556 parts of 32x32 c
   bounced light. Believed to be better: a far cliff is dark below and the sea mirrors the range. Not compared.
 - **One list of changes** for the server, all players, crashes and new code. Simpler, which is no measurement.
 
-## What changes
+## What was changed after this comparison
 1. A far column asks at four places. Its height is the one that at least half of it reaches, its colour the mean of the four tops.
+   Making far parts takes three to four times as long: 12 to 17 ms each instead of 2 to 4.5.
 2. A step that is not higher than its column is wide is a slope, so its side shows what lies on top.
 3. Far columns know the slope of the land around them and are lit by it, more with each level.
-4. Who joins gets the last change of each place, sorted and packed.
+4. A change takes 8 bytes instead of 9, and whoever joins gets them in order as fast as the connection carries them.

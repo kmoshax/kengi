@@ -83,8 +83,14 @@ function put(to: Bytes, type: Type, value: Value | undefined, where: string): vo
       putStruct(to, type.fields, value as Row, where);
       break;
     default:
-      putNumbers(to, type, typeof value === "number" ? [value] : (value as readonly number[]), where);
+      putNumbers(to, type, numbersOf(value, type.count), where);
   }
+}
+
+/** A name fills what it leaves over with zeros. */
+function numbersOf(value: Value, count: number): readonly number[] {
+  if (typeof value === "string") return [...new TextEncoder().encode(value.padEnd(count, "\0"))];
+  return typeof value === "number" ? [value] : (value as readonly number[]);
 }
 
 function putStruct(to: Bytes, fields: Field[], row: Row, where: string): void {
