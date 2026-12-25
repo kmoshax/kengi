@@ -4,6 +4,7 @@ const borrowing = @import("borrowing.zig");
 const calls = @import("calls.zig");
 const code = @import("../check/code.zig");
 const interfaces = @import("interfaces.zig");
+const lines = @import("lines.zig");
 const matches = @import("matches.zig");
 const statements = @import("statements.zig");
 const things = @import("things.zig");
@@ -29,6 +30,7 @@ pub fn copiedIf(w: *Writer, value: *const Expr, needs_copy: bool) Error!void {
 
 pub fn write(w: *Writer, value: *const Expr) Error!void {
     if (w.named.get(value)) |number| return w.print("at_{d}", .{number});
+    try lines.comeTo(w, value);
     switch (value.is) {
         .whole => |whole| try typed(w, value.type, "{d}", .{whole}),
         .decimal => |decimal| try typed(w, value.type, "{e}", .{decimal}),
@@ -107,7 +109,7 @@ pub fn write(w: *Writer, value: *const Expr) Error!void {
         },
         .function => |function| try calls.inner(w, function, value.type),
 
-        .two => |two| try operation(w, two.operator, two.left, two.right),
+        .two => try operation(w, value),
         .not => |inside| try prefixed(w, "!", inside),
         .minus => |inside| try prefixed(w, "-", inside),
         .flip => |inside| try prefixed(w, "~", inside),
@@ -257,6 +259,7 @@ pub fn place(w: *Writer, value: *const Expr) Error!void {
         .item => |item| {
             if (borrowing.isDisturbedBy(item.of, &.{item.at})) try copiedIf(w, item.of, true) else try place(w, item.of);
             if (item.of.type.is == .list) try w.print(".items", .{});
+            try lines.comeTo(w, value);
             try w.print("[core.place(", .{});
             try write(w, item.at);
             try w.print(")]", .{});
@@ -298,15 +301,15 @@ fn isSelf(w: *const Writer, used: *const Local) bool {
 
 fn part(w: *Writer, of: *const Expr, range: code.Range) Error!void {
     const is_list = of.type.is == .list;
-    try w.print("core.part(", .{});
+    try w.print("core.List(", .{});
     try types.write(w, if (is_list) of.type.is.list else of.type.is.array.of);
-    try w.print(", {s}", .{if (is_list) "" else "&"});
+    try w.print(").view({s}", .{if (is_list) "" else "(&"});
     try seen(w, of, &.{ range.from, range.to });
-    try w.print("{s}, ", .{if (is_list) ".items" else ""});
+    try w.print("{s}[core.place(", .{if (is_list) ".items" else ")"});
     try write(w, range.from);
-    try w.print(", ", .{});
+    try w.print(")..core.{s}(", .{if (range.reached) "after" else "place"});
     try write(w, range.to);
-    try w.print(", {})", .{range.reached});
+    try w.print(")])", .{});
 }
 
 fn make(w: *Writer, type_: *const Type, parts: []const *const Expr) Error!void {
@@ -369,10 +372,12 @@ fn list(w: *Writer, type_: *const Type, items: []const *const Expr) Error!void {
     try w.print(" }})", .{});
 }
 
-fn operation(w: *Writer, operator: @import("../tree.zig").Operator, left: *const Expr, right: *const Expr) Error!void {
+fn operation(w: *Writer, value: *const Expr) Error!void {
+    const left = value.is.two.left;
+    const right = value.is.two.right;
     const is_whole = left.type.is == .number and left.type.is.number.whole;
     const is_simple = left.type.is == .number or left.type.is == .letter or left.type.is == .boolean;
-    switch (operator) {
+    switch (value.is.two.operator) {
         .@"&&" => try between(w, left, "and", right),
         .@"||" => try between(w, left, "or", right),
         .@"==" => if (is_simple) try between(w, left, "==", right) else try called(w, "core.equal", left, right),

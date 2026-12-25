@@ -40,15 +40,6 @@ pub fn complain(why: []const u8) void {
     std.debug.print("{s}\n", .{why});
 }
 
-pub fn crash(why: []const u8) noreturn {
-    @panic(why);
-}
-
-pub fn crashed(why: []const u8, address: ?usize) noreturn {
-    end();
-    std.debug.defaultPanic(why, address);
-}
-
 /// Puts a value where it stays.
 pub fn keep(value: anytype) *@TypeOf(value) {
     const place = memory.create(@TypeOf(value)) catch @panic("there is no memory left");

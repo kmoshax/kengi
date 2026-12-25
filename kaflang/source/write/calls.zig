@@ -144,7 +144,7 @@ pub fn inner(w: *Writer, function: @FieldType(Expr.Is, "function"), type_: *cons
     }
 
     const outside = w.place;
-    w.place = .{ .function = outside.function, .gives = gives, .inner = .{ .number = number, .uses = function.uses } };
+    w.place = .{ .function = outside.function, .gives = gives, .inner = .{ .number = number, .uses = function.uses }, .in_core = outside.in_core };
     try statements.body(w, function.body, gives);
     w.place = outside;
 

@@ -1,5 +1,6 @@
 //! Texts are UTF-8. What is broken in them reads as the letter that stands for that.
 const std = @import("std");
+const crash = @import("crash.zig").crash;
 const process = @import("process.zig");
 const letters_ = @import("letter.zig");
 const List = @import("list.zig").List;
@@ -51,9 +52,10 @@ pub const Text = struct {
         }
     }
 
-    pub fn split(self: Bytes, between: Bytes) List(Bytes) {
+    /// Not put into its caller, whose line would be lost when this stops the program.
+    pub noinline fn split(self: Bytes, between: Bytes) List(Bytes) {
         var found: List(Bytes) = .{};
-        if (between.len == 0) @panic("a text is split at something");
+        if (between.len == 0) crash("a text is split at something");
         var parts = std.mem.splitSequence(u8, self, between);
         while (parts.next()) |part| found.append(part);
         return found;

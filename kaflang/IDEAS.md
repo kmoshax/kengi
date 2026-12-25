@@ -10,8 +10,8 @@ What is marked "secondhand" was read in a summary or a wiki, and not in the sour
 | 3 | Memory goes when its owner goes | programs that run for days | known from Nim, Lobster | large | no | apply |
 | 4 | Move at the last use instead of copying | fewer copies | known from Nim, Mojo | medium | no | apply, after 3 |
 | 5 | A function that is passed down needs no memory | `map` and `filter` cost less | a guess | medium | no | apply, after 3 |
-| 6 | Crashes name the .kf line | finding a mistake at once | needs a trial | medium | no | apply |
-| 7 | A mistake inside kaf is said shortly, with the .kf line | less noise | a guess | small, after 6 | no | apply |
+| 6 | Crashes name the .kf line | finding a mistake at once | measured | medium | no | **applied** |
+| 7 | A mistake inside kaf is said shortly, with the .kf line | less noise | tried | small, after 6 | no | **applied** |
 | 8 | "There is no cuont here", and that `count` is close | quicker repair | known from Rust, Elm | small | no | apply |
 | 9 | Leave out what Zig needs to print stack traces | about 80 ms less for each change | measured on an empty program | medium | no | wait |
 | 10 | `kaf watch`, with Zig's incremental building | perhaps 30 to 60 ms after a change | known from Zig, not tried here | medium | no | wait: measure first |
@@ -119,13 +119,33 @@ be copied only when somebody keeps the function.
 - **Against it:** something beside it may change what it uses. Then it must copy, as in idea 1.
 - **Proven wrong by:** no measurable gain in `people` and `lexing`.
 
-## 6 and 7. Crashes and mistakes of kaf at the .kf line
-Today a crash shows lines of the made Zig file, and a mistake of kaf shows everything Zig says. Plan: the writer begins a new Zig line
-whenever the line in kaflang changes, with a comment such as `// words.kf:12` before it. A small table from Zig lines to .kf lines goes into the
-program. `Expr` in `check/code.zig` needs its place for that.
+## 6 and 7. Crashes and mistakes of kaf at the .kf line (applied)
+Before, and after:
+```
+thread 1742342 panic: index out of bounds: index 5, len 3
+/home/.../.made/d.zig:33:20: 0x11f4565 in deep_3 (d.zig)
+return list_5.items[core.place(n_4)];
+                   ^
+... and 13 more lines
+
+d.kf:3: there is no place 5 in a list of 3
+    called from d.kf:8
+```
+The writer begins a new Zig line with a comment such as `//@ d.kf:3` whenever the line in kaflang changes. A list at the end of the Zig file
+lets the program itself find the line when it crashes. The same comments show where kaf wrote something that Zig refuses.
+
+| | Before | After |
+|---|---|---|
+| Changed program, 5 functions | 231 ms | 232 ms |
+| 1 000 functions | 330 ms | 338 ms |
+| 10 000 functions | 1.28 s | 1.34 s |
+| A program that crashes, from start to end | 130 ms | 65 ms, because it leaves no core dump |
+
+- An index below zero is found by the same check as one that is too large, so there is one check instead of two (`sieve`: 114 to 108 ms).
 - **Source:** Nim does this with [`--lineDir:on`](https://nim-lang.org/blog/2017/10/02/documenting-profiling-and-debugging-nim-code.html).
-- **Against it:** larger Zig files, and a finished program that carries the names of its files.
-- **Proven wrong by:** a wrong line, or slower building with 10 000 functions.
+- **Against it:** a finished program carries the names of its files. In programs made with `kaf build` some callers are missing, because
+  Zig cannot see functions that were put into each other. The line of the crash itself is there.
+- **Proven wrong by:** a wrong line. `checks/results.txt` has seven crashes with their lines.
 
 ## 8. Names that are nearly right
 "there is no cuont here. count is close". Rust states what is similar and does not ask (secondhand).

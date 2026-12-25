@@ -1,6 +1,7 @@
 //! A value behind an interface is a pointer to it, and a table of functions for its type.
 const std = @import("std");
 const calls = @import("calls.zig");
+const lines = @import("lines.zig");
 const program = @import("../check/program.zig");
 const types = @import("types.zig");
 const values = @import("values.zig");
@@ -11,6 +12,7 @@ const Type = @import("../check/types.zig").Type;
 const Writer = @import("writer.zig").Writer;
 
 pub fn declare(w: *Writer, interface: *const Interface) Error!void {
+    try lines.leave(w);
     try w.print("\nconst ", .{});
     try types.write(w, interface.type);
     try w.print(" = struct {{\nvalue: *const anyopaque,\ntable: *const Table,\npub const is_interface = true;\n", .{});

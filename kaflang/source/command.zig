@@ -1,5 +1,6 @@
 //! What `kaf` does with a program: understands it, writes it as Zig, and lets Zig make it.
 const std = @import("std");
+const lines = @import("write/lines.zig");
 const Checker = @import("check/checker.zig").Checker;
 const Making = @import("making.zig").Making;
 const Mistakes = @import("source.zig").Mistakes;
@@ -94,16 +95,36 @@ pub const Command = struct {
             return null;
         }
 
-        var text: std.Io.Writer.Allocating = .init(self.arena);
-        try zig.write(self.arena, program, &text.writer);
+        const text = try zig.write(self.arena, program);
         try current().createDirPath(self.io, place.folder);
 
         const finished = try self.pathOf(&.{ place.folder, place.name });
         const libraries = try zig.libraries(self.arena, program);
         const making: Making = .{ .arena = self.arena, .io = self.io, .finished = finished, .libraries = libraries, .speed = speed };
-        const wrong = try making.make(text.written()) orelse return finished;
-        try self.out.print("This is a mistake in kaf itself, not in your program:\n{s}\n", .{wrong});
+        const wrong = try making.make(text) orelse return finished;
+        try self.sayMistakeOfKaf(text, finished, wrong);
         return null;
+    }
+
+    /// Zig only refuses what kaf should not have written. Its first words are enough, and the line that led there.
+    fn sayMistakeOfKaf(self: Command, text: []const u8, finished: []const u8, wrong: []const u8) !void {
+        const file = try std.mem.concat(self.arena, u8, &.{ finished, ".zig" });
+        if (lineIn(file, wrong)) |line| {
+            if (lines.find(text, line)) |place| try self.out.print("{s}: ", .{place});
+            try self.out.print("kaf made something of this that does not work. That is a mistake in kaf, not in your program\n    {s}:{d}\n", .{ file, line });
+        } else try self.out.print("kaf could not make this. That is a mistake in kaf, not in your program\n", .{});
+
+        const sign = "error: ";
+        const from = std.mem.indexOf(u8, wrong, sign) orelse return self.out.print("{s}\n", .{wrong});
+        var said = std.mem.splitScalar(u8, wrong[from + sign.len ..], '\n');
+        try self.out.print("    {s}\n", .{said.first()});
+    }
+
+    /// The first line of this file that is spoken of.
+    fn lineIn(file: []const u8, wrong: []const u8) ?usize {
+        const from = std.mem.indexOf(u8, wrong, file) orelse return null;
+        var numbers = std.mem.tokenizeScalar(u8, wrong[from + file.len ..], ':');
+        return std.fmt.parseInt(usize, numbers.next() orelse return null, 10) catch null;
     }
 
     /// In `.made/`, next to what it is made from.

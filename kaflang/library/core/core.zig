@@ -1,5 +1,6 @@
 //! What the core library does in Zig, and what every program needs while it runs.
 const std = @import("std");
+const crash_ = @import("native/crash.zig");
 const list = @import("native/list.zig");
 const map = @import("native/map.zig");
 const text = @import("native/text.zig");
@@ -19,8 +20,9 @@ pub const print = process.print;
 pub const start = process.start;
 pub const end = process.end;
 pub const complain = process.complain;
-pub const crash = process.crash;
-pub const crashed = process.crashed;
+pub const crash = crash_.crash;
+pub const Panic = crash_.Panic;
+pub const fellOver = crash_.fellOver;
 pub const io = &process.io;
 pub const memory = &process.memory;
 pub const keep = process.keep;
@@ -88,15 +90,14 @@ pub fn back(comptime Value: type, of: anytype, table: @TypeOf(of.table)) ?Value 
     return value.*;
 }
 
-/// A place in a list. Below zero is a broken program.
-pub fn place(at: i64) usize {
-    if (at < 0) @panic("there is nothing before the first one");
-    return @intCast(at);
+/// A place in a list. What is below zero becomes too large for any list, so one check finds both.
+pub inline fn place(at: i64) usize {
+    return @bitCast(at);
 }
 
-pub fn part(comptime Item: type, items: []const Item, from: i64, to: i64, reached: bool) List(Item) {
-    const after = if (reached) place(to) + 1 else place(to);
-    return .view(items[place(from)..after]);
+/// The place behind this one. `0..=-1` is empty.
+pub inline fn after(at: i64) usize {
+    return place(at) +% 1;
 }
 
 pub fn shiftLeft(value: anytype, by: anytype) @TypeOf(value) {

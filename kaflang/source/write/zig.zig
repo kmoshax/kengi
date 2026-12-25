@@ -2,6 +2,7 @@
 const std = @import("std");
 const calls = @import("calls.zig");
 const interfaces = @import("interfaces.zig");
+const lines = @import("lines.zig");
 const program_ = @import("../check/program.zig");
 const statements = @import("statements.zig");
 const things = @import("things.zig");
@@ -14,8 +15,9 @@ const Module = @import("../check/modules.zig").Module;
 const Program = program_.Program;
 const Writer = @import("writer.zig").Writer;
 
-pub fn write(arena: std.mem.Allocator, program: *const Program, out: *std.Io.Writer) Error!void {
-    var writer: Writer = .{ .arena = arena, .out = out, .program = program };
+pub fn write(arena: std.mem.Allocator, program: *const Program) Error![]const u8 {
+    var text: std.Io.Writer.Allocating = .init(arena);
+    var writer: Writer = .{ .arena = arena, .out = &text.writer, .program = program };
     const w = &writer;
 
     try w.print("// Made by kaf. Changes in here are lost.\nconst std = @import(\"std\");\n", .{});
@@ -24,7 +26,7 @@ pub fn write(arena: std.mem.Allocator, program: *const Program, out: *std.Io.Wri
         try w.library(module);
         try w.print(" = @import(\"{f}\");\n", .{std.zig.fmtString(module.name)});
     }
-    try w.print("pub const panic = std.debug.FullPanic(core.crashed);\n", .{});
+    try w.print("pub const panic = core.Panic;\npub const debug = struct {{\npub const handleSegfault = core.fellOver;\n}};\n", .{});
 
     for (program.structs.items) |structure| try structure_(w, structure);
     for (program.enums.items) |enumeration| try enumeration_(w, enumeration);
@@ -34,11 +36,17 @@ pub fn write(arena: std.mem.Allocator, program: *const Program, out: *std.Io.Wri
     for (program.constants.items) |constant| try constant_(w, constant);
     for (program.functions.items) |function| if (!function.native) try function_(w, function);
     try main(w);
+
+    var all: std.Io.Writer.Allocating = .init(arena);
+    try all.writer.writeAll(text.written());
+    try lines.list(text.written(), &all.writer);
+    return all.written();
 }
 
-/// Those that have a Zig file of their own, in no order.
+/// Those that have a Zig file of their own. Every program needs the core.
 pub fn libraries(arena: std.mem.Allocator, program: *const Program) ![]const *Module {
     var found: std.ArrayList(*Module) = .empty;
+    try addOnce(arena, &found, coreOf(program));
     for (program.functions.items) |function| {
         if (function.native) try addOnce(arena, &found, function.scope.module);
     }
@@ -47,6 +55,10 @@ pub fn libraries(arena: std.mem.Allocator, program: *const Program) ![]const *Mo
         if (is_own) try addOnce(arena, &found, structure.scope.module);
     }
     return found.items;
+}
+
+fn coreOf(program: *const Program) *Module {
+    return program.failure.?.is.structure.scope.module;
 }
 
 fn addOnce(arena: std.mem.Allocator, list: *std.ArrayList(*Module), module: *Module) !void {
@@ -144,7 +156,8 @@ fn allKnown(list: []const *const Expr) bool {
 }
 
 fn function_(w: *Writer, function: *const Function) Error!void {
-    w.place = .{ .function = function, .gives = function.gives };
+    try lines.leave(w);
+    w.place = .{ .function = function, .gives = function.gives, .in_core = function.scope.module == coreOf(w.program) };
     try w.print("\nfn ", .{});
     try calls.functionName(w, function);
     try w.print("(", .{});
@@ -179,6 +192,8 @@ fn use(w: *Writer, local: *const program_.Local) Error!void {
 
 fn main(w: *Writer) Error!void {
     const function = w.program.main orelse return;
+    try lines.leave(w);
+    w.place = .{};
     try w.print("\npub fn main(init: std.process.Init) u8 {{\nconst given = core.start(init);\n_ = &given;\ndefer core.end();\n", .{});
     for (w.program.constants.items) |constant| {
         if (isKnown(constant.value)) continue;

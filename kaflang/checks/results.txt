@@ -760,3 +760,69 @@ fn main() {
 -- screen: 2
 -- 3
 -- 5 14 Rider(horse: Walker(speed: 4, place: 5, steps: 1), name: "omar")
+
+== an index that is not there
+fn pick(list: [int], at: int) -> int => list[at]
+
+fn main() {
+    print("before")
+    print([0, 1, 2].map(at =>
+        pick([5, 6], at: at)))
+}
+-- before
+-- program.kf:1: there is no place 2 in a list of 2
+--     called from program.kf:6
+--     called from program.kf:5
+
+== an index below zero
+fn main() {
+    let list = [1]
+    print(list[list.count - 2])
+}
+-- program.kf:3: there is no place -1 in a list of 1
+
+== a part that is not there
+fn main() {
+    let list = [1, 2, 3]
+    let from = 2
+    print("{list[0..=-1]} {list[3..<3]}")
+    print(list[from..<1])
+}
+-- [] []
+-- program.kf:5: nothing goes from place 2 to place 1
+
+== a number that does not fit
+fn main() {
+    var total: u8 = 250
+    for _i in 0..<9 {
+        total += 1
+    }
+}
+-- program.kf:4: the result does not fit into its type
+
+== crashing on purpose
+fn check(is_good: bool) {
+    if !is_good { crash("this must never happen") }
+}
+
+fn main() {
+    defer print("not done any more")
+    check(false)
+}
+-- program.kf:2: this must never happen
+--     called from program.kf:7
+
+== calling without an end
+fn deeper(n: int) -> int => deeper(n + 1) + 1
+
+fn main() {
+    print(deeper(0))
+}
+-- program.kf:1: functions called each other until there was no room left
+
+== splitting at nothing
+fn main() {
+    let sign = ""
+    print("a,b".split(sign))
+}
+-- program.kf:3: a text is split at something

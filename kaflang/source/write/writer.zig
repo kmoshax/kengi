@@ -3,7 +3,9 @@ const std = @import("std");
 const code = @import("../check/code.zig");
 const program = @import("../check/program.zig");
 const Expr = code.Expr;
+const Line = @import("lines.zig").Line;
 const Local = program.Local;
+const Source = @import("../source.zig").Source;
 const Type = @import("../check/types.zig").Type;
 
 pub const Error = std.Io.Writer.Error || std.mem.Allocator.Error;
@@ -17,6 +19,10 @@ pub const Writer = struct {
     place: Place = .{},
     /// Values that already have a name here, so that they are not worked out twice.
     named: std.AutoHashMapUnmanaged(*const Expr, usize) = .empty,
+    /// The line of kaflang that is being written.
+    line: ?Line = null,
+    /// Where the lines of each file begin, except the first.
+    line_starts: std.AutoHashMapUnmanaged(*const Source, []const u32) = .empty,
 
     /// The function that is being written.
     pub const Place = struct {
@@ -25,6 +31,8 @@ pub const Writer = struct {
         inner: ?Inner = null,
         /// What `code.Expr.before` stands for.
         changed: ?*const Expr = null,
+        /// Nobody looks for their mistakes in there.
+        in_core: bool = false,
     };
 
     /// A function inside another one finds what it uses in a struct of this number.
