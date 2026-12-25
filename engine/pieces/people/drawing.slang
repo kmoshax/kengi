@@ -1,5 +1,8 @@
 // Characters. Whatever says what it is made of looks like the real thing, and all else is drawn the way the MToon description says.
+import film;
 import mirror;
+import moving;
+import picture;
 import people.eye;
 import people.hair;
 import people.mouth;
@@ -16,6 +19,7 @@ static const float beside_body = 0.45;
 struct DollPoint {
     float4 place : SV_Position;
     float3 world : WORLD;
+    float3 before : BEFORE;
     float3 normal : NORMAL;
     float2 uv : UV;
     nointerpolation uint whose : WHOSE;
@@ -23,7 +27,7 @@ struct DollPoint {
 
 DollPoint dollPoint(uint which) {
     Posed point = posed(which, own_joint);
-    DollPoint output = { toScreen(point.world), point.world, point.normal, point.from.uv, whose };
+    DollPoint output = { toScreen(point.world), point.world, point.before, point.normal, point.from.uv, whose };
     return output;
 }
 
@@ -64,6 +68,7 @@ DollPoint dollLineVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanIns
     else width *= saturate(6 / max(far, 0.01));
 
     output.world += output.normal * width;
+    output.before += output.normal * width;
     output.place = toScreen(output.world);
     return output;
 }
@@ -126,6 +131,14 @@ float3 toonRim(Toon toon, float3 normal, float3 to_eye) {
     return rim;
 }
 
+/// `light` of a body that was at `before` in the last picture.
+Shining sentByBody(float3 light, float3 world, float3 before, float3 normal, float2 pixel) {
+    float facing = saturate(dot(normal, frame.sun_direction));
+    float sun = facing > 0 ? facing * brightness(frame.sun_light) * sunlit(world, normal, pixel) : 0;
+    float around = brightness(bounced(world, normal));
+    return sending(light, normal, around / max(around + sun, 1e-6), movedFrom(before, world));
+}
+
 float4 toonColor(DollPoint input, bool front) {
     Toon toon = cast.toons[toon_index];
     float2 uv = animated(toon, input.uv);
@@ -159,14 +172,14 @@ float4 toonColor(DollPoint input, bool front) {
     color += rim * sampled(toon.rim_map, uv, float4(1)).rgb * lerp(float3(1), all_light, toon.rim_mix);
     color += toon.emissive * sampled(toon.emissive_map, uv, float4(1)).rgb;
 
-    float far = length(frame.eye - input.world);
-    return float4(hazy(color, -to_eye, far), base.a);
+    return float4(color, base.a);
 }
 
 [shader("fragment")]
-float4 dollPixel(DollPoint input, bool front : SV_IsFrontFace) : SV_Target {
+Shining dollPixel(DollPoint input, bool front : SV_IsFrontFace) {
     find(input.whose);
-    return float4(toonColor(input, front).rgb, 1);
+    float3 normal = normalize(input.normal) * (front ? 1 : -1);
+    return sentByBody(toonColor(input, front).rgb, input.world, input.before, normal, input.place.xy);
 }
 
 /// What is clear is drawn in the order of its file, so it finds out here whether its back is seen.
@@ -178,11 +191,14 @@ void leaveOutBack(bool front) {
 float4 dollClearPixel(DollPoint input, bool front : SV_IsFrontFace) : SV_Target {
     find(input.whose);
     leaveOutBack(front);
-    return toonColor(input, front);
+    float4 color = toonColor(input, front);
+    float3 from_eye = input.world - frame.eye;
+    float far = length(from_eye);
+    return float4(hazy(color.rgb, from_eye / far, far), color.a);
 }
 
 [shader("fragment")]
-float4 dollLinePixel(DollPoint input) : SV_Target {
+Shining dollLinePixel(DollPoint input) {
     find(input.whose);
     Toon toon = cast.toons[toon_index];
     if (see(toon) == cut_out && toon.base.a * sampled(toon.base_map, animated(toon, input.uv), float4(1)).a < toon.cutoff) discard;
@@ -190,7 +206,7 @@ float4 dollLinePixel(DollPoint input) : SV_Target {
     float3 normal = normalize(input.normal);
     float3 light = bounced(input.world, normal)
         + frame.sun_light * toon_sun * saturate(dot(normal, frame.sun_direction)) * sunlit(input.world, normal, input.place.xy);
-    return float4(toon.outline * lerp(float3(1), light, toon.outline_mix), 1);
+    return sentByBody(toon.outline * lerp(float3(1), light, toon.outline_mix), input.world, input.before, normal, input.place.xy);
 }
 
 struct WetPoint {
@@ -257,21 +273,21 @@ FleshPoint fleshVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInsta
 }
 
 [shader("fragment")]
-float4 skinPixel(FleshPoint input) : SV_Target {
+Shining skinPixel(FleshPoint input) {
     find(input.whose);
-    return skinSeen(input);
+    return sentByBody(skinLight(input), input.world, input.before, normalize(input.normal), input.place.xy);
 }
 
 [shader("fragment")]
-float4 gumsPixel(FleshPoint input) : SV_Target {
+Shining gumsPixel(FleshPoint input) {
     find(input.whose);
-    return gumsSeen(input);
+    return sentByBody(gumsLight(input), input.world, input.before, normalize(input.normal), input.place.xy);
 }
 
 [shader("fragment")]
-float4 teethPixel(FleshPoint input) : SV_Target {
+Shining teethPixel(FleshPoint input) {
     find(input.whose);
-    return teethSeen(input);
+    return sentByBody(teethLight(input), input.world, input.before, normalize(input.normal), input.place.xy);
 }
 
 [shader("fragment")]
@@ -295,9 +311,9 @@ EyePoint eyeVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceI
 }
 
 [shader("fragment")]
-float4 eyePixel(EyePoint input) : SV_Target {
+Shining eyePixel(EyePoint input) {
     find(input.whose);
-    return eyeSeen(input);
+    return sentByBody(eyeColor(input), input.world, input.before, normalize(input.ahead), input.place.xy);
 }
 
 [shader("vertex")]
@@ -307,8 +323,8 @@ HairPoint hairVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanc
 }
 
 [shader("fragment")]
-float4 hairPixel(HairPoint input, bool front : SV_IsFrontFace) : SV_Target {
+Clear hairPixel(HairPoint input, bool front : SV_IsFrontFace) {
     find(input.whose);
     leaveOutBack(front);
-    return hairSeen(input);
+    return clearOf(hairSeen(input), movedInFront(input.before, input.place.xy));
 }

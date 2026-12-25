@@ -1,16 +1,5 @@
 // Everything that the GPU does with plants: it chooses which can be seen, and draws them.
-import light;
 import plants.choosing;
-
-[shader("compute")] [numthreads(8, 8, 1)]
-void lightHerbs(uint3 id : SV_DispatchThreadID) {
-    if (any(id.xy > near_squares)) return;
-
-    float2 place = (plants.corner + int2(id.xy)) * square;
-    Ground ground = groundAt(place);
-    float3 position = float3(place.x, ground.height + 0.5, place.y);
-    plants.lights[id.y * (near_squares + 1) + id.x].color = bounced(position, groundNormal(ground.slope));
-}
 
 [shader("compute")] [numthreads(8, 8, 1)]
 void growPatches(uint3 id : SV_DispatchThreadID) {
@@ -66,7 +55,7 @@ static uint pieces = numbers.y == blades_near || numbers.y == leaves_near ? piec
 static uint strip_corners = pieces * 2 + 1;
 
 [shader("vertex")]
-BladePoint bladeVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) {
+SmallPoint bladeVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) {
     uint index = which * bunch + vertex / strip_corners;
     bool is_far = numbers.y == blades_far;
     // The last bunch is not full.
@@ -75,8 +64,8 @@ BladePoint bladeVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstance
 }
 
 [shader("fragment")]
-float4 bladePixel(BladePoint input) : SV_Target {
-    return bladeColor(input);
+Told smallPixel(SmallPoint input) {
+    return told(seenSmall(input));
 }
 
 static bool is_near_leaf = numbers.y == leaves_near;
@@ -122,17 +111,10 @@ LeafPoint nearLeafVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstan
     return leafCornerOf(vertex, which);
 }
 
-/// Farther away a leaf has only a few pixels, so its corners are enough to light it.
-struct LitPoint {
-    float4 place : SV_Position;
-    centroid float3 color : COLOR;
-};
-
+/// Farther away a leaf has only a few pixels.
 [shader("vertex")]
-LitPoint leafVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) {
-    LeafPoint leaf = leafCornerOf(vertex, which);
-    if (all(leaf.place == nowhere)) return { nowhere, 0 };
-    return { leaf.place, leafColor(leaf, leaf.color).rgb };
+SmallPoint leafVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) {
+    return smallLeaf(leafCornerOf(vertex, which));
 }
 
 [shader("vertex")]
@@ -144,17 +126,12 @@ float4 leafShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanc
 
     Kind kind = plants.kinds[tree.kind];
     OnTree point = leafCorner(tree, kind, kind.models[tree.model], leaf, onLeaf(vertex), false);
-    return inShadowMap(placeOn(tree, swayed(tree, kind, point.at)));
+    return inShadowMap(placeOn(tree, swayed(tree, kind, point.at, frame.time)));
 }
 
 [shader("fragment")]
-float4 leafPixel(LitPoint input) : SV_Target {
-    return float4(input.color, 1);
-}
-
-[shader("fragment")]
-float4 nearLeafPixel(LeafPoint input, out uint samples : SV_Coverage) : SV_Target {
-    return nearLeafColor(input, samples);
+Told nearLeafPixel(LeafPoint input) {
+    return told(leafSeen(input));
 }
 
 Tree treeOf(uint which) {
@@ -170,12 +147,12 @@ BodyPoint bodyVertex(uint corner : SV_VertexID, uint which : SV_VulkanInstanceID
 float4 bodyShadowVertex(uint corner : SV_VertexID, uint which : SV_VulkanInstanceID) : SV_Position {
     Tree tree = treeOf(which);
     Kind kind = plants.kinds[tree.kind];
-    return inShadowMap(placeOn(tree, swayed(tree, kind, bodyAt(tree, kind.models[tree.model], corner))));
+    return inShadowMap(placeOn(tree, swayed(tree, kind, bodyAt(tree, kind.models[tree.model], corner), frame.time)));
 }
 
 [shader("fragment")]
-float4 bodyPixel(BodyPoint input) : SV_Target {
-    return bodyColor(input);
+Shining bodyPixel(BodyPoint input) {
+    return sentByLeaves(input);
 }
 
 static uint sides = numbers.y == sticks_round ? round_sides : thin_sides;
@@ -201,6 +178,6 @@ float4 stickShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstan
 }
 
 [shader("fragment")]
-float4 stickPixel(StickPoint input) : SV_Target {
-    return barkColor(input);
+Told stickPixel(StickPoint input) {
+    return told(barkSeen(input));
 }

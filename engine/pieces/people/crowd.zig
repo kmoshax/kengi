@@ -138,17 +138,20 @@ pub const Crowd = struct {
     }
 
     /// Nothing when there is no room left.
-    fn describe(self: *Crowd, room: *Room, shown: Shown, body: *const Body, moves: bool) ?layout.Cast {
+    fn describe(self: *Crowd, room: *Room, shown: Shown, body: *Body, moves: bool) ?layout.Cast {
         const doll = shown.doll;
         const model = doll.model;
         const level = model.levels[shown.level];
         const has_face = moves and level.soft_count > 0;
-        const joints = room.take(layout.Bone, model.parts.joints.len) orelse return null;
+        const joints = room.take(layout.Bone, body.joints.len) orelse return null;
+        const before = room.take(layout.Bone, body.joints.len) orelse return null;
         const soft = room.take(layout.Soft, if (has_face) level.soft_count else 0) orelse return null;
         // Up close every character has materials of its own, because expressions may change them.
         const toons = room.take(layout.Toon, if (has_face) model.parts.materials.len else 0) orelse return null;
 
-        body.writeJoints(joints.items);
+        @memcpy(before.items, body.joints);
+        body.writeJoints(body.joints);
+        @memcpy(joints.items, body.joints);
         if (has_face) {
             body.face.writeMaterials(body, toons.items);
             const sums = self.sums[0..level.soft_count];
@@ -160,6 +163,7 @@ pub const Crowd = struct {
             .toons = if (has_face) toons.address else doll.toons.address,
             .parts = doll.parts.address,
             .joints = joints.address,
+            .joints_before = if (body.was_there) before.address else joints.address,
             .soft = soft.address,
             .wet = doll.wet.address,
             .soft_first = model.first_soft,

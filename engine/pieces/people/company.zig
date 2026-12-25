@@ -72,6 +72,7 @@ pub const Company = struct {
         for (looks) |look| {
             if (look.model >= self.models.len) continue;
             const body = try self.join(look);
+            body.was_there = body.last_used + 1 == self.count;
             body.last_used = self.count;
             body.step(look, around, world, self.pile, moment.dt);
             if (moment.watch) |watch| body.examination.look(body, look, world, watch, moment.dt);

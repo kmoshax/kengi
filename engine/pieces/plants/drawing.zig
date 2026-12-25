@@ -12,7 +12,6 @@ const Drawing = drawing.Drawing;
 const Drawn = layout.Drawn;
 
 const Pipelines = drawing.Pipelines("plants", .{
-    .light_herbs = Computing{ .shader = "lightHerbs" },
     .cover_squares = Computing{ .shader = "coverSquares" },
     .grow_patches = Computing{ .shader = "growPatches" },
     .begin_choosing = Computing{ .shader = "beginChoosing" },
@@ -23,11 +22,11 @@ const Pipelines = drawing.Pipelines("plants", .{
     .choose_trees = Computing{ .shader = "chooseTrees" },
     .end_choosing = Computing{ .shader = "endChoosing" },
 
-    .blades = Drawing{ .vertex = "bladeVertex", .pixel = "bladePixel" },
-    .leaves = Drawing{ .vertex = "leafVertex", .pixel = "leafPixel" },
+    .blades = Drawing{ .vertex = "bladeVertex", .pixel = "smallPixel" },
+    .leaves = Drawing{ .vertex = "leafVertex", .pixel = "smallPixel" },
     .near_leaves = Drawing{ .vertex = "nearLeafVertex", .pixel = "nearLeafPixel" },
     .sticks = Drawing{ .vertex = "stickVertex", .pixel = "stickPixel" },
-    .bodies = Drawing{ .vertex = "bodyVertex", .pixel = "bodyPixel" },
+    .bodies = Drawing{ .vertex = "bodyVertex", .pixel = "bodyPixel", .shines = true },
     .leaf_shadows = Drawing{ .vertex = "leafShadowVertex", .shadow = true },
     .stick_shadows = Drawing{ .vertex = "stickShadowVertex", .shadow = true },
     .body_shadows = Drawing{ .vertex = "bodyShadowVertex", .shadow = true },
@@ -75,8 +74,6 @@ pub const Piece = struct {
     }
 
     pub fn compute(self: *Piece, canvas: *const drawing.Canvas) void {
-        const groups = layout.near_squares / 8;
-        vk.compute(canvas.commands, self.pipelines.get(.light_herbs), groups + 1, groups + 1);
         vk.compute(canvas.commands, self.pipelines.get(.grow_patches), layout.near_patches / 8, layout.near_patches / 8);
 
         if (!self.is_covered) {

@@ -1,6 +1,7 @@
 // A world of blocks. Its water is drawn by whoever knows the waves.
 import noise;
 import blocks.rays;
+import lit;
 import materials;
 import mirror;
 import seeing;
@@ -174,7 +175,7 @@ float3 facingOf(Cover cover, float3 flat_normal, float smooth) {
 
 /// The top of a far column, and the side of a step on a slope of them. The farther away, the less it looks like stairs: they are lit
 /// as one slope, and no step throws its shadow on the next one.
-float4 farPixel(LandPoint input, float3 flat_normal, float3 to_eye, float far) {
+Shining farPixel(LandPoint input, float3 flat_normal, float3 to_eye, float far) {
     Part part = land.parts[input.part];
     Cover cover = coverAt(land, part, columnAt(input.world, flat_normal, part));
     float smooth = smoothstep(120, 600, far);
@@ -185,7 +186,7 @@ float4 farPixel(LandPoint input, float3 flat_normal, float3 to_eye, float far) {
     surface.color = colorFromAbove(land, cover);
     surface.rough = 1;
     float open = lerp(0.35, 1, far_openness);
-    return float4(hazy(lit(above_stairs, normal, normal, to_eye, surface, input.place.xy, open), -to_eye, far), 1);
+    return sending(lightFrom(seenOf(surface, normal, open), above_stairs, to_eye), normal, 0, 0);
 }
 
 /// What a side of a block shows, before its edges are worn.
@@ -199,7 +200,7 @@ Look sideAt(Face face, Material material, Place place, float height, float2 uv, 
 }
 
 [shader("fragment")]
-float4 landPixel(LandPoint input) : SV_Target {
+Shining landPixel(LandPoint input) {
     Face face = land.faces[input.which];
     Kind kind = kindOf(face);
     uint axis = sideOf(face) / 2;
@@ -216,7 +217,7 @@ float4 landPixel(LandPoint input) : SV_Target {
     float2 from_low = clamp(float2(input.world[extent.across], input.world[extent.along]) - extent.low, 0, size);
     float2 uv = axis == 0 ? input.world.zy : axis == 1 ? input.world.xz : input.world.xy;
     float pixel_size = max(length(ddx(uv)), length(ddy(uv)));
-    if (kind.glow > 0) return float4(hazy(lampColor(kind, frac(from_low / extent.unit), pixel_size), -to_eye, far), 1);
+    if (kind.glow > 0) return sending(lampColor(kind, frac(from_low / extent.unit), pixel_size), flat_normal, 0, 0);
 
     Material material = { kind.color, kind.surface };
     Look look = sideAt(face, material, placeHere(input.world, flat_normal), input.world.y, uv, pixel_size, far);
@@ -225,12 +226,12 @@ float4 landPixel(LandPoint input) : SV_Target {
 
     float3 normal = wornRound(look.normal, face, extent, from_low, size - from_low, uv, pixel_size);
     float open = lerp(0.35, 1, openness(face, from_low / size, far)) * look.shade;
-    return float4(hazy(lit(input.world, flat_normal, normal, to_eye, look.surface, input.place.xy, open), -to_eye, far), 1);
+    return onlyLit(seenOf(look.surface, normal, open));
 }
 
 /// A part that appears or disappears has holes, more and more or fewer and fewer.
 [shader("fragment")]
-float4 landDissolvingPixel(LandPoint input) : SV_Target {
+Shining landDissolvingPixel(LandPoint input) {
     float threshold = frac(52.9829189 * frac(dot(floor(input.place.xy), float2(0.06711056, 0.00583715))));
     if (land.parts[input.part].amount <= threshold) discard;
     return landPixel(input);

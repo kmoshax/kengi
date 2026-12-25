@@ -5,6 +5,7 @@ __exported import people.body;
 struct FleshPoint {
     float4 place : SV_Position;
     float3 world : WORLD;
+    float3 before : BEFORE;
     float3 normal : NORMAL;
     float2 uv : UV;
     /// Lips, blood, dark and oil.
@@ -20,6 +21,7 @@ FleshPoint fleshPoint(uint which) {
 
     FleshPoint output;
     output.world = point.world;
+    output.before = point.before;
     output.place = toScreen(point.world);
     output.normal = point.normal;
     output.uv = point.from.uv;
@@ -72,14 +74,6 @@ float pastFace(Flesh flesh, float3 to_light) {
     float widest = acos(sqrt(saturate(1 - flesh.open.w)));
     float away = acos(clamp(dot(flesh.open.xyz, to_light), -1, 1));
     return smoothstep(widest + soft, widest - soft, away);
-}
-
-/// Light that bounces between the sides of a fold takes on their colour (Jimenez and others, 2016).
-float3 openFor(float3 color, float open) {
-    float3 a = 2.0404 * color - 0.3324;
-    float3 b = -4.7951 * color + 0.6417;
-    float3 c = 2.7552 * color + 0.6903;
-    return max(float3(open), ((open * a + b) * open + c) * open);
 }
 
 /// What a place does not see of the world it sees of its own face. Cheeks and nose beside it look about where the place is open to, and
@@ -136,9 +130,4 @@ float3 outsideShine(Flesh flesh, float lower_rough, float grain) {
     float3 mirror = reflect(-to_eye, normal);
     float3 share = straight + (1 - straight) * grazing(normal, to_eye) * (1 - rough) * 0.7;
     return sum + share * bouncedAround(flesh.world, normalize(lerp(mirror, normal, rough * rough))) * pastFace(flesh, mirror);
-}
-
-float4 seenFlesh(Flesh flesh, float3 color) {
-    float far = length(frame.eye - flesh.world);
-    return float4(hazy(color, -flesh.to_eye, far), 1);
 }

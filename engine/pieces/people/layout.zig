@@ -8,6 +8,8 @@ pub const Cast = extern struct {
     toons: At(Toon),
     parts: At(Part),
     joints: At(Bone),
+    /// Where they were in the last picture.
+    joints_before: At(Bone),
     soft: At(Soft),
     /// Nowhere when nobody can see so well.
     wet: At(Wet),

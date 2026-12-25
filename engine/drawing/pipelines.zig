@@ -13,6 +13,18 @@ pub const depth_format = c.VK_FORMAT_D32_SFLOAT;
 /// another way.
 pub const screen_format = c.VK_FORMAT_R8G8B8A8_UNORM;
 pub const screen_drawn_format = c.VK_FORMAT_R8G8B8A8_SRGB;
+const moved_format = c.VK_FORMAT_R16G16_SFLOAT;
+/// What solid things tell about themselves, in the order of `Told` in shaders/seen.slang, and last the light that some send by themselves.
+pub const solid_formats = [_]c.VkFormat{
+    c.VK_FORMAT_R8G8B8A8_SRGB,
+    c.VK_FORMAT_R8G8B8A8_UNORM,
+    c.VK_FORMAT_R16G16_SNORM,
+    moved_format,
+    hdr_format,
+};
+
+/// What clear things are drawn to: light, and how they moved.
+pub const clear_formats = [_]c.VkFormat{ hdr_format, moved_format };
 
 const MakeError = @typeInfo(@typeInfo(@TypeOf(vk.check)).@"fn".return_type.?).error_union.error_set || std.Io.Cancelable;
 
@@ -176,16 +188,24 @@ pub const Constants = extern struct {
 
 pub const Computing = struct { shader: [*:0]const u8 };
 
+/// Something solid does not light itself: its pixels are `Told`, and light comes later, once for each pixel of the picture.
 pub const Drawing = struct {
     vertex: [*:0]const u8,
     /// Without one, only depth is drawn.
     pixel: ?[*:0]const u8 = null,
     shadow: bool = false,
-    /// Lets through what is behind it.
+    /// Something solid that may send light by itself. Its pixels are `Shining`.
+    shines: bool = false,
+    /// Lies on something solid, and changes its colour and its normal. Its pixels are `Stain`.
+    stains: bool = false,
+    /// Lets through what is behind it. Its pixels are light, and how much they hide.
     clear: bool = false,
-    writes_depth: bool = true,
     /// Lies on the finished picture, over everything. Its colours are already multiplied by how much they hide.
     flat: bool = false,
+    /// Something clear that hides most of what is behind it. Its pixels are `Clear` and tell how it moved.
+    moves: bool = false,
+    /// Something clear whose nearest part hides all others of it.
+    hides_itself: bool = false,
     /// Which sides of a triangle are drawn is chosen while drawing.
     picks_sides: bool = false,
 };
@@ -203,7 +223,6 @@ pub const Workshop = struct {
     layout: c.VkPipelineLayout,
     kept: *Kept,
     progress: *Progress,
-    samples: u32,
     constants: Constants,
 
     fn load(self: *const Workshop, code: []align(4) const u8) MakeError!c.VkShaderModule {
@@ -263,21 +282,21 @@ pub const Workshop = struct {
         };
         const samples = c.VkPipelineMultisampleStateCreateInfo{
             .sType = c.VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-            .rasterizationSamples = if (wanted.shadow or wanted.flat) 1 else self.samples,
+            .rasterizationSamples = 1,
         };
         const rasterization = rasterizationOf(wanted);
         const depth = depthOf(wanted);
+        const formats = formatsOf(wanted);
         const mixing = mixingOf(wanted);
         const blend = c.VkPipelineColorBlendStateCreateInfo{
             .sType = c.VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-            .attachmentCount = if (wanted.shadow) 0 else 1,
+            .attachmentCount = @intCast(formats.len),
             .pAttachments = &mixing,
         };
-        const color_format: c.VkFormat = if (wanted.flat) screen_drawn_format else hdr_format;
         const targets = c.VkPipelineRenderingCreateInfo{
             .sType = c.VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-            .colorAttachmentCount = if (wanted.shadow) 0 else 1,
-            .pColorAttachmentFormats = &color_format,
+            .colorAttachmentCount = @intCast(formats.len),
+            .pColorAttachmentFormats = formats.ptr,
             .depthAttachmentFormat = if (wanted.flat) c.VK_FORMAT_UNDEFINED else depth_format,
         };
 
@@ -311,6 +330,12 @@ fn stage(module: c.VkShaderModule, name: [*:0]const u8, kind: u32, constants: *c
     };
 }
 
+fn formatsOf(wanted: Drawing) []const c.VkFormat {
+    if (wanted.shadow) return &.{};
+    if (wanted.flat) return &.{screen_drawn_format};
+    return if (wanted.clear) &clear_formats else &solid_formats;
+}
+
 /// Things in the shadow map are moved back a little, so that nothing shades itself.
 fn rasterizationOf(wanted: Drawing) c.VkPipelineRasterizationStateCreateInfo {
     return .{
@@ -328,19 +353,33 @@ fn depthOf(wanted: Drawing) c.VkPipelineDepthStencilStateCreateInfo {
     return .{
         .sType = c.VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
         .depthTestEnable = @intFromBool(!wanted.flat),
-        .depthWriteEnable = @intFromBool(wanted.writes_depth and !wanted.clear),
+        .depthWriteEnable = @intFromBool(wanted.hides_itself or !(wanted.clear or wanted.stains or wanted.flat)),
         .depthCompareOp = if (wanted.shadow) c.VK_COMPARE_OP_LESS_OR_EQUAL else c.VK_COMPARE_OP_GREATER_OR_EQUAL,
     };
 }
 
-fn mixingOf(wanted: Drawing) c.VkPipelineColorBlendAttachmentState {
-    const all_colors = c.VK_COLOR_COMPONENT_R_BIT | c.VK_COLOR_COMPONENT_G_BIT | c.VK_COLOR_COMPONENT_B_BIT | c.VK_COLOR_COMPONENT_A_BIT;
-    return .{
-        .colorWriteMask = if (wanted.pixel == null) 0 else all_colors,
-        .blendEnable = @intFromBool(wanted.clear or wanted.flat),
-        .srcColorBlendFactor = if (wanted.flat) c.VK_BLEND_FACTOR_ONE else c.VK_BLEND_FACTOR_SRC_ALPHA,
+/// What is clear and what stains is mixed with what is there, and everything else takes its place.
+fn mixingOf(wanted: Drawing) [solid_formats.len]c.VkPipelineColorBlendAttachmentState {
+    const color = c.VK_COLOR_COMPONENT_R_BIT | c.VK_COLOR_COMPONENT_G_BIT | c.VK_COLOR_COMPONENT_B_BIT;
+    const kept: c.VkPipelineColorBlendAttachmentState = .{};
+    const new: c.VkPipelineColorBlendAttachmentState = .{ .colorWriteMask = color | c.VK_COLOR_COMPONENT_A_BIT };
+    const mixed: c.VkPipelineColorBlendAttachmentState = .{
+        .colorWriteMask = color,
+        .blendEnable = 1,
+        .srcColorBlendFactor = c.VK_BLEND_FACTOR_SRC_ALPHA,
         .dstColorBlendFactor = c.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
-        .srcAlphaBlendFactor = c.VK_BLEND_FACTOR_ZERO,
-        .dstAlphaBlendFactor = c.VK_BLEND_FACTOR_ONE,
     };
+    // How open a place is. The rest of what is told there are numbers that cannot be mixed.
+    var mixed_open = mixed;
+    mixed_open.colorWriteMask = c.VK_COLOR_COMPONENT_B_BIT;
+
+    // What is flat is multiplied already.
+    var over = mixed;
+    over.srcColorBlendFactor = c.VK_BLEND_FACTOR_ONE;
+
+    if (wanted.pixel == null) return @splat(kept);
+    if (wanted.flat) return .{ over, kept, kept, kept, kept };
+    if (wanted.clear) return .{ mixed, if (wanted.moves) mixed else kept, kept, kept, kept };
+    if (wanted.stains) return .{ mixed, mixed_open, mixed, kept, kept };
+    return .{ new, new, new, new, if (wanted.shines) new else kept };
 }

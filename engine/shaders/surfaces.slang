@@ -214,3 +214,19 @@ Surface surfaceOf(Material material, float2 uv, float pixel_size) {
     }
     return surface;
 }
+
+/// Tilts the normal by how the height changes across neighbouring pixels.
+float3 bumped(float3 world, float3 normal, float height) {
+    float3 world_dx = ddx(world);
+    float3 world_dy = ddy(world);
+    float3 across_y = cross(world_dy, normal);
+    float3 across_x = cross(normal, world_dx);
+    float determinant = dot(world_dx, across_y);
+    float3 slope = sign(determinant) * (ddx(height) * across_y + ddy(height) * across_x);
+    // However near the eye is, a joint never tilts more than about 35 degrees.
+    slope *= min(1, 0.7 * abs(determinant) / max(length(slope), 1e-12));
+    float3 tilted = abs(determinant) * normal - slope;
+    // It has no slope when it lies in its own surface.
+    float squared = dot(tilted, tilted);
+    return squared > 1e-30 ? tilted / sqrt(squared) : normal;
+}

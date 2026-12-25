@@ -283,7 +283,8 @@ pub const Shared = extern struct {
         };
     }
 
-    pub fn box(self: *Shared, center: V3, size: V3, turned: math.rotation.Angles, color: V3) void {
+    /// `painter` is the thing that it belongs to.
+    pub fn box(self: *Shared, painter: u32, center: V3, size: V3, turned: math.rotation.Angles, color: V3) void {
         if (self.box_count == max_boxes) return;
         self.boxes[self.box_count] = .{
             .center = center,
@@ -292,6 +293,7 @@ pub const Shared = extern struct {
             .color = rgb(color),
             .pitch = turned.pitch,
             .roll = turned.roll,
+            .painter = painter,
         };
         self.box_count += 1;
     }

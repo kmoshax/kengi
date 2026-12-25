@@ -18,10 +18,10 @@ Behind behindPixel(float2 pixel) {
     float2 last = float2(frame.drawn) - 0.5;
     pixel = clamp(pixel, 0.5, last);
 
-    float2 on_screen = pixel / float2(frame.drawn) * 2 - 1;
+    float2 on_screen = pixel / float2(frame.drawn) * 2 - 1 - frame.offset;
     float3 way = frame.forward + frame.right * on_screen.x * frame.tan_x - frame.up * on_screen.y * frame.tan_y;
-    float depth = textures[behind_depth].Load(int3(int2(pixel), 0)).r;
-    return { textures[behind].SampleLevel(smooth, pixel / size, 0).rgb, frame.eye + way * near / max(depth, 1e-6) };
+    float far = textures[behind].Load(int3(int2(pixel), 0)).a;
+    return { textures[behind].SampleLevel(smooth, pixel / size, 0).rgb, frame.eye + way * far };
 }
 
 /// Where a point of the world is in the picture, counted in pixels.
@@ -39,22 +39,22 @@ enum Met {
 }
 
 /// What a ray meets in the picture, with all light and with the air between it and the eye.
-struct Seen {
+struct Found {
     Met met;
     float3 color;
 }
 
 /// How deep the picture is there. Like all depths it falls toward 0 far away, along straight lines.
 float depthAt(float2 pixel) {
-    return textures[behind_depth].Load(int3(int2(pixel), 0)).r;
+    return near / textures[behind].Load(int3(int2(pixel), 0)).a;
 }
 
 /// Follows a ray through the picture (McGuire and Mara, "Efficient GPU Screen-Space Ray Tracing", 2014). It sees whatever is drawn, also
 /// what `traceWorld` knows nothing of. `start` between 0 and 1 is how much of the first step is left out.
-Seen seenInPicture(float3 from, float3 way, float start) {
+Found seenInPicture(float3 from, float3 way, float start) {
     static const int steps = 32;
     static const int halvings = 5;
-    static const Seen unknown = { Met.unknown, float3(0) };
+    static const Found unknown = { Met.unknown, float3(0) };
 
     float4 begins = mul(frame.view, float4(from, 1));
     float4 ends = mul(frame.view, float4(way, 0));
@@ -78,12 +78,12 @@ Seen seenInPicture(float3 from, float3 way, float start) {
             here += depthAt(here.xy) > here.z ? -back : back;
             back *= 0.5;
         }
-        Behind found = behindPixel(here.xy);
+        Behind there = behindPixel(here.xy);
         float found_far = near / max(depthAt(here.xy), 1e-6);
         float ray_far = near / max(here.z, 1e-6);
         static const float thickness = 0.04;
         bool is_there = abs(ray_far - found_far) < 0.3 + found_far * thickness;
-        return is_there ? Seen(Met.something, found.color) : unknown;
+        return is_there ? Found(Met.something, there.color) : unknown;
     }
-    return share < 1 ? unknown : Seen(Met.nothing, float3(0));
+    return share < 1 ? unknown : Found(Met.nothing, float3(0));
 }
