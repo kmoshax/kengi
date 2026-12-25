@@ -29,6 +29,7 @@ fn layoutOf(comptime piece: []const u8, comptime place: usize) []const u8 {
 /// `traceWorld` asks each piece that is in the world what a ray hits, and `isDry` those with `has_dry_places` whether a
 /// place is one. Whoever has just come into the world or left it may still find pipelines that were made without this change.
 fn questions() []const u8 {
+    @setEvalBranchQuota(1_000_000);
     var imports: []const u8 = "";
     var constants: []const u8 = "";
     var calls: []const u8 = "";

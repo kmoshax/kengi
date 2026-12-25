@@ -15,7 +15,10 @@ float3 meadowColor(float3 tint, float2 place, float pixel_size) {
 
 /// What is seen of the ground where grass grows on it. Near the eye it is what lies dark between the blades, and far away the grass itself.
 float3 underGrass(float3 tint, float2 place, float far, float pixel_size) {
-    float3 grass = meadowColor(tint, place, pixel_size);
-    float3 between = tint * 0.25 + float3(0.012, 0.009, 0.005);
+    // Tufts, and the shade between them.
+    float tufts = softNoise(place * 1.1 + 3, pixel_size * 1.1) * 0.6 + softNoise(place * 0.23 + 9, pixel_size * 0.23) * 0.4;
+    float3 grass = meadowColor(tint, place, pixel_size) * lerp(0.45, 1.25, tufts);
+    // Old blades and soil, and hardly any light.
+    float3 between = (tint * 0.12 + float3(0.008, 0.006, 0.003)) * (0.4 + 1.2 * softNoise(place * 7, pixel_size * 7));
     return frame.blades_end > 0 ? lerp(between, grass, smoothstep(0.35, 0.95, far / frame.blades_end)) : grass;
 }
