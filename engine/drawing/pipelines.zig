@@ -2,12 +2,15 @@
 const std = @import("std");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
+const Kept = @import("kept.zig").Kept;
 const c = vk.c;
 const device = vk.device;
 
 /// The images that are drawn to.
 pub const hdr_format = c.VK_FORMAT_R16G16B16A16_SFLOAT;
 pub const depth_format = c.VK_FORMAT_D32_SFLOAT;
+
+const MakeError = @typeInfo(@typeInfo(@TypeOf(vk.check)).@"fn".return_type.?).error_union.error_set;
 
 /// One pipeline for each of the `ways`, all made from one file of shaders. They are made again when it changes.
 pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
@@ -62,10 +65,26 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
             const module = try workshop.load(code);
             defer workshop.unload(module);
 
+            workshop.kept.is_new = true;
+            // The compiler of the driver is slow, so all of them are made at the same time.
+            var results: std.EnumArray(Way, MakeError!c.VkPipeline) = .initFill(null);
+            var group: std.Io.Group = .init;
+            inline for (comptime std.enums.values(Way)) |way| group.async(workshop.io, Maker(way).makeInto, .{ workshop, module, results.getPtr(way) });
+            try group.await(workshop.io);
+
             var all: All = .initFill(null);
             errdefer freeAll(all, workshop.gpu);
-            inline for (comptime std.enums.values(Way)) |way| all.set(way, try workshop.make(module, @field(ways, @tagName(way))));
+            for (results.values, &all.values) |result, *pipeline| pipeline.* = result catch null;
+            for (results.values) |result| _ = try result;
             return all;
+        }
+
+        fn Maker(comptime way: Way) type {
+            return struct {
+                fn makeInto(workshop: *const Workshop, module: c.VkShaderModule, result: *MakeError!c.VkPipeline) void {
+                    result.* = workshop.make(module, @field(ways, @tagName(way)));
+                }
+            };
         }
 
         fn freeAll(all: All, gpu: *const vk.Gpu) void {
@@ -120,6 +139,7 @@ pub const Workshop = struct {
     folder: []const u8,
     gpu: *vk.Gpu,
     layout: c.VkPipelineLayout,
+    kept: *Kept,
     samples: u32,
     constants: Constants,
 
@@ -137,7 +157,7 @@ pub const Workshop = struct {
         device.DestroyShaderModule(self.gpu.device, module, null);
     }
 
-    fn make(self: *const Workshop, module: c.VkShaderModule, way: anytype) !c.VkPipeline {
+    fn make(self: *const Workshop, module: c.VkShaderModule, way: anytype) MakeError!c.VkPipeline {
         return switch (@TypeOf(way)) {
             Computing => self.computing(module, way),
             Drawing => self.drawing(module, way),
@@ -145,10 +165,10 @@ pub const Workshop = struct {
         };
     }
 
-    fn computing(self: *const Workshop, module: c.VkShaderModule, wanted: Computing) !c.VkPipeline {
+    fn computing(self: *const Workshop, module: c.VkShaderModule, wanted: Computing) MakeError!c.VkPipeline {
         const constants = self.constants.describe();
         var pipeline: c.VkPipeline = null;
-        try vk.check(device.CreateComputePipelines(self.gpu.device, null, 1, &.{
+        try vk.check(device.CreateComputePipelines(self.gpu.device, self.kept.cache, 1, &.{
             .sType = c.VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
             .stage = stage(module, wanted.shader, c.VK_SHADER_STAGE_COMPUTE_BIT, &constants),
             .layout = self.layout,
@@ -156,7 +176,7 @@ pub const Workshop = struct {
         return pipeline;
     }
 
-    fn drawing(self: *const Workshop, module: c.VkShaderModule, wanted: Drawing) !c.VkPipeline {
+    fn drawing(self: *const Workshop, module: c.VkShaderModule, wanted: Drawing) MakeError!c.VkPipeline {
         const constants = self.constants.describe();
         const stages = [_]c.VkPipelineShaderStageCreateInfo{
             stage(module, wanted.vertex, c.VK_SHADER_STAGE_VERTEX_BIT, &constants),
@@ -199,7 +219,7 @@ pub const Workshop = struct {
         };
 
         var pipeline: c.VkPipeline = null;
-        try vk.check(device.CreateGraphicsPipelines(self.gpu.device, null, 1, &.{
+        try vk.check(device.CreateGraphicsPipelines(self.gpu.device, self.kept.cache, 1, &.{
             .sType = c.VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
             .pNext = &targets,
             .stageCount = if (wanted.pixel == null) 1 else 2,
