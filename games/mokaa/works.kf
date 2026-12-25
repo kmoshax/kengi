@@ -53,7 +53,7 @@ struct Working {
         let pressed = ramp(done, from: 0.44, to: 0.6) - ramp(done, from: 0.64, to: 0.8)
         fed = (-0.1, -0.24, -0.2)m * (1 - come) + (0, 0.012, 0.05)m * pressed
         seesRounds = done < 0.6 && reach > 0.6
-        left = between(left, people.Grip(works.hold + fed, thick: 0.03m, stands: 0.6rad), reach)
+        left = between(left, people.Grip(works.hold + fed, thick: 0.03m, tips: 1), reach)
     }
 
     /// The left hand takes the old magazine away and brings a new one, or it presses rounds in from above.
