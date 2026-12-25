@@ -85,6 +85,9 @@ pub const Puff = extern struct {
     shines: u32,
 };
 
+/// Where something went into a wall. `away` points out of the wall.
+pub const Mark = extern struct { at: [3]f32, width: f32, away: [3]f32, unused: u32 = 0 };
+
 /// Lights up what is around it, in one picture only.
 pub const Flash = extern struct { position: [3]f32, reach: f32, color: [3]f32, unused: u32 = 0 };
 
@@ -186,8 +189,9 @@ pub const Frame = extern struct {
 
     puffs: At(Puff) = .nowhere,
     flashes: At(Flash) = .nowhere,
+    marks: At(Mark) = .nowhere,
     flash_count: u32 = 0,
-    unused: [3]u32 = @splat(0),
+    unused: [1]u32 = @splat(0),
 };
 
 /// What changes from one thing to the next while drawing.

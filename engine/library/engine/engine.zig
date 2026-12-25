@@ -25,6 +25,7 @@ pub const panel = drawing.panel;
 pub const glow = drawing.glow;
 pub const smoke = drawing.smoke;
 pub const light = drawing.light;
+pub const leaveMark = @import("native/marks.zig").leaveMark;
 pub const sky = drawing.sky;
 pub const ground = drawing.ground;
 

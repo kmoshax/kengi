@@ -50,6 +50,10 @@ const Background = drawing.Pipelines("background", .{
     .sky = Drawing{ .vertex = "skyVertex", .pixel = "skyPixel", .writes_depth = false },
 });
 
+const Marks = drawing.Pipelines("marks", .{
+    .flat = Drawing{ .vertex = "markVertex", .pixel = "markPixel", .clear = true },
+});
+
 const Puffs = drawing.Pipelines("puffs", .{
     .soft = Drawing{ .vertex = "puffVertex", .pixel = "puffPixel", .clear = true },
 });
@@ -62,7 +66,7 @@ const Finish = drawing.Pipelines("finish", .{
 });
 
 /// How many there are in this picture of what the game draws itself.
-const Counts = struct { boxes: u32, puffs: u32 };
+const Counts = struct { boxes: u32, marks: u32, puffs: u32 };
 
 pub const Settings = struct {
     window: ?*c.SDL_Window = null,
@@ -102,6 +106,7 @@ pub const Renderer = struct {
     bindings: Bindings,
     boxes: Boxes = .{},
     background: Background = .{},
+    marks: Marks = .{},
     puffs: Puffs = .{},
     finish: Finish = .{},
     shadow: vk.Image,
@@ -162,6 +167,7 @@ pub const Renderer = struct {
         self.shadow.free(gpu);
         self.boxes.free(gpu);
         self.background.free(gpu);
+        self.marks.free(gpu);
         self.puffs.free(gpu);
         self.finish.free(gpu);
         self.bindings.free(self.gpa, gpu);
@@ -187,6 +193,7 @@ pub const Renderer = struct {
         try self.light.pipelines.refresh(&workshop);
         try self.boxes.refresh(&workshop);
         try self.background.refresh(&workshop);
+        try self.marks.refresh(&workshop);
         try self.puffs.refresh(&workshop);
         try self.finish.refresh(&workshop);
         inline for (piece_names) |name| {
@@ -230,7 +237,7 @@ pub const Renderer = struct {
         self.drawn_at = time;
 
         const commands = try turn.list.begin(gpu);
-        self.record(commands, turn, &frame, .{ .boxes = @intCast(boxes.len), .puffs = @min(shared.puff_count, bridge.max_puffs) });
+        self.record(commands, turn, &frame, .{ .boxes = @intCast(boxes.len), .marks = @intCast(shared.leftMarks().len), .puffs = @min(shared.puff_count, bridge.max_puffs) });
         if (self.window) |*window| window.copy(commands, self.targets.screen, target);
         turn.clock.finish(commands, .finish);
         try turn.list.end();
@@ -260,6 +267,7 @@ pub const Renderer = struct {
         frame.boxes = turn.boxes.address;
         describePanels(&frame, turn, shared.panels[0..@min(shared.panel_count, bridge.max_panels)]);
         try describePuffs(&frame, room, shared.puffs[0..@min(shared.puff_count, bridge.max_puffs)]);
+        frame.marks = try copied(shaders.Mark, room, shared.leftMarks());
         try describeFlashes(&frame, room, shared.flashes[0..@min(shared.flash_count, bridge.max_flashes)]);
 
         frame.level = @intCast(@min(level.len, max_traced));
@@ -306,10 +314,14 @@ pub const Renderer = struct {
     }
 
     fn describeFlashes(frame: *shaders.Frame, room: *Room, flashes: []const shaders.Flash) !void {
-        const places = room.take(shaders.Flash, flashes.len) orelse return error.NoRoom;
-        @memcpy(places.items, flashes);
-        frame.flashes = places.address;
+        frame.flashes = try copied(shaders.Flash, room, flashes);
         frame.flash_count = @intCast(flashes.len);
+    }
+
+    fn copied(comptime Item: type, room: *Room, items: []const Item) !shaders.At(Item) {
+        const places = room.take(Item, items.len) orelse return error.NoRoom;
+        @memcpy(places.items, items);
+        return places.address;
     }
 
     fn planFor(self: *const Renderer, level: []const shaders.Box) Plan {
@@ -349,6 +361,10 @@ pub const Renderer = struct {
     fn drawWorld(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
         drawBoxes(canvas.commands, self.boxes.get(.solid), counts.boxes);
         self.drawPieces(canvas, .solid);
+
+        canvas.say(0, .{ 0, 0 });
+        vk.use(canvas.commands, self.marks.get(.flat));
+        device.CmdDraw(canvas.commands, 6, counts.marks, 0, 0);
 
         vk.use(canvas.commands, self.background.get(.sky));
         device.CmdDraw(canvas.commands, 3, 1, 0, 0);

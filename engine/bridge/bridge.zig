@@ -22,6 +22,8 @@ pub const max_solids = 8192;
 pub const max_panels = 64;
 pub const max_puffs = 512;
 pub const max_flashes = 16;
+/// So many stay on the walls. A new one takes the place of the oldest.
+pub const max_marks = 256;
 
 pub const Camera = extern struct {
     position: [3]f32 = .{ 0, 2, 6 },
@@ -109,6 +111,9 @@ pub const Shared = extern struct {
     puffs: [max_puffs]gpu.Puff,
     flash_count: u32,
     flashes: [max_flashes]gpu.Flash,
+    /// How many were left since the match began.
+    mark_count: u32,
+    marks: [max_marks]gpu.Mark,
     /// Boxes [0..level_count] never change.
     level_count: u32,
     /// A world from the server.
@@ -136,6 +141,10 @@ pub const Shared = extern struct {
     /// What the game says about each piece of the world, by its name in the list. Zeros where it says nothing.
     pieces: Shares,
     ledger: Ledger,
+
+    pub fn leftMarks(self: *const Shared) []const gpu.Mark {
+        return self.marks[0..@min(self.mark_count, max_marks)];
+    }
 
     /// Before the game says what is in the next picture.
     pub fn clearPieces(self: *Shared) void {

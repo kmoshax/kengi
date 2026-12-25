@@ -12,8 +12,7 @@ entity Player(max: 64) {
     team: Team = .allies
     kills = 0
     deaths = 0
-    /// Where the last shot ended.
-    shot: Moment<vec3<m>>? = null
+    shot: Moment<Impact>? = null
     /// Which way the last bullet pushed that hit us.
     blow: Moment<vec3>? = null
 
@@ -71,20 +70,41 @@ entity Player(max: 64) {
 
     fn shoot() {
         let hit = ray(eye, look.forward, reach: 200m, past: self)
-        shot = now(hit?.place ?? eye + look.forward * 200m)
-        let victim = hit?.entity as? Player ?? return
-        send victim.hurt(40, from: self)
+        let enemy = hit?.entity as? Player
+        shot = now(Impact(place: hit?.place ?? eye + look.forward * 200m, victim: enemy))
+        if let victim = enemy { send victim.hurt(40, from: self) }
     }
 
     on view {
         if isLocal {
-            camera(eye, look.tilted(kick * 0.02rad))
-            drawRifle(at: eye + look * (0.17, 0, 0.12)m - up * 0.17m)
+            sky(sun: Look(yaw: 2.2rad, pitch: 0.5rad), dust: 0.35)
+            if alive == null { watchBody() } else { lookOut() }
         } else if people.count > 0 {
             drawPerson()
         } else if alive != null {
             drawBoxes()
         }
+    }
+
+    fn lookOut() {
+        camera(eye, look.tilted(kick * 0.02rad))
+        drawRifle(at: eye + look * (0.17, 0, 0.12)m - up * 0.17m)
+        if let shot = shot {
+            if shot.what.victim != null { drawHitMarks(shot.age) }
+        }
+    }
+
+    /// Whoever has died sees from above how they fall. The bullet pushes them that way.
+    fn watchBody() {
+        let far = ramp(blow?.age ?? 1s, from: 0s, to: 0.8s)
+        let part = far * far * (3 - 2 * far)
+        let push = blow?.what ?? 0
+        let body = feet + push * distanceToWall(position, push, reach: 0.7m)
+        let place = inFrontOfWalls(mix(eye, to: body - look.flat * 2.2m + up * 2.3m, part))
+        let way = mix(eye + look.forward * 3m, to: body, part) - place
+        let level: vec2<m> = (way.x, way.z)
+        camera(place, Look(yaw: angle((-way.z, -way.x)), pitch: angle((level.length, way.y))))
+        if people.count > 0 { drawPerson() }
     }
 
     fn drawPerson() {
@@ -113,7 +133,7 @@ entity Player(max: 64) {
     fn drawRifle(at: vec3<m>) {
         let begin = stock(at)
         draw(rifle, at: begin, facing: aim)
-        if let shot = shot { drawShot(from: inFrontOfWalls(begin + aim * muzzle), to: shot.what, shot.age) }
+        if let shot = shot { drawShot(from: inFrontOfWalls(begin + aim * muzzle), impact: shot.what, shot.age) }
     }
 
     fn inFrontOfWalls(place: vec3<m>) -> vec3<m> {

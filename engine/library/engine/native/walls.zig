@@ -49,6 +49,38 @@ pub fn distanceToBox(from: Place, along: Place, center: Place, size: Place) ?f64
     return physics.rayBox(@floatCast(from), @floatCast(along), @floatCast(center), @floatCast(size)) orelse null;
 }
 
+/// The way out of the wall that is hit there, if it is flat all around the place.
+pub fn flatSide(at: Place, along: Place, width: f64) ?math.V3 {
+    const world = all();
+    const place: math.V3 = @floatCast(at);
+    const way: math.V3 = math.normalize(@as(math.V3, @floatCast(along)));
+    const aside = math.normalize(math.cross(way, if (@abs(way[1]) > 0.9) .{ 1, 0, 0 } else .{ 0, 1, 0 }));
+    const above = math.cross(aside, way);
+
+    const in_front = place - way * math.splat(0.2);
+    const first = hitFrom(world, in_front, way) orelse return null;
+    const second = hitFrom(world, in_front + aside * math.splat(0.01), way) orelse return null;
+    const third = hitFrom(world, in_front + above * math.splat(0.01), way) orelse return null;
+    const side = math.normalize(math.cross(second - first, third - first));
+    const out = if (math.dot(side, way) > 0) -side else side;
+
+    const across = math.normalize(math.cross(out, if (@abs(out[1]) > 0.9) .{ 1, 0, 0 } else .{ 0, 1, 0 }));
+    const upward = math.cross(across, out);
+    const reach = math.splat(@as(f32, @floatCast(width)) * 0.5);
+    for ([_]math.V3{ across, -across, upward, -upward }) |toward| {
+        const from = place + toward * reach + out * math.splat(0.05);
+        const is_level = @abs(physics.ray(world, from, -out, 0.1) - 0.05) < 0.005;
+        if (!is_level) return null;
+    }
+    return out;
+}
+
+fn hitFrom(world: World, from: math.V3, way: math.V3) ?math.V3 {
+    const reach = 0.4;
+    const far = physics.ray(world, from, way, reach);
+    return if (far < reach) from + way * math.splat(far) else null;
+}
+
 pub fn placeOnMap(number: i64) Place {
     const places = work.shared.places[0..work.shared.place_count];
     if (places.len == 0) return .{ 0, 2, 0 };

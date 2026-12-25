@@ -3,13 +3,30 @@ import math.*
 
 const flame: vec3 = (16, 6.5, 1.5)
 const dust = rgb(0x8f7d66)
+const blood = rgb(0x4a0d0a)
+const corners: [vec2] = [(1, 1), (1, -1), (-1, 1), (-1, -1)]
 
-/// What is left to see of a shot: fire at the end of the gun, the way of the bullet, and dust where it went in.
-fn drawShot(from: vec3<m>, to: vec3<m>, age: s) {
+/// Where a bullet ended.
+struct Impact {
+    place: vec3<m>
+    victim: Player? = null
+}
+
+/// What is left to see of a shot: fire at the end of the gun, the way of the bullet, and what it did where it went in.
+fn drawShot(from: vec3<m>, impact: Impact, age: s) {
+    let to = impact.place
     if age < 0.05s { drawFire(from, (to - from).direction, 1 - age / 0.05s) }
     if age < 0.06s && (to - from).length > 3m { drawBullet(from, to, age) }
-    drawDust(to, (from - to).direction, age)
     drawSmoke(from, age)
+
+    let back = (from - to).direction
+    if impact.victim != null {
+        drawBlood(to, back, age)
+    } else {
+        leaveMark(to, along: -back, width: 0.11m)
+        drawSparks(to, back, age)
+        drawDust(to, back, age)
+    }
 }
 
 /// A flame ahead, smaller ones to all sides, and what shines around them.
@@ -37,6 +54,36 @@ fn drawBullet(from: vec3<m>, to: vec3<m>, age: s) {
     glow(from + way * end, to: from + way * begin, width: 0.018m, (4, 2.6, 1.1))
 }
 
+/// They fly off to all sides, and fall.
+fn drawSparks(at: vec3<m>, away: vec3, age: s) {
+    if age > 0.35s { return }
+
+    let aside = away.cross(up).direction
+    let above = aside.cross(away)
+    for i in 0..<9 {
+        let angle = i * 2.4rad
+        let apart = 0.25 + i % 4 * 0.22
+        let speed = (away + (aside * cos(angle) + above * sin(angle)) * apart) * (2.5m/s + i % 3 * 1.6m/s)
+        let left = 1 - ramp(age, from: 0.08s, to: 0.2s + i % 5 * 0.035s)
+        if left == 0 { continue }
+
+        let before = max(0s, age - 0.018s)
+        glow(from: flown(at, speed, age), to: flown(at, speed, before), width: 0.007m, (18, 8.5, 2.4) * left)
+    }
+}
+
+fn flown(from: vec3<m>, speed: vec3<m/s>, time: s) -> vec3<m> => from + speed * time - up * 4.9m/s/s * time * time
+
+fn drawBlood(at: vec3<m>, away: vec3, age: s) {
+    let left = 1 - ramp(age, from: 0s, to: 0.35s)
+    if left == 0 { return }
+
+    for i in 0..<3 {
+        let place = flown(at, away * (0.5m/s + i * 0.6m/s), age)
+        smoke(place, width: 0.08m + age * (0.7m/s + i * 0.3m/s), blood, thickness: left * 0.5)
+    }
+}
+
 fn drawDust(at: vec3<m>, away: vec3, age: s) {
     let left = 1 - ramp(age, from: 0s, to: 0.6s)
     if left == 0 { return }
@@ -50,6 +97,16 @@ fn drawDust(at: vec3<m>, away: vec3, age: s) {
 fn drawSmoke(from: vec3<m>, age: s) {
     let left = 1 - ramp(age, from: 0s, to: 0.5s)
     smoke(from + up * age * 0.3m/s, width: 0.1m + age * 0.7m/s, rgb(0xb8b4ac), thickness: left * 0.16)
+}
+
+/// Four short lines around the middle of the picture tell whoever shot that it was no wall.
+fn drawHitMarks(age: s) {
+    if age > 0.18s { return }
+
+    for i in 0..<4 {
+        let far = 0.012 + i * 0.0022
+        for corner in corners { panel(at: corner * far, size: 0.0026, (1, 0.93, 0.85)) }
+    }
 }
 
 /// How hard a shot still pushes back: at once, and then less and less.

@@ -29,6 +29,10 @@ pub native fn glow(from: vec3<m>, to: vec3<m>, width: m, color: vec3)
 /// Something soft that hides what is behind it. How much is its thickness, from 0 to 1.
 pub native fn smoke(at: vec3<m>, width: m, color: vec3, thickness: float)
 
+/// A hole in the wall that something hit on its way. It stays until many newer ones came, however often it is said. On an edge there
+/// is no room for one.
+pub native fn leaveMark(_ at: vec3<m>, along: vec3, width: m)
+
 /// Lights up what is around, in this picture only.
 pub native fn light(at: vec3<m>, reach: m, color: vec3)
 
