@@ -38,3 +38,10 @@ pub native fn sky(sun: Look, dust: float)
 
 /// The colour of everything below the horizon.
 pub native fn ground(_ color: vec3)
+
+/// What the camera takes its pictures on. The colours of `natural` are those of a photograph, and `vivid` is for a world that looks
+/// like a painting or a toy.
+pub enum Film { natural, vivid }
+
+/// If nobody chooses, it is `natural`.
+pub native fn film(_ film: Film)

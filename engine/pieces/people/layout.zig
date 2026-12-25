@@ -8,11 +8,33 @@ pub const Cast = extern struct {
     toons: At(Toon),
     joints: At(Bone),
     soft: At(Soft),
+    /// Nowhere when nobody can see so well.
+    wet: At(Wet),
     soft_first: u32,
     soft_count: u32,
     /// The first of its own pictures.
     picture: u32,
-    unused: u32 = 0,
+    /// How far the mouth is open, from 0 to 1.
+    mouth: f32 = 0,
+    /// The size of the pupils, as a share of what is coloured around them.
+    pupil: f32 = 0.35,
+    unused: [3]f32 = @splat(0),
+    features: Features = .{},
+};
+
+/// What one person has and another one has not. Each number is from 0 to 1.
+pub const Features = extern struct {
+    /// From the palest skin to the darkest.
+    tone: f32 = 0.2,
+    freckles: f32 = 0,
+    /// How much blood shows in cheeks, nose, ears and lips.
+    blush: f32 = 0.6,
+    /// From dry skin to skin that shines.
+    oil: f32 = 0.5,
+    iris: [3]f32 = .{ 0.075, 0.095, 0.11 },
+    unused0: f32 = 0,
+    hair: [3]f32 = .{ 0.075, 0.04, 0.022 },
+    unused1: f32 = 0,
 };
 
 /// Three rows: from the resting body to the world.
@@ -20,6 +42,17 @@ pub const Bone = extern struct { x: [4]f32, y: [4]f32, z: [4]f32 };
 
 /// How far an expression moves one point.
 pub const Soft = extern struct { position: [3]f32, unused0: f32 = 0, normal: [3]f32, unused1: f32 = 0 };
+
+/// One corner of a triangle of an eye. It is wet and round, however flat the eye is drawn.
+pub const Wet = extern struct {
+    normal: [3]f32,
+    /// Its number among the vertices.
+    point: u32,
+    /// From the middle of the eye, to the side and up, with 1 at the edge.
+    place: [2]f32,
+    first_joint: u32,
+    material: u32,
+};
 
 /// A material as MToon 1.0 describes it. Each `_map` is the number of a picture, or -1.
 pub const Toon = extern struct {
@@ -54,17 +87,23 @@ pub const Toon = extern struct {
     mode: Mode,
     queue: i32,
 
+    /// What it is made of. With `none` it is drawn the way its file says, and otherwise like the real thing.
+    pub const Tissue = enum(u3) { none, skin, gums, teeth, eye, tears, lids, hair };
+
     pub const Mode = packed struct(u32) {
         see: enum(u2) { solid, cut_out, clear, _ },
         both_sides: bool,
         writes_depth: bool,
-        toon: bool,
+        tissue: Tissue,
         /// 0 for none, 1 as wide as the world says, 2 as wide as the screen says.
-        line: u27,
+        line: u25,
     };
 
     pub fn clear(self: Toon) bool {
-        return self.mode.see == .clear;
+        return self.mode.see == .clear or switch (self.mode.tissue) {
+            .tears, .lids, .hair => true,
+            else => false,
+        };
     }
 
     pub fn outlined(self: Toon) bool {
