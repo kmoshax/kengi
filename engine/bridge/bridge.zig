@@ -17,12 +17,12 @@ pub const Change = @import("ledger.zig").Change;
 
 pub const max_players = 64;
 pub const max_boxes = 131_072;
-pub const max_message = 64 * 1024;
+pub const max_message = 128 * 1024;
 pub const max_solids = 131_072;
 /// Things in one picture that move and that nobody walks through.
 pub const max_things = 1024;
 pub const max_panels = 64;
-pub const max_puffs = 512;
+pub const max_puffs = 4096;
 pub const max_flashes = 16;
 /// So many stay on the walls. A new one takes the place of the oldest.
 pub const max_marks = 256;

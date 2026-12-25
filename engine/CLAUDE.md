@@ -46,6 +46,10 @@ see them, because the server and the client both ask the world of that tick (`wo
   appear by themselves. A file with a mistake is used as it was before, so it holds up nobody else.
 - Run `engine/kengi check games/mokaa games/waha games/course` after every change, with `--bots 20 --delay 100 --loss 2`.
   After a change to drawing look at the picture. `--eye x,y,z,yaw,pitch` takes it from a fixed place, `--clock 290` at night in `waha`.
+- The time of a `check` passes only from picture to picture. A busy computer makes it slower, but the same program always gives the same
+  match, so several may run at once. Only while one measures its times do the others wait, and only those that are `check` too.
+- Several `--eye` in one run give a picture and times for each, which is much quicker than several runs. `--stand` lets the first player
+  stand still, look somewhere and press keys.
 - `check` looks at every body in every picture: feet that slide or sink, knees, hands in walls, sudden jumps, also of the view. For each kind of fault it says
   how often, how bad, when and where, and puts a photograph of the worst moment, with the bones drawn over it, into `.made/problems/`.
   What a piece should look like is measured by the piece itself: see `pieces/people/examine.zig` and `watch/`. Things that physics moves
