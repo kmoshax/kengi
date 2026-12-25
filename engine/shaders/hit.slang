@@ -8,6 +8,8 @@ struct Ray {
     bool any = false;
     /// Leaves out what never changes, for whoever remembers it.
     bool only_changing = false;
+    /// Finds only what has the same sides for rays as in the picture, such as walls, and not hills and trees, which rays know roughly.
+    bool only_exact = false;
 };
 
 /// Whoever finds something nearer writes all of it.

@@ -196,6 +196,29 @@ float sunlit(float3 position, float3 normal, float2 pixel) {
     return unshaded(position, normal);
 }
 
+/// The same for a solid surface, also where it touches another one. A shadow map cannot tell things apart that are only a few of its
+/// texels away from each other, and at the edge of a shadow it also looks past walls. So light would come in between a wall and its
+/// ceiling, unless a ray looks as far as the map cannot be believed.
+float sunlitSolid(float3 position, float3 normal) {
+    static const float unknown_texels = 24;
+    static const int last_map = 2;
+    static const float out_of_the_world = 300;
+
+    float light = unshaded(position, normal);
+    int map = finestShadowMap(position).map;
+    bool is_edge = light < 1;
+    if (light <= 0 || map > last_map && !is_edge) return light;
+
+    static const float in_front = 0.005;
+    Ray ray = { position + normal * in_front, frame.sun_direction };
+    ray.any = true;
+    ray.only_exact = true;
+    float reach = is_edge ? out_of_the_world : unknown_texels * shadowTexel(map);
+    Hit hit = nothingWithin(reach);
+    traceWorld(ray, hit);
+    return hit.far < reach ? 0 : light;
+}
+
 /// What the eye sees of something so far away. In murk nothing is left of it very soon.
 float3 hazy(float3 color, float3 direction, float far) {
     if (isInMurk(direction)) return murky(color, direction, far);
