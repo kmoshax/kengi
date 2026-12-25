@@ -5,10 +5,18 @@ const At = gpu.At;
 /// A map, for its own shaders.
 pub const Map = extern struct {
     vertices: At(gpu.Vertex),
+    /// The first one is the map itself.
+    copies: At(Copy),
     materials: At(gpu.Material),
     nodes: At(Node),
     triangles: At(Triangle),
 };
+
+/// The number of a thing of a map is that of its copy, and in so many bits below it that of its material.
+pub const material_bits = 16;
+
+/// Where something is, and where its x, y and z go.
+pub const Copy = extern struct { position: [3]f32, right: [3]f32, up: [3]f32, back: [3]f32 };
 
 /// Part of the tree over the map's triangles. With `count` 0 its two children are at `first` and `first + 1`.
 pub const Node = extern struct { low: [3]f32, first: u32, high: [3]f32, count: u32 };

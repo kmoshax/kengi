@@ -3,10 +3,10 @@
 //   bun games/mokaa/tools/import-level.ts <game folder> <level.bsp> <colours.json> <painted.json> <out.kengi>
 // Only shapes, solid parts, lamps and starting places are taken. Surfaces get what paint.ts has painted for them, or our own materials,
 // chosen by what they are made of, and their average colour, which colours.ts has measured.
+import { Copies } from "../../../engine/scene/authoring/copies.ts";
 import { corner, repeatingUv } from "../../../engine/scene/authoring/corner.ts";
 import { Pack } from "../../../engine/scene/authoring/pack.ts";
-import type { Look } from "../../../engine/scene/authoring/shapes.ts";
-import { placed as placedIn, type Frame, type Thing } from "../../../engine/scene/authoring/thing.ts";
+import type { Frame } from "../../../engine/scene/authoring/thing.ts";
 import { add, cross, dot, scale, subtract, unit, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
 import { bankOf } from "./bank.ts";
 import { readBsp, type Brush, type Entity, type Model, type Prop, type Side, type Surface } from "./bsp.ts";
@@ -22,7 +22,7 @@ import { Packs, plain } from "./packs.ts";
 import type { Paintings } from "./paint.ts";
 import { shapeOf, type Shape } from "./shape.ts";
 import { tuftsBeside, type Triangle } from "./tufts.ts";
-import { crateOf, isCrate, isPartOf, thingFor, type Crate } from "./things.ts";
+import { isReplaced, thingFor, thingForBox, type Replaced } from "./things.ts";
 
 const [game, input, measured, painted, output] = process.argv.slice(2);
 if (!game || !input || !measured || !painted || !output) {
@@ -74,9 +74,10 @@ const pack = new Pack();
 const groups = new Map<string, { material: Material; indices: number[] }>();
 let skippedSurfaces = 0;
 const skippedProps = new Set<string>();
-const crates: Crate[] = [];
 /** Everything that grass grows on, in metres. */
 const lawns: Triangle[] = [];
+const replaced: Replaced[] = [];
+const copies = new Copies();
 
 importModels();
 importGrounds();
@@ -84,6 +85,7 @@ const packs = await Packs.open(game);
 await importProps(packs);
 await importGreenery(packs);
 writeParts();
+copies.write(pack);
 importEntities();
 
 const size = await pack.write(output);
@@ -106,10 +108,10 @@ function importModels(): void {
 
 function importModel(model: Model, origin: Vector3): void {
   for (const brush of level.brushes.slice(model.firstBrush, model.firstBrush + model.brushes)) {
-    const found = crateOf(level, brush, plane => planeOf(plane, origin), crates.length);
+    const found = thingForBox(level, brush, plane => planeOf(plane, origin), replaced.length);
     if (!found) continue;
-    crates.push(found);
-    stand(found.thing, found.frame);
+    replaced.push(found);
+    copies.stand(found.thing, found.frame);
   }
 
   for (const surface of level.surfaces.slice(model.firstSurface, model.firstSurface + model.surfaces)) {
@@ -137,16 +139,13 @@ function stopsPlayers(shader: number): boolean {
 
 function importSurface(surface: Surface, origin: Vector3): void {
   const points = level.vertices.slice(surface.firstVertex, surface.firstVertex + surface.vertices);
-  if (isCrate(level.shaders[surface.shader]!.name) && isReplaced(placed(points, origin))) return;
+  const places = points.map(({ position }) => toMetres(add(position, origin)));
+  if (replaced.some(one => isReplaced(one, surface.shader, places))) return;
   if (surface.kind === CURVED_SURFACE) importNet(flatten(points, surface.wide), surface.shader, origin);
   if (surface.kind === FLAT_SURFACE) {
     const indices = level.indices.slice(surface.firstIndex, surface.firstIndex + surface.indices);
     importSurfaces(placed(points, origin), indices, surface.shader);
   }
-}
-
-function isReplaced(points: Point[]): boolean {
-  return crates.some(crate => points.every(({ position }) => isPartOf(crate, position)));
 }
 
 function importNet(net: Net, shader: number, origin: Vector3): void {
@@ -218,25 +217,6 @@ function indicesOf(material: Material): number[] {
 function planeOf(plane: number, origin: Vector3): { normal: Vector3; far: number } {
   const { normal, far } = level.planes[plane]!;
   return { normal: turn(normal), far: (far + dot(normal, origin)) * METRES };
-}
-
-/** The ways of the frame can be longer than 1, for a thing that is larger. */
-function stand(thing: Thing, frame: Frame): void {
-  for (const { look, corners, indices } of thing.parts) {
-    const start = pack.count("vertices");
-    for (const { position, normal, uv, dye } of corners) {
-      const [x, y, z] = position;
-      const way = placedIn({ ...frame, at: [0, 0, 0] }, [normal[0], normal[1], -normal[2]]);
-      pack.add("vertices", corner(placedIn(frame, [x, y, -z]), unit(way), [uv[0], -uv[1]], dye));
-    }
-    const group = indicesOf(ofLook(look));
-    for (const index of indices) group.push(start + index);
-  }
-}
-
-function ofLook({ kind, tint, stuff }: Look): Material {
-  if (typeof kind === "string") return { kind, tint, fitted: false, stuff, hasPane: false };
-  return { kind: { name: kind.name, wide: kind.wide, stuff }, tint, fitted: kind.colors === "dyed", stuff, hasPane: false };
 }
 
 function importBrush(brush: Brush, origin: Vector3): void {
@@ -357,7 +337,7 @@ async function importProps(packs: Packs): Promise<void> {
     const thing = thingFor(model, count);
     if (thing) {
       counts.set(model, count + 1);
-      stand(thing, frameOf(prop));
+      copies.stand(thing, frameOf(prop));
       continue;
     }
 
@@ -405,8 +385,7 @@ function report(path: string, size: number): void {
     `${pack.count("solids")} solid parts`,
     `${pack.count("places")} starting places`,
     `${pack.count("lamps")} lamps`,
-    `${pack.count("copies")} copies`,
-    `${level.props.length} props, ${skippedProps.size} kinds without a shape`,
+    `${level.props.length} props, ${pack.count("copies")} copies of ${pack.count("kinds")} things, ${skippedProps.size} kinds without a shape`,
     `${skippedSurfaces} surfaces left out`,
     `${(size / 1e6).toFixed(1)} MB`,
   ];

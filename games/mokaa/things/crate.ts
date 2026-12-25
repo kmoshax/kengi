@@ -133,7 +133,11 @@ function nails(thing: Thing, frame: Frame): void {
 
 /** Its head sticks out of the upper side. */
 function nail(thing: Thing, { at, right, up, ahead }: Frame): void {
-  const outline: [number, number][] = [[NAIL, -0.001], [NAIL * 0.8, 0.0012], [0, 0.0016]];
+  const outline: [number, number][] = [
+    [NAIL, -0.001],
+    [NAIL * 0.8, 0.0012],
+    [0, 0.0016],
+  ];
   thing.turned(outline, { at, right, up: turnedBack(ahead), ahead: up }, OLD_IRON, { around: 7 });
 }
 
