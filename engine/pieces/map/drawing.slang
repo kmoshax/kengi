@@ -1,5 +1,5 @@
 // The map.
-import materials;
+import glass;
 import map.rays;
 import seeing;
 import sights;
@@ -74,7 +74,7 @@ float4 colorOfMap(MeshPoint input) {
     float3 flat_normal = normalize(input.normal);
     if (dot(flat_normal, to_eye) < 0) flat_normal = -flat_normal;
     Look look = materialOn(map.materials[input.material], placeHere(input.world, flat_normal), input.uv);
-    float3 light = lit(input.world, flat_normal, look.normal, to_eye, look.surface, input.place.xy, look.shade);
+    float3 light = litBehindGlass(input.world, flat_normal, look, to_eye, input.place.xy);
     return float4(hazy(light, -to_eye, far), 1);
 }
 
@@ -88,6 +88,19 @@ float4 holePixel(MeshPoint input, out uint samples : SV_Coverage) : SV_Target {
     samples = samplesOf(coverOfMap(map.materials[input.material], input.uv), input.uv);
     if (samples == 0) discard;
     return colorOfMap(input);
+}
+
+[shader("fragment")]
+float4 clearPixel(MeshPoint input) : SV_Target {
+    float3 to_eye = frame.eye - input.world;
+    float far = length(to_eye);
+    to_eye /= far;
+
+    float3 flat_normal = normalize(input.normal);
+    if (dot(flat_normal, to_eye) < 0) flat_normal = -flat_normal;
+    float3 tint = map.materials[input.material].tint;
+    float4 pane = clearPane(tint, placeHere(input.world, flat_normal), input.uv * float2(1, -1), to_eye, input.place.xy);
+    return float4(hazy(pane.rgb, -to_eye, far), pane.a);
 }
 
 /// Each lamp of the map looks around, four directions at a time. `thing` is the first of them.

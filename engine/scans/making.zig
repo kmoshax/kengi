@@ -26,6 +26,8 @@ pub const Kind = enum {
     cover,
     /// Which light comes through.
     through,
+    /// Where a painted picture has panes of glass.
+    glass,
 };
 pub const Pictures = std.EnumArray(Kind, ?Picture);
 
@@ -61,6 +63,8 @@ pub fn make(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, stamp: u64) 
         head.part_count = if (painted.hasHeights()) 2 else 1;
         head.over = painted.over;
         if (painted.second) |second| head.second = second.over;
+        head.has_glass = @intFromBool(pictures.get(.glass) != null);
+        head.shining = painted.shining;
     }
 
     const all = try gpa.alloc(u8, @sizeOf(files.Head) + head.size());
@@ -92,10 +96,11 @@ fn makeScan(gpa: std.mem.Allocator, io: std.Io, pictures: *const Pictures, parts
 /// Its scans are made by themselves.
 fn makePainted(gpa: std.mem.Allocator, pictures: *const Pictures, painted: Painted, wide: f32, parts: []u8, size: usize) ![3]f32 {
     const color = pictures.get(.color).?;
-    if (pictures.get(.cover) != null and painted.second != null) return error.EitherCoverOrSecond;
+    const uses_of_fourth = [_]bool{ pictures.get(.cover) != null, pictures.get(.glass) != null, painted.second != null };
+    if (std.mem.countScalar(bool, &uses_of_fourth, true) > 1) return error.OnlyOneOfCoverGlassAndSecond;
     const pixels_per_metre = @as(f32, @floatFromInt(color.width)) / wide;
 
-    const shares: ?Field = if (painted.second) |second| try sharesOf(gpa, color, second) else null;
+    const shares: ?Field = if (painted.second) |second| try sharesOf(gpa, color, second) else if (pictures.get(.glass)) |glass| try Field.ofPicture(gpa, glass) else null;
     defer if (shares) |known| known.free(gpa);
     const seams: ?Field = if (painted.seams != 0) try seamsOf(gpa, color, widest_seam * pixels_per_metre) else null;
     defer if (seams) |known| known.free(gpa);
@@ -109,7 +114,7 @@ fn makePainted(gpa: std.mem.Allocator, pictures: *const Pictures, painted: Paint
     const heights: Field = try .init(gpa, color.width, color.height);
     defer heights.free(gpa);
     for (heights.values, 0..) |*height, i| {
-        const raised = if (shares) |known| known.values[i] * painted.second.?.raised else 0;
+        const raised = if (painted.second) |second| shares.?.values[i] * second.raised else 0;
         const deep = if (seams) |known| known.values[i] * painted.seams else 0;
         height.* = (raised - deep) * pixels_per_metre;
     }

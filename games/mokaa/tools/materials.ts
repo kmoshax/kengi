@@ -1,8 +1,9 @@
-// Chooses one of our own materials for a surface of the original level, never the original picture.
+// Chooses one of our own materials for a surface of the original level, or the one that paint.ts has painted over it.
 import { STUFF } from "../../../engine/scene/authoring/shapes.ts";
 import { dot, scale, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
 import type { Colours } from "./colours.ts";
 import { plain } from "./packs.ts";
+import type { Paintings } from "./paint.ts";
 
 export interface Material {
   /** One of `Surface` in engine/shaders/layout.zig, or a scanned material. */
@@ -12,6 +13,8 @@ export interface Material {
   fitted: boolean;
   /** One of `Stuff` in engine/physics/physics.zig. */
   stuff: string;
+  /** One looks through a pane in the holes of its picture. */
+  hasPane: boolean;
 }
 
 /** A folder in local/materials, how many metres its pictures show from left to right, and one of `Stuff` in engine/physics/physics.zig. */
@@ -133,17 +136,43 @@ const REST: [RegExp, Scan][] = [
   [/metal|iron|steel|hull|rust/, PAINTED_METAL],
 ];
 
+/** These look better alone than under a small picture of the same. */
+const BETTER_ALONE = new Set([
+  ...[BRICKS, FIELD_STONES, COBBLES, CLAY_TILES, SHINGLES, CLIFF, FLOOR_BOARDS, BOARDS, CORRUGATED_IRON],
+  ...[RUBBLE, PEBBLES, EARTH, SHORT_GRASS, BEACH, FRESH_SNOW],
+]);
+
+/** The scan that lies under the picture of a surface. Nothing when the picture is not needed. */
+export function scanFor(shader: string, flags: number, isClear: boolean): Scan | undefined {
+  const name = plain(shader).split("/").at(-1)!;
+  if (firstFor(FITTED, name) || flags & (GRILL | GLASS)) {
+    const isMetal = flags & (METAL | GRILL) && !(flags & (WOOD | GLASS));
+    return isMetal ? PAINTED_METAL : FURNITURE;
+  }
+
+  const kind = madeOf(name, flags);
+  if (typeof kind === "string") return isClear ? FURNITURE : undefined;
+  const isWindow = /win(?!ter|d_|tr|nt)/.test(name);
+  return BETTER_ALONE.has(kind) && !isWindow ? undefined : kind;
+}
+
 /** Which of our own materials takes the place of a surface of the original. What stands around says nothing about what it is made of. */
-export function materialOf(shader: string, colours: Colours, flagsInLevel = 0): Material {
+export function materialOf(shader: string, colours: Colours, paintings: Paintings, flagsInLevel = 0): Material {
   const name = plain(shader).split("/").at(-1)!;
   const known = colours[plain(shader)];
   const flags = flagsInLevel || (known?.flags ?? 0);
-  const tint = tintOf(known?.color ?? [0.2, 0.19, 0.17]);
+  const average = known?.color ?? ([0.2, 0.19, 0.17] satisfies Vector3);
+  const painting = paintings[plain(shader)];
+  if (painting) {
+    const { stuff, hasPane = false } = painting;
+    return { kind: painting, tint: brighterFor(average), fitted: true, stuff, hasPane };
+  }
 
+  const tint = tintOf(average);
   const fitted = firstFor(FITTED, name);
   const kind = fitted ?? madeOf(name, flags);
   const stuff = typeof kind === "string" ? (STUFF[kind] ?? "unknown") : kind.stuff;
-  return { kind, tint, fitted: fitted !== undefined, stuff };
+  return { kind, tint, fitted: fitted !== undefined, stuff, hasPane: false };
 }
 
 function madeOf(name: string, flags: number): Scan | string {
@@ -156,6 +185,13 @@ function madeOf(name: string, flags: number): Scan | string {
 
 function firstFor<Choice>(choices: [RegExp, Choice][], name: string): Choice | undefined {
   return choices.find(([pattern]) => pattern.test(name))?.[1];
+}
+
+/** A painted picture has its own colours already. */
+function brighterFor(average: Vector3): Vector3 {
+  const share = Math.min(BRIGHTER, BRIGHTEST / Math.max(...average));
+  const rounded = Math.round(share / STEP) * STEP;
+  return [rounded, rounded, rounded];
 }
 
 function tintOf(average: Vector3): Vector3 {

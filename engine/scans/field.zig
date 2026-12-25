@@ -1,5 +1,6 @@
 //! One number for each pixel of a picture that repeats: what leaves it on one side comes in on the other.
 const std = @import("std");
+const Picture = @import("images").Picture;
 
 pub const Field = struct {
     width: u32,
@@ -8,6 +9,13 @@ pub const Field = struct {
 
     pub fn init(gpa: std.mem.Allocator, width: u32, height: u32) !Field {
         return .{ .width = width, .height = height, .values = try gpa.alloc(f32, @as(usize, width) * height) };
+    }
+
+    /// White is 1.
+    pub fn ofPicture(gpa: std.mem.Allocator, picture: Picture) !Field {
+        const field: Field = try .init(gpa, picture.width, picture.height);
+        for (field.values, picture.pixels) |*value, pixel| value.* = @as(f32, @floatFromInt(pixel[0])) / 255;
+        return field;
     }
 
     pub fn free(self: Field, gpa: std.mem.Allocator) void {

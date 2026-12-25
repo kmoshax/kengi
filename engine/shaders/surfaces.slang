@@ -167,6 +167,11 @@ void makeNetting(inout Surface surface) {
     surface.rough = 0.45;
 }
 
+void makeGlass(Spot spot, inout Surface surface) {
+    surface.color = 0.04 * spot.tint;
+    surface.rough = 0.1;
+}
+
 void makeTiles(Spot spot, inout Surface surface) {
     float inside = joints(spot.uv * 4, 0.03, spot.pixel_size * 4);
 
@@ -194,6 +199,7 @@ Surface surfaceOf(Material material, float2 uv, float pixel_size) {
     case bark: makeBark(spot, surface); break;
     case leaves: makeLeaves(spot, surface); break;
     case netting: makeNetting(surface); break;
+    case glass: makeGlass(spot, surface); break;
     default: makeTiles(spot, surface);
     }
     return surface;
