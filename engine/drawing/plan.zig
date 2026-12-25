@@ -13,9 +13,8 @@ pub const Plan = struct {
     settled: u32,
     /// How much of the light a probe finds replaces what it knew.
     fresh: f32 = 0.04,
-    /// The light where no probe stands, from below and from above.
-    guess_below: [3]f32 = .{ 0.05, 0.045, 0.04 },
-    guess_above: [3]f32 = .{ 0.16, 0.18, 0.21 },
+    /// Beyond the probes is the light of open land. It takes over so many steps before the last probe, where probes come and go.
+    border: f32 = 4,
 
     pub fn still(grid: Grid, usual: u32, strong: bool) Plan {
         return .{
@@ -23,6 +22,7 @@ pub const Plan = struct {
             .at_first = if (strong) 4096 else 1024,
             .usual = usual,
             .settled = if (strong) usual / 2 else usual,
+            .border = 0,
         };
     }
 
