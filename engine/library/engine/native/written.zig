@@ -13,6 +13,11 @@ pub fn partsOf(comptime T: type, comptime name: []const u8) []const Part {
         .void => &.{},
         .bool, .int, .float, .vector => &.{.{ .name = name, .type = @typeName(T), .size = sizeOf(T) }},
         .@"enum" => |info| &.{.{ .name = name, .type = "one of" ++ listed(info.field_names), .size = sizeOf(T) }},
+        .array => |info| parts: {
+            var parts: []const Part = &.{};
+            for (0..info.len) |index| parts = parts ++ partsOf(info.child, std.fmt.comptimePrint("{s}[{d}]", .{ name, index }));
+            break :parts parts;
+        },
         .optional => |info| [_]Part{.{ .name = name ++ "?", .type = "is there", .size = sizeOf(bool) }} ++ partsOf(info.child, name),
         .@"union" => |info| [_]Part{.{ .name = name, .type = "one of" ++ listed(info.field_names), .size = sizeOf(u16) }} ++
             partsOfAll(info.field_names, info.field_types, name),
@@ -53,7 +58,7 @@ pub fn sizeOf(comptime T: type) u32 {
         .bool => 1,
         .int => |info| std.math.divCeil(u32, info.bits, 8) catch unreachable,
         .float => |info| info.bits / 8,
-        .vector => |info| info.len * sizeOf(info.child),
+        inline .vector, .array => |info| info.len * sizeOf(info.child),
         .@"enum" => sizeOf(u16),
         .optional => |info| sizeOf(bool) + sizeOf(info.child),
         .@"union" => |info| sizeOf(u16) + sizeOfAll(info.field_types),
@@ -84,7 +89,7 @@ pub const Writer = struct {
             .bool => self.write(@as(u8, @intFromBool(value))),
             .int => std.mem.writeInt(Whole(T), self.take(sizeOf(T)), value, .little),
             .float => |info| self.write(@as(@Int(.unsigned, info.bits), @bitCast(value))),
-            .vector => |info| for (@as([info.len]info.child, value)) |part| self.write(part),
+            inline .vector, .array => |info| for (@as([info.len]info.child, value)) |part| self.write(part),
             .@"enum" => |info| inline for (info.field_names, 0..) |name, index| {
                 if (value == @field(T, name)) self.write(@as(u16, index));
             },
@@ -134,7 +139,7 @@ pub const Reader = struct {
             },
             .int => return std.math.cast(T, std.mem.readInt(Whole(T), self.take(sizeOf(T)), .little)) orelse error.Impossible,
             .float => |info| return @bitCast(try self.read(@Int(.unsigned, info.bits))),
-            .vector => |info| {
+            inline .vector, .array => |info| {
                 var parts: [info.len]info.child = undefined;
                 for (&parts) |*part| part.* = try self.read(info.child);
                 return parts;

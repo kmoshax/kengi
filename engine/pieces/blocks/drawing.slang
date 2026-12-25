@@ -3,6 +3,7 @@ import noise;
 import blocks.rays;
 import materials;
 import mirror;
+import seeing;
 import world;
 
 static Land land = readLand();
@@ -115,7 +116,7 @@ LandPoint landVertex(uint vertex : SV_VulkanVertexID, uint number : SV_VulkanIns
 float4 landShadowVertex(uint vertex : SV_VulkanVertexID, uint number : SV_VulkanInstanceID) : SV_Position {
     float3 normal;
     float3 position = landPoint(vertex, number, normal);
-    return dot(frame.sun_direction, normal) > 0 ? mul(frame.sun, float4(position, 1)) : float4(0);
+    return dot(frame.sun_direction, normal) > 0 ? inShadowMap(position) : float4(0);
 }
 
 /// A lamp: bright in the middle, with a dark frame. `on_side` goes from 0 to 1 over the side of the block.
@@ -187,19 +188,14 @@ float4 farPixel(LandPoint input, float3 flat_normal, float3 to_eye, float far) {
     return float4(hazy(lit(above_stairs, normal, normal, to_eye, surface, input.place.xy, open), -to_eye, far), 1);
 }
 
-/// The side of a block of something real.
-float4 scannedSide(LandPoint input, Face face, Material material, Extent extent, float2 from_low, float2 uv, float pixel_size) {
-    float3 flat_normal = sideNormal(sideOf(face));
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
+/// What a side of a block shows, before its edges are worn.
+Look sideAt(Face face, Material material, Place place, float height, float2 uv, float pixel_size, float far) {
+    if (isScan(material.kind)) return materialAt(material, place);
 
-    float2 size = extent.count * extent.unit;
-    Look look = materialAt(material, placeHere(input.world, flat_normal));
-    float3 worn = wornRound(flat_normal, face, extent, from_low, size - from_low, uv, pixel_size);
-    float3 normal = normalize(look.normal + worn - flat_normal);
-    float open = lerp(0.35, 1, openness(face, from_low / size, far)) * look.shade;
-    return float4(hazy(lit(input.world, flat_normal, normal, to_eye, look.surface, input.place.xy, open), -to_eye, far), 1);
+    Surface surface = surfaceOf(material, uv, pixel_size);
+    if (material.kind == grass && sideOf(face) / 2 != 1) showSoilBelowGrass(height, uv, pixel_size, surface);
+    float3 normal = lerp(bumped(place.world, place.normal, surface.height), place.normal, saturate(far / 45));
+    return { surface, normal, 1, 0.5 };
 }
 
 [shader("fragment")]
@@ -223,16 +219,13 @@ float4 landPixel(LandPoint input) : SV_Target {
     if (kind.glow > 0) return float4(hazy(lampColor(kind, frac(from_low / extent.unit), pixel_size), -to_eye, far), 1);
 
     Material material = { kind.color, kind.surface };
-    if (isScan(kind.surface)) return scannedSide(input, face, material, extent, from_low, uv, pixel_size);
-    Surface surface = surfaceOf(material, uv, pixel_size);
-    if (kind.surface == grass && axis != 1) showSoilBelowGrass(input.world.y, uv, pixel_size, surface);
+    Look look = sideAt(face, material, placeHere(input.world, flat_normal), input.world.y, uv, pixel_size, far);
     // Edges narrower than a pixel would glitter.
-    surface.rough = lerp(surface.rough, 1, smoothstep(60, 170, far));
+    look.surface.rough = lerp(look.surface.rough, 1, smoothstep(60, 170, far));
 
-    float3 normal = lerp(bumped(input.world, flat_normal, surface.height), flat_normal, saturate(far / 45));
-    normal = wornRound(normal, face, extent, from_low, size - from_low, uv, pixel_size);
-    float open = lerp(0.35, 1, openness(face, from_low / size, far));
-    return float4(hazy(lit(input.world, flat_normal, normal, to_eye, surface, input.place.xy, open), -to_eye, far), 1);
+    float3 normal = wornRound(look.normal, face, extent, from_low, size - from_low, uv, pixel_size);
+    float open = lerp(0.35, 1, openness(face, from_low / size, far)) * look.shade;
+    return float4(hazy(lit(input.world, flat_normal, normal, to_eye, look.surface, input.place.xy, open), -to_eye, far), 1);
 }
 
 /// A part that appears or disappears has holes, more and more or fewer and fewer.

@@ -30,7 +30,7 @@ pub const Server = struct {
     tick_count: u32 = 0,
     random: std.Random.DefaultPrng,
 
-    pub fn init(gpa: std.mem.Allocator, host: *Host, port: u16) !Server {
+    pub fn init(gpa: std.mem.Allocator, host: *Host, time: net.Clock, port: u16) !Server {
         host.shared.dt = net.step;
         host.shared.me = nobody;
         host.call(.start);
@@ -40,7 +40,7 @@ pub const Server = struct {
         return .{
             .gpa = gpa,
             .host = host,
-            .wire = try .init(gpa, host.io, port),
+            .wire = try .init(gpa, time, port),
             .sent = try .init(gpa),
             .scratch = try gpa.alloc(u8, bridge.max_message * 2),
             .random = .init(seed),
@@ -94,7 +94,7 @@ pub const Server = struct {
 
     fn takeInputs(self: *Server) void {
         const shared = self.host.shared;
-        const time = net.now(self.wire.io);
+        const time = self.wire.clock.now();
 
         for (&self.players, 0..) |*player, slot| {
             if (!player.used) continue;
@@ -148,7 +148,7 @@ pub const Server = struct {
             player.* = .{ .used = true, .address = from, .token = self.random.random().int(u32) };
             self.callFor(slot, .join);
         }
-        player.heard = net.now(self.wire.io);
+        player.heard = self.wire.clock.now();
 
         var writer: Writer = .start(.welcome);
         writer.put(u8, @intCast(slot));
@@ -183,7 +183,7 @@ pub const Server = struct {
 
         const player = &self.players[slot];
         if (!player.used or player.bot or token != player.token or !player.address.eql(&from)) return error.BadPacket;
-        player.heard = net.now(self.wire.io);
+        player.heard = self.wire.clock.now();
         return slot;
     }
 

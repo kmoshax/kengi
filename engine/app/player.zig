@@ -3,6 +3,7 @@ const net = @import("network");
 const Camera = @import("bridge").Camera;
 const Host = @import("host").Host;
 const Input = @import("input").Input;
+const Ready = @import("renderer").Ready;
 const Renderer = @import("renderer").Renderer;
 const Options = @import("options.zig").Options;
 const prepareScans = @import("scans.zig").prepareScans;
@@ -15,16 +16,16 @@ pub const Player = struct {
     ahead: f32 = 0,
 
     /// It must stay where it is until `end`.
-    pub fn start(self: *Player, gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
+    pub fn start(self: *Player, gpa: std.mem.Allocator, clock: net.Clock, options: Options) !void {
         self.* = .{
-            .host = try .init(gpa, io, options.game, options.world),
+            .host = try .init(gpa, clock.io, options.game, options.world),
             .client = undefined,
         };
         errdefer self.host.deinit();
         self.host.shared.pieces.people.model_count = options.characterCount();
-        try prepareScans(gpa, io, options, self.host.shared);
+        try prepareScans(gpa, clock.io, options, self.host.shared);
 
-        self.client = try .init(gpa, &self.host, try .parse(options.address, options.port));
+        self.client = try .init(gpa, &self.host, clock, try .parse(options.address, options.port));
         options.makeWorse(&self.client.wire);
     }
 
@@ -43,7 +44,7 @@ pub const Player = struct {
         self.host.call(.view);
     }
 
-    pub fn draw(self: *Player, renderer: *Renderer, eye: ?Camera, time: f32) !void {
-        try renderer.draw(eye orelse self.host.shared.camera, self.host.shared, time);
+    pub fn draw(self: *Player, renderer: *Renderer, ready: Ready, eye: ?Camera, time: f32) !void {
+        try renderer.draw(ready, eye orelse self.host.shared.camera, self.host.shared, time);
     }
 };

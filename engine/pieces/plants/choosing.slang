@@ -1,29 +1,7 @@
 // Which plants can be seen, how many of their leaves are drawn, and how large.
 __exported import plants.herbs;
 __exported import plants.trees;
-
-static bool is_shadow = numbers.x > 0;
-
-/// Whether anything of a ball is in the picture, or its shadow in the shadow map.
-bool isSeen(float3 middle, float radius) {
-    if (is_shadow) {
-        float4x4 sun = frame.suns[numbers.x - 1];
-        float2 place = mul(sun, float4(middle, 1)).xy;
-        return all(abs(place) < 1 + radius * length(sun[0].xyz));
-    }
-    float3 way = middle - frame.eye;
-    float ahead = dot(way, frame.forward);
-    float aside = abs(dot(way, frame.right));
-    float above = abs(dot(way, frame.up));
-    return ahead > -radius && aside <= ahead * frame.tan_x + radius * sqrt(1 + frame.tan_x * frame.tan_x)
-        && above <= ahead * frame.tan_y + radius * sqrt(1 + frame.tan_y * frame.tan_y);
-}
-
-/// Metres that a pixel shows so far away. A texel of a shadow map shows the same everywhere.
-float pixelAt(float far) {
-    if (is_shadow) return 2 * frame.shadow_texel / length(frame.suns[numbers.x - 1][0].xyz);
-    return far * frame.tan_y * 2 / frame.drawn.y;
-}
+__exported import seeing;
 
 /// Puts so many bunches of one thing into the list of what is drawn.
 void addBunches(uint drawn, uint of, uint count) {

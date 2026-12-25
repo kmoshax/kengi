@@ -65,6 +65,8 @@ pub const Choice = struct {
     /// Whether everything in this part can be seen now.
     fn cover(self: *Choice, key: Key) error{OutOfMemory}!bool {
         const node = try self.nodeOf(key);
+        const was_needed = node.asked + 1 == self.count;
+        if (!was_needed) node.wished = null;
         node.asked = self.count;
         const distance = self.distanceTo(key);
         const longer: f32 = if (node.is_split) stays_split else 1;
@@ -72,10 +74,14 @@ pub const Choice = struct {
 
         if (node.is_split and try self.coverWithFour(key)) {
             // It is needed as soon as the eye goes away, or comes to where not everything is there yet.
+            node.wished = null;
             if (node.made == null) try self.wish(node, distance);
             return true;
         }
-        if (node.isDue(self.version, self.now)) try self.wish(node, distance);
+        if (node.isDue(self.version, self.now)) {
+            if (node.wished == null) node.wished = self.now;
+            try self.wish(node, distance);
+        }
         if (node.made != null) {
             try self.chosen.append(self.gpa, node);
             return true;
@@ -110,7 +116,6 @@ pub const Choice = struct {
     }
 
     fn wish(self: *Choice, node: *Node, distance: f32) !void {
-        if (node.wished == null) node.wished = self.now;
         if (node.is_busy) return;
         const size: f32 = @floatFromInt(node.key.size());
         try self.wishes.append(self.gpa, .{ .node = node, .urgency = distance / size });

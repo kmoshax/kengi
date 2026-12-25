@@ -48,7 +48,10 @@ export async function shapeOf(packs: Packs, model: string): Promise<Shape | unde
 function describe(tik: string): Description | undefined {
   const shaders = new Map<string, string>();
   let [size, path, shape, pose] = [1, "", "", ""];
-  for (const line of tik.toLowerCase().replaceAll(/\/\/.*/g, "").split("\n")) {
+  for (const line of tik
+    .toLowerCase()
+    .replaceAll(/\/\/.*/g, "")
+    .split("\n")) {
     const [first, second = "", third, fourth = ""] = line.trim().split(/\s+/);
     if (first === "scale") size = Number(second);
     if (first === "path") path = second;

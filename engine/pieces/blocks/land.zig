@@ -26,8 +26,9 @@ const max_shapes = 24;
 const thread_count = 2;
 /// So many parts go to the GPU for one picture, which takes less than a millisecond.
 const most_uploads = 12;
-/// Pictures that a part stays when nobody asks for it.
+/// Pictures that a part stays when nobody asks for it, and when there is little room left.
 const kept_for = 400;
+const kept_when_tight = 40;
 
 /// The parts of a world of blocks that the GPU has, and which of them are drawn.
 pub const Land = struct {
@@ -50,7 +51,7 @@ pub const Land = struct {
     changes: u32 = 0,
     /// The picture in which blocks near the eye last changed.
     changed: u64 = 0,
-    report: Report = .{},
+    report: Report,
 
     pub fn init(gpa: std.mem.Allocator, io: std.Io, gpu: *vk.Gpu) !Land {
         const crew: *Crew(Shape) = try .create(gpa, io, thread_count, max_shapes, .{ .gpa = gpa });
@@ -60,6 +61,7 @@ pub const Land = struct {
             .heap = try .init(gpa, gpu, heap_size),
             .kinds = try .init(gpu, blocks.max_kinds, .gpu),
             .crew = crew,
+            .report = .{ .io = io },
             .reach = if (gpu.strong) 192 else 96,
         };
     }
@@ -89,7 +91,7 @@ pub const Land = struct {
     pub fn update(self: *Land, shot: *const drawing.Shot) !void {
         const share = &shot.shared.pieces.blocks;
         const count = shot.count;
-        self.report.now += shot.dt;
+        self.report.beginPicture();
         try self.heap.collect(self.gpa, count);
         if (self.version != share.version) self.beginAgain(shot.shared);
         self.followChanges(&shot.shared.ledger);
@@ -112,6 +114,7 @@ pub const Land = struct {
         self.fulfil(share);
         try self.dissolve(shot.dt, count);
         self.places = .{ .eye = shot.frame.eye };
+        self.report.endPicture();
         if (shot.watch) |watch| self.report.write(watch, &self.nodes, &self.heap, self.isComplete());
     }
 
@@ -235,12 +238,13 @@ pub const Land = struct {
         var forgotten: std.ArrayList(Key) = .empty;
         defer forgotten.deinit(self.gpa);
 
+        const stays: u64 = if (self.heap.isTight()) kept_when_tight else kept_for;
         var nodes = self.nodes.valueIterator();
         while (nodes.next()) |pointer| {
             const node = pointer.*;
             node.dissolve(seconds);
             if (node.made != null and node.amount > 0) try self.shown.append(self.gpa, node);
-            const is_forgotten = node.asked + kept_for < count and !node.is_busy and node.amount == 0;
+            const is_forgotten = node.asked + stays < count and !node.is_busy and node.amount == 0;
             if (is_forgotten) try forgotten.append(self.gpa, node.key);
         }
 
@@ -286,8 +290,7 @@ pub const Land = struct {
         const clear = stage == .clear;
 
         var order: [max_seen]Seen = undefined;
-        const view: drawing.View = .{ .frame = canvas.frame, .shadow = stage == .shadow };
-        for (self.whatIsSeen(view, stage, which, &order)) |seen| {
+        for (self.whatIsSeen(canvas.sight(), stage, which, &order)) |seen| {
             const made = self.shown.items[seen.part].made.?;
             if (clear) {
                 drawFaces(canvas.commands, made.clear.first, made.clear_count, seen.part);

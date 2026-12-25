@@ -5,9 +5,14 @@ const Heap = @import("heap.zig").Heap;
 const Nodes = @import("choice.zig").Nodes;
 const Watch = @import("watch").Watch;
 
+/// Counts real time, because threads need just as long when the time of the match stands still.
 pub const Report = struct {
-    /// Seconds since the first picture.
+    io: std.Io,
+    /// Nanoseconds at the first picture, and seconds since then.
+    began: ?i96 = null,
     now: f32 = 0,
+    /// The most seconds that the land kept one picture waiting.
+    longest_work: f32 = 0,
     /// When everything up to the horizon was there for the first time.
     complete: ?f32 = null,
 
@@ -15,6 +20,23 @@ pub const Report = struct {
     waits: u32 = 0,
     all_waits: f32 = 0,
     longest_wait: f32 = 0,
+
+    pub fn beginPicture(self: *Report) void {
+        if (self.began == null) self.began = self.clock();
+        self.now = self.time();
+    }
+
+    pub fn endPicture(self: *Report) void {
+        if (self.complete != null) self.longest_work = @max(self.longest_work, self.time() - self.now);
+    }
+
+    fn time(self: *const Report) f32 {
+        return @as(f32, @floatFromInt(self.clock() - self.began.?)) / std.time.ns_per_s;
+    }
+
+    fn clock(self: *const Report) i96 {
+        return std.Io.Clock.awake.now(self.io).nanoseconds;
+    }
 
     pub fn came(self: *Report, wished: f32) void {
         if (self.complete == null) return;
@@ -39,7 +61,9 @@ pub const Report = struct {
             parts, @as(f32, @floatFromInt(faces)) / 1e6, megabytes(heap.usedCount()), megabytes(heap.memory.items.len), self.complete,
         });
         const average = self.all_waits / @as(f32, @floatFromInt(@max(1, self.waits)));
-        watch.note("land since then", "{d} parts came, {d:.2} s after they were needed, and {d:.2} s at worst", .{ self.waits, average, self.longest_wait });
+        watch.note("land since then", "{d} parts came, {d:.2} s after they were needed and {d:.2} s at worst, with {d:.1} ms of work for a picture at worst", .{
+            self.waits, average, self.longest_wait, self.longest_work * 1000,
+        });
     }
 
     fn megabytes(count: usize) f32 {

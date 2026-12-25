@@ -72,8 +72,8 @@ pub const Land = struct {
         return .{ .covers = self.covers.address, .soils = self.soils.address, .tops = self.tops.address };
     }
 
-    pub fn draw(self: *const Land, canvas: *const drawing.Canvas, stage: drawing.Stage) void {
+    pub fn draw(self: *const Land, canvas: *const drawing.Canvas) void {
         vk.device.CmdBindIndexBuffer(canvas.commands, self.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
-        self.patches.draw(canvas, stage, @intCast(self.indices.items.len));
+        self.patches.draw(canvas, @intCast(self.indices.items.len));
     }
 };

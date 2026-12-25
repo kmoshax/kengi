@@ -17,7 +17,7 @@ pub const isDown = @import("native/keys.zig").isDown;
 
 pub const slide = walls.slide;
 pub const distanceToWall = walls.distanceToWall;
-pub const distanceToMap = walls.distanceToMap;
+pub const wallOnWay = walls.wallOnWay;
 pub const distanceToBox = walls.distanceToBox;
 pub const noise = walls.noise;
 

@@ -86,6 +86,10 @@ pub const Heap = struct {
         return count;
     }
 
+    pub fn isTight(self: *const Heap) bool {
+        return self.usedCount() > self.memory.items.len / 4 * 3;
+    }
+
     fn insert(self: *Heap, gpa: std.mem.Allocator, range: Range) !void {
         const ranges = &self.free_ranges;
         const next = std.sort.lowerBound(Range, ranges.items, range, comparePlaces);

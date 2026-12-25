@@ -9,6 +9,11 @@ Scan scanOf(Material material) {
     return frame.scans[material.kind - first_scan];
 }
 
+/// What the colours in the pictures of a scan are multiplied with.
+float3 dyeOf(Material material) {
+    return material.tint * scanOf(material).dye;
+}
+
 /// Whether eyes and light go through it.
 bool isClear(uint kind) {
     return kind == glass || kind == water;

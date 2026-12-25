@@ -23,7 +23,7 @@ pub const Node = struct {
     needs: u32 = 0,
     /// A thread makes it at this moment.
     is_busy: bool = false,
-    /// When somebody began to wait for it.
+    /// When the eye began to wait for it.
     wished: ?f32 = null,
     /// Finer parts should be drawn instead of it.
     is_split: bool = false,
