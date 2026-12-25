@@ -30,7 +30,8 @@ float2 carriedBy(Breaker breaker, float2 onward) {
 
 /// The part of the air in water that lies on it as foam, and how milky the rest makes the water.
 float foamOf(float air) {
-    return smoothstep(0.1, 0.75, air);
+    // Even the thickest has holes.
+    return 0.85 * smoothstep(0.1, 0.95, air);
 }
 
 /// Bubbles rise in clouds, so the milk has no even colour either.
