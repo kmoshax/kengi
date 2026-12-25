@@ -216,7 +216,7 @@ pub const Gait = struct {
             body.arms_moved.set(arm.side, ahead * splat(beyond(body, arm.limb, grasp.wrist(body), ahead)));
             body.placeFrom(body.model.node(arm.limb.upper).?);
             // They hang down out of the way of the eye.
-            self.hold(body, arm, grasp, rotation.turn(turned, .{ arm.side.sign() * 0.3, -1, 0.1 }));
+            self.hold(body, arm, grasp, rotation.turn(turned, .{ -arm.side.sign() * 0.3, -1, 0.1 }));
         }
     }
 

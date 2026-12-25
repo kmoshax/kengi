@@ -44,7 +44,12 @@ pub const Features = extern struct {
     iris: [3]f32 = .{ 0.075, 0.095, 0.11 },
     unused0: f32 = 0,
     hair: [3]f32 = .{ 0.075, 0.04, 0.022 },
-    unused1: f32 = 0,
+    /// From just shaved to a dark stubble.
+    beard: f32 = 0,
+    /// How deep the skin is folded where age folds it.
+    age: f32 = 0,
+    dirt: f32 = 0,
+    unused1: [2]f32 = .{ 0, 0 },
 };
 
 /// Three rows: from the resting body to the world.

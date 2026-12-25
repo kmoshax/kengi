@@ -40,11 +40,6 @@ float4 dollShadowVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInst
     return inShadowMap(posed(vertex, own_joint).world);
 }
 
-/// Reads one of the character's pictures, or gives `without` if the material has none.
-float4 sampled(int map, float2 uv, float4 without) {
-    return map < 0 ? without : pictures[NonUniformResourceIndex(cast.picture + map)].Sample(tiled, uv);
-}
-
 /// The body again, a little thicker. Only its back sides are seen, as a line around the character.
 [shader("vertex")]
 DollPoint dollLineVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID) {

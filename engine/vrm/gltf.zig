@@ -84,6 +84,8 @@ pub const MadeOf = struct {
     scan: ?Scan = null,
     surface: Surface = .plaster,
     color: [3]f32 = .{ 1, 1, 1 },
+    /// Where a beard grows (red), and where age folds the skin (green).
+    map: ?TextureUse = null,
 };
 pub const TextureUse = struct {
     index: u32,

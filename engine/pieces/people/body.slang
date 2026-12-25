@@ -70,3 +70,8 @@ float4 toScreen(float3 world) {
 float4 fromBytes(uint bytes) {
     return float4(bytes & 255, bytes >> 8 & 255, bytes >> 16 & 255, bytes >> 24) / 255.0;
 }
+
+/// Reads one of the character's pictures, or gives `without` if the material has none.
+float4 sampled(int map, float2 uv, float4 without) {
+    return map < 0 ? without : pictures[NonUniformResourceIndex(cast.picture + map)].Sample(tiled, uv);
+}
