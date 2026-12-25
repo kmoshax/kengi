@@ -137,8 +137,9 @@ pub const Puff = extern struct {
     /// How much of what is behind it cannot be seen, from 0 to 1. What shines hides nothing.
     thickness: f32,
     color: [3]f32,
-    shines: u32,
+    kind: PuffKind,
 };
+pub const PuffKind = enum(u32) { smoke, glow, flame };
 
 /// Where something went into a wall. `away` points out of the wall.
 pub const Mark = extern struct { at: [3]f32, width: f32, away: [3]f32, unused: u32 = 0 };
