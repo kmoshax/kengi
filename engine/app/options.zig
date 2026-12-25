@@ -27,6 +27,7 @@ pub const help =
     \\  --seconds <n>  --picture <file>    for check, and --eye <x,y,z,yaw,pitch,view> to look from a fixed place.
     \\                                     The view is 1.2 from top to bottom, and less looks closer. Each further --eye
     \\                                     gets a picture and times of its own after the match, such as a-2.png
+    \\  --fly <metres per second>          with --eye, each flies ahead as soon as it is looked from
     \\  --turns <folder>                   for check, measure times while no other check with this folder draws
     \\  --stand <yaw,pitch,number,key...>  for check, the first player stands still, looks there, has pressed this number key
     \\                                     and presses the others once a second, such as left_mouse
@@ -40,7 +41,7 @@ pub const help =
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "picture", "heard", "problems", "pose", "turns" };
+const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "fly", "picture", "heard", "problems", "pose", "turns" };
 
 pub const Options = struct {
     mode: Mode,
@@ -85,6 +86,7 @@ pub const Options = struct {
     problems: []const u8 = "",
     all_eyes: [max_eyes]Camera = undefined,
     eye_count: usize = 0,
+    fly: f32 = 0,
     stand: ?Input = null,
     pose: []const u8 = "",
     turns: []const u8 = "",

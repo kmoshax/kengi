@@ -4,35 +4,30 @@ const core = @import("core");
 const engine = @import("engine");
 const math = @import("math");
 const piece = @import("blocks");
+const ground = @import("ground.zig");
+const Plan = @import("making.zig").Plan;
 const V3 = math.V3;
 
 /// The game calculates with twice as many digits.
 const Place = @Vector(3, f64);
 
-/// Each side of the world, because the GPU gets a place in 8 bits for each.
-const longest = 256;
+var plan: Plan = .{ .height = 0, .kinds = &.{}, .fillColumn = undefined };
 
-var size: [3]u32 = undefined;
-var kinds: []const piece.Kind = &.{};
-var fillColumn: *const fn (x: f64, z: f64, blocks: []u8) void = undefined;
-var cells: piece.Cells = .{};
-
-pub fn begin(wanted: @Vector(3, i64), materials: anytype, make: anytype) Blocks(KindOf(@TypeOf(make))) {
-    if (kinds.len > 0) @panic("a game has only one world");
-    const is_too_large = @reduce(.Or, wanted > @as(@Vector(3, i64), @splat(longest)));
-    if (is_too_large or @reduce(.Or, wanted < @as(@Vector(3, i64), @splat(1)))) @panic("each side of a world has 1 to 256 blocks");
+pub fn begin(height: i64, materials: anytype, make: anytype) Blocks(KindOf(@TypeOf(make))) {
+    if (plan.height > 0) @panic("a game has only one world");
+    if (height < 1 or height > piece.highest) @panic("a world is 1 to 256 blocks high");
 
     const Filling = struct {
         var fill: @TypeOf(make) = undefined;
 
-        fn column(x: f64, z: f64, blocks: []u8) void {
-            fill.run(.{.{ .middle = .{ x, z }, .blocks = blocks }});
+        fn column(x: f64, z: f64, blocks: []u8) usize {
+            var top: usize = 0;
+            fill.run(.{.{ .middle = .{ x, z }, .blocks = blocks, .top = &top }});
+            return top;
         }
     };
     Filling.fill = make;
-    fillColumn = Filling.column;
-    size = @as(@Vector(3, u32), @intCast(wanted));
-    kinds = looksOf(materials.items);
+    plan = .{ .height = @intCast(height), .kinds = looksOf(materials.items), .fillColumn = Filling.column };
     return .{};
 }
 
@@ -58,48 +53,24 @@ fn lookOf(material: anytype) piece.Kind {
 /// What the engine's library asks.
 pub const PartOfWorld = struct {
     pub fn now() piece.Cells {
-        return cells;
+        return ground.cells();
     }
 
     pub fn begin(is_new: bool) void {
-        if (kinds.len == 0) return;
-        const share = &engine.shared.*.pieces.blocks;
-        const had_other_size = !std.mem.eql(u32, &share.size, &size);
-        share.size = size;
-        @memcpy(share.kinds[0..kinds.len], kinds);
-        cells = share.walls(&engine.shared.*.ledger.bytes);
-        if (is_new or had_other_size) fillWorld();
+        if (plan.height > 0) ground.begin(plan, is_new);
+    }
+
+    pub fn step(_: f32) void {
+        ground.tend();
+    }
+
+    pub fn show() void {
+        ground.tend();
     }
 };
 
-/// With a few threads.
-fn fillWorld() void {
-    const ledger = &engine.shared.*.ledger;
-    const bytes = ledger.start(cells.total());
-
-    var threads: [4]?std.Thread = @splat(null);
-    for (&threads, 0..) |*thread, first| {
-        thread.* = std.Thread.spawn(.{}, fillRows, .{ bytes, first, threads.len }) catch null;
-        if (thread.* == null) fillRows(bytes, first, threads.len);
-    }
-    for (threads) |thread| if (thread) |running| running.join();
-
-    ledger.finish();
-}
-
-fn fillRows(bytes: []u8, first: usize, every: usize) void {
-    const wide, const high, const deep = size;
-    var z = first;
-    while (z < deep) : (z += every) {
-        for (0..wide) |x| fillColumn(fromMiddle(x, wide), fromMiddle(z, deep), bytes[high * (x + wide * z) ..][0..high]);
-    }
-}
-
-fn fromMiddle(number: usize, count: u32) f64 {
-    return @as(f64, @floatFromInt(number)) + 0.5 - @as(f64, @floatFromInt(count)) * 0.5;
-}
-
 pub fn firstBlock(from: Place, along: Place, reach: f64) ?struct { Place, Place, f64 } {
+    const cells = ground.cells();
     const hit = cells.ray(@floatCast(from), @floatCast(along), @floatCast(reach)) orelse return null;
     return .{ cells.middle(hit.at), cells.middle(hit.before), hit.far };
 }
@@ -109,6 +80,8 @@ pub fn Column(comptime Kind: type) type {
         middle: [2]f64,
         /// From the floor of the world up.
         blocks: []u8,
+        /// Nothing was filled from here on.
+        top: *usize,
 
         const Self = @This();
         pub const Of = Kind;
@@ -125,7 +98,9 @@ pub fn Column(comptime Kind: type) type {
             const top: i64 = @intCast(self.blocks.len);
             const first: usize = @intCast(std.math.clamp(heights.from, 0, top));
             const end: usize = @intCast(std.math.clamp(heights.to +| @intFromBool(heights.reached), 0, top));
-            if (first < end) @memset(self.blocks[first..end], @backingInt(kind));
+            if (first >= end) return;
+            @memset(self.blocks[first..end], @backingInt(kind));
+            self.top.* = @max(self.top.*, end);
         }
     };
 }
@@ -135,15 +110,19 @@ pub fn Blocks(comptime Kind: type) type {
         const Self = @This();
 
         pub fn at(_: Self, place: Place) Kind {
+            const cells = ground.cells();
             const x, const y, const z = cells.place(@floatCast(place));
             return @fromBackingInt(@intCast(cells.get(x, y, z)));
         }
 
         pub fn put(_: Self, kind: Kind, place: Place) void {
             if (engine.isGuess()) return;
+            const cells = ground.cells();
             const x, const y, const z = cells.place(@floatCast(place));
-            if (!cells.holds(x, y, z)) return;
-            engine.shared.*.change(cells.index(x, y, z), @backingInt(kind));
+            const is_the_same = cells.get(x, y, z) == @backingInt(kind);
+            if (is_the_same or !cells.holds(x, y, z)) return;
+            const spot: piece.Spot = .{ .x = @intCast(x), .y = @intCast(y), .z = @intCast(z) };
+            engine.shared.*.change(.{ .at = @bitCast(spot), .now = @backingInt(kind) });
 
             const middle = cells.middle(.{ x, y, z });
             engine.changed(middle - math.splat(0.5), middle + math.splat(0.5));

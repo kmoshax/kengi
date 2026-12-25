@@ -2,7 +2,9 @@
 const std = @import("std");
 
 pub const rotation = @import("rotation.zig");
+pub const most_octaves = @import("noise.zig").most_octaves;
 pub const noise = @import("noise.zig").noise;
+pub const roughNoise = @import("noise.zig").roughNoise;
 pub const Square = @import("squares.zig").Square;
 pub const Squares = @import("squares.zig").Squares;
 

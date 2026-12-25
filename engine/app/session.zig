@@ -8,6 +8,7 @@ const png = @import("images").png;
 const Input = @import("input").Input;
 const Watch = @import("watch").Watch;
 const Blind = @import("blind.zig").Blind;
+const Camera = @import("bridge").Camera;
 const Card = @import("card.zig").Card;
 const Evidence = @import("evidence.zig").Evidence;
 const Hearing = @import("hearing.zig").Hearing;
@@ -60,6 +61,8 @@ pub const Session = struct {
     /// What the GPU needed for each look.
     times: [Looks.most]draw.Times = undefined,
     look_count: usize = 0,
+    /// When the present look began.
+    look_began: f32 = 0,
 
     /// It must stay where it is until `end`.
     pub fn start(self: *Session, gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
@@ -131,6 +134,7 @@ pub const Session = struct {
 
         try self.lookClosely(first);
         while (looks.next()) |look| {
+            self.look_began = self.time();
             for (0..settling) |_| try self.step(look);
             try self.lookClosely(look);
         }
@@ -174,9 +178,10 @@ pub const Session = struct {
         const shared = self.players[0].host.shared;
         if (look.pose.len > 0) if (look.eye) |eye| lineUp(shared, eye, look.pose);
         self.watch.second = self.time();
-        if (self.renderer) |*renderer| try self.players[0].draw(renderer, ready.?, look.eye, self.time());
-        if (self.blind) |*blind| try blind.look(look.eye orelse shared.camera, shared, &self.watch, self.time());
-        self.recorder.hearing.show(look.eye orelse shared.camera);
+        const eye = self.placeOfEye(look);
+        if (self.renderer) |*renderer| try self.players[0].draw(renderer, ready.?, eye, self.time());
+        if (self.blind) |*blind| try blind.look(eye orelse shared.camera, shared, &self.watch, self.time());
+        self.recorder.hearing.show(eye orelse shared.camera);
         try self.recorder.listenUntil(self.time());
 
         self.lookForJumps();
@@ -185,6 +190,14 @@ pub const Session = struct {
         // A film shows whatever was drawn last, and that must not be a problem from close by.
         const wants_evidence = self.options.problems.len > 0 and self.options.film == null;
         if (wants_evidence and self.evidence.isNeeded(&self.watch)) try self.evidence.collect(&self.watch, renderer, shared, self.time());
+    }
+
+    /// Nothing when it looks through the eyes of the player.
+    fn placeOfEye(self: *const Session, look: Look) ?Camera {
+        var eye = look.eye orelse return null;
+        const way = self.options.fly * (self.time() - self.look_began);
+        eye.position = @as(V3, eye.position) + math.aim(eye.yaw, 0) * math.splat(way);
+        return eye;
     }
 
     /// What a player sees must move smoothly, whatever the server says.

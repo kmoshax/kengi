@@ -129,5 +129,6 @@ pub fn placeOnMap(_ name: string, _ number: int) -> Place? {
 pub native fn countOnMap(_ name: string) -> int
 native fn markedOnMap(_ name: string, _ number: int) -> (vec3<m>, rad, rad)?
 
-/// Hills from 0 to 1, always the same for the same point. One is about as wide as 1.
-pub native fn noise(_ point: vec3) -> float
+/// Hills from 0 to 1, always the same for the same point. One is about as wide as 1. Each further of at most 8 octaves puts hills on
+/// them that are half as wide and half as high, and turned to the side, so that nothing lies in rows.
+pub native fn noise(_ point: vec3, octaves: int = 1) -> float

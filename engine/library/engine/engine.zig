@@ -42,6 +42,7 @@ pub const materialOf = @import("native/materials.zig").materialOf;
 pub const sheetOf = @import("native/materials.zig").sheetOf;
 pub const brightnessOf = @import("native/materials.zig").brightnessOf;
 pub const shared = &work.shared;
+pub const Change = @import("bridge").Change;
 pub const isGuess = work.isGuess;
 pub const current = &work.current;
 pub const now = &work.now;

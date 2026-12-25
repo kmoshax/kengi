@@ -154,6 +154,10 @@ fn hitFrom(world: anytype, from: math.V3, way: math.V3) ?math.V3 {
     return if (far < reach) from + way * math.splat(far) else null;
 }
 
-pub fn noise(point: Place) f64 {
-    return math.noise(@floatCast(point));
+/// In quick.zig, beside the libraries.
+extern fn kengi_noise(x: f32, y: f32, z: f32, octaves: u32) f32;
+
+pub fn noise(point: Place, octaves: i64) f64 {
+    if (octaves < 1 or octaves > math.most_octaves) @panic("noise has 1 to 8 octaves");
+    return kengi_noise(@floatCast(point[0]), @floatCast(point[1]), @floatCast(point[2]), @intCast(octaves));
 }

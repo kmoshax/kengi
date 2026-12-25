@@ -23,7 +23,7 @@ pub const Land = struct {
     pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, share: *const hills.Share) !Land {
         const count = @as(usize, share.side) * share.side;
         const heights = share.heights[0..count];
-        const patches: Patches = try .init(gpa, share.walls(undefined), heights);
+        const patches: Patches = try .init(gpa, share.walls(), heights);
         errdefer patches.free(gpa);
 
         const indices: vk.Buffer(u32) = try .init(gpu, layout.patch_cells * layout.patch_cells * indices_of_cell, .gpu);
