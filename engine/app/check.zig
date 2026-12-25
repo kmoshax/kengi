@@ -42,7 +42,10 @@ const Report = struct {
     fn write(self: *Report) !void {
         for (&self.session.players, self.session.walked, 0..) |*player, walked, i| try self.writePlayer(player, walked, i);
         try self.writeServer();
-        if (self.session.renderer) |*renderer| try self.writeDrawing(renderer);
+        if (self.session.renderer) |*renderer| {
+            try self.writeDrawing(renderer);
+            try self.writeMemory(&renderer.gpu.account);
+        } else try self.out.writeAll("drawing: nothing was drawn, so NOBODY LOOKED AT PICTURES. Bodies and things were looked at.\n");
         try self.writeSound();
         if (self.session.match.host.shared.ledger.change_count > 0) {
             for (&self.session.players, 0..) |*player, i| try self.compareChanges(player.host.shared, i);
@@ -58,8 +61,10 @@ const Report = struct {
         // A slow computer or a bad connection delivers too late what a player does. Only without that is a correction our mistake.
         const missed = self.session.match.server.players[client.slot].missed;
         const is_corrected = client.prediction_error.average() > largest_correction and missed == 0;
-        const plays = client.state == .playing and snapshots_behind < 30 and walked > self.session.options.seconds;
-        if (!plays or crashes > 0 or is_corrected) self.fine = false;
+        const stands = number == 0 and self.session.options.stand != null;
+        const plays = client.state == .playing and snapshots_behind < 30;
+        const walks = stands or walked > self.session.options.seconds;
+        if (!plays or !walks or crashes > 0 or is_corrected) self.fine = false;
 
         try self.out.print("player {d}: {t}, walked {d:.0} m, {d} snapshots behind, ", .{ number, client.state, walked, snapshots_behind });
         try self.out.print("worst correction {d:.3} m, average {d:.4} m, {d} inputs missed, {d} crashes\n", .{
@@ -84,15 +89,15 @@ const Report = struct {
     }
 
     fn writeDrawing(self: *Report, renderer: *const draw.Renderer) !void {
-        try self.out.print("drawing: {s}, {d}x{d} drawn at {d}x{d}, ", .{
+        try self.out.print("drawing: {s}, {d}x{d} drawn at {d}x{d}\n", .{
             std.mem.sliceTo(&renderer.gpu.name, 0), renderer.targets.width, renderer.targets.height, renderer.drawn[0], renderer.drawn[1],
         });
         for (self.session.times[0..self.session.look_count], 1..) |*times, number| {
-            try self.out.print("GPU {d:.2} ms average", .{times.total});
+            try self.out.print("  GPU {d:.2} ms average", .{times.total});
             if (self.session.look_count > 1) try self.out.print(" from place {d}", .{number});
             try self.out.writeAll(", of it");
             for (std.enums.values(draw.Part)) |part| try self.out.print("  {t} {d:.2}", .{ part, times.parts.get(part) });
-            try self.out.writeAll("\n");
+            try self.out.print(". CPU {d:.2} ms, shown {d:.1} ms after the hands were read\n", .{ times.cpu, times.age });
         }
     }
 
@@ -113,6 +118,16 @@ const Report = struct {
         try self.out.print("{d} sounds of {d:.1} MB made in {d:.2} s, {d} recordings are missing\n", .{
             sounds.recipe_count, @as(f32, @floatFromInt(hearing.shelf.bytes())) / 1e6, hearing.made_in, hearing.shelf.missing,
         });
+    }
+
+    /// Megabytes on the GPU, for everybody who took some.
+    fn writeMemory(self: *Report, account: anytype) !void {
+        try self.out.print("memory: {d:.0} MB on the GPU,", .{megabytes(account.total() - account.beside_the_card)});
+        for (account.all()) |entry| {
+            if (entry.bytes > 0) try self.out.print(" {s} {d:.0}", .{ entry.who, megabytes(entry.bytes) });
+        }
+        if (account.beside_the_card > 0) try self.out.print(", and {d:.0} MB of it FOUND NO PLACE THERE", .{megabytes(account.beside_the_card)});
+        try self.out.writeAll("\n");
     }
 
     /// What a player has is always the beginning of what the server has.
@@ -144,6 +159,10 @@ const Report = struct {
         }
     }
 };
+
+fn megabytes(bytes: u64) f32 {
+    return @as(f32, @floatFromInt(bytes)) / (1 << 20);
+}
 
 /// To divide by.
 fn atLeastOne(count: anytype) f32 {

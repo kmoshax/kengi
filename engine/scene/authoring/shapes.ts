@@ -44,7 +44,7 @@ interface Wall {
 }
 
 /** These pictures show one whole thing, so they are stretched over a side. */
-const FITTED = ["crate", "door"];
+const FITTED = ["framed", "boards"];
 const FITTED_UVS: Vector2[] = [
   [0, 0],
   [0, 1],
@@ -60,12 +60,12 @@ export const STUFF: Record<string, string> = {
   tiles: "stone",
   rock: "stone",
   planks: "wood",
-  crate: "wood",
-  door: "wood",
+  framed: "wood",
+  boards: "wood",
   bark: "wood",
   metal: "metal",
-  barrel: "metal",
-  fence: "metal",
+  ribbed: "metal",
+  netting: "metal",
   gravel: "earth",
   soil: "earth",
   sand: "sand",

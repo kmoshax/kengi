@@ -7,6 +7,7 @@ const draw = @import("renderer");
 const png = @import("images").png;
 const Input = @import("input").Input;
 const Watch = @import("watch").Watch;
+const Blind = @import("blind.zig").Blind;
 const Card = @import("card.zig").Card;
 const Evidence = @import("evidence.zig").Evidence;
 const Hearing = @import("hearing.zig").Hearing;
@@ -42,8 +43,9 @@ pub const Session = struct {
 
     match: Match,
     players: [2]Player,
-    /// Nothing when nobody wants to see it.
+    /// Either there are pictures, or somebody looks at the bodies without them.
     renderer: ?draw.Renderer,
+    blind: ?Blind,
     recorder: Recorder,
     card: ?Card,
 
@@ -71,6 +73,7 @@ pub const Session = struct {
             .match = undefined,
             .players = undefined,
             .renderer = null,
+            .blind = null,
             .recorder = undefined,
             .card = null,
             .evidence = .{ .gpa = gpa },
@@ -92,19 +95,24 @@ pub const Session = struct {
         errdefer hearing.end();
         self.recorder = .{ .gpa = gpa, .hearing = hearing };
 
-        if (options.blind) return;
+        if (options.blind) {
+            self.blind = try .init(gpa, options.models);
+            return;
+        }
         self.renderer = try startRenderer(gpa, io, options, null);
         const renderer = &self.renderer.?;
         errdefer renderer.deinit();
         // Measurements on a strong GPU are compared with each other. A weak one is checked the way it will be played on.
         renderer.resolution.steady = renderer.gpu.strong;
         renderer.watch = &self.watch;
+        try renderer.waitForPipelines(self.players[0].host.shared);
         self.card = try .open(io, options.turns, std.mem.sliceTo(&renderer.gpu.name, 0));
     }
 
     pub fn end(self: *Session) void {
         if (self.card) |card| card.close();
         if (self.renderer) |*renderer| renderer.deinit();
+        if (self.blind) |*blind| blind.free();
         self.recorder.free();
         self.recorder.hearing.end();
         self.gpa.destroy(self.recorder.hearing);
@@ -158,6 +166,7 @@ pub const Session = struct {
     }
 
     fn playOn(self: *Session, look: Look) !void {
+        const ready = if (self.renderer) |*renderer| (try renderer.wait()).? else null;
         self.now += step_time;
         self.match.catchUp();
         for (&self.players, 0..) |*player, i| self.walk(player, i);
@@ -165,13 +174,14 @@ pub const Session = struct {
         const shared = self.players[0].host.shared;
         if (look.pose.len > 0) if (look.eye) |eye| lineUp(shared, eye, look.pose);
         self.watch.second = self.time();
+        if (self.renderer) |*renderer| try self.players[0].draw(renderer, ready.?, look.eye, self.time());
+        if (self.blind) |*blind| try blind.look(look.eye orelse shared.camera, shared, &self.watch, self.time());
         self.recorder.hearing.show(look.eye orelse shared.camera);
         try self.recorder.listenUntil(self.time());
 
         self.lookForJumps();
         try self.things.look(shared, &self.watch, dt);
         const renderer = if (self.renderer) |*known| known else return;
-        try self.players[0].draw(renderer, look.eye, self.time());
         // A film shows whatever was drawn last, and that must not be a problem from close by.
         const wants_evidence = self.options.problems.len > 0 and self.options.film == null;
         if (wants_evidence and self.evidence.isNeeded(&self.watch)) try self.evidence.collect(&self.watch, renderer, shared, self.time());
@@ -207,6 +217,7 @@ pub const Session = struct {
 
     /// Measures what a look costs while nobody else draws, and takes its picture.
     fn lookClosely(self: *Session, look: Look) !void {
+        try self.renderer.?.waitForPipelines(self.players[0].host.shared);
         {
             if (self.card) |card| try card.takeAlone();
             defer if (self.card) |card| card.leaveAlone();

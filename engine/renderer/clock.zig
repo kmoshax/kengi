@@ -10,16 +10,24 @@ const part_count = std.enums.values(Part).len;
 pub const Times = struct {
     parts: std.enums.EnumArray(Part, f32) = .initFill(0),
     total: f32 = 0,
+    /// What the CPU took to prepare it.
+    cpu: f32 = 0,
+    /// How long ago the player's hands were read when it was finished.
+    age: f32 = 0,
 
     pub fn add(self: *Times, other: Times) void {
         for (&self.parts.values, other.parts.values) |*all, part| all.* += part;
         self.total += other.total;
+        self.cpu += other.cpu;
+        self.age += other.age;
     }
 
     pub fn dividedBy(self: Times, count: f32) Times {
         var result = self;
         for (&result.parts.values) |*part| part.* /= count;
         result.total /= count;
+        result.cpu /= count;
+        result.age /= count;
         return result;
     }
 };

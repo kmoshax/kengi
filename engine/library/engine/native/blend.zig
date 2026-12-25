@@ -25,6 +25,11 @@ pub fn between(before: anytype, after: @TypeOf(before), part: f64, clock: f64) @
             const is_near = @reduce(.Add, way * way) < longest_glide * longest_glide;
             return if (is_near) before + way * @as(T, @splat(@floatCast(part))) else reached;
         },
+        .array => {
+            var value = after;
+            for (&value, before) |*item, earlier| item.* = between(earlier, item.*, part, clock);
+            return value;
+        },
         .optional => |info| {
             const later = after orelse return reached;
             if (comptime isNamed(info.child, "Moment")) return if (later.began <= clock) after else before;
@@ -53,6 +58,11 @@ pub fn shifted(value: anytype, right: @TypeOf(value), wrong: @TypeOf(value), par
     if (T == Look) return value;
 
     switch (@typeInfo(T)) {
+        .array => {
+            var result = value;
+            for (&result, right, wrong) |*item, from, to| item.* = shifted(item.*, from, to, part);
+            return result;
+        },
         .float => return value + (wrong - right) * @as(T, @floatCast(part)),
         .vector => |info| {
             if (@typeInfo(info.child) != .float) return value;

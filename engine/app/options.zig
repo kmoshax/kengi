@@ -30,7 +30,7 @@ pub const help =
     \\  --stand <yaw,pitch,number,key...>  for check, the first player stands still, looks there, has pressed this number key
     \\                                     and presses the others once a second, such as left_mouse
     \\  --film <n>x<seconds>               put that many pictures, so far apart, on one sheet
-    \\  --blind                            for check, draw nothing: sound, movement and the network need no graphics card
+    \\  --blind                            for check, draw nothing: movement, the network and sound need no graphics card
     \\  --heard <file>                     a .wav file with what the first player heard, for check
     \\  --problems <folder>                where check puts a picture of everything that looks wrong
     \\  --pose <name>                      with --eye, line up every character there: stand, back, run, hold, bend, fall,
@@ -110,6 +110,8 @@ pub const Options = struct {
             try options.set(argument[2..], arguments[next]);
             next += 1;
         }
+        const wants_pictures = options.picture.len > 0 or options.film != null;
+        if (options.blind and wants_pictures) return error.UnknownOption;
         return options;
     }
 
