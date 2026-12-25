@@ -3,7 +3,7 @@ const std = @import("std");
 const Picture = @import("images").Picture;
 const Field = @import("field.zig").Field;
 const light_of = @import("colors.zig").light_of;
-const shown_as = @import("colors.zig").shown_as;
+const shownAs = @import("colors.zig").shownAs;
 const most = @import("level.zig").most;
 
 /// Nothing narrower than `wide` pixels remains, except for the edge between the two things that `second` tells apart: neither takes
@@ -30,7 +30,7 @@ pub fn softened(gpa: std.mem.Allocator, color: Picture, second: ?Field, seams: ?
             for (light.values, color.pixels, among) |*value, pixel, is_among| value.* = if (is_among) @floatFromInt(light_of[pixel[part]]) else 0;
             try light.blur(gpa, wide / 2);
             for (out.pixels, light.values, weights.values, among) |*pixel, value, weight, is_among| {
-                if (is_among) pixel.*[part] = shown_as[@intFromFloat(std.math.clamp(value / weight, 0, most))];
+                if (is_among) pixel.*[part] = shownAs(@intFromFloat(std.math.clamp(value / weight, 0, most)));
             }
         }
     }

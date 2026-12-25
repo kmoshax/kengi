@@ -1,0 +1,98 @@
+import engine.*
+import math.*
+import people
+
+/// The pieces of a gun that move. All places are measured like those of `Make`.
+struct Works {
+    bolt: Shape? = null
+    /// How far the bolt goes back.
+    travel: m = 0.06m
+    /// It stays back when nothing is left to shoot.
+    staysOpen = false
+    /// Where a hand takes the bolt, if it does not move by itself. The right hand also turns it and works it after every shot.
+    knob: vec3<m>? = null
+    isTurned = false
+
+    magazine: Shape? = null
+    /// They go in from above, and are only seen on their way.
+    rounds: Shape? = null
+    /// From where the original has the rounds to where they sit in the gun.
+    seat: vec3<m> = 0m
+    /// Where a hand takes hold of what goes into the gun.
+    hold: vec3<m>
+
+    /// To the left shows what is on top, and to the right what is below.
+    lean: rad => magazine == null ? 0.35rad : -0.5rad
+
+    /// A hand at the bolt goes back with it.
+    fn held(_ knob: vec3<m>, _ back: float) -> people.Grip => people.Grip(knob - (0m, 0m, travel * back), thick: 0.03m)
+}
+
+/// Where the pieces and both hands are at one moment.
+struct Working {
+    /// From 0 to 1.
+    back = 0.0
+    turned = 0.0
+    /// Away from where they sit.
+    fed: vec3<m> = 0m
+    seesRounds = false
+    right: people.Grip
+    left: people.Grip
+
+    fn workBolt(_ works: Works, taken: float, open: float) {
+        turned = ramp(open, from: 0, to: 0.35)
+        back = ramp(open, from: 0.35, to: 1)
+        if let knob = works.knob { right = between(right, works.held(knob + (0m, 0.05m, 0m) * turned, back), taken) }
+    }
+
+    /// The left hand takes the old magazine away and brings a new one, or it presses rounds in from above.
+    fn load(_ works: Works, _ done: float) {
+        if works.magazine != null {
+            fed = (-0.08, -0.28, -0.22)m * during(done, 0.2, 0.34, 0.42, 0.58)
+        } else {
+            let above = ramp(done, from: 0.2, to: 0.42)
+            let over = ramp(done, from: 0.32, to: 0.48)
+            let pressed = ramp(done, from: 0.5, to: 0.58)
+            fed = (mix(-0.16m, to: 0m, over), mix(-0.28m, to: 0.07m, above) - pressed * 0.07m, mix(-0.2m, to: 0m, above))
+            seesRounds = done > 0.2 && done < 0.62
+        }
+        let taken = people.Grip(works.hold + fed, thick: 0.045m, stands: works.magazine == null ? 0rad : 1.4rad)
+        left = between(left, taken, during(done, 0, 0.14, 0.6, 0.74))
+    }
+}
+
+/// `loading` is how much of it is over, from 0 to 1, and nothing while nobody loads. `age` is that of the last shot.
+fn workingOf(_ make: Make, loading: float?, age: s, isEmpty: bool) -> Working {
+    let works = make.works
+    var now = Working(right: make.right, left: make.left)
+    now.back = works.isTurned ? 0 : ramp(age, from: 0s, to: 0.015s) - ramp(age, from: 0.02s, to: 0.07s)
+    if works.isTurned { now.workBolt(works, taken: during(age / 1s, 0.1, 0.28, 0.84, 1), open: during(age / 1s, 0.3, 0.5, 0.62, 0.82)) }
+
+    let done = loading ?? {
+        if works.staysOpen && isEmpty { now.back = 1 }
+        return now
+    }
+    now.load(works, done)
+    if works.isTurned {
+        now.workBolt(works, taken: during(done, 0, 0.06, 0.9, 1), open: during(done, 0.07, 0.2, 0.76, 0.87))
+    } else if works.staysOpen && isEmpty {
+        now.back = 1 - ramp(done, from: 0.85, to: 0.87)
+    } else if let knob = works.knob {
+        now.back = during(done, 0.76, 0.84, 0.855, 0.875)
+        let taken = during(done, 0.62, 0.75, 0.87, 1)
+        now.left = between(now.left, works.held(knob, now.back), taken)
+    }
+    return now
+}
+
+/// Goes from 0 to 1 between the first two, and back between the others.
+fn during(_ now: float, _ begins: float, _ is: float, _ ends: float, _ over: float) -> float {
+    return ramp(now, from: begins, to: is) - ramp(now, from: ends, to: over)
+}
+
+fn between(_ from: people.Grip, _ to: people.Grip, _ part: float) -> people.Grip => people.Grip(
+    mix(from.place, to: to.place, part),
+    thick: mix(from.thick, to: to.thick, part),
+    stands: mix(from.stands, to: to.stands, part),
+    pointsAt: part < 0.1 ? from.pointsAt : null,
+)

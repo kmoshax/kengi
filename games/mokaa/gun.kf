@@ -59,7 +59,9 @@ struct Held {
     isComing: bool => grasp.left > 0.32s
 
     /// The clip goes out, another one in, and the bolt closes. Each of them shakes the gun for a moment.
-    knock: float => isLoading ? knockOf(1 - rest.left / gun.load) : 0
+    knock: float => knockOf(done ?? return 0)
+    /// How much of the loading is over, from 0 to 1.
+    done: float? => isLoading ? 1 - rest.left / gun.load : null
 
     /// How far the bullet may miss that leaves it now, if one does. `speed` is 1 for somebody who runs.
     fn use(isPulled: bool, wantsLoad: bool, speed: float, dt: s) -> rad? {

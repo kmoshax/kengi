@@ -18,6 +18,7 @@ pub const Garden = struct {
     swards: vk.Buffer(layout.Sward),
     /// The colour of the first sward, all herbs together.
     color: [3]f32,
+    stones: vk.Buffer(layout.Stone),
     lights: vk.Buffer(layout.Around),
     roofs: vk.Buffer(u32),
     patches: vk.Buffer(layout.Patch),
@@ -49,6 +50,7 @@ pub const Garden = struct {
             .herbs = try .with(gpu, &share.herbs),
             .swards = try .with(gpu, &share.swards),
             .color = colorOf(share.herbs[share.swards[0].first..][0..share.swards[0].count]),
+            .stones = try .with(gpu, &share.stones),
             .lights = try .init(gpu, corners * corners, .gpu),
             .roofs = try .init(gpu, @as(usize, share.side) * share.side, .gpu),
             .patches = try .init(gpu, layout.near_patches * layout.near_patches, .gpu),
@@ -62,7 +64,7 @@ pub const Garden = struct {
     }
 
     pub fn free(self: *Garden, gpu: *vk.Gpu) void {
-        inline for (.{ self.squares, self.herbs, self.swards, self.lights, self.roofs, self.patches, self.sown, self.blades, self.indices, self.views }) |buffer| buffer.free(gpu);
+        inline for (.{ self.squares, self.herbs, self.swards, self.stones, self.lights, self.roofs, self.patches, self.sown, self.blades, self.indices, self.views }) |buffer| buffer.free(gpu);
         for (self.chosen) |choice| choice.free(gpu);
         self.forest.free(gpu);
     }
@@ -78,6 +80,7 @@ pub const Garden = struct {
             .chosen = self.views.address,
             .roofs = self.roofs.address,
             .kinds = self.forest.kinds.address,
+            .stones = self.stones.address,
             .highest = self.forest.highest,
             .lights = self.lights.address,
             .corner = .{ squareOf(eye[0]) - half, squareOf(eye[2]) - half },

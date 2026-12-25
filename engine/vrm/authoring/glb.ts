@@ -3,16 +3,22 @@ import { Bytes } from "../../scene/authoring/bytes.ts";
 
 const kinds = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 } as const;
 type Kind = keyof typeof kinds;
-type Numbers = Float32Array | Uint32Array | Uint8Array;
+type Numbers = Float32Array | Uint32Array | Uint16Array | Int16Array | Uint8Array | Int8Array;
 
-const componentOf = (list: Numbers) => (list instanceof Float32Array ? 5126 : list instanceof Uint32Array ? 5125 : 5121);
+function componentOf(list: Numbers): number {
+  if (list instanceof Float32Array) return 5126;
+  if (list instanceof Uint32Array) return 5125;
+  if (list instanceof Uint16Array) return 5123;
+  if (list instanceof Int16Array) return 5122;
+  return list instanceof Uint8Array ? 5121 : 5120;
+}
 
 export class Glb {
   private readonly binary = new Bytes();
   private readonly views: object[] = [];
   private readonly accessors: object[] = [];
 
-  /** Gives the number under which the rest of the file knows the list. Bytes stand for 0 to 1. */
+  /** Gives the number under which the rest of the file knows the list. With `isShare` whole numbers stand for 0 to 1. */
   list(kind: Kind, numbers: Numbers, isShare = false): number {
     return (
       this.accessors.push({
@@ -25,21 +31,26 @@ export class Glb {
     );
   }
 
-  /** A list of moves in which most points stay where they are. Gives nothing when all of them do. */
-  moves(moves: Float32Array, least: number): number | undefined {
+  /** A list of moves in which most points stay where they are. Gives nothing when all of them do. No move is longer than 1, and `Steps`
+   * says how finely it is written (KHR_mesh_quantization). */
+  moves(moves: Float32Array, least: number, Steps: typeof Int16Array | typeof Int8Array): number | undefined {
     const count = moves.length / 3;
     const moved = Array.from({ length: count }, (_, i) => i).filter(i => Math.hypot(...moves.subarray(i * 3, i * 3 + 3)) >= least);
     if (moved.length === 0) return undefined;
 
-    const values = new Float32Array(moved.flatMap(i => [...moves.subarray(i * 3, i * 3 + 3)]));
+    const most = 2 ** (Steps.BYTES_PER_ELEMENT * 8 - 1) - 1;
+    const inSteps = (move: number) => Math.round(Math.min(1, Math.max(-1, move)) * most);
+    const values = new Steps(moved.flatMap(i => [...moves.subarray(i * 3, i * 3 + 3)].map(inSteps)));
+    const places = moved.at(-1)! < 1 << 16 ? new Uint16Array(moved) : new Uint32Array(moved);
     return (
       this.accessors.push({
-        componentType: 5126,
+        componentType: componentOf(values),
+        normalized: true,
         count,
         type: "VEC3",
         sparse: {
           count: moved.length,
-          indices: { bufferView: this.view(new Uint32Array(moved)), componentType: 5125 },
+          indices: { bufferView: this.view(places), componentType: componentOf(places) },
           values: { bufferView: this.view(values) },
         },
       }) - 1

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Writes the guns of the original game as plain triangles for gun-pictures.py, each triangle marked as wood or steel:
+// Writes the guns of the original game as plain triangles for gun-pictures.py and gun-things.ts, each marked as wood or steel:
 //   bun games/mokaa/tools/gun-shapes.ts <game folder> <out.json>
 // Which one it is says the colour of the original picture there. Nothing else of that picture is kept.
 import { $ } from "bun";
@@ -13,10 +13,13 @@ interface Picture {
   pixels: Uint8Array;
 }
 
+/** What moves while somebody shoots and loads. Rounds are only seen while they go in. */
+type Piece = "body" | "bolt" | "magazine" | "rounds";
+
 interface Gun {
   points: number[][];
   /** Three points each, and whether they are wood. */
-  triangles: { corners: number[]; isWood: boolean }[];
+  triangles: { corners: number[]; isWood: boolean; piece: Piece }[];
 }
 
 /** Where the picture does not tell the grips from the steel, they are all that is behind and below these places. Both are parts of the
@@ -26,20 +29,26 @@ interface Grip {
   below: number;
 }
 
+interface Source {
+  model: string;
+  picture: string;
+  grip?: Grip;
+  /** The surfaces and bones of the original that are something else than the body. */
+  pieces?: Record<string, Piece>;
+}
+
 /** By their names in games/mokaa/gun.kf. */
-const GUNS: Record<string, { model: string; picture: string; grip?: Grip }> = {
-  garand: { model: "m1_garand", picture: "m1garand/garand" },
-  thompson: { model: "thompsonsmg", picture: "thompsonsmg/thompsonsmg" },
-  bar: { model: "bar", picture: "bar/bar" },
-  colt: { model: "colt45", picture: "colt45/colt45" },
-  kar98: { model: "kar98", picture: "kar98/kar98" },
-  mp40: { model: "mp40", picture: "mp40/mp40" },
-  mp44: { model: "mp44", picture: "mp44/mp44" },
-  p38: { model: "p38", picture: "p38/p38", grip: { ahead: 0.33, below: 0.17 } },
+const GUNS: Record<string, Source> = {
+  garand: { model: "m1_garand", picture: "m1garand/garand", pieces: { gun3: "bolt", material8: "rounds" } },
+  thompson: { model: "thompsonsmg", picture: "thompsonsmg/thompsonsmg", pieces: { clip: "magazine" } },
+  bar: { model: "bar", picture: "bar/bar", pieces: { bolt: "bolt", bar4: "magazine" } },
+  colt: { model: "colt45", picture: "colt45/colt45", pieces: { chamber: "bolt", clip: "magazine" } },
+  kar98: { model: "kar98", picture: "kar98/kar98", pieces: { chamber: "bolt", material7: "rounds", material8: "rounds" } },
+  mp40: { model: "mp40", picture: "mp40/mp40", pieces: { clip: "magazine" } },
+  mp44: { model: "mp44", picture: "mp44/mp44", pieces: { cock: "bolt", mp44clip: "magazine" } },
+  p38: { model: "p38", picture: "p38/p38", grip: { ahead: 0.33, below: 0.17 }, pieces: { clip: "magazine" } },
 };
 
-/** Rounds that are only seen while somebody loads. */
-const LOOSE = "m1clip";
 /** Wood has this much more red than blue. */
 const WOODEN = 1.3;
 /** How often every triangle asks those beside it. */
@@ -53,21 +62,19 @@ if (!game || !output) {
 
 const packs = await Packs.open(game);
 const guns: Record<string, Gun> = {};
-for (const [name, { model, picture, grip }] of Object.entries(GUNS)) {
+for (const [name, { model, picture, grip, pieces }] of Object.entries(GUNS)) {
   const shape = await shapeOf(packs, `models/weapons/${model}.tik`);
   if (!shape) throw new Error(`the original game has no ${model}`);
 
-  guns[name] = gunOf(shape, await readPicture(`textures/models/weapons/${picture}.tga`), grip);
+  guns[name] = gunOf(shape, await readPicture(`textures/models/weapons/${picture}.tga`), pieces ?? {}, grip);
   const wooden = guns[name].triangles.filter(triangle => triangle.isWood).length;
   console.log(`${name}: ${guns[name].triangles.length} triangles, ${wooden} of them wood`);
 }
 await Bun.write(output, JSON.stringify(guns));
 
-function gunOf(shape: Shape, picture: Picture, grip?: Grip): Gun {
+function gunOf(shape: Shape, picture: Picture, pieces: Record<string, Piece>, grip?: Grip): Gun {
   const gun: Gun = { points: [], triangles: [] };
-  for (const { shader, points, indices } of shape.surfaces) {
-    if (shader === LOOSE) continue;
-
+  for (const { name, points, bones, indices } of shape.surfaces) {
     const first = gun.points.length;
     gun.points.push(...points.map(point => [...point.position]));
     for (let i = 0; i < indices.length; i += 3) {
@@ -78,11 +85,13 @@ function gunOf(shape: Shape, picture: Picture, grip?: Grip): Gun {
           corners.map(corner => points[corner]!),
           picture,
         ),
+        piece: pieces[name] ?? pieces[bones[corners[0]!]!.toLowerCase()] ?? "body",
       });
     }
   }
   for (let round = 0; round < ROUNDS; round++) agree(gun);
-  if (grip) for (const triangle of gun.triangles) triangle.isWood = isIn(grip, gun, triangle.corners);
+  if (grip) for (const triangle of gun.triangles) triangle.isWood = triangle.piece === "body" && isIn(grip, gun, triangle.corners);
+  for (const triangle of gun.triangles) if (triangle.piece !== "body") triangle.isWood = false;
   return gun;
 }
 

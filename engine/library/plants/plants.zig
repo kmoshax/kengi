@@ -15,13 +15,15 @@ const Description = struct {
     swards: [layout.most_swards]layout.Sward,
     kind_count: u32,
     kinds: [piece.most_kinds]piece.Plant,
+    stone_count: u32,
+    stones: [layout.most_stones]layout.Stone,
 };
 
 var description: ?Description = null;
 var trunks: piece.Trunks = .{};
 var squareAt: *const fn (x: f64, z: f64) Square = undefined;
 
-pub fn begin(on: anytype, dense: f64, swards: anytype, kinds: anytype, sow: anytype) Plants {
+pub fn begin(on: anytype, dense: f64, swards: anytype, kinds: anytype, stones: anytype, sow: anytype) Plants {
     if (description != null) @panic("a game says only once what grows");
 
     const Sowing = struct {
@@ -43,7 +45,7 @@ pub fn begin(on: anytype, dense: f64, swards: anytype, kinds: anytype, sow: anyt
     Sowing.land = on;
     squareAt = Sowing.square;
     trunks.ground = Sowing.ground;
-    description = describe(on.size(), dense, swards, kinds);
+    description = describe(on.size(), dense, swards, kinds, stones);
     return .{};
 }
 
@@ -53,9 +55,10 @@ fn seedOf(x: f64, z: f64) u64 {
     return std.hash.Wyhash.hash(0, std.mem.asBytes(&place));
 }
 
-fn describe(size: f64, dense: f64, swards: anytype, kinds: anytype) Description {
+fn describe(size: f64, dense: f64, swards: anytype, kinds: anytype, stones: anytype) Description {
     if (swards.items.len > layout.most_swards) @panic("there are up to eight swards");
     if (kinds.items.len > piece.most_kinds) @panic("there are up to 16 kinds of plants with stems");
+    if (stones.items.len > layout.most_stones) @panic("there are up to eight kinds of rocks");
     var made: Description = undefined;
     // Whoever compares it with an earlier one compares every byte.
     @memset(std.mem.asBytes(&made), 0);
@@ -63,6 +66,13 @@ fn describe(size: f64, dense: f64, swards: anytype, kinds: anytype) Description 
     made.dense = @floatCast(dense);
     made.kind_count = @intCast(kinds.items.len);
     for (kinds.items, made.kinds[0..kinds.items.len]) |plant, *known| known.* = plantOf(plant);
+    made.stone_count = @intCast(stones.items.len);
+    for (stones.items, made.stones[0..stones.items.len]) |stone, *known| known.* = .{
+        .width = @floatCast(stone.width),
+        .height = @floatCast(stone.height),
+        .worn = @floatCast(stone.worn),
+        .material = engine.materialOf(stone.material),
+    };
 
     var count: u32 = 0;
     for (swards.items, made.swards[0..swards.items.len]) |sward, *known| {
@@ -94,7 +104,14 @@ fn herbOf(herb: anytype, until: f32) layout.Herb {
         .color = engine.brightnessOf(@floatCast(herb.color)),
         .rough = @floatCast(herb.rough),
         .head_color = engine.brightnessOf(@floatCast(herb.headColor)),
+        .stalks = if (herb.sheet == null) 0 else @intCast(herb.across),
+        .sheet = sheetOf(herb.sheet),
     };
+}
+
+/// Whatever was not scanned gets a kind that no shader takes for a scan.
+fn sheetOf(sheet: anytype) @FieldType(layout.Herb, "sheet") {
+    return if (sheet) |known| engine.sheetOf(known) else .{ .tint = @splat(1), .kind = .plaster };
 }
 
 fn plantOf(plant: anytype) piece.Plant {
@@ -138,7 +155,7 @@ fn plantOf(plant: anytype) piece.Plant {
             .rough = @floatCast(plant.leaf.rough),
             .withered = engine.brightnessOf(@floatCast(plant.leaf.withered)),
             .withers = @floatCast(plant.leaf.withers),
-            .sheet = if (plant.leaf.sheet) |sheet| engine.sheetOf(sheet) else .{ .tint = @splat(1), .kind = .plaster },
+            .sheet = sheetOf(plant.leaf.sheet),
             .on_sheet = .{ @intCast(plant.leaf.across), @intCast(plant.leaf.down) },
         },
         .bark = engine.materialOf(plant.bark),
@@ -165,6 +182,7 @@ pub const PartOfWorld = struct {
         trunks.share = share;
         const is_same = std.mem.eql(u8, std.mem.asBytes(&wanted.herbs), std.mem.asBytes(&share.herbs)) and
             std.mem.eql(u8, std.mem.asBytes(&wanted.kinds), std.mem.asBytes(&share.kinds)) and
+            std.mem.eql(u8, std.mem.asBytes(&wanted.stones), std.mem.asBytes(&share.stones)) and
             std.meta.eql(wanted.swards, share.swards) and wanted.dense == share.dense;
         if (is_same and wanted.side == share.side and isSown(share)) return;
 
@@ -173,6 +191,8 @@ pub const PartOfWorld = struct {
         share.swards = wanted.swards;
         share.kind_count = wanted.kind_count;
         share.kinds = wanted.kinds;
+        share.stone_count = wanted.stone_count;
+        share.stones = wanted.stones;
         share.side = wanted.side;
         hills.inRows(share.side, share, sowRow);
         share.version += 1;
@@ -198,7 +218,7 @@ fn placeOf(side: u32, number: usize) f64 {
     return (@as(f64, @floatFromInt(number)) - @as(f64, @floatFromInt(side / 2)) + 0.5) * layout.square;
 }
 
-pub fn Bed(comptime Field: type, comptime Tree: type) type {
+pub fn Bed(comptime Field: type, comptime Tree: type, comptime Stones: type) type {
     return struct {
         middle: [2]f64,
         made: *Square,
@@ -220,10 +240,18 @@ pub fn Bed(comptime Field: type, comptime Tree: type) type {
         }
 
         pub fn grow(self: Self, tree: Tree, chance: f64, size: f64, varies: f64) void {
-            const is_grown = self.draw() < chance;
+            self.put(@as(u8, @backingInt(tree)) + 1, chance, size, varies);
+        }
+
+        pub fn drop(self: Self, stone: Stones, chance: f64, size: f64, varies: f64) void {
+            self.put(@as(u8, @backingInt(stone)) + piece.first_stone, chance, size, varies);
+        }
+
+        fn put(self: Self, what: u8, chance: f64, size: f64, varies: f64) void {
+            const is_there = self.draw() < chance;
             const own_size = size * (1 + varies * (2 * self.draw() - 1));
-            if (!is_grown) return;
-            self.made.tree = @as(u8, @backingInt(tree)) + 1;
+            if (!is_there) return;
+            self.made.tree = what;
             self.made.size = @intFromFloat(std.math.clamp(own_size * layout.size_parts, 1, 255));
         }
 

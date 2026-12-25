@@ -22,6 +22,9 @@ pub struct Herb {
     pub patchy = 0.0
     /// 0 shines like holly, and 1 is dull.
     pub rough = 0.6
+    /// Whole stalks that were scanned, `across` of them beside each other with the root down. They are seen from close by, in `color`.
+    pub sheet: Sheet? = null
+    pub across = 4
 }
 
 /// A blade that narrows to its end, a leaf that is broadest in its middle, a blade with seeds on top, and stems with leaves, with petals or
@@ -116,17 +119,32 @@ pub interface Kind {
     plant: Plant
 }
 
+/// A rock, just broken or rounded by water. No two of a kind are alike.
+pub struct Stone {
+    /// Of a usual one, and how far it stands out of the ground.
+    pub width: m
+    pub height: m
+    pub material: Material
+    /// 0 has sharp edges, and 1 is as round as a pebble.
+    pub worn = 0.2
+}
+
+/// A game lists its rocks in an enum of up to eight.
+pub interface Rock {
+    stone: Stone
+}
+
 /// Lets them grow on the hills. `sow` is asked about every fourth metre when the match begins, several times at once. It has to
 /// give the same for the same place, because every computer makes its own. `dense` is how many blades stand on a square metre where they
 /// are thickest.
-pub fn plants<Ground, Field: Sward, Tree: Kind>(on: Hills<Ground>, dense: float, _ sow: fn(Bed<Field, Tree>)) -> Plants {
-    return begin(on, dense, Field.all.map(field => field.herbs), Tree.all.map(tree => tree.plant), sow)
+pub fn plants<Ground, Field: Sward, Tree: Kind, Stones: Rock>(on: Hills<Ground>, dense: float, _ sow: fn(Bed<Field, Tree, Stones>)) -> Plants {
+    return begin(on, dense, Field.all.map(field => field.herbs), Tree.all.map(tree => tree.plant), Stones.all.map(rock => rock.stone), sow)
 }
 
-native fn begin<Ground, Field, Tree>(_ on: Hills<Ground>, _ dense: float, _ swards: [[Herb]], _ kinds: [Plant], _ sow: fn(Bed<Field, Tree>)) -> Plants
+native fn begin<Ground, Field, Tree, Stones>(_ on: Hills<Ground>, _ dense: float, _ swards: [[Herb]], _ kinds: [Plant], _ stones: [Stone], _ sow: fn(Bed<Field, Tree, Stones>)) -> Plants
 
 /// A square of 4 metres, while it is sown.
-pub native struct Bed<Field, Tree> {
+pub native struct Bed<Field, Tree, Stones> {
     /// Its middle.
     pub native x: m
     pub native z: m
@@ -135,8 +153,11 @@ pub native struct Bed<Field, Tree> {
     pub native fn sow(_ field: Field, thick: float)
 
     /// Lets one plant grow here, or none: `chance` goes from 0 to 1. Its size is compared with a grown one, and no two are the same: each
-    /// is smaller or larger by up to `varies`. The last one that grows counts.
+    /// is smaller or larger by up to `varies`. Of all plants and rocks, the last one counts.
     pub native fn grow(_ tree: Tree, chance: float = 1, size: float = 1, varies: float = 0.25)
+
+    /// The same for a rock.
+    pub native fn drop(_ rock: Stones, chance: float = 1, size: float = 1, varies: float = 0.4)
 }
 
 pub native struct Plants {}
