@@ -6,6 +6,7 @@
 pub const Near = @import("near.zig").Near;
 pub const Moved = @import("slide.zig").Moved;
 pub const slide = @import("slide.zig").slide;
+pub const hasRoom = @import("slide.zig").hasRoom;
 pub const ray = @import("rays.zig").ray;
 pub const hit = @import("rays.zig").hit;
 pub const Hit = @import("rays.zig").Hit;

@@ -26,6 +26,9 @@ const Pipelines = drawing.Pipelines("water", .{
     .surface = Drawing{
         .vertex = "waterVertex",
         .pixel = "waterPixel",
+        .clear = true,
+        .moves = true,
+        .hides_itself = true,
     },
 });
 

@@ -8,8 +8,8 @@ const air = @import("air.zig");
 const V3 = math.V3;
 const splat = math.splat;
 
-/// The start of what the shaders need to know. The rest is filled in by whoever has it.
-pub fn look(camera: Camera, shape: f32, shared: *const Shared, time: f32) shaders.Frame {
+/// The start of what the shaders need to know. The rest is filled in by whoever has it. `offset` moves everything aside on the screen.
+pub fn look(camera: Camera, shape: f32, offset: [2]f32, shared: *const Shared, time: f32) shaders.Frame {
     const eye: V3 = camera.position;
     const forward = math.aim(camera.yaw, camera.pitch);
     const right = math.normalize(math.cross(forward, .{ 0, 1, 0 }));
@@ -17,13 +17,19 @@ pub fn look(camera: Camera, shape: f32, shared: *const Shared, time: f32) shader
     const tan_y = @tan(camera.view * 0.5);
     const tan_x = tan_y * shape;
     // Depth is 1 at the near plane and falls toward 0 far away, which keeps precision where it is needed.
-    const near = 0.05;
+    const near = shaders.picture_begins;
 
     const sun_yaw, const sun_height, const dust = shared.sky;
     const around = air.with(dust);
     const light: Light = .at(sun_yaw, sun_height, around, eye[1]);
     return .{
-        .view = matrix(.{ right / splat(tan_x), up / splat(-tan_y), splat(0), forward }, .{ 0, 0, near, 0 }, eye),
+        .view = matrix(.{
+            right / splat(tan_x) + forward * splat(offset[0]),
+            up / splat(-tan_y) + forward * splat(offset[1]),
+            splat(0),
+            forward,
+        }, .{ 0, 0, near, 0 }, eye),
+        .offset = offset,
         .eye = eye,
         .time = time,
         .sun_direction = light.direction,

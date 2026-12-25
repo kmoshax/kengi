@@ -16,6 +16,7 @@ const speed_parts = 64;
 pub const Told = struct {
     size: Place,
     mass: f64,
+    bounce: f64,
     position: Place,
     /// Yaw, pitch and roll.
     facing: Place,
@@ -26,6 +27,7 @@ pub const Told = struct {
         return .{
             .size = body.size,
             .mass = body.mass,
+            .bounce = body.bounce,
             .position = body.position,
             .facing = .{ body.facing.yaw, body.facing.pitch, body.facing.roll },
             .velocity = body.velocity,
@@ -38,6 +40,7 @@ pub const Told = struct {
         return .{
             .form = .box(@floatCast(self.size)),
             .mass = @floatCast(self.mass),
+            .bounce = @floatCast(self.bounce),
             .position = @as(V3, @floatCast(self.position)),
             .rotation = rotation.ofAngles(.{ .yaw = facing[0], .pitch = facing[1], .roll = facing[2] }),
             .velocity = @as(V3, @floatCast(self.velocity)),

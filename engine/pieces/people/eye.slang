@@ -7,6 +7,7 @@ __exported import people.flesh;
 struct EyePoint {
     float4 place : SV_Position;
     float3 world : WORLD;
+    float3 before : BEFORE;
     /// Seen from in front, with 1 at the edge of the ball.
     float2 on_eye : ON_EYE;
     nointerpolation float3 across : ACROSS;
@@ -28,6 +29,7 @@ EyePoint eyePoint(uint which) {
     Posed point = posed(which, own_joint);
     EyePoint output;
     output.world = point.world;
+    output.before = point.before;
     output.place = toScreen(point.world);
     output.on_eye = point.from.uv;
     output.across = turned(point.bone, float3(1, 0, 0));
@@ -90,7 +92,7 @@ float pastLids(float2 on_eye, float3 mirror) {
     return above * below;
 }
 
-float4 eyeSeen(EyePoint input) {
+float3 eyeColor(EyePoint input) {
     float2 on_eye = input.on_eye;
     float aside = length(on_eye);
     float on_cornea = smoothstep(0.47, 0.33, aside);
@@ -126,8 +128,7 @@ float4 eyeSeen(EyePoint input) {
     // What hides the world is skin, and it lies in the shade.
     float3 lids = bouncedAround(input.world, input.ahead) * float3(0.20, 0.10, 0.08);
     float3 world = free > 0 ? mirrored(input.world + input.ahead * 0.012, mirror) + sparks(input.world, input.ahead, mirror, input.place.xy) / share : 0;
-    color += lerp(lids, world, free) * share;
-    return float4(hazy(color, -to_eye, far), 1);
+    return color + lerp(lids, world, free) * share;
 }
 
 /// Water along the lower lid. It is only seen by what it mirrors.

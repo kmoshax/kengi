@@ -19,7 +19,6 @@ pub const Garden = struct {
     /// The colour of the first sward, all herbs together.
     color: [3]f32,
     stones: vk.Buffer(layout.Stone),
-    lights: vk.Buffer(layout.Around),
     roofs: vk.Buffer(u32),
     patches: vk.Buffer(layout.Patch),
     sown: vk.Buffer(u32),
@@ -42,7 +41,6 @@ pub const Garden = struct {
             view.* = choice.describe();
         }
 
-        const corners = layout.near_squares + 1;
         return .{
             .version = share.version,
             .side = share.side,
@@ -51,7 +49,6 @@ pub const Garden = struct {
             .swards = try .with(gpu, &share.swards),
             .color = colorOf(share.herbs[share.swards[0].first..][0..share.swards[0].count]),
             .stones = try .with(gpu, &share.stones),
-            .lights = try .init(gpu, corners * corners, .gpu),
             .roofs = try .init(gpu, @as(usize, share.side) * share.side, .gpu),
             .patches = try .init(gpu, layout.near_patches * layout.near_patches, .gpu),
             .sown = try .init(gpu, layout.first_sown + layout.most_sown, .gpu),
@@ -64,7 +61,7 @@ pub const Garden = struct {
     }
 
     pub fn free(self: *Garden, gpu: *vk.Gpu) void {
-        inline for (.{ self.squares, self.herbs, self.swards, self.stones, self.lights, self.roofs, self.patches, self.sown, self.blades, self.indices, self.views }) |buffer| buffer.free(gpu);
+        inline for (.{ self.squares, self.herbs, self.swards, self.stones, self.roofs, self.patches, self.sown, self.blades, self.indices, self.views }) |buffer| buffer.free(gpu);
         for (self.chosen) |choice| choice.free(gpu);
         self.forest.free(gpu);
     }
@@ -82,7 +79,6 @@ pub const Garden = struct {
             .kinds = self.forest.kinds.address,
             .stones = self.stones.address,
             .highest = self.forest.highest,
-            .lights = self.lights.address,
             .corner = .{ squareOf(eye[0]) - half, squareOf(eye[2]) - half },
             .patches = self.patches.address,
             .sown = self.sown.address,

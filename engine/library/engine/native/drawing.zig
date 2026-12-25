@@ -43,7 +43,7 @@ pub fn camera(eye: Vec3, look: anytype, view: f64) void {
 
 pub fn box(at: Vec3, size: Vec3, color: Vec3, facing: anytype) void {
     const to = canvas() orelse return;
-    to.shared.box(@floatCast(at), @floatCast(size), anglesOf(facing), @floatCast(color));
+    to.shared.box(to.painter, @floatCast(at), @floatCast(size), anglesOf(facing), @floatCast(color));
 }
 
 pub fn glow(from: Vec3, to: Vec3, width: f64, color: Vec3) void {

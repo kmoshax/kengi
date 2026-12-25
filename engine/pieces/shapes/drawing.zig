@@ -11,7 +11,9 @@ const Shared = @import("bridge").Shared;
 const Memory = @import("memory.zig").Memory;
 const Portion = @import("shelf.zig").Portion;
 const Shelf = @import("shelf.zig").Shelf;
+const Ball = drawing.Ball;
 const Drawing = drawing.Drawing;
+const Range = drawing.Things.Range;
 const V3 = math.V3;
 
 const Pipelines = drawing.Pipelines("shapes", .{
@@ -28,7 +30,9 @@ pub const Piece = struct {
     /// Nothing before the first picture.
     shelf: ?Shelf = null,
     memory: Memory = .{},
-    things: drawing.Things.Range = .{},
+    things: Range = .{},
+    /// Those that are drawn in front of everything. They throw no shadow.
+    things_in_front: Range = .{},
     gpa: std.mem.Allocator = undefined,
 
     pub fn isUsed(self: *const Piece, _: *const Shared) bool {
@@ -54,27 +58,36 @@ pub const Piece = struct {
         const shown = shot.shared.pieces.shapes.list();
         const placed = shot.room.take(layout.Placed, shown.len) orelse return error.NoRoom;
         self.memory.beginPicture();
-        const first = shot.things.count();
-        for (shown, placed.items, 0..) |one, *place, number| {
-            place.* = try self.memory.follow(self.gpa, one, poseOf(one));
-            try addThings(shot.things, self.shelf.?.shapes[one.shape], place.now, @intCast(number));
-        }
-        self.things = shot.things.since(first);
+        for (shown, placed.items) |one, *place| place.* = try self.memory.follow(self.gpa, one, poseOf(one));
+        self.things = try self.addThings(shot, shown, placed.items, .{ .in_front = false });
+        self.things_in_front = try self.addThings(shot, shown, placed.items, .{ .in_front = true });
 
         const here = shot.room.take(layout.Shapes, 1) orelse return error.NoRoom;
         here.items[0] = .{ .vertices = self.shelf.?.vertices.address, .materials = self.shelf.?.materials.address, .placed = placed.address };
         return here.address.as(u32);
     }
 
-    fn addThings(things: *drawing.Things, portions: []const Portion, pose: layout.Pose, number: u32) !void {
-        for (portions) |portion| _ = try things.add(&.{.{
-            .middle = @as(V3, pose.at) + math.rotation.turn(pose.turned, portion.ball.middle),
-            .radius = portion.ball.radius,
-            .coarsest = 2 * portion.ball.radius,
-            .first = portion.first,
-            .count = portion.count,
-            .number = number << layout.material_bits | portion.material,
-        }});
+    fn addThings(self: *const Piece, shot: *const drawing.Shot, shown: []const Shown, placed: []const layout.Placed, which: struct { in_front: bool }) !Range {
+        const first = shot.things.count();
+        for (shown, placed, 0..) |one, place, number| {
+            if (one.is_in_front != which.in_front) continue;
+            for (self.shelf.?.shapes[one.shape]) |portion| {
+                const ball = if (one.is_in_front) Ball.inFront(shot.frame.eye) else ballOf(portion, place.now);
+                _ = try shot.things.add(&.{.{
+                    .middle = ball.middle,
+                    .radius = ball.radius,
+                    .coarsest = 2 * portion.ball.radius,
+                    .first = portion.first,
+                    .count = portion.count,
+                    .number = @as(u32, @intCast(number)) << layout.material_bits | portion.material,
+                }});
+            }
+        }
+        return shot.things.since(first);
+    }
+
+    fn ballOf(portion: Portion, pose: layout.Pose) Ball {
+        return .{ .middle = @as(V3, pose.at) + math.rotation.turn(pose.turned, portion.ball.middle), .radius = portion.ball.radius };
     }
 
     pub fn compute(_: *Piece, _: *const drawing.Canvas) void {}
@@ -85,6 +98,7 @@ pub const Piece = struct {
         vk.use(canvas.commands, self.pipelines.get(if (stage == .shadow) .shadow else .solid));
         vk.device.CmdBindIndexBuffer(canvas.commands, shelf.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
         canvas.draw(self.things);
+        if (stage != .shadow) canvas.draw(self.things_in_front);
     }
 };
 
