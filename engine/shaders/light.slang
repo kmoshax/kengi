@@ -119,9 +119,9 @@ float sunlit(float3 position, float3 normal, float2 pixel) {
     return unshaded(position, normal);
 }
 
-/// Dust in the air hides what is far away. In murk that happens much sooner.
+/// What the eye sees of something so far away. In murk nothing is left of it very soon.
 float3 hazy(float3 color, float3 direction, float far) {
     Murk murk = frame.murk;
     if (murk.thickness > 0) return lerp(murk.color * (daylight() + 0.03), color * murk.leaves, exp(-far * murk.thickness));
-    return lerp(sky(direction), color, exp(-max(far - 15, 0) * frame.haze));
+    return behindAir(color, direction, far);
 }

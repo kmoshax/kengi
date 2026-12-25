@@ -27,7 +27,8 @@ pub fn look(camera: Camera, shape: f32, sky: [3]f32, time: f32) shaders.Frame {
         .day = light.day,
         .sun_light = light.color,
         .dust = dust,
-        .haze = 0.0015 + 0.0045 * dust,
+        // Between 30 kilometres on a clear day and one in a storm of dust, before nothing can be seen.
+        .haze = 0.00006 + 0.005 * dust * dust,
         .right = right,
         .tan_x = tan_x,
         .up = up,

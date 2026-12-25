@@ -176,6 +176,7 @@ pub const Frame = extern struct {
     panel_count: u32 = 0,
     /// The first probe in each direction.
     window: [3]i32 = @splat(0),
+    /// How much light the haze takes away on each metre at height 0.
     haze: f32,
     /// The light of the sun or the moon.
     sun_light: [3]f32,
