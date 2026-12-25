@@ -29,11 +29,11 @@ enum Tree(plant: Plant): Kind {
         girth: 55cm,
         stem: Stem(reaches: 0.8, wander: 0.12),
         branches: [
-            Branch(count: 34, from: 0.16, angle: 1.35rad, topAngle: 0.4rad, length: 0.36, droop: -0.35rad),
-            Branch(count: 11, from: 0.18, angle: 1rad, topAngle: 0.6rad, length: 0.42, droop: 0.2rad),
-            Branch(count: 7, from: 0.1, angle: 0.9rad, length: 0.55, droop: 0.4rad, inRows: true),
+            Branch(count: 34, from: 0.14, angle: 1.45rad, topAngle: 0.4rad, length: 0.36, droop: -0.2rad),
+            Branch(count: 16, from: 0.18, angle: 1rad, topAngle: 0.6rad, length: 0.42, droop: 0.3rad),
+            Branch(count: 9, from: 0.1, angle: 0.9rad, length: 0.55, droop: 0.5rad, inRows: true),
         ],
-        leaf: Leaf(form: .oval, color: rgb(0x3b5628), length: 9cm, width: 6cm, apart: 6cm, together: 3, inRows: true),
+        leaf: Leaf(form: .oval, color: rgb(0x3b5628), length: 11cm, width: 8cm, apart: 7cm, together: 3, inRows: true),
         bark: Bark(color: rgb(0x77756b), furrow: 3mm),
         sways: 0.35,
     ))
@@ -43,11 +43,11 @@ enum Tree(plant: Plant): Kind {
         stem: Stem(reaches: 0.62, wander: 0.3),
         crown: .dome,
         branches: [
-            Branch(count: 20, from: 0.28, angle: 1.4rad, topAngle: 0.5rad, length: 0.44, droop: -0.25rad, wander: 0.55),
-            Branch(count: 10, from: 0.2, angle: 1.1rad, topAngle: 0.7rad, length: 0.42, wander: 0.6),
-            Branch(count: 8, from: 0.15, angle: 1rad, length: 0.5, droop: 0.2rad, wander: 0.5),
+            Branch(count: 24, from: 0.28, angle: 1.4rad, topAngle: 0.5rad, length: 0.44, droop: -0.25rad, wander: 0.55),
+            Branch(count: 14, from: 0.2, angle: 1.1rad, topAngle: 0.7rad, length: 0.42, wander: 0.6),
+            Branch(count: 9, from: 0.15, angle: 1rad, length: 0.5, droop: 0.2rad, wander: 0.5),
         ],
-        leaf: Leaf(form: .lobed, color: rgb(0x36492a), length: 11cm, width: 7cm, apart: 7cm, together: 4),
+        leaf: Leaf(form: .lobed, color: rgb(0x36492a), length: 13cm, width: 9cm, apart: 7cm, together: 4),
         bark: Bark(color: rgb(0x5d5548), furrow: 2cm),
         sways: 0.25,
     ))
@@ -57,10 +57,11 @@ enum Tree(plant: Plant): Kind {
         stem: Stem(reaches: 0.95, wander: 0.15),
         crown: .flame,
         branches: [
-            Branch(count: 30, from: 0.25, angle: 0.8rad, topAngle: 0.4rad, length: 0.24, droop: 0.5rad),
-            Branch(count: 9, angle: 0.8rad, length: 0.5, droop: 1.4rad),
+            Branch(count: 46, from: 0.22, angle: 0.9rad, topAngle: 0.4rad, length: 0.24, droop: 0.4rad),
+            Branch(count: 14, angle: 0.8rad, length: 0.45, droop: 1.2rad),
+            Branch(count: 5, angle: 0.7rad, length: 0.6, droop: 1.2rad),
         ],
-        leaf: Leaf(form: .pointed, color: rgb(0x4b6631), length: 5cm, width: 4cm, apart: 4cm, together: 3, droop: 0.9rad),
+        leaf: Leaf(form: .pointed, color: rgb(0x4b6631), length: 6cm, width: 5cm, apart: 5cm, together: 3, droop: 0.9rad),
         bark: Bark(color: rgb(0xb9b4a6), furrow: 4mm),
         sways: 0.8,
     ))
@@ -70,10 +71,10 @@ enum Tree(plant: Plant): Kind {
         stem: Stem(count: 9, lean: 0.55rad, reaches: 0.85, droop: 0.3rad, wander: 0.25),
         crown: .even,
         branches: [
-            Branch(count: 9, from: 0.08, angle: 0.9rad, length: 0.24, droop: 0.1rad),
-            Branch(count: 5, from: 0.1, angle: 0.9rad, length: 0.5, droop: 0.3rad),
+            Branch(count: 14, from: 0.08, angle: 1rad, length: 0.26, droop: 0.1rad),
+            Branch(count: 8, from: 0.1, angle: 0.9rad, length: 0.5, droop: 0.3rad),
         ],
-        leaf: Leaf(form: .oval, color: rgb(0x405d2c), length: 9cm, width: 7cm, apart: 7cm, together: 3),
+        leaf: Leaf(form: .oval, color: rgb(0x405d2c), length: 11cm, width: 9cm, apart: 7cm, together: 3),
         bark: Bark(color: rgb(0x6a5a45), furrow: 2mm),
         sways: 0.6,
     ))

@@ -43,6 +43,12 @@ float3 unpackedWay(uint packed) {
     return normalize(way);
 }
 
+/// From the space of the model into the world. Whoever stands crowded is narrower.
+float3 placeOn(Tree tree, float3 at) {
+    at.xz *= tree.narrow;
+    return tree.at + turnedWith(tree, at) * tree.size;
+}
+
 float3 turnedWith(Tree tree, float3 way) {
     return float3(way.x * tree.turn.x - way.z * tree.turn.y, way.y, way.x * tree.turn.y + way.z * tree.turn.x);
 }
@@ -105,15 +111,16 @@ OnTree leafAt(Tree tree, Kind kind, Model model, uint index, OnStrip on) {
     float length = kind.leaf_length * tree.larger * (0.75 + 0.5 * own.x) * grown;
     float width = kind.leaf_width * tree.larger * (0.8 + 0.4 * own.y) * grown;
 
+    // Large ones begin farther in, so that the tree does not grow with them.
+    float3 at = spray.at - way * (length - length / tree.larger) * 0.5;
     // One sits at the end of the shoot, and the others left and right of it.
-    float3 at = spray.at;
     if (kind.together > 1) {
         uint pair = (part + 1) / 2;
         at += way * kind.leaf_length * 0.45 * (kind.together / 2 - pair);
         if (part > 0) way = normalize(way * 0.6 + side * (part % 2 == 0 ? -0.8 : 0.8) + (own - 0.5) * 0.5);
     }
 
-    float3 aside = normalize(cross(way, above) + (own.zxy - 0.5) * 0.9);
+    float3 aside = normalize(cross(way, above) + (own.zxy - 0.5) * 1.8);
     float3 normal = normalize(cross(aside, way));
     if (normal.y < 0) { normal = -normal; }
     float along = on.along;
@@ -146,7 +153,7 @@ LeafPoint leafPoint(Tree tree, uint index, OnStrip on) {
     float together = saturate((tree.larger - 1) * 0.35) * 0.75;
 
     LeafPoint output;
-    output.world = tree.at + turnedWith(tree, at) * tree.size;
+    output.world = placeOn(tree, at);
     output.place = mul(frame.view, float4(output.world, 1));
     float3 normal = turnedWith(tree, point.normal);
     outward = turnedWith(tree, outward);
@@ -225,7 +232,7 @@ StickPoint stickPoint(Tree tree, uint index, uint corner, uint sides) {
 
     StickPoint output;
     float3 place = swayed(tree, kind, at) + normal * shown;
-    output.world = tree.at + turnedWith(tree, place) * tree.size;
+    output.world = placeOn(tree, place);
     output.place = mul(frame.view, float4(output.world, 1));
     output.normal = turnedWith(tree, normal);
     output.on_bark = float2(turn / 6.28319, at.y);

@@ -58,7 +58,10 @@ pub const Tree = extern struct {
     /// How crowded it stands, from 0 to 1, and where there is more room.
     crowded: f32,
     room: [2]f32,
+    /// How wide it is, compared with one that stands alone.
+    narrow: f32,
     far: f32,
+    unused: [3]u32,
 };
 
 /// One kind of tree or bush, or whatever else has branches.

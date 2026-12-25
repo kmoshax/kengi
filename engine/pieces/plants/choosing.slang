@@ -117,6 +117,7 @@ void lookAround(int2 at, inout Tree tree) {
     }
     tree.crowded = saturate(count / 11);
     tree.room = -toward / max(count, 1);
+    tree.narrow = lerp(1, 0.62, tree.crowded);
 }
 
 /// How many of the sticks are thicker than this. The thickest come first.
@@ -133,9 +134,9 @@ uint sticksOver(float radius, Model model) {
 
 /// How many leaves a tree shows, and how much larger they are. False when nothing of it is left.
 bool chooseLeaves(inout Tree tree, Kind kind, Model model, float pixel, float rank) {
-    // Smaller than this a leaf is never drawn. There are fewer instead.
-    float smallest = pixel * (is_shadow ? 3 : 3.5);
-    float all_leaves = model.spray_count * kind.together;
+    // Smaller than this a leaf is never drawn. There are fewer instead. A shadow needs only enough of them to be closed.
+    float smallest = pixel * (is_shadow ? 6 : 4);
+    float all_leaves = model.spray_count * kind.together * tree.narrow * tree.narrow * lerp(1, 0.7, tree.crowded) * (is_shadow ? 0.5 : 1);
     tree.larger = max(1, smallest / kind.leaf_length);
     tree.leaves = all_leaves / (tree.larger * tree.larger) * lerp(1, 0.75, saturate(tree.larger * 0.1 - 0.1));
 
@@ -165,19 +166,19 @@ void chooseTree(int2 at) {
 
     tree.far = max(length(middle - frame.eye) - radius * 0.6, 0.3);
     float pixel = pixelAt(tree.far) / place.size;
+    lookAround(at, tree);
     if (!chooseLeaves(tree, kind, model, pixel, place.rank)) return;
     tree.size = place.size;
     tree.turn = place.turn;
     tree.kind = place.kind;
     tree.model = place.model;
-    lookAround(at, tree);
 
     uint number;
     InterlockedAdd(chosen.tiles[trees_chosen], 1, number);
     if (number >= chosen.tree_room) return;
     chosen.trees[number] = tree;
 
-    bool is_detailed = tree.larger < 1.6 && !is_shadow;
+    bool is_detailed = pixel * 14 < kind.leaf_length && !is_shadow;
     if (tree.leaves > 60) addBunches(is_detailed ? leaves_near : leaves_middle, number, uint(ceil(tree.leaves / bunch)));
     else addBunches(leaves_far, number, uint(ceil(tree.leaves / small_bunch)));
 
