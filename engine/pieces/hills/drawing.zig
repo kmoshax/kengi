@@ -45,7 +45,7 @@ pub const Piece = struct {
 
         shot.frame.heights = land.heights.address;
         shot.frame.heights_side = share.side;
-        shot.plan.* = planAround(shot.frame.eye, share.version, shot.gpu.strong);
+        shot.measure(planAround(shot.frame.eye, share.version, shot.gpu.strong));
 
         const here = shot.room.take(layout.Hills, 1) orelse return error.NoRoom;
         here.items[0] = land.describe();

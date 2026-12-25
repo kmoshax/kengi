@@ -6,6 +6,7 @@ const Level = @import("level.zig").Level;
 const Pixel = @import("level.zig").Pixel;
 const most = @import("level.zig").most;
 const Pictures = @import("making.zig").Pictures;
+const Field = @import("field.zig").Field;
 
 const V3 = @Vector(3, f32);
 
@@ -36,6 +37,22 @@ pub const Bumps = struct {
         }
     }
 
+    /// Only which way it looks, for something that lies on a flat picture. Heights are in pixels.
+    pub fn packHeights(gpa: std.mem.Allocator, heights: Field, out: []u8) !void {
+        var ways = try waysOfHeights(gpa, heights);
+        defer ways.free(gpa);
+        var rest = out;
+        while (true) {
+            const size = images.packedSize(ways.width, ways.height);
+            const shown = try ways.picture(gpa, {}, wayShown);
+            defer shown.free(gpa);
+            images.bc5.pack(shown, rest[0..size]);
+            rest = rest[size..];
+            if (rest.len == 0) return;
+            try shrink(gpa, &ways);
+        }
+    }
+
     fn shrink(gpa: std.mem.Allocator, level: *Level) !void {
         const smaller = try level.halved(gpa, false);
         level.free(gpa);
@@ -56,6 +73,17 @@ fn firstWays(gpa: std.mem.Allocator, pictures: *const Pictures) !Level {
         const y = (@as(f32, @floatFromInt(from[1])) - 128) / 127;
         const z = @sqrt(@max(0.01, 1 - x * x - y * y));
         to.* = stored(V3{ x, y, z } / @as(V3, @splat(@sqrt(x * x + y * y + z * z))));
+    }
+    return level;
+}
+
+fn waysOfHeights(gpa: std.mem.Allocator, heights: Field) !Level {
+    const level: Level = try .init(gpa, heights.width, heights.height);
+    for (level.pixels, 0..) |*to, i| {
+        const left, const right, const above, const below = heights.around(@intCast(i));
+        const to_right = (heights.values[right] - heights.values[left]) / 2;
+        const up = (heights.values[above] - heights.values[below]) / 2;
+        to.* = stored(V3{ -to_right, -up, 1 } / @as(V3, @splat(@sqrt(to_right * to_right + up * up + 1))));
     }
     return level;
 }

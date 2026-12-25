@@ -47,7 +47,7 @@ float3 lit(float3 world, float3 flat_normal, float3 normal, float3 to_eye, Surfa
         float3 shining = 3.14159 * shine(normal, to_eye, frame.sun_direction, surface.rough, straight);
         color += (body + shining) * frame.sun_light * light * sunlit(world, flat_normal, pixel);
     }
-    color += body * (lamplight(world, normal) + flashlight(world, normal));
+    color += body * lamplight(world, normal);
 
     // Around corners and inside joints less light arrives.
     float3 arriving = bounced(world, normal);

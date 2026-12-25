@@ -2,8 +2,9 @@ const std = @import("std");
 const input = @import("input");
 const c = @import("vulkan").c;
 
-/// Radians for each step of the mouse.
+/// Radians for each step of the mouse, for whoever sees as much as `usual_view`.
 const mouse_speed = 0.0022;
+const usual_view = 1.2;
 
 /// What the player presses and where the mouse goes.
 pub const Hands = struct {
@@ -11,6 +12,8 @@ pub const Hands = struct {
     input: input.Input = .{},
     /// The mouse belongs to the game.
     held: bool = false,
+    /// How much of the world can be seen from top to bottom, in radians.
+    view: f32 = usual_view,
 
     pub fn hold(self: *Hands, on: bool) void {
         self.held = on;
@@ -33,13 +36,18 @@ pub const Hands = struct {
             c.SDL_EVENT_WINDOW_FOCUS_LOST => self.hold(false),
             c.SDL_EVENT_MOUSE_WHEEL => self.input.pick = nextPick(self.input.pick, event.wheel.integer_y),
             c.SDL_EVENT_MOUSE_MOTION => if (self.held) {
-                self.input.yaw -= event.motion.xrel * mouse_speed;
-                self.input.pitch = std.math.clamp(self.input.pitch - event.motion.yrel * mouse_speed, -1.5, 1.5);
+                self.input.yaw -= event.motion.xrel * self.turn();
+                self.input.pitch = std.math.clamp(self.input.pitch - event.motion.yrel * self.turn(), -1.5, 1.5);
             },
             else => {},
         };
         self.readKeys();
         return if (resized) .resized else .play;
+    }
+
+    /// The same step of the mouse goes equally far over the picture, however near everything looks.
+    fn turn(self: Hands) f32 {
+        return mouse_speed * @tan(self.view / 2) / @tan(usual_view / 2.0);
     }
 
     /// A touchpad turns by small parts of a step, and SDL counts them together.

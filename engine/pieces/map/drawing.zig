@@ -18,6 +18,8 @@ const Pipelines = drawing.Pipelines("map", .{
     .shadow = Drawing{ .vertex = "meshShadowVertex", .shadow = true },
     .depth = Drawing{ .vertex = "meshVertex" },
     .solid = Drawing{ .vertex = "meshVertex", .pixel = "meshPixel" },
+    .holes = Drawing{ .vertex = "meshVertex", .pixel = "holePixel" },
+    .shadow_of_holes = Drawing{ .vertex = "holeShadowVertex", .pixel = "holeShadowPixel", .shadow = true },
 });
 
 pub const Piece = struct {
@@ -26,6 +28,8 @@ pub const Piece = struct {
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     mesh: ?Mesh = null,
+    /// Where its lamps are among all others.
+    first_lamp: u32 = 0,
     lamps_have_looked: bool = false,
 
     pub fn isUsed(self: *const Piece, _: *const Shared) bool {
@@ -42,15 +46,13 @@ pub const Piece = struct {
     }
 
     pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
-        if (self.mesh == null) self.mesh = try .init(shot.gpa, shot.gpu, self.file.?);
+        if (self.mesh == null) self.mesh = try .init(shot.gpa, shot.gpu, self.file.?, shot.scans);
         const mesh = &self.mesh.?;
 
         const strong = shot.gpu.strong;
-        shot.plan.* = .still(mesh.grid, if (strong) 192 else 48, strong);
+        shot.measure(.still(mesh.grid, if (strong) 192 else 48, strong));
         shot.frame.traced = @min(shot.frame.traced, most_boxes);
-        shot.frame.lamps = mesh.lamps.address;
-        shot.frame.lamp_count = @intCast(mesh.lamps.items.len);
-        shot.frame.sights = mesh.sights.address;
+        self.first_lamp = try shot.lamps.add(mesh.lamps);
 
         const here = shot.room.take(layout.Map, 1) orelse return error.NoRoom;
         here.items[0] = mesh.describe();
@@ -60,7 +62,8 @@ pub const Piece = struct {
     /// Before the first picture every lamp looks around. It never has to again, because nothing in a map moves.
     pub fn compute(self: *Piece, canvas: *const drawing.Canvas) void {
         if (self.lamps_have_looked) return;
-        vk.compute(canvas.commands, self.pipelines.get(.look), shaders.sight_size * shaders.sight_size / 64, canvas.frame.lamp_count);
+        canvas.say(self.first_lamp, .{ 0, 0 });
+        vk.compute(canvas.commands, self.pipelines.get(.look), shaders.sight_size * shaders.sight_size / 64, @intCast(self.mesh.?.lamps.len));
         self.lamps_have_looked = true;
     }
 
@@ -70,13 +73,17 @@ pub const Piece = struct {
             .shadow => {
                 vk.use(canvas.commands, self.pipelines.get(.shadow));
                 mesh.draw(canvas.commands, .without_holes);
+                vk.use(canvas.commands, self.pipelines.get(.shadow_of_holes));
+                mesh.draw(canvas.commands, .with_holes);
             },
             .solid => {
                 // Depth first, so the costly part runs only for what can be seen.
                 vk.use(canvas.commands, self.pipelines.get(.depth));
                 mesh.draw(canvas.commands, .without_holes);
                 vk.use(canvas.commands, self.pipelines.get(.solid));
-                mesh.draw(canvas.commands, .all);
+                mesh.draw(canvas.commands, .without_holes);
+                vk.use(canvas.commands, self.pipelines.get(.holes));
+                mesh.draw(canvas.commands, .with_holes);
             },
             .clear => {},
         }

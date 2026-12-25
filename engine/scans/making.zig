@@ -1,7 +1,14 @@
-//! Makes of the pictures of a scan what the GPU wants: three pictures, each with all its smaller sizes.
+//! Makes of the pictures of a scan, or of a painted picture, what the GPU wants, with all smaller sizes.
 const std = @import("std");
 const images = @import("images");
+const about_file = @import("about.zig");
+const Painted = about_file.Painted;
 const Colors = @import("colors.zig").Colors;
+const Fourth = @import("colors.zig").Fourth;
+const Field = @import("field.zig").Field;
+const sharesOf = @import("second.zig").sharesOf;
+const seamsOf = @import("seams.zig").seamsOf;
+const softened = @import("soft.zig").softened;
 const Bumps = @import("bumps.zig").Bumps;
 const files = @import("packed.zig");
 const Picture = images.Picture;
@@ -15,21 +22,17 @@ pub const Kind = enum {
     /// How open to the sky it is.
     shade,
     height,
-    /// Where there is something at all. Only leaves and blades have it.
+    /// Where there is something at all. Only what has holes has it, such as leaves and wire.
     cover,
     /// Which light comes through.
     through,
 };
 pub const Pictures = std.EnumArray(Kind, ?Picture);
 
-const endings = [_][]const u8{ "jpg", "png" };
+/// In metres. What is dark and wider than this is no gap.
+const widest_seam = 0.06;
 
-/// What a scan says about itself, besides its pictures. Building a game reads its width from the same file.
-const about_name = "about.json";
-const About = struct {
-    /// It lies in straight rows, such as planks, bricks and tiles, so no part of it may be moved or turned.
-    rows: bool = false,
-};
+const endings = [_][]const u8{ "jpg", "png" };
 
 /// Whole files, with their heads. The caller frees them.
 pub fn make(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, stamp: u64) ![]const u8 {
@@ -42,36 +45,80 @@ pub fn make(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, stamp: u64) 
         if (other.width != color.width or other.height != color.height) return complain(folder, kind, error.NotAsLargeAsTheColor);
     }
 
-    const about = try readAbout(gpa, io, folder);
-    const levels = levelsOf(color);
-    const size = files.sizeOf(color.width, color.height, levels);
-    const all = try gpa.alloc(u8, @sizeOf(files.Head) + size * files.part_count);
+    const about = try about_file.read(gpa, io, folder);
+    var head: files.Head = .{
+        .width = color.width,
+        .height = color.height,
+        .levels = levelsOf(color),
+        .stamp = stamp,
+        .average = undefined,
+        .has_holes = @intFromBool(pictures.get(.cover) != null),
+        .order = about.order,
+        .wide = about.wide,
+        .part_count = std.enums.values(files.Part).len,
+    };
+    if (about.painted) |painted| {
+        head.part_count = if (painted.hasHeights()) 2 else 1;
+        head.over = painted.over;
+        if (painted.second) |second| head.second = second.over;
+    }
+
+    const all = try gpa.alloc(u8, @sizeOf(files.Head) + head.size());
     errdefer gpa.free(all);
     const parts = all[@sizeOf(files.Head)..];
+    head.average = if (about.painted) |painted|
+        makePainted(gpa, &pictures, painted, about.wide, parts, parts.len / head.part_count) catch |reason| return complain(folder, .color, reason)
+    else
+        try makeScan(gpa, io, &pictures, parts);
+    all[0..@sizeOf(files.Head)].* = std.mem.toBytes(head);
+    return all;
+}
+
+fn makeScan(gpa: std.mem.Allocator, io: std.Io, pictures: *const Pictures, parts: []u8) ![3]f32 {
+    const fourth: Fourth = if (pictures.get(.cover)) |cover| .{ .cover = cover } else if (pictures.get(.height)) |height| .{ .height = height } else .nothing;
+    const size = parts.len / std.enums.values(files.Part).len;
 
     var average: anyerror![3]f32 = undefined;
     var bumps: anyerror!void = undefined;
     var group: std.Io.Group = .init;
     defer group.cancel(io);
-    group.async(io, runColors, .{ gpa, &pictures, parts[0..size], &average });
-    group.async(io, runBumps, .{ gpa, &pictures, parts[size..], &bumps });
+    group.async(io, runColors, .{ gpa, pictures.get(.color).?, fourth, parts[0..size], &average });
+    group.async(io, runBumps, .{ gpa, pictures, parts[size..], &bumps });
     try group.await(io);
     try bumps;
-
-    all[0..@sizeOf(files.Head)].* = std.mem.toBytes(files.Head{
-        .width = color.width,
-        .height = color.height,
-        .levels = levels,
-        .stamp = stamp,
-        .average = try average,
-        .is_sheet = @intFromBool(pictures.get(.cover) != null),
-        .in_rows = @intFromBool(about.rows),
-    });
-    return all;
+    return average;
 }
 
-fn runColors(gpa: std.mem.Allocator, pictures: *const Pictures, out: []u8, result: *anyerror![3]f32) void {
-    result.* = Colors.pack(gpa, pictures, out);
+/// Its scans are made by themselves.
+fn makePainted(gpa: std.mem.Allocator, pictures: *const Pictures, painted: Painted, wide: f32, parts: []u8, size: usize) ![3]f32 {
+    const color = pictures.get(.color).?;
+    if (pictures.get(.cover) != null and painted.second != null) return error.EitherCoverOrSecond;
+    const pixels_per_metre = @as(f32, @floatFromInt(color.width)) / wide;
+
+    const shares: ?Field = if (painted.second) |second| try sharesOf(gpa, color, second) else null;
+    defer if (shares) |known| known.free(gpa);
+    const seams: ?Field = if (painted.seams != 0) try seamsOf(gpa, color, widest_seam * pixels_per_metre) else null;
+    defer if (seams) |known| known.free(gpa);
+    const soft: ?Picture = if (painted.soft > 0) try softened(gpa, color, shares, seams, painted.soft * pixels_per_metre) else null;
+    defer if (soft) |known| known.free(gpa);
+
+    const fourth: Fourth = if (shares) |known| .{ .second = known } else if (pictures.get(.cover)) |cover| .{ .cover = cover } else .nothing;
+    const average = try Colors.pack(gpa, soft orelse color, fourth, parts[0..size]);
+    if (parts.len == size) return average;
+
+    const heights: Field = try .init(gpa, color.width, color.height);
+    defer heights.free(gpa);
+    for (heights.values, 0..) |*height, i| {
+        const raised = if (shares) |known| known.values[i] * painted.second.?.raised else 0;
+        const deep = if (seams) |known| known.values[i] * painted.seams else 0;
+        height.* = (raised - deep) * pixels_per_metre;
+    }
+    try Bumps.packHeights(gpa, heights, parts[size..]);
+    return average;
+}
+
+fn runColors(gpa: std.mem.Allocator, color: Picture, fourth: Fourth, out: []u8, result: *anyerror![3]f32) void {
+    result.* = Colors.pack(gpa, color, fourth, out);
 }
 
 fn runBumps(gpa: std.mem.Allocator, pictures: *const Pictures, out: []u8, result: *anyerror!void) void {
@@ -98,25 +145,9 @@ pub fn stampOf(io: std.Io, folder: []const u8) ?u64 {
         if (kind == .color) has_color = true;
     };
     var name: [512]u8 = undefined;
-    const path = std.fmt.bufPrint(&name, "{s}/{s}", .{ folder, about_name }) catch return null;
+    const path = std.fmt.bufPrint(&name, "{s}/{s}", .{ folder, about_file.file_name }) catch return null;
     if (std.Io.Dir.cwd().statFile(io, path, .{})) |about| hasher.update(std.mem.asBytes(&about.mtime.nanoseconds)) else |_| {}
     return if (has_color) hasher.final() else null;
-}
-
-fn readAbout(gpa: std.mem.Allocator, io: std.Io, folder: []const u8) !About {
-    const path = try std.fs.path.join(gpa, &.{ folder, about_name });
-    defer gpa.free(path);
-    const text = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited) catch |reason| switch (reason) {
-        error.FileNotFound => return .{},
-        else => return reason,
-    };
-    defer gpa.free(text);
-    const about = std.json.parseFromSlice(About, gpa, text, .{ .ignore_unknown_fields = true }) catch |reason| {
-        std.log.err("cannot read {s}: {t}", .{ path, reason });
-        return reason;
-    };
-    defer about.deinit();
-    return about.value;
 }
 
 fn readAll(gpa: std.mem.Allocator, io: std.Io, folder: []const u8) !Pictures {

@@ -10,6 +10,7 @@ const packages = .{
     .meshes = .{ "meshes/meshes.zig", .{.math} },
     .watch = .{ "watch/watch.zig", .{.math} },
     .input = .{ "input/input.zig", .{} },
+    .sound = .{ "sound/sound.zig", .{.math} },
     .shaders = .{ "shaders/layout.zig", .{} },
     .images = .{ "images/images.zig", .{} },
     .scans = .{ "scans/scans.zig", .{.images} },
@@ -19,7 +20,7 @@ const packages = .{
     .map = .{ "pieces/map/map.zig", .{.shaders} },
     .plants = .{ "pieces/plants/plants.zig", .{ .math, .shaders, .physics } },
     .water = .{ "pieces/water/water.zig", .{ .math, .shaders } },
-    .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .physics, .scene, .shares } },
+    .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .physics, .scene, .sound, .shares } },
     .host = .{ "host/host.zig", .{ .bridge, .scene } },
     .network = .{ "network/network.zig", .{ .math, .input, .bridge, .host } },
     .people = .{ "pieces/people/people.zig", .{ .math, .meshes, .physics, .watch, .images, .shaders } },
@@ -33,7 +34,7 @@ const packages = .{
     .plants_drawing = .{ "pieces/plants/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .plants } },
     .water_drawing = .{ "pieces/water/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .water } },
     .renderer = .{ "renderer/renderer.zig", .{ .math, .watch, .images, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces } },
-    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .images, .scans, .scene, .bridge, .host, .network, .people, .vrm, .vulkan, .renderer } },
+    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .images, .scans, .scene, .sound, .bridge, .host, .network, .people, .vrm, .vulkan, .renderer } },
 };
 const Package = std.meta.FieldEnum(@TypeOf(packages));
 
@@ -47,6 +48,7 @@ const libraries = .{
     .plants = .{ .math, .shaders, .plants },
     .water = .{ .math, .water },
     .physics = .{ .math, .physics },
+    .sound = .{ .math, .sound },
 };
 
 /// What the world can be made of. This is the only list of them, and the order in which they are asked and drawn. Water comes
