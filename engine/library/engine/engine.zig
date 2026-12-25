@@ -34,6 +34,7 @@ pub const ground = drawing.ground;
 /// For other libraries. One that puts something into the world has a `PartOfWorld`, which walls.zig describes.
 pub const canvas = drawing.canvas;
 pub const shared = &work.shared;
+pub const Change = @import("bridge").Change;
 pub const isGuess = work.isGuess;
 pub const current = &work.current;
 pub const now = &work.now;

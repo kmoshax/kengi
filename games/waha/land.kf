@@ -20,7 +20,7 @@ enum Land(material: Material?): Block {
     water(Material(rgb(0x419498), .water))
 }
 
-const land = world(size: (256, 64, 256), makeColumn)
+const land = world(height: 64, makeColumn)
 
 /// How high the water stands, and how far the lake reaches from the middle.
 const sea = 12

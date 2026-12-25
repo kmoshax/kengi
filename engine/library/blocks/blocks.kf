@@ -22,13 +22,14 @@ pub enum Surface {
     fence, tiles, sand, rock, grass, bark, leaves, glass, water
 }
 
-/// The world that everybody plays in. `make` fills it column by column when the match begins, several at the same time. It has to
-/// give the same for the same place, because every computer makes its own.
-pub fn world<Kind: Block>(size: vec3<int>, _ make: fn(Column<Kind>)) -> Blocks<Kind> {
-    return begin(size, Kind.all.map(kind => kind.material), make)
+/// The world that everybody plays in. It has a height of at most 256 blocks, and no end to the sides. `make` fills it column by
+/// column, wherever somebody walks or looks, several at the same time. It has to give the same for the same place, because every
+/// computer makes its own, and it knows nothing but the place.
+pub fn world<Kind: Block>(height: int, _ make: fn(Column<Kind>)) -> Blocks<Kind> {
+    return begin(height, Kind.all.map(kind => kind.material), make)
 }
 
-native fn begin<Kind>(_ size: vec3<int>, _ materials: [Material?], _ make: fn(Column<Kind>)) -> Blocks<Kind>
+native fn begin<Kind>(_ height: int, _ materials: [Material?], _ make: fn(Column<Kind>)) -> Blocks<Kind>
 
 /// All blocks above one place, while the world is made.
 pub native struct Column<Kind> {

@@ -12,6 +12,7 @@ const packages = .{
     .shaders = .{ "shaders/layout.zig", .{} },
     .images = .{ "images/images.zig", .{} },
     .scene = .{ "scene/scene.zig", .{ .math, .shaders, .physics } },
+    .crew = .{ "crew/crew.zig", .{} },
     .blocks = .{ "pieces/blocks/blocks.zig", .{ .math, .shaders, .physics } },
     .map = .{ "pieces/map/map.zig", .{.shaders} },
     .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .physics, .scene, .shares } },
@@ -23,7 +24,7 @@ const packages = .{
     .drawing = .{ "drawing/drawing.zig", .{ .math, .watch, .shaders, .bridge, .vulkan } },
     .map_drawing = .{ "pieces/map/drawing.zig", .{ .math, .shaders, .scene, .bridge, .vulkan, .drawing, .map } },
     .people_drawing = .{ "pieces/people/drawing.zig", .{ .math, .images, .shaders, .bridge, .vulkan, .drawing, .people } },
-    .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .blocks } },
+    .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .math, .crew, .shaders, .bridge, .vulkan, .drawing, .blocks } },
     .renderer = .{ "renderer/renderer.zig", .{ .math, .watch, .images, .shaders, .bridge, .vulkan, .drawing, .pieces } },
     .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .images, .scene, .bridge, .host, .network, .people, .vrm, .vulkan, .renderer } },
 };
@@ -34,7 +35,7 @@ const Package = std.meta.FieldEnum(@TypeOf(packages));
 const libraries = .{
     .engine = .{ .math, .input, .physics, .scene, .shaders, .bridge },
     .people = .{.math},
-    .blocks = .{ .math, .shaders, .blocks },
+    .blocks = .{ .math, .crew, .shaders, .blocks },
     .physics = .{ .math, .physics },
 };
 

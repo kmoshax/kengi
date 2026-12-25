@@ -16,11 +16,11 @@ static const uint top_side = 2;
 static const float water_height = 0.87;
 
 uint sideOf(Face face) {
-    return face.place >> 24;
+    return side(face);
 }
 
 Kind kindOf(Face face) {
-    return land.kinds[face.look & 255];
+    return land.kinds[kind(face)];
 }
 
 float3 sideNormal(uint side) {
@@ -56,51 +56,94 @@ float3 seaPoint(Face face, uint vertex, out float3 normal) {
     return float3(position.x, (face.place >> 8 & 255) + water_height, position.y);
 }
 
-/// Whether this is water with something else above it.
-bool isWaterSurface(Face face, int3 block) {
-    return kindOf(face).surface == water && cellAt(land, block + int3(0, 1, 0)) != (face.look & 255);
+/// The columns or blocks that a face covers, along the two axes of its side.
+struct Cover {
+    uint across;
+    uint along;
+    /// How many it covers, and how many metres each of them is long.
+    float2 count;
+    float2 unit;
+    /// The lowest corner, in metres.
+    float2 low;
+};
+
+/// The lowest corner of the first block of a face.
+float3 cornerOf(Face face, Part part) {
+    int2 column = int2(x(face), z(face)) << part.level;
+    return float3(part.corner.x + column.x, y(face), part.corner.y + column.y);
 }
 
-float3 landPoint(uint vertex, out float3 normal) {
-    Face face = land.faces[vertex / 6];
-    if (sideOf(face) == sea_side) return seaPoint(face, vertex, normal);
+Cover coverOf(Face face, Part part) {
+    uint axis = sideOf(face) / 2;
+    float2 wide_high = float2(more_wide(face), more_high(face)) + 1;
+    float width = float(1u << part.level);
 
+    Cover cover;
+    cover.across = (axis + 1) % 3;
+    cover.along = (axis + 2) % 3;
+    cover.count = axis == 0 ? wide_high.yx : wide_high;
+    cover.unit = axis == 0 ? float2(1, width) : axis == 1 ? float2(width) : float2(width, 1);
+    float3 corner = cornerOf(face, part);
+    cover.low = float2(corner[cover.across], corner[cover.along]);
+    return cover;
+}
+
+/// Faces of different lengths meet at their edges. Each is a quarter of a pixel larger than it should be, so nothing shines through,
+/// but never higher, or it would stick out of the ground.
+static const float larger = 0.0003;
+
+float3 landPoint(uint vertex, uint number, out float3 normal) {
+    Face face = land.faces[vertex / 6];
+    if (sideOf(face) == sea_side) return seaPoint(face, vertex, normal) + float3(land.middle.x, 0, land.middle.y);
+
+    Part part = land.parts[number];
+    Cover cover = coverOf(face, part);
     uint axis = sideOf(face) / 2;
     bool looks_ahead = sideOf(face) % 2 == 0;
-    float2 on_side = land_quad[vertex % 6];
-    int3 block = int3(face.place & 255, face.place >> 8 & 255, face.place >> 16 & 255);
-    float3 position = block;
-    position[axis] += looks_ahead ? 1 : 0;
-    position[(axis + 1) % 3] += on_side.x;
-    position[(axis + 2) % 3] += on_side.y;
+    float thick = axis == 1 ? 1 : float(1u << part.level);
+    float2 corner = land_quad[vertex % 6];
     normal = sideNormal(sideOf(face));
 
-    bool at_top = position.y > block.y;
-    if (at_top && isWaterSurface(face, block)) position.y = block.y + water_height;
-    return position + landCorner(land);
+    float3 position = cornerOf(face, part);
+    float bottom = position.y;
+    position[axis] += looks_ahead ? thick : 0;
+    float2 on_side = cover.low + corner * cover.count * cover.unit;
+    position[cover.across] = on_side.x;
+    position[cover.along] = on_side.y;
+    bool at_top = position.y > bottom;
+    if (at_top && is_low(face) != 0) position.y -= 1 - water_height;
+
+    float2 outward = (corner * 2 - 1) * larger * length(frame.eye - position);
+    float3 grown = position;
+    grown[cover.across] += outward.x;
+    grown[cover.along] += outward.y;
+    grown.y = min(grown.y, position.y);
+    return grown;
 }
 
 struct LandPoint {
     float4 place : SV_Position;
     float3 world : WORLD;
     nointerpolation uint which : WHICH;
+    nointerpolation uint part : PART;
 };
 
 [shader("vertex")]
-LandPoint landVertex(uint vertex : SV_VulkanVertexID) {
+LandPoint landVertex(uint vertex : SV_VulkanVertexID, uint number : SV_VulkanInstanceID) {
     LandPoint output;
     float3 normal;
-    output.world = landPoint(vertex, normal);
+    output.world = landPoint(vertex, number, normal);
     output.which = vertex / 6;
+    output.part = number;
     // Sides that look away are never seen, so they shrink to nothing.
     output.place = dot(frame.eye - output.world, normal) > 0 ? mul(frame.view, float4(output.world, 1)) : float4(0);
     return output;
 }
 
 [shader("vertex")]
-float4 landShadowVertex(uint vertex : SV_VulkanVertexID) : SV_Position {
+float4 landShadowVertex(uint vertex : SV_VulkanVertexID, uint number : SV_VulkanInstanceID) : SV_Position {
     float3 normal;
-    float3 position = landPoint(vertex, normal);
+    float3 position = landPoint(vertex, number, normal);
     return dot(frame.sun_direction, normal) > 0 ? mul(frame.sun, float4(position, 1)) : float4(0);
 }
 
@@ -122,21 +165,24 @@ void showSoilBelowGrass(float height, float2 uv, float pixel_size, inout Surface
     }
 }
 
-/// Edges that stick out are worn round, so they catch the light. `across` and `along` are the two axes of the side.
-float3 wornRound(float3 normal, Face face, float2 on_side, uint across, uint along, float2 uv, float pixel_size) {
+/// Edges that stick out are worn round, so they catch the light. `from_low` and `from_high` are the metres to the edges.
+float3 wornRound(float3 normal, Face face, Cover cover, float2 from_low, float2 from_high, float2 uv, float pixel_size) {
     float width = 0.055 + 0.05 * softNoise(uv * 2, pixel_size * 2);
-    uint round_edges = face.look >> 16;
-    if ((round_edges & 1) != 0) normal[across] -= pow(saturate(1 - on_side.x / width), 2);
-    if ((round_edges & 2) != 0) normal[across] += pow(saturate(1 - (1 - on_side.x) / width), 2);
-    if ((round_edges & 4) != 0) normal[along] -= pow(saturate(1 - on_side.y / width), 2);
-    if ((round_edges & 8) != 0) normal[along] += pow(saturate(1 - (1 - on_side.y) / width), 2);
+    uint edges = round(face);
+    if ((edges & 1) != 0) normal[cover.across] -= pow(saturate(1 - from_low.x / width), 2);
+    if ((edges & 2) != 0) normal[cover.across] += pow(saturate(1 - from_high.x / width), 2);
+    if ((edges & 4) != 0) normal[cover.along] -= pow(saturate(1 - from_low.y / width), 2);
+    if ((edges & 8) != 0) normal[cover.along] += pow(saturate(1 - from_high.y / width), 2);
     return normalize(normal);
 }
 
-/// How little is in the way of the sky, between the four corners of the side.
-float openness(Face face, float2 on_side) {
-    float4 corners = float4(face.look >> 8 & 3, face.look >> 10 & 3, face.look >> 12 & 3, face.look >> 14 & 3) / 3;
-    return lerp(lerp(corners.x, corners.y, on_side.x), lerp(corners.z, corners.w, on_side.x), on_side.y);
+/// How little is in the way of the sky, between the four corners of the side. Far away it is the same everywhere, as on far parts,
+/// which know nothing of it.
+float openness(Face face, float2 on_side, float far) {
+    uint bits = corners(face);
+    float4 open = float4(bits & 3, bits >> 2 & 3, bits >> 4 & 3, bits >> 6 & 3) / 3;
+    float here = lerp(lerp(open.x, open.y, on_side.x), lerp(open.z, open.w, on_side.x), on_side.y);
+    return lerp(here, 0.9, smoothstep(60, 170, far));
 }
 
 [shader("fragment")]
@@ -144,29 +190,35 @@ float4 landPixel(LandPoint input) : SV_Target {
     Face face = land.faces[input.which];
     Kind kind = kindOf(face);
     uint axis = sideOf(face) / 2;
-    uint across = (axis + 1) % 3;
-    uint along = (axis + 2) % 3;
+    Cover cover = coverOf(face, land.parts[input.part]);
     float3 flat_normal = sideNormal(sideOf(face));
 
-    float3 in_land = input.world - landCorner(land);
     float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);
     to_eye /= far;
 
-    float2 block = float2((face.place >> (8 * across)) & 255, (face.place >> (8 * along)) & 255);
-    float2 on_side = saturate(float2(in_land[across], in_land[along]) - block);
-    float2 uv = axis == 0 ? float2(in_land.z, in_land.y) : axis == 1 ? in_land.xz : in_land.xy;
+    float2 size = cover.count * cover.unit;
+    float2 from_low = clamp(float2(input.world[cover.across], input.world[cover.along]) - cover.low, 0, size);
+    float2 uv = axis == 0 ? input.world.zy : axis == 1 ? input.world.xz : input.world.xy;
     float pixel_size = max(length(ddx(uv)), length(ddy(uv)));
-    if (kind.glow > 0) return float4(hazy(lampColor(kind, on_side, pixel_size), -to_eye, far), 1);
+    if (kind.glow > 0) return float4(hazy(lampColor(kind, frac(from_low / cover.unit), pixel_size), -to_eye, far), 1);
 
     Material material = { kind.color, kind.surface };
     Surface surface = surfaceOf(material, uv, pixel_size);
-    if (kind.surface == grass && axis != 1) showSoilBelowGrass(in_land.y, uv, pixel_size, surface);
+    if (kind.surface == grass && axis != 1) showSoilBelowGrass(input.world.y, uv, pixel_size, surface);
 
     float3 normal = lerp(bumped(input.world, flat_normal, surface.height), flat_normal, saturate(far / 45));
-    normal = wornRound(normal, face, on_side, across, along, uv, pixel_size);
-    float open = lerp(0.35, 1, openness(face, on_side));
+    normal = wornRound(normal, face, cover, from_low, size - from_low, uv, pixel_size);
+    float open = lerp(0.35, 1, openness(face, from_low / size, far));
     return float4(hazy(lit(input.world, flat_normal, normal, to_eye, surface, input.place.xy, open), -to_eye, far), 1);
+}
+
+/// A part that appears or disappears has holes, more and more or fewer and fewer.
+[shader("fragment")]
+float4 landDissolvingPixel(LandPoint input) : SV_Target {
+    float threshold = frac(52.9829189 * frac(dot(floor(input.place.xy), float2(0.06711056, 0.00583715))));
+    if (land.parts[input.part].amount <= threshold) discard;
+    return landPixel(input);
 }
 
 /// Glass mirrors a little, and has a rim that nothing shines through.
@@ -193,10 +245,9 @@ float4 landClearPixel(LandPoint input) : SV_Target {
     if (kind.surface == water) return waterColor(input.world, normal, kind.color, input.place.xy);
 
     float3 to_eye = frame.eye - input.world;
-    float3 in_land = input.world - landCorner(land);
     float far = length(to_eye);
     to_eye /= far;
 
-    float2 uv = axis == 0 ? in_land.zy : axis == 1 ? in_land.xz : in_land.xy;
+    float2 uv = axis == 0 ? input.world.zy : axis == 1 ? input.world.xz : input.world.xy;
     return glassColor(input, kind, normal, uv, to_eye, far);
 }

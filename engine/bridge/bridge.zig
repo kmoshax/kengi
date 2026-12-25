@@ -164,7 +164,7 @@ pub const Shared = extern struct {
         var all: Walls = undefined;
         all[0] = .{ .list = self.solids[0..self.solid_count], .planes = self.planes[0..self.plane_count] };
         all[1] = .{ .list = self.movingThings() };
-        inline for (names_with_walls, 2..) |name, place| all[place] = @field(self.pieces, name).walls(&self.ledger.bytes);
+        inline for (names_with_walls, 2..) |name, place| all[place] = @field(self.pieces, name).walls();
         return all;
     }
 
@@ -175,9 +175,9 @@ pub const Shared = extern struct {
         return all;
     }
 
-    /// Changes one byte of the ledger, in a way that others can follow.
-    pub fn change(self: *Shared, at: u32, now: u8) void {
-        self.ledger.set(at, now) catch {
+    /// Writes a change into the ledger, where others can follow it.
+    pub fn change(self: *Shared, at: u64, now: u8) void {
+        self.ledger.add(at, now) catch {
             self.dropped += 1;
         };
     }

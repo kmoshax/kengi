@@ -122,7 +122,7 @@ pub const Client = struct {
         const shared = self.host.shared;
         const first = try reader.take(u32);
         for (0..try reader.take(u16)) |i| {
-            const at = try reader.take(u32);
+            const at = try reader.take(u64);
             const now = try reader.take(u8);
             // They must be done in order, so what comes after a gap waits until it is sent again.
             if (first + @as(u32, @intCast(i)) == shared.ledger.change_count) shared.change(at, now);

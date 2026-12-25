@@ -204,7 +204,7 @@ pub const Server = struct {
     /// Changes of the ledger that the player does not have yet, again and again until they say they do.
     fn sendChanges(self: *Server, player: *const Player) void {
         const ledger = &self.host.shared.ledger;
-        const most_in_packet = (packet.size - 32) / 5;
+        const most_in_packet = (packet.size - 32) / 9;
         const packets_at_once = 4;
 
         var next = player.changes;
@@ -216,7 +216,7 @@ pub const Server = struct {
             writer.put(u32, next);
             writer.put(u16, @intCast(amount));
             for (ledger.changes[next..][0..amount]) |change| {
-                writer.put(u32, change.at);
+                writer.put(u64, change.at);
                 writer.put(u8, change.now);
             }
             self.wire.send(player.address, writer.done());
