@@ -2,6 +2,7 @@
 //! tells the mixer. Its thread may take memory and wait.
 const std = @import("std");
 const math = @import("math");
+const Around = @import("around.zig").Around;
 const flight = @import("flight.zig");
 const Ear = @import("mixer.zig").Ear;
 const Mixer = @import("mixer.zig").Mixer;
@@ -14,7 +15,6 @@ const max_said = @import("share.zig").max_said;
 const Shelf = @import("shelf.zig").Shelf;
 const Take = @import("shelf.zig").Take;
 const units = @import("units.zig");
-const World = @import("world.zig").World;
 const V3 = math.V3;
 
 /// What a game said while one picture was seen.
@@ -34,8 +34,8 @@ const same_moment = 0.045;
 const longest = 15;
 /// So many voices are kept free for what the next picture may bring. The quietest have to end for that.
 const spare = 64;
-/// Decibels that air takes from each band on one metre (ISO 9613, for 20 degrees).
-const air = units.Bands{ 0.0005, 0.005, 0.05 };
+/// Nanoseconds after which the ways of a sound are looked for again.
+const look_again = 60 * std.time.ns_per_ms;
 
 /// Something that was said, and what became of it.
 const Known = struct {
@@ -54,6 +54,12 @@ const Known = struct {
     arrives: f32,
     arriving: f32,
 
+    /// Where it seems to be, and how it is heard from there.
+    from: V3,
+    ways: Ways,
+    open: f32,
+    looked: i96,
+
     fn isSame(self: *const Known, said: Said) bool {
         return self.said.painter == said.painter and self.said.sound == said.sound and @abs(self.said.began - said.began) < same_moment;
     }
@@ -70,7 +76,7 @@ const Known = struct {
 pub const Stage = struct {
     shelf: *const Shelf,
     mixer: *Mixer,
-    world: World,
+    around: *Around,
     ear: Ear = .{},
     known: [512]?Known = @splat(null),
     /// Voices that something in `known` still has. The mixer may be done with one before its owner has noticed.
@@ -87,7 +93,11 @@ pub const Stage = struct {
     pub fn show(self: *Stage, picture: *const Picture) void {
         self.ear = picture.ear;
         _ = self.tell(.{ .ear = picture.ear });
+        if (self.around.stand(picture.ear.at, picture.at)) |answer| {
+            if (!self.tell(.{ .answer = answer })) self.around.takeBack();
+        }
         for (picture.said[0..picture.said_count]) |said| self.hear(said, picture.at);
+        self.lookAgain(picture.at);
         self.forget(picture.at);
         self.makeRoom(picture.at);
     }
@@ -113,7 +123,14 @@ pub const Stage = struct {
             return;
         };
 
-        const ways = self.waysOf(said, heard.from);
+        var ways: Ways = @splat(.{});
+        ways[0] = .{ .key = Way.in_head, .left = @splat(1) };
+        var open: f32 = 0;
+        if (said.where != .head) {
+            const spot = self.around.hear(heard.from, null);
+            ways = spot.ways;
+            open = spot.open;
+        }
         const arrives = self.arrivalOf(&ways);
         const pressure = units.pressureOf(sound.loudness + said.louder) * heard.louder;
         self.mixer.free[voice].store(false, .release);
@@ -123,6 +140,7 @@ pub const Stage = struct {
             .is_steady = sound.is_steady,
             .pressure = pressure,
             .ways = ways,
+            .open = open,
             .said = now,
             .age = said.age - heard.after,
             .arrives = arrives,
@@ -139,6 +157,10 @@ pub const Stage = struct {
             .pressure = pressure,
             .arrives = @max(0, arrives + heard.after - said.age),
             .arriving = self.arrivingOf(&ways),
+            .from = heard.from,
+            .ways = ways,
+            .open = open,
+            .looked = now,
         };
         self.is_held[voice] = true;
         self.turn +%= 1;
@@ -155,9 +177,8 @@ pub const Stage = struct {
 
         known.said = said;
         known.pressure = units.pressureOf(self.shelf.sounds[said.sound].loudness + said.louder);
-        const ways = self.waysOf(said, said.from);
-        known.arriving = self.arrivingOf(&ways);
-        const is_told = self.tell(.{ .move = .{ .voice = voice, .pressure = known.pressure, .goes_on = goes_on, .ways = ways } });
+        if (said.where == .place) self.look(known, said.from, now);
+        const is_told = self.tell(.{ .move = .{ .voice = voice, .pressure = known.pressure, .goes_on = goes_on, .ways = known.ways, .open = known.open } });
         if (is_told and goes_on) known.is_stopping = false;
     }
 
@@ -225,16 +246,24 @@ pub const Stage = struct {
         };
     }
 
-    fn waysOf(self: *const Stage, said: Said, from: V3) Ways {
-        var ways: Ways = @splat(.{});
-        if (said.where == .head) {
-            ways[0] = .{ .key = Way.in_head, .left = @splat(1) };
-            return ways;
+    /// Finds the ways of what still sounds again, because the ear walks and doors open.
+    fn lookAgain(self: *Stage, now: i96) void {
+        for (&self.known) |*place| {
+            const known = if (place.*) |*known| known else continue;
+            const voice = known.voice orelse continue;
+            if (known.said.where == .head or now - known.looked < look_again) continue;
+            self.look(known, known.from, now);
+            _ = self.tell(.{ .move = .{ .voice = voice, .pressure = known.pressure, .goes_on = false, .ways = known.ways, .open = known.open } });
         }
-        const distance = math.length(from - self.ear.at);
-        ways[0] = .{ .key = 1, .from = from };
-        for (&ways[0].left, air) |*left, lost| left.* = units.fromDecibels(-lost * distance);
-        return ways;
+    }
+
+    fn look(self: *Stage, known: *Known, from: V3, now: i96) void {
+        const spot = self.around.hear(from, &known.ways);
+        known.from = from;
+        known.looked = now;
+        known.ways = spot.ways;
+        known.open = spot.open;
+        known.arriving = self.arrivingOf(&known.ways);
     }
 
     /// Seconds on the shortest way.
