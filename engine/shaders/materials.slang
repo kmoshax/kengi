@@ -80,6 +80,9 @@ struct Laid {
     }
 };
 
+/// Where a pixel sees so much of a picture, all of its bumps together are flat.
+static const float flat_from = 0.04;
+
 /// What the pictures of a scan say.
 struct Reading {
     float3 color;
@@ -96,6 +99,10 @@ struct Reading {
         rough += other.rough * by;
         shade += other.shade * by;
     }
+
+    Reading dividedBy(float sum) {
+        return { color / sum, height / sum, slope / sum, rough / sum, shade / sum };
+    }
 };
 
 Reading nothingRead() {
@@ -109,7 +116,9 @@ float2 slopeOf(float2 stored) {
 
 Reading readScan(Scan scan, Laid laid, float4 color) {
     float2 rest = laid.read(scan.rest).rg;
-    return { color.rgb, color.a, slopeOf(laid.read(scan.normal).rg), rest.r, rest.g };
+    float bumps = saturate(2 - laid.narrowSize() / flat_from);
+    float2 slope = bumps > 0 ? slopeOf(laid.read(scan.normal).rg) * bumps : float2(0);
+    return { color.rgb, color.a, slope, rest.r, rest.g };
 }
 
 /// How far the second of two that lie at the same place has won, for a `share` from 0 to 1. What sticks out shows first, so the edge
@@ -120,19 +129,25 @@ float higherFirst(float first, float second, float share) {
     return saturate(ahead / soft * 0.5 + 0.5);
 }
 
-/// The same for three, of which each is so `near`.
-static const float height_counts = 0.35;
-static const float soft_edge = 0.05;
-
-float3 higherFirst(float3 near, float3 heights) {
-    float3 ahead = near + heights * height_counts;
-    float3 shares = max(ahead - max(max(ahead.x, ahead.y), ahead.z) + soft_edge, 0) * float3(near > 0);
-    return shares / (shares.x + shares.y + shares.z);
+/// The same for any number of them, one after the other: how much one counts that is so far `behind` the nearest one. Nothing has to
+/// be kept until all heights are known, because arrays would go to slow memory. In the end, divide by the sum of all.
+float countOf(float behind, float height, float height_counts) {
+    static const float sharpness = 60;
+    return exp((height * height_counts - behind) * sharpness);
 }
 
 /// Without knowing the heights: whether there is any with which it shows.
-bool3 canShow(float3 near) {
-    return near > max(max(near.x, near.y), near.z) - height_counts - soft_edge;
+bool canShow(float behind, float height_counts) {
+    return behind < height_counts + 0.06;
+}
+
+float largestOf(float3 numbers) {
+    return max(max(numbers.x, numbers.y), numbers.z);
+}
+
+/// A pixel that sees many stones sees no single height. So the further away, the fewer pictures have to be read to know what shows.
+float heightCounts(float narrow_size) {
+    return 0.35 * saturate(1 - narrow_size / flat_from);
 }
 
 /// The three patches of a plane that are nearest to a place, and how near each one is. Patches are hexagons.
@@ -173,32 +188,30 @@ float3 randomOf(int2 which) {
 Reading readWithoutRepeating(Scan scan, Laid laid, bool turns) {
     // So far away the pictures are nothing but their average.
     static const float too_far = 0.3;
+    static const float too_little = 0.02;
     if (scan.order == rows || laid.narrowSize() > too_far) return readScan(scan, laid, laid.read(scan.color));
 
     Patches patches = patchesAt(laid.uv);
-    bool3 can_show = canShow(patches.near);
-    Laid parts[3];
-    float2 turned[3];
-    float4 colors[3];
-    float3 heights = 0;
-    for (uint i = 0; i < 3; i++) {
-        if (!can_show[i]) continue;
-        float3 random = randomOf(patches.which[i]);
-        turned[i] = turns ? float2(cos(random.z * 6.2832), sin(random.z * 6.2832)) : float2(1, 0);
-        parts[i] = laid.turned(turned[i]).moved(random.xy);
-        colors[i] = parts[i].read(scan.color);
-        heights[i] = colors[i].a;
-    }
-
-    float3 shares = higherFirst(select(can_show, patches.near, 0), heights);
+    float nearest = largestOf(patches.near);
+    float height_counts = heightCounts(laid.narrowSize());
     Reading all = nothingRead();
+    float sum = 0;
     for (uint i = 0; i < 3; i++) {
-        if (shares[i] <= 0) continue;
-        Reading one = readScan(scan, parts[i], colors[i]);
-        one.slope = turn(one.slope, turned[i]);
-        all.add(one, shares[i]);
+        float behind = nearest - patches.near[i];
+        if (!canShow(behind, height_counts)) continue;
+        float3 random = randomOf(patches.which[i]);
+        float2 turned = turns ? float2(cos(random.z * 6.2832), sin(random.z * 6.2832)) : float2(1, 0);
+        Laid part = laid.turned(turned).moved(random.xy);
+        float4 color = part.read(scan.color);
+
+        float count = countOf(behind, color.a, height_counts);
+        if (count < sum * too_little) continue;
+        Reading one = readScan(scan, part, color);
+        one.slope = turn(one.slope, turned);
+        all.add(one, count);
+        sum += count;
     }
-    return all;
+    return all.dividedBy(sum);
 }
 
 /// Over tens of metres nothing real has the same brightness everywhere.
@@ -231,11 +244,9 @@ Laid laidOn(Side side, Place place, float2 per_metre) {
     };
 }
 
-/// How near each of the three sides is. Those that cannot show are left out.
 float3 nearOfSides(float3 normal) {
     float3 near = pow(abs(normal), 4);
-    near /= near.x + near.y + near.z;
-    return select(canShow(near), near, 0);
+    return near / (near.x + near.y + near.z);
 }
 
 uint nearestSide(float3 normal) {
@@ -260,27 +271,26 @@ Look lookOf(Material material, Place place, Reading reading, float3 rise) {
 
 Look scanAt(Material material, Place place) {
     Scan scan = scanOf(material);
+    float pixel_size = min(length(place.to_right), length(place.to_below));
+    float height_counts = heightCounts(pixel_size * scan.per_metre.x);
     float3 near = nearOfSides(place.normal);
+    float nearest = largestOf(near);
     // Turning pictures that are not as high as wide would bend them.
     bool may_turn = scan.order == no_order && scan.per_metre.x == scan.per_metre.y;
-    Reading readings[3];
-    float3 heights = 0;
-    for (uint i = 0; i < 3; i++) {
-        if (near[i] <= 0) continue;
-        readings[i] = readWithoutRepeating(scan, laidOn(sides[i], place, scan.per_metre), i == ground_side && may_turn);
-        heights[i] = readings[i].height;
-    }
 
-    float3 shares = higherFirst(near, heights);
     Reading all = nothingRead();
     float3 rise = 0;
+    float sum = 0;
     for (uint i = 0; i < 3; i++) {
-        if (shares[i] <= 0) continue;
-        Reading one = readings[i];
-        all.add(one, shares[i]);
-        rise += (sides[i].right * one.slope.x + sides[i].up * one.slope.y) * shares[i];
+        float behind = nearest - near[i];
+        if (!canShow(behind, height_counts)) continue;
+        Reading one = readWithoutRepeating(scan, laidOn(sides[i], place, scan.per_metre), i == ground_side && may_turn);
+        float count = countOf(behind, one.height, height_counts);
+        all.add(one, count);
+        rise += (sides[i].right * one.slope.x + sides[i].up * one.slope.y) * count;
+        sum += count;
     }
-    return lookOf(material, place, all, rise);
+    return lookOf(material, place, all.dividedBy(sum), rise / sum);
 }
 
 /// The same for what is made from numbers. It is laid on the side that looks most to it.
