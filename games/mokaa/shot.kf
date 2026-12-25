@@ -84,6 +84,14 @@ fn around(_ ahead: vec3, _ angle: rad, apart: float) -> vec3 {
 /// How much of its push a shot still has. It comes within a few hundredths of a second and goes slowly.
 fn pushOf(age: s) -> float => (1 - exp(-age / 0.02s)) * exp(-age / 0.13s) * 1.5
 
+/// Where a bullet goes: four short lines around an open middle.
+fn drawAimMarks() {
+    for way in [-0.0083, 0.0083] {
+        panel(at: (way, 0), size: (0.0074, 0.002), rgb(0xe6e6e6))
+        panel(at: (0, way), size: (0.002, 0.0074), rgb(0xe6e6e6))
+    }
+}
+
 /// Four short lines around the middle of the picture tell whoever shot that it was no wall.
 fn drawHitMarks(age: s) {
     if age > 0.18s { return }

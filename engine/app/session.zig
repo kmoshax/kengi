@@ -86,6 +86,7 @@ pub const Session = struct {
         // Measurements on a strong GPU are compared with each other. A weak one is checked the way it will be played on.
         self.renderer.resolution.steady = self.renderer.gpu.strong;
         self.renderer.watch = &self.watch;
+        try self.renderer.waitForPipelines(self.players[0].host.shared);
         self.card = try .open(io, options.turns, std.mem.sliceTo(&self.renderer.gpu.name, 0));
     }
 
@@ -140,6 +141,7 @@ pub const Session = struct {
     }
 
     fn playOn(self: *Session, look: Look) !void {
+        const ready = (try self.renderer.wait()).?;
         self.now += step_time;
         self.match.catchUp();
         for (&self.players, 0..) |*player, i| self.walk(player, i);
@@ -147,7 +149,7 @@ pub const Session = struct {
         const shared = self.players[0].host.shared;
         if (look.pose.len > 0) if (look.eye) |eye| lineUp(shared, eye, look.pose);
         self.watch.second = self.time();
-        try self.players[0].draw(&self.renderer, look.eye, self.time());
+        try self.players[0].draw(&self.renderer, ready, look.eye, self.time());
 
         self.lookForJumps();
         try self.things.look(shared, &self.watch, dt);
@@ -186,6 +188,7 @@ pub const Session = struct {
 
     /// Measures what a look costs while nobody else draws, and takes its picture.
     fn lookClosely(self: *Session, look: Look) !void {
+        try self.renderer.waitForPipelines(self.players[0].host.shared);
         {
             if (self.card) |card| try card.takeAlone();
             defer if (self.card) |card| card.leaveAlone();

@@ -148,8 +148,6 @@ pub const Scans = struct {
         const made = shelf.read(textOf(&known.name)) catch return;
         defer made.free(shot.gpa);
 
-        // A picture that is still being drawn needs the list as it was.
-        shot.gpu.waitUntilIdle();
         const first = known.first orelse @as(u32, @intCast(shot.bindings.pictures.items.len));
         for (std.enums.values(Part)) |part| {
             const picture = pictureOf(made.withoutLargest(known.halvings), part);

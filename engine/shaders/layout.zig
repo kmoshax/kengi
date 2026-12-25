@@ -32,10 +32,13 @@ pub const Surface = enum(u32) {
     metal = 4,
     gravel = 5,
     soil = 6,
-    crate = 7,
-    door = 8,
-    barrel = 9,
-    fence = 10,
+    /// Boards in a frame of thicker ones.
+    framed = 7,
+    boards = 8,
+    /// Painted metal with ribs around it.
+    ribbed = 9,
+    /// Wire with holes between.
+    netting = 10,
     tiles = 11,
     sand = 12,
     rock = 13,
@@ -45,6 +48,10 @@ pub const Surface = enum(u32) {
     glass = 17,
     water = 18,
     _,
+
+    pub fn hasHoles(self: Surface) bool {
+        return self == .netting;
+    }
 };
 
 pub const Material = extern struct { tint: [3]f32, kind: Surface };
@@ -186,9 +193,8 @@ pub const shadow_growth = 4;
 
 /// All that is the same for a whole picture.
 pub const Frame = extern struct {
-    /// From the world to the screen, and from the world to the shadow map that is drawn now.
+    /// From the world to the screen.
     view: [16]f32,
-    sun: [16]f32 = undefined,
     /// From the world to each of the shadow maps.
     suns: [shadow_maps][16]f32 = undefined,
     eye: [3]f32,
@@ -285,6 +291,8 @@ pub const Push = extern struct {
     /// Which thing it is, and what else has to be said about it. Each shader file says what they mean to it.
     numbers: [2]u32 = @splat(0),
     thing: u32 = 0,
+    /// 0 while the picture is drawn, and from 1 on the number of a shadow map.
+    view: u32 = 0,
 };
 
 /// Pictures the shaders read, by number.

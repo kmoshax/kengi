@@ -9,14 +9,17 @@ pub const swapchain = &functions.swapchain;
 
 pub const Gpu = @import("gpu.zig").Gpu;
 pub const Window = @import("window.zig").Window;
+pub const Leftover = @import("leftovers.zig").Leftover;
 pub const CommandList = @import("commands.zig").CommandList;
 pub const Buffer = @import("memory.zig").Buffer;
 pub const Image = @import("memory.zig").Image;
+pub const max_levels = @import("uploads.zig").max_levels;
 
 pub const barrier = @import("commands.zig").barrier;
 pub const compute = @import("commands.zig").compute;
 pub const computeCounted = @import("commands.zig").computeCounted;
 pub const discard = @import("commands.zig").discard;
+pub const fill = @import("commands.zig").fill;
 pub const finishWriting = @import("commands.zig").finishWriting;
 pub const use = @import("commands.zig").use;
 

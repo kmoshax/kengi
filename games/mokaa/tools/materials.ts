@@ -89,10 +89,10 @@ const FRESH_SNOW: Scan = { name: "snow_02", wide: 2, stuff: "snow" };
 
 /** Only where the picture of the original shows one whole thing. */
 const FITTED: [RegExp, string][] = [
-  [/fence|grate|railing/, "fence"],
-  [/crate(?!r)|^cr1_/, "crate"],
-  [/door|(?<!corru)gate/, "door"],
-  [/^black_/, "barrel"],
+  [/fence|grate|railing/, "netting"],
+  [/crate(?!r)|^cr1_/, "framed"],
+  [/door|(?<!corru)gate/, "boards"],
+  [/^black_/, "ribbed"],
 ];
 
 /** The names say more than the original does, to which every wall is stone. The first that fits is taken. */
@@ -113,7 +113,7 @@ const NAMES: [RegExp, Scan][] = [
 ];
 
 const MADE_OF: [number, Scan | string][] = [
-  [GRILL, "fence"],
+  [GRILL, "netting"],
   [CARPET, CARPETS],
   [SNOW, FRESH_SNOW],
   [SAND, BEACH],

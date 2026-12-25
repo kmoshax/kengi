@@ -28,7 +28,7 @@ pub const Squares = struct {
 
     fn make(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *drawing.Bindings) !Numbered {
         const painting: Painting = try .init(gpu, layout.square_side, layout.square_levels);
-        return .{ .painting = painting, .number = try bindings.add(gpa, gpu, painting.image) };
+        return .{ .painting = painting, .number = try bindings.add(gpa, painting.image) };
     }
 
     pub fn free(self: *Squares, gpu: *vk.Gpu) void {

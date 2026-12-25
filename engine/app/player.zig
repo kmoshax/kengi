@@ -3,6 +3,7 @@ const net = @import("network");
 const Camera = @import("bridge").Camera;
 const Host = @import("host").Host;
 const Input = @import("input").Input;
+const Ready = @import("renderer").Ready;
 const Renderer = @import("renderer").Renderer;
 const Options = @import("options.zig").Options;
 const prepareScans = @import("scans.zig").prepareScans;
@@ -43,7 +44,7 @@ pub const Player = struct {
         self.host.call(.view);
     }
 
-    pub fn draw(self: *Player, renderer: *Renderer, eye: ?Camera, time: f32) !void {
-        try renderer.draw(eye orelse self.host.shared.camera, self.host.shared, time);
+    pub fn draw(self: *Player, renderer: *Renderer, ready: Ready, eye: ?Camera, time: f32) !void {
+        try renderer.draw(ready, eye orelse self.host.shared.camera, self.host.shared, time);
     }
 };

@@ -144,6 +144,7 @@ entity Player(max: 64) {
     fn lookOut() {
         camera(eye, sight())
         drawRifle(at: eye + sight() * (sway.step() + (0.17, -0.17, 0.12)m))
+        drawAimMarks()
         for shot in shots.all() {
             if shot.what.victim != null { drawHitMarks(shot.age) }
         }

@@ -2,6 +2,7 @@
 import noise;
 import box_rays;
 import light;
+import seeing;
 
 struct Corner {
     float3 position;
@@ -55,7 +56,7 @@ BoxPoint boxVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) 
 [shader("vertex")]
 float4 boxShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) : SV_Position {
     Corner corner = boxCorner(frame.boxes[which], vertex, frame.sun_direction);
-    return mul(frame.sun, float4(corner.position, 1));
+    return inShadowMap(corner.position);
 }
 
 [shader("fragment")]

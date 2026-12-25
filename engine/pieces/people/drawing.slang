@@ -5,6 +5,7 @@ import people.hair;
 import people.mouth;
 import people.skin;
 import people.sparks;
+import seeing;
 
 /// How much of the sun's light a character takes, and how much of that is left in the shade that was painted for it.
 static const float toon_sun = 0.5;
@@ -32,7 +33,7 @@ DollPoint dollVertex(uint vertex : SV_VertexID) {
 
 [shader("vertex")]
 float4 dollShadowVertex(uint vertex : SV_VertexID) : SV_Position {
-    return mul(frame.sun, float4(posed(vertex, own_joint).world, 1));
+    return inShadowMap(posed(vertex, own_joint).world);
 }
 
 /// Reads one of the character's pictures, or gives `without` if the material has none.
