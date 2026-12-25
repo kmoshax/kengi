@@ -46,7 +46,7 @@ pub const Command = struct {
     }
 
     pub fn run(self: Command, path: []const u8, arguments: []const [:0]const u8) !u8 {
-        const finished = try self.make(.{ .path = path }, try self.placeFor(path), .debug, .trusted) orelse return 1;
+        const finished = try self.make(.{ .path = path }, try self.placeFor(path), .debug, .usual) orelse return 1;
         try self.out.flush();
 
         const words = try std.mem.concat(self.arena, []const u8, &.{ &.{finished}, arguments });
@@ -58,7 +58,7 @@ pub const Command = struct {
     }
 
     pub fn build(self: Command, path: []const u8) !u8 {
-        const finished = try self.make(.{ .path = path }, try self.placeFor(path), .safe, .trusted) orelse return 1;
+        const finished = try self.make(.{ .path = path }, try self.placeFor(path), .safe, .usual) orelse return 1;
         try self.out.print("{s}\n", .{finished});
         return 0;
     }
@@ -68,7 +68,7 @@ pub const Command = struct {
         const program = try self.understand(.{ .path = path }) orelse return 1;
         if (!try self.hasMain(program)) return 1;
 
-        const text = try zig.write(self.arena, program, .trusted);
+        const text = try zig.write(self.arena, program, .elsewhere);
         const before = current().readFileAlloc(self.io, to, self.arena, .unlimited) catch "";
         if (std.mem.eql(u8, text, before)) return 0;
 
@@ -123,11 +123,11 @@ pub const Command = struct {
     }
 
     /// Gives the finished program.
-    fn make(self: Command, written: Written, place: Place, speed: Speed, memory: zig.Memory) !?[]const u8 {
+    fn make(self: Command, written: Written, place: Place, speed: Speed, purpose: zig.Purpose) !?[]const u8 {
         const program = try self.understand(written) orelse return null;
         if (!try self.hasMain(program)) return null;
 
-        const text = try zig.write(self.arena, program, memory);
+        const text = try zig.write(self.arena, program, purpose);
         try current().createDirPath(self.io, place.folder);
 
         const finished = try self.pathOf(&.{ place.folder, place.name });

@@ -233,6 +233,7 @@ fn buildGame(settings: Maker, code: []const u8, kaflang: []const u8) void {
     }
 
     game.addObject(quickPart(maker));
+    game.addObject(tellingPart(maker, kaflang));
     const program = b.addExecutable(.{ .name = "game", .root_module = game });
     b.step("game", "Compile the game").dependOn(&b.addInstallArtifact(program, .{}).step);
 }
@@ -243,6 +244,13 @@ fn quickPart(settings: Maker) *std.Build.Step.Compile {
     const quick = maker.file(maker.b.path("library/quick.zig"));
     quick.addImport("math", maker.module(.math));
     return maker.b.addObject(.{ .name = "quick", .root_module = quick });
+}
+
+/// What a game says when it breaks. Reading its lines takes more code than most games have, and it is the same for all.
+fn tellingPart(settings: Maker, kaflang: []const u8) *std.Build.Step.Compile {
+    var maker: Maker = .{ .b = settings.b, .target = settings.target, .mode = .safe };
+    const telling = maker.file(.{ .cwd_relative = maker.b.pathJoin(&.{ kaflang, "core/native/apart.zig" }) });
+    return maker.b.addObject(.{ .name = "telling", .root_module = telling, .use_llvm = !hasOwnBackend(maker.target.result) });
 }
 
 /// The core's own shaders. Each file is compiled by itself, so a mistake in one holds up no other, and only what changed is

@@ -16,10 +16,16 @@ const Module = @import("../check/modules.zig").Module;
 const Program = program_.Program;
 const Writer = @import("writer.zig").Writer;
 
-/// Whether the program tells what it gives back twice, too late or never. That takes time.
-pub const Memory = enum { trusted, watched };
+/// Who makes a program out of the Zig file, and what for.
+pub const Purpose = enum {
+    usual,
+    /// The program tells what it gives back twice, too late or never. That takes time.
+    watched,
+    /// Somebody else than kaf makes it, and adds `core/native/apart.zig` as an object of its own.
+    elsewhere,
+};
 
-pub fn write(arena: std.mem.Allocator, program: *const Program, memory: Memory) Error![]const u8 {
+pub fn write(arena: std.mem.Allocator, program: *const Program, purpose: Purpose) Error![]const u8 {
     var text: std.Io.Writer.Allocating = .init(arena);
     var writer: Writer = .{ .arena = arena, .out = &text.writer, .program = program, .helper_count = program.id_count };
     const w = &writer;
@@ -42,7 +48,8 @@ pub fn write(arena: std.mem.Allocator, program: *const Program, memory: Memory) 
     try w.print(" }};\n", .{});
     try w.print("pub const panic = core.Panic;\npub const debug = struct {{\npub const handleSegfault = core.fellOver;\n}};\n", .{});
 
-    if (memory == .watched) try w.print("pub const watches_memory = true;\n", .{});
+    if (purpose == .watched) try w.print("pub const watches_memory = true;\n", .{});
+    if (purpose == .elsewhere) try w.print("pub const tells_apart = true;\n", .{});
 
     for (program.structs.items) |structure| try structure_(w, structure);
     for (program.enums.items) |enumeration| try enumeration_(w, enumeration);
@@ -217,7 +224,7 @@ fn main(w: *Writer) Error!void {
     const function = w.program.main orelse return;
     try lines.leave(w);
     w.place = .{};
-    try w.print("\npub fn main(init: std.process.Init) u8 {{\nvar given = core.start(init);\ndefer core.end();\ndefer core.drop(&given);\n", .{});
+    try w.print("\npub fn main(init: std.process.Init.Minimal) u8 {{\nvar given = core.start(init);\ndefer core.end();\ndefer core.drop(&given);\n", .{});
     for (w.program.constants.items) |constant| {
         if (isKnown(constant.value)) continue;
         try w.name(constant.name, constant.id);
