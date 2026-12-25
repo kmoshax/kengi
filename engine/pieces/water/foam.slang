@@ -1,40 +1,58 @@
-// Foam: how much of it there is, and the lace that it dissolves into.
+// Foam: how much of it there is, and what it looks like while it dissolves.
 __exported import frame;
 __exported import water.layout;
 import noise;
 import water.coast;
 
-/// What breakers leave behind, from 0 to 1. `film` is how deep the water is here at this moment, in metres.
-float breakerFoam(Breaker breaker, float film) {
-    float late = breaker.late;
-    float in_front = smoothstep(-0.04, -0.012, late);
-    float behind = max(exp(-max(late, 0) / 0.035), 0.72 * exp(-max(late, 0) / 0.17));
-    float strong = saturate(breaker.height / 0.16);
-    float edge = exp(-max(film, 0) / 0.02) * smoothstep(0.45, 0.1, late) * 0.6;
-    return breaker.broken * strong * in_front * max(behind, edge);
+/// What one breaker leaves on the water behind it, from 0 to 1.
+float foamBehind(Breaker breaker) {
+    float strong = saturate(breaker.height / 0.14);
+    float in_front = smoothstep(-0.05, -0.015, breaker.late);
+    float late = max(breaker.late, 0);
+    return breaker.broken * strong * in_front * max(exp(-late / 0.05), 0.78 * exp(-late / 0.3));
 }
 
-/// Moves with the water: up the beach with every wave, and back.
+/// All foam of the last breakers. `beach` tells where the edge of the water was.
+float breakerFoam(Sea sea, CoastPoint point, Beach beach) {
+    float much = 0;
+    for (int before = 0; before < 3; before++) much = max(much, foamBehind(breakerAt(sea, point, before)));
+    // What is left lying on the sand bursts.
+    much *= lerp(1, 0.55, beach.dry);
+    return max(much, beach.rim);
+}
+
+/// Foam goes with the water: up the beach with every wave, and back.
 float2 carriedBy(Breaker breaker, float2 onward) {
-    static const float farthest = 1.6;
-    float pushed = smoothstep(-0.03, 0.2, breaker.late) * smoothstep(0.62, 0.2, breaker.late);
+    static const float farthest = 1.3;
+    float pushed = smoothstep(-0.03, 0.2, breaker.late) * smoothstep(0.5, 0.2, breaker.late);
     return normalize(onward + 1e-6) * pushed * farthest * saturate(breaker.height / 0.3) * breaker.broken;
 }
 
-/// How much of one pixel is white. `much` is how much foam there is around it.
-float foamAt(Sea sea, float2 place, float much, float pixel_size) {
-    if (much <= 0.004) return 0;
-    // It gathers here and is torn there.
-    much *= 0.35 + 1.1 * softNoise(place * 0.45, pixel_size * 0.45);
-    static const float wide = 2.3;
-    static const float narrow = 0.61;
+struct Foam {
+    /// How much of what is behind it is hidden.
+    float cover;
+    /// From 0, a thin skin, to 1, a thick heap of bubbles.
+    float thick;
+};
+
+/// `much` is how much foam there is around a place, from 0 to 1.
+Foam foamAt(Sea sea, float2 place, float much, float pixel_size) {
+    if (much <= 0.004) return { 0, 0 };
+    static const float wide = 5.3;
+    static const float narrow = 1.37;
+    static const float bubbles = 0.31;
     Texture2D<float4> lace = pictures[sea.foam_picture];
     float2 turned = float2(place.x * 0.8 - place.y * 0.6, place.x * 0.6 + place.y * 0.8);
-    float large = lace.Sample(tiled, place / wide).r;
-    float small = lace.Sample(tiled, turned / narrow).r;
+
+    // It gathers here and is torn there.
+    float gathered = softNoise(place * 0.31, pixel_size * 0.31) * 0.65 + softNoise(turned * 1.1, pixel_size * 1.1) * 0.35;
+    much *= lerp(0.35 + 1.3 * gathered, 1, much * much);
+
+    float stays = lace.Sample(tiled, place / wide).r * 0.5 + lace.Sample(tiled, turned / narrow).r * 0.35 + lace.Sample(tiled, place.yx / bubbles).r * 0.15;
+    float left = much * 1.12 - (1 - stays);
 
     // From far away there is no lace, only a lighter colour.
-    float soft = 0.12 + saturate(pixel_size * 4) * 0.4;
-    float left = large * 0.7 + small * 0.3;
-    return smoothstep(1 - much - soft, 1 - much + soft, left) * saturate(much * 4);
+    float soft = 0.05 + saturate(pixel_size * 3) * 0.3;
+    float thick = saturate(left / 0.5);
+    return { smoothstep(-soft, soft, left) * lerp(0.45, 0.97, saturate(thick * 2.2)), thick };
 }

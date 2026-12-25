@@ -30,10 +30,8 @@ struct WaterPoint {
     float3 world : WORLD;
     /// Where this water would be without waves.
     float2 rest : REST;
-    /// How deep it is at this moment, and less than 0 where a beach is higher.
-    float film : FILM;
-    /// Foam from waves that broke far out.
-    float foam : FOAM;
+    /// How high the waves of the open sea lift it, and the foam from those that broke.
+    float2 open : OPEN;
     /// See `CoastPoint`, and which way waves run here.
     float4 coast : COAST;
     float2 onward : ONWARD;
@@ -58,16 +56,16 @@ float2 restingPoint(Patch patch, uint vertex, out float quad) {
     return place;
 }
 
-/// On a beach the surface lies on the sand, as far as waves have made it wet.
-float3 onGround(float3 world, inout float film) {
-    static const float above_ground = 0.008;
-    bool has_ground = frame.heights_side > 0;
-    if (!has_ground) return world;
+/// Whether a wave can have been on the sand here.
+bool isBeach(float depth) {
+    return frame.heights_side > 0 && depth < 1.5;
+}
 
-    float ground = groundAt(world.xz).height;
-    film = world.y - ground;
-    // Where nothing gets, it stays hidden in the ground.
+/// On a beach the surface lies on the sand, as far as waves have made it wet. Where none gets, it stays hidden in the ground.
+float3 onGround(float3 world) {
+    static const float above_ground = 0.008;
     float highest = sea.level + sea.breaker_height;
+    float ground = groundAt(world.xz).height;
     return float3(world.x, max(world.y, min(ground + above_ground, highest)), world.z);
 }
 
@@ -81,10 +79,9 @@ WaterPoint waterVertex(uint vertex : SV_VulkanVertexID, uint which : SV_VulkanIn
     output.coast = float4(coast.point.depth, coast.point.arrival, coast.point.share, coast.point.chance);
     output.onward = coast.onward;
     float4 moved = movedBy(sea, output.rest, quad) * openShare(sea, coast.point);
-    output.foam = moved.w;
+    output.open = moved.yw;
     output.world = float3(output.rest.x, sea.level + breakerHeight(breakerAt(sea, coast.point)), output.rest.y) + moved.xyz;
-    output.film = 1000;
-    output.world = onGround(output.world, output.film);
+    if (isBeach(coast.point.depth)) output.world = onGround(output.world);
 
     output.place = mul(frame.view, float4(output.world, 1));
     // A little nearer than it is, so that it lies over the sand and not in it.
@@ -138,13 +135,33 @@ Behind bentBehind(float3 world, float2 pixel, float3 down, float far, float dept
     return seen;
 }
 
+/// Uneven sand, so that no edge of the water is a smooth line.
+float unevenSand(float2 place, float pixel_size) {
+    return (softNoise(place * 0.7, pixel_size * 0.7) - 0.5) * 0.045 + (softNoise(place * 3.1, pixel_size * 3.1) - 0.5) * 0.014;
+}
+
 float4 seenFromAbove(WaterPoint input, float3 to_eye, float far) {
     CoastPoint coast = { input.coast.x, input.coast.y, input.coast.z, input.coast.w };
+    float pixel_size = max(length(ddx(input.rest)), length(ddy(input.rest)));
     Breaker breaker = breakerAt(sea, coast);
+
+    // Less than 0 where the sand is higher than the water at this moment.
+    float film = 1000;
+    Beach beach = { 1, 1, 0, 0 };
+    float3 sand_normal = float3(0, 1, 0);
+    if (isBeach(coast.depth)) {
+        Ground ground = groundAt(input.world.xz);
+        float over_level = ground.height - sea.level + unevenSand(input.world.xz, pixel_size);
+        film = breakerHeight(breaker) + input.open.x - over_level;
+        beach = beachAt(sea, coast, over_level - input.open.x);
+        sand_normal = groundNormal(ground.slope);
+    }
+
     Shape shape = shapeAt(sea, input.rest, openShare(sea, coast));
     float2 slope = shape.slope - input.onward * breakerShape(breaker).y * breaker.height;
-    float calm = saturate(input.film / 0.05);
-    float3 normal = normalize(float3(-slope.x * calm, 1, -slope.y * calm));
+    float3 water_normal = normalize(float3(-slope.x, 1, -slope.y));
+    // A thin film lies as flat as the sand below it.
+    float3 normal = normalize(lerp(sand_normal, water_normal, smoothstep(0, 0.08, film)));
 
     float3 up = float3(0, 1, 0);
     float3 sun = frame.sun_light * sunlit(input.world, up, input.place.xy);
@@ -153,36 +170,34 @@ float4 seenFromAbove(WaterPoint input, float3 to_eye, float far) {
 
     float3 down = refract(-to_eye, normal, bends);
     Behind ground = bentBehind(input.world, input.place.xy, down, far, max(coast.depth, 0.02));
-    float deepest = min(max(coast.depth, 0) + breaker.height + 0.1, input.film);
+    float deepest = min(max(coast.depth, 0) + breaker.height + 0.1, max(film, 0));
     float way = min(length(ground.position - input.world), 1.3 * deepest / max(-down.y, 0.1));
     Murk water = { sea.color, 0, sea.thickness };
     Murky below = throughMurk(water, light, 0, down.y, way);
 
-    float mirror_share = mirrorShare(normal, to_eye, shape.strays);
+    float mirrors = film > 0 ? 1 : beach.shiny;
+    float mirror_share = mirrorShare(normal, to_eye, shape.strays) * mirrors;
     float3 left = below.left * (1 - mirror_share);
-    float3 color = below.added * (1 - mirror_share) + mirroredBy(input.world, normal, to_eye, shape.strays, mirror_share) * mirror_share + glitter(normal, to_eye, shape.strays);
+    float3 color = below.added * (1 - mirror_share);
+    if (mirrors > 0.01) {
+        color += mirroredBy(input.world, normal, to_eye, shape.strays, mirror_share) * mirror_share;
+        color += glitter(normal, to_eye, shape.strays) * mirrors;
+    }
 
-    float2 lace = input.rest - carriedBy(breaker, input.onward);
-    float pixel_size = max(length(ddx(input.rest)), length(ddy(input.rest)));
-    float white = foamAt(sea, lace, max(input.foam, breakerFoam(breaker, input.film)), pixel_size);
-    float3 foam = 0.8 * (sky_light + sun * saturate(dot(normal, frame.sun_direction)));
-    color = lerp(color, foam, white);
-    left *= 1 - white;
+    float2 carried = input.rest - carriedBy(breaker, input.onward);
+    float much = max(input.open.y, breakerFoam(sea, coast, beach));
+    Foam foam = foamAt(sea, carried, much, pixel_size);
+    if (foam.cover > 0) {
+        float3 foam_normal = bumped(input.world, normal, foam.thick * foam.cover * 0.02);
+        float3 foam_color = 0.85 * (sky_light + sun * saturate(dot(foam_normal, frame.sun_direction))) * lerp(0.75, 1, foam.thick);
+        color = lerp(color, foam_color, foam.cover);
+        left *= 1 - foam.cover;
+    }
 
     // What is behind already has all the haze in front of it.
     float3 haze = hazy(0, -to_eye, far);
-    return float4(hazy(color, -to_eye, far) + (ground.color * wet_color - haze) * left, 1);
-}
-
-/// Sand that a wave has left is dark, and mirrors as long as it is wet.
-float4 wetSand(WaterPoint input, float3 to_eye, float far) {
-    Behind sand = behindPixel(input.place.xy);
-    float wet = smoothstep(sea.breaker_height * 0.75, sea.breaker_height * 0.3, input.world.y - sea.level);
-    float3 normal = groundNormal(groundAt(input.world.xz).slope);
-    static const float strays = 0.004;
-    float mirror_share = mirrorShare(normal, to_eye, strays) * wet;
-    float3 color = mirroredBy(input.world, normal, to_eye, strays, mirror_share) * mirror_share + glitter(normal, to_eye, 0.01) * wet;
-    return float4(color + sand.color * lerp(1, wet_color, wet) * (1 - mirror_share), 1);
+    float3 behind_it = ground.color * lerp(1, wet_color, film > 0 ? 1 : beach.wet);
+    return float4(hazy(color, -to_eye, far) + (behind_it - haze) * left, 1);
 }
 
 /// Above a steep eye there is the sky, pressed together into a bright round window. Around that the surface mirrors what is below.
@@ -218,5 +233,5 @@ float4 waterPixel(WaterPoint input) : SV_Target {
     float far = length(to_eye);
     to_eye /= far;
     if (isInMurk(-to_eye)) return seenFromBelow(input, to_eye, far);
-    return input.film > 0 ? seenFromAbove(input, to_eye, far) : wetSand(input, to_eye, far);
+    return seenFromAbove(input, to_eye, far);
 }

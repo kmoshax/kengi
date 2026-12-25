@@ -57,7 +57,8 @@ pub const Sea = extern struct {
     foam_picture: u32,
     /// Seconds since the last picture.
     dt: f32,
-    unused: u32 = 0,
+    /// Seconds from one breaker to the next.
+    breaker_pause: f32,
 };
 
 pub const CoastPoint = extern struct {

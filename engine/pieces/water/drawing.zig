@@ -82,6 +82,7 @@ pub const Piece = struct {
             .breaker_count = share.breakers.count,
             .foam_picture = self.foam,
             .dt = shot.dt,
+            .breaker_pause = share.breakers.pause(),
         };
         fillWithMurk(shot, share, clock);
         return here.address.as(u32);

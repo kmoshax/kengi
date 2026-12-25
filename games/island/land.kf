@@ -5,9 +5,9 @@ import materials.*
 import math.*
 
 enum Ground(material: Material): Soil {
-    sand(gravelly_sand)
-    shells(shell_floor_01)
-    dune(coast_sand_01)
+    sand(damp_beach_sand.dyed((1.80, 1.72, 1.62)))
+    shells(shell_floor_01.dyed((1.32, 1.24, 1.12)))
+    dune(gravelly_sand.dyed((1.36, 1.55, 1.80)))
     grass(sparse_grass)
     rock(seaside_rock)
 }
@@ -19,7 +19,7 @@ fn makeGround(spot: Spot<Ground>) {
     let z = spot.z
     let shore = fromShore(x, z)
     spot.rise(to: heightOf(x, z))
-    spot.cover(.shells, share: noiseAt(x, z, wide: 13m) * 1.1 - 0.25)
+    spot.cover(.shells, share: noiseAt(x, z, wide: 13m) * 1.1 - 0.32)
     spot.cover(.dune, share: ramp(shore, from: 12m, to: 26m) * 0.9)
     spot.cover(.grass, share: ramp(shore, from: 14m, to: 34m) * (0.2 + noiseAt(x, z, wide: 19m)))
     spot.cover(.rock, share: headAt(x, z) * 1.6 - 0.3)

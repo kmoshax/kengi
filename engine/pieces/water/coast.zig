@@ -87,10 +87,17 @@ pub const Coast = extern struct {
                     .depth = depthAt(place, level, ground),
                     .arrival = std.math.inf(f32),
                     .share = 0,
-                    .chance = math.noise(.{ place[0] / 27, 0.5, place[1] / 27 }),
+                    .chance = chanceOf(place),
                 };
             }
         }
+    }
+
+    /// So that a wave runs farther up the beach here than a few steps away.
+    fn chanceOf(place: V2) f32 {
+        const wide = math.noise(.{ place[0] / 27, 0.5, place[1] / 27 });
+        const narrow = math.noise(.{ place[0] / 8, 9.5, place[1] / 8 });
+        return wide + narrow * 0.3;
     }
 
     /// Around the edge the waves are still as straight as far out.

@@ -1,5 +1,6 @@
-//! A picture of foam: thin walls around large holes, with smaller holes in the walls. How bright a place is says how long it stays while
-//! foam dissolves, so whoever knows how much foam there is finds its lace by asking for all that is brighter than the rest.
+//! A picture of foam that dissolves: round holes open one after the other and grow until only thin threads are left between them. How
+//! bright a place is says how long foam stays there, so whoever knows how much is left finds it by asking for all that is brighter
+//! than the rest.
 const std = @import("std");
 
 pub const size = 1024;
@@ -7,21 +8,17 @@ pub const size = 1024;
 pub const max_bytes = size * size * 4 / 3 + 16;
 const smallest = 4;
 
-/// So many holes fit along one side, and so much each size counts.
-const sizes = [_]struct { holes: usize, share: f32 }{
-    .{ .holes = 11, .share = 0.5 },
-    .{ .holes = 29, .share = 0.32 },
-    .{ .holes = 83, .share = 0.18 },
-};
+const hole_count = 1100;
+/// Pixels that a hole grows until all foam is gone. Few are large.
+const smallest_hole = 14;
+const largest_hole = 150;
 
 /// Fills `out` with the picture in full size, then half, and so on.
 pub fn make(gpa: std.mem.Allocator, out: []u8) !struct { levels: u32, bytes: usize } {
     const picture = try gpa.alloc(f32, size * size);
     defer gpa.free(picture);
-    @memset(picture, 0);
     var random: std.Random.DefaultPrng = .init(23);
-    const bends: Bends = .init(random.random());
-    for (sizes) |one| try addWalls(gpa, picture, random.random(), one.holes, one.share, bends);
+    openHoles(picture, random.random());
     spreadEvenly(picture);
 
     var levels: u32 = 0;
@@ -36,67 +33,54 @@ pub fn make(gpa: std.mem.Allocator, out: []u8) !struct { levels: u32, bytes: usi
     return .{ .levels = levels, .bytes = written };
 }
 
-/// A few waves across the picture that pull holes long and press them together.
-const Bends = struct {
-    const count = 14;
+/// Every place gets the time, from 0 to 1, at which the first hole reaches it.
+fn openHoles(picture: []f32, random: std.Random) void {
+    @memset(picture, 1);
+    for (0..hole_count) |_| {
+        const share = random.float(f32);
+        const grows = smallest_hole + (largest_hole - smallest_hole) * share * share * share * share;
+        const hole: Hole = .{
+            .middle = .{ random.float(f32) * size, random.float(f32) * size },
+            .opens = random.float(f32) * 0.75,
+            .grows = grows,
+            .corners = random.intRangeAtMost(u32, 2, 4),
+            .turn = random.float(f32) * std.math.tau,
+        };
+        hole.open(picture);
+    }
+}
 
-    /// Whole waves along x and y, where each begins, and how many pixels it pulls along x and y.
-    turns: [count][2]f32,
-    starts: [count]f32,
-    pulls: [count][2]f32,
+const Hole = struct {
+    middle: [2]f32,
+    /// When it is only a point, and how many pixels it gets wider until the end.
+    opens: f32,
+    grows: f32,
+    /// None is quite round.
+    corners: u32,
+    turn: f32,
 
-    fn init(random: std.Random) Bends {
-        var self: Bends = undefined;
-        for (&self.turns, &self.starts, &self.pulls, 0..) |*turns, *start, *pull, number| {
-            const most: i32 = @intCast(1 + number);
-            turns.* = .{ @floatFromInt(random.intRangeAtMost(i32, -most, most)), @floatFromInt(random.intRangeAtMost(i32, -most, most)) };
-            start.* = random.float(f32) * std.math.tau;
-            const far = 44 / @as(f32, @floatFromInt(most));
-            pull.* = .{ (random.float(f32) * 2 - 1) * far, (random.float(f32) * 2 - 1) * far };
+    fn open(self: Hole, picture: []f32) void {
+        const reach: i32 = @intFromFloat(self.grows * (1 - self.opens) * 1.3 + 1);
+        const middle = [2]i32{ @intFromFloat(self.middle[0]), @intFromFloat(self.middle[1]) };
+        var y = -reach;
+        while (y <= reach) : (y += 1) {
+            var x = -reach;
+            while (x <= reach) : (x += 1) {
+                const column: usize = @intCast(@mod(middle[0] + x, size));
+                const row: usize = @intCast(@mod(middle[1] + y, size));
+                const at = &picture[row * size + column];
+                at.* = @min(at.*, self.reaches(@floatFromInt(x), @floatFromInt(y)));
+            }
         }
-        return self;
     }
 
-    fn at(self: *const Bends, x: usize, y: usize) [2]f32 {
-        const place = [2]f32{ @as(f32, @floatFromInt(x)) + 0.5, @as(f32, @floatFromInt(y)) + 0.5 };
-        var bent = place;
-        for (self.turns, self.starts, self.pulls) |turns, start, pull| {
-            const wave = @sin((turns[0] * place[0] + turns[1] * place[1]) * std.math.tau / size + start);
-            bent[0] += pull[0] * wave;
-            bent[1] += pull[1] * wave;
-        }
-        return bent;
+    /// When it is as wide as this.
+    fn reaches(self: Hole, x: f32, y: f32) f32 {
+        const angle = std.math.atan2(y, x);
+        const bent = 1 + 0.22 * @sin(angle * @as(f32, @floatFromInt(self.corners)) + self.turn);
+        return self.opens + @sqrt(x * x + y * y) * bent / self.grows;
     }
 };
-
-/// Bright halfway between the two nearest of many points, and dark around each of them (Worley).
-fn addWalls(gpa: std.mem.Allocator, picture: []f32, random: std.Random, holes: usize, share: f32, bends: Bends) !void {
-    const points = try gpa.alloc([2]f32, holes * holes);
-    defer gpa.free(points);
-    for (points) |*point| point.* = .{ random.float(f32), random.float(f32) };
-
-    const scale = @as(f32, @floatFromInt(holes)) / size;
-    for (0..size) |y| for (0..size) |x| {
-        const bent = bends.at(x, y);
-        const place = [2]f32{ @mod(bent[0], size) * scale, @mod(bent[1], size) * scale };
-        const column = @min(holes - 1, @as(usize, @intFromFloat(place[0])));
-        const row = @min(holes - 1, @as(usize, @intFromFloat(place[1])));
-        var nearest = std.math.inf(f32);
-        var second = std.math.inf(f32);
-        for (0..3) |down| for (0..3) |right| {
-            const point = points[(row + holes + down - 1) % holes * holes + (column + holes + right - 1) % holes];
-            const across = @as(f32, @floatFromInt(column + right)) - 1 + point[0] - place[0];
-            const along = @as(f32, @floatFromInt(row + down)) - 1 + point[1] - place[1];
-            const far = @sqrt(across * across + along * along);
-            if (far < nearest) {
-                second = nearest;
-                nearest = far;
-            } else second = @min(second, far);
-        };
-        const from_wall = @min(second - nearest, 1);
-        picture[y * size + x] += share * (1 - from_wall) * (1 - from_wall);
-    };
-}
 
 /// Afterwards every brightness is as frequent as any other, so that half of the picture is brighter than a half.
 fn spreadEvenly(picture: []f32) void {

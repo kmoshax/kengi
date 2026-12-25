@@ -58,9 +58,10 @@ struct Breaker {
     float number;
 };
 
-Breaker breakerAt(Sea sea, CoastPoint point) {
+/// The one that is nearest to this place, or one that came in so many `before` it.
+Breaker breakerAt(Sea sea, CoastPoint point, int before = 0) {
     float since = sea.breaker_beat - point.arrival;
-    float number = round(since);
+    float number = round(since) - before;
     float in_period = number - sea.breaker_count * floor(number / sea.breaker_count);
     float own = 0.7 + 0.3 * sin(6.283185 * (point.chance * 2 + in_period * 0.618));
 
@@ -83,6 +84,51 @@ float2 breakerShape(Breaker breaker) {
 
 float breakerHeight(Breaker breaker) {
     return breaker.height * (breakerShape(breaker).x - breakers_sink_percent / 100.0);
+}
+
+/// What the last breakers did to the sand at one place.
+struct Beach {
+    /// How wet it is, from 1 right after the water left it.
+    float wet;
+    /// The same for the skin of water that mirrors. It is gone much sooner.
+    float shiny;
+    /// 1 where there is no water at this moment.
+    float dry;
+    /// Small foam where one of them went farthest.
+    float rim;
+};
+
+/// `ground` is how high the sand is above the level of the sea.
+Beach beachAt(Sea sea, CoastPoint point, float ground) {
+    static const int remembered = 5;
+    static const float sink = breakers_sink_percent / 100.0;
+    static const float shines = 5;
+    static const float rim_width = 0.012;
+
+    Beach beach = { 0, 0, 1, 0 };
+    for (int before = 0; before < remembered; before++) {
+        Breaker breaker = breakerAt(sea, point, before);
+        float highest = breaker.height * (1 - sink);
+        float strays = (ground - highest) / rim_width;
+        float seconds = breaker.late * sea.breaker_pause;
+        float fresh = saturate(1 - seconds / (remembered * sea.breaker_pause));
+        if (breaker.late > 0) beach.rim = max(beach.rim, 0.5 * exp(-strays * strays) * fresh * fresh * breaker.broken);
+
+        // When its water falls below the sand here.
+        float level = ground / max(breaker.height, 1e-4) + sink;
+        if (level >= 1) continue;
+        float wide = sqrt(-log(max(level, 1e-4)));
+        float comes = -lerp(0.16, 0.03, breaker.broken) * wide;
+        float leaves = lerp(0.16, 0.24, breaker.broken) * wide;
+        if (breaker.late < comes) continue;
+
+        float since = max(breaker.late - leaves, 0) * sea.breaker_pause;
+        float left = saturate(1 - since / (remembered * sea.breaker_pause));
+        beach.wet = max(beach.wet, smoothstep(0, 1, left * 1.4));
+        beach.shiny = max(beach.shiny, exp(-since / shines) * left);
+        if (since == 0) beach.dry = 0;
+    }
+    return beach;
 }
 
 /// How much of the waves of the open sea is at a place. They need water below them, and a lake makes a few of its own.
