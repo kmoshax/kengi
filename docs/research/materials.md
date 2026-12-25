@@ -34,9 +34,9 @@ count what it misses. Crops of 512x512, all four numbers together, in dB:
 For ground and rock we are 0.6 to 1.3 dB below the limit, which nobody sees. **For grass and leaves it is 2 to 5 dB, and that is worth curing.**
 How our time compares with bc7e or ISPC is not known. Ours takes 73 to 207 ms on one thread for 2048x2048.
 
-**60 materials of 4096 pixels on 6 GB?** They are 64 MB each, 3.8 GB together, so they do not fit beside anything else. Today we halve *all* until they
-take less than 640 MB, so each would have 1024 pixels, and 400 MB would stay empty. Even 41 of 2048 pixels make everything half as sharp. That is bad.
-But 4096 is hardly ever seen: on a screen 1080 high a scan of 2 m needs 1024 pixels from 1.5 m on, 2048 from 0.75 m, and 4096 only nearer than that. It
+**60 materials of 4096 pixels on 6 GB?** They are 64 MB each, 3.8 GB together, so they do not fit beside anything else. We had halved *all* until they
+took less than 640 MB, so each would have 1024 pixels, and 400 MB would stay empty. Now whichever has the most pixels for each metre is halved first.
+4096 is hardly ever seen: on a screen 1080 high a scan of 2 m needs 1024 pixels from 1.5 m on, 2048 from 0.75 m, and 4096 only nearer than that. It
 pays only for scans of 15 to 20 m, which are blurred nearer than 5 m today.
 
 ## Repeating, and patches that meet
@@ -53,20 +53,20 @@ pays only for scans of 15 to 20 m, which are blurred nearer than 5 m today.
 
 | Method | Who, when | Gives | Costs | Take it? |
 |---|---|---|---|---|
-| Fill small sizes up until they cover as much | [Castaño 2010](http://the-witness.net/news/2010/09/computing-alpha-mipmaps/) [W] | leaves do not vanish | nothing | **have it, and it goes**, see below |
+| Fill small sizes up until they cover as much | [Castaño 2010](http://the-witness.net/news/2010/09/computing-alpha-mipmaps/) [W] | leaves do not vanish | nothing | had it, thrown away, see below |
 | The greatest of a distance field | [lisyarus](https://lisyarus.github.io/blog/posts/exploring-ways-to-mipmap-alpha-tested-textures.html) [P] | keeps shapes longest | nothing | no: covers more and more, and leaves on one sheet run into each other |
-| A threshold by chance, fixed to the leaf | [Wyman, McGuire 2017](https://research.nvidia.com/sites/default/files/pubs/2017-02_Hashed-Alpha-Testing/Wyman2017Hashed.pdf) [W, the slides] | the true cover at every distance, in the mean | 0.08 instead of 0.06 ms | **yes**, faded in with distance |
-| Cover given to the samples of a pixel | Golus 2017 [S, the page refused us] | calm edges near the eye | nothing where samples are there anyway | yes, whoever draws leaves sets it |
+| A threshold by chance, fixed to the leaf | [Wyman, McGuire 2017](https://research.nvidia.com/sites/default/files/pubs/2017-02_Hashed-Alpha-Testing/Wyman2017Hashed.pdf) [W, the slides] | the true cover at every distance, in the mean | 0.08 instead of 0.06 ms | **have it**, only where no single edge can be seen |
+| Cover given to the samples of a pixel | Golus 2017 [S, the page refused us] | calm edges near the eye | nothing where samples are there anyway | **have it** (`samplesOf`) |
 | Light that spreads inside of a leaf | [Habel and others 2007](https://www.cg.tuwien.ac.at/research/publications/2007/Habel_2007_RTT/Habel_2007_RTT-Preprint.pdf) [P] | veins and shadows seen from the back | 3 more numbers for each pixel, prepared | no. Their simple model, light from behind times what comes through, is what our `through` is for |
 
 Measured on our sheets: filled up, a fern that covers 0.14 covers 0.09 at 32 pixels and 0.08 at 16. Averaged and cut it covers nothing at 16. By chance
-it is 0.14 everywhere. In our picture from far away sheets become solid walls. That this is the reason is believed, not proved.
+it is 0.14 everywhere, and that is what we do now: sheets that had looked like solid walls from far away keep their holes.
 
 ## Bumps
 
 | Method | Who, when | Gives | Costs | Take it? |
 |---|---|---|---|---|
-| Lost length of a normal becomes roughness | [Toksvig 2004](https://developer.download.nvidia.com/whitepapers/2006/Mipmapping_Normal_Maps.pdf) [P] | far bumps do not glitter | nothing, done while packing | have it, **with a mistake**: his spread is (1 - N) / N, ours 1 - N, so far bumps shine too much |
+| Lost length of a normal becomes roughness | [Toksvig 2004](https://developer.download.nvidia.com/whitepapers/2006/Mipmapping_Normal_Maps.pdf) [P] | far bumps do not glitter | nothing, done while packing | **have it** |
 | Two slopes and their squares | LEAN, Olano, Baker 2010 [S] | also bumps that all run one way | 5 numbers in each pixel | no: only water and brushed metal need it |
 | Roughness from how fast the normal changes on the screen | [Tokuyoshi, Kaplanyan 2021](https://www.jcgt.org/published/0010/02/02/) [P] | no glitter on thin round things, which no picture knows of | a few lines, no reads | yes, but in `lit.slang`, so `light` decides |
 | Rays through the heights | parallax occlusion [M], [newer ways for rays 2025](https://arxiv.org/html/2502.02011v1) [P, 12 ms and more on an RTX 4090] | stones that hide each other | 8 to 30 reads for each pixel [M] | not now. It cannot change outlines, so stones made of triangles are better, and `valley` has those |
@@ -81,14 +81,33 @@ it is 0.14 everywhere. In our picture from far away sheets become solid walls. T
 
 Discarding 99 % of such answers still tells enough (Microsoft), so one pixel in 64 would do. Our packed files already hold their sizes one after the other.
 
+## Painted pictures over scans
+
+A small picture from an old game says *what is where*, and a scan has everything small. Read on the same day:
+
+| Who | How | What we take |
+|---|---|---|
+| Quake II RTX [P, its README] | text files for each picture, edited while the game runs, and pictures for bumps and light beside each | the text file: `about.json` |
+| RTX Remix and the remaster of Painkiller made with it [P] | a network makes pictures larger and guesses bumps, roughness and heights | nothing. They say themselves that roughness is the weakest, that heights work only on large flat things, that metals are done by hand, and that painted shadows have to go |
+| Overgrowth, detail textures [P] | small things from other pictures, coloured by how far these differ from their average | colour is the picture times a scan whose average is white |
+
+Tried on some 20 surfaces, first on paper and then in the engine:
+
+- **Two scans in one picture, divided by colour** (`second.like`), such as timber and plaster: clean on all three walls we tried, once islands are
+  taken away. It fails where both have the same colours, such as wallpaper above panels, so a height can be named instead (`second.below`).
+- **Bright is high** is wrong nearly everywhere: it makes dents of dirt and bumps of light.
+- **Narrow, dark and long is a gap** (`seams`): right for planks, usable for stones, wrong for wallpaper, so only a picture that says so gets it.
+- **Old pictures have noise that is as large as a finger** from near. `soft` takes it out, but not across the edge of the second scan, nor out of gaps.
+
+Cost on the card when one wall fills 1920x1080: a scan 1.75 ms, a picture over it 1.79, with a second scan 1.88. Memory of 512x512: 0.35 MB, twice
+that with bumps of its own.
+
 ## Where we are worse than the best, and what a cure costs
 
-1. Far leaves. True cover in the small sizes, chance in `leafAt` and `coverAt`: about 30 lines, and code goes away. **First.**
-2. One budget that halves everything: halve the scan with the most pixels for each metre, again and again until all fit. About 20 lines. **Second.**
-3. Toksvig's formula: one line. Packed files are then made again once.
-4. Grass and leaves lose 2 to 5 dB: way 4 of BC7, about 80 lines, and packing will take longer.
-5. Stains that show hexagons: first try to make the widest stains weaker while packing, which costs nothing later. If not enough, Wronski's way.
-6. Loading by what is seen: some 400 lines, and pictures must be exchanged without waiting for the card. Not before a game needs it.
+1. Grass and leaves lose 2 to 5 dB: way 4 of BC7, about 80 lines, and packing will take longer.
+2. Stains that show hexagons: first try to make the widest stains weaker while packing, which costs nothing later. If not enough, Wronski's way.
+3. Loading by what is seen: some 400 lines, and pictures must be exchanged without waiting for the card. Not before a game needs it.
+4. Shadows and light that are painted into old pictures stay there, and our light falls on top of them.
 
 ## What we do that nobody we read does
 

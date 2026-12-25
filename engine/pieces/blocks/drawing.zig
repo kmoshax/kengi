@@ -8,7 +8,6 @@ const Cells = @import("blocks").Cells;
 const Shared = @import("bridge").Shared;
 const Land = @import("land.zig").Land;
 const NearestLamps = @import("lamps.zig").NearestLamps;
-const max_lamps = @import("lamps.zig").max_lamps;
 const Drawing = drawing.Drawing;
 const Plan = drawing.Plan;
 const V3 = math.V3;
@@ -47,7 +46,7 @@ pub const Piece = struct {
         try land.update(shot.shared, shot.count);
 
         const just_changed = shot.count - land.changed < recent;
-        shot.plan.* = planAround(shot.frame.eye, world, just_changed, shot.gpu.strong);
+        shot.measure(planAround(shot.frame.eye, world, just_changed, shot.gpu.strong));
         // The corners of blocks are shaded already.
         shot.frame.corner_light = .{ 0.4, 1 };
         try addLamps(land, shot);
@@ -94,12 +93,7 @@ fn planAround(eye: V3, world: Cells, just_changed: bool, strong: bool) Plan {
 }
 
 fn addLamps(land: *const Land, shot: *const drawing.Shot) !void {
-    const lamps = shot.room.take(shaders.Lamp, max_lamps) orelse return error.NoRoom;
-    var nearest: NearestLamps = .{ .eye = shot.frame.eye, .out = lamps.items };
+    var nearest: NearestLamps = .{ .eye = shot.frame.eye };
     for (land.parts) |part| for (part.lamps.items) |lamp| nearest.add(lamp);
-
-    shot.frame.lamps = lamps.address;
-    shot.frame.lamp_count = @intCast(nearest.count);
-    // From the middle of a block to its farthest corner.
-    shot.frame.lamp_radius = 0.87;
+    _ = try shot.lamps.add(nearest.lamps[0..nearest.count]);
 }

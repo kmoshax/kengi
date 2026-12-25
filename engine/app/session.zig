@@ -7,14 +7,17 @@ const draw = @import("renderer");
 const png = @import("images").png;
 const Input = @import("input").Input;
 const Watch = @import("watch").Watch;
+const Blind = @import("blind.zig").Blind;
 const Card = @import("card.zig").Card;
 const Evidence = @import("evidence.zig").Evidence;
+const Hearing = @import("hearing.zig").Hearing;
 const Sheet = @import("film.zig").Sheet;
 const Look = @import("looks.zig").Look;
 const Looks = @import("looks.zig").Looks;
 const Match = @import("match.zig").Match;
 const Options = @import("options.zig").Options;
 const Player = @import("player.zig").Player;
+const Recorder = @import("recorder.zig").Recorder;
 const Things = @import("things.zig").Things;
 const startRenderer = @import("picture.zig").startRenderer;
 const lineUp = @import("poses.zig").lineUp;
@@ -40,7 +43,10 @@ pub const Session = struct {
 
     match: Match,
     players: [2]Player,
-    renderer: draw.Renderer,
+    /// Either there are pictures, or somebody looks at the bodies without them.
+    renderer: ?draw.Renderer,
+    blind: ?Blind,
+    recorder: Recorder,
     card: ?Card,
 
     watch: Watch = .{},
@@ -66,8 +72,10 @@ pub const Session = struct {
             .now = now,
             .match = undefined,
             .players = undefined,
-            .renderer = undefined,
-            .card = undefined,
+            .renderer = null,
+            .blind = null,
+            .recorder = undefined,
+            .card = null,
             .evidence = .{ .gpa = gpa },
             .things = .{ .gpa = gpa },
         };
@@ -81,18 +89,33 @@ pub const Session = struct {
         }
         errdefer for (&self.players) |*player| player.end();
 
+        const hearing = try gpa.create(Hearing);
+        errdefer gpa.destroy(hearing);
+        try hearing.start(gpa, clock, self.players[0].host.shared, options.sounds);
+        errdefer hearing.end();
+        self.recorder = .{ .gpa = gpa, .hearing = hearing };
+
+        if (options.blind) {
+            self.blind = try .init(gpa, options.models);
+            return;
+        }
         self.renderer = try startRenderer(gpa, io, options, null);
-        errdefer self.renderer.deinit();
+        const renderer = &self.renderer.?;
+        errdefer renderer.deinit();
         // Measurements on a strong GPU are compared with each other. A weak one is checked the way it will be played on.
-        self.renderer.resolution.steady = self.renderer.gpu.strong;
-        self.renderer.watch = &self.watch;
-        try self.renderer.waitForPipelines(self.players[0].host.shared);
-        self.card = try .open(io, options.turns, std.mem.sliceTo(&self.renderer.gpu.name, 0));
+        renderer.resolution.steady = renderer.gpu.strong;
+        renderer.watch = &self.watch;
+        try renderer.waitForPipelines(self.players[0].host.shared);
+        self.card = try .open(io, options.turns, std.mem.sliceTo(&renderer.gpu.name, 0));
     }
 
     pub fn end(self: *Session) void {
         if (self.card) |card| card.close();
-        self.renderer.deinit();
+        if (self.renderer) |*renderer| renderer.deinit();
+        if (self.blind) |*blind| blind.free();
+        self.recorder.free();
+        self.recorder.hearing.end();
+        self.gpa.destroy(self.recorder.hearing);
         for (&self.players) |*player| player.end();
         self.match.end();
         self.evidence.free();
@@ -103,6 +126,7 @@ pub const Session = struct {
         var looks: Looks = .of(&self.options);
         const first = looks.next().?;
         while (self.time() < self.options.seconds) try self.step(first);
+        if (self.renderer == null) return;
         if (self.options.film) |_| return self.film(first);
 
         try self.lookClosely(first);
@@ -114,7 +138,8 @@ pub const Session = struct {
 
     /// Goes on playing until the sheet is full.
     fn film(self: *Session, look: Look) !void {
-        const targets = &self.renderer.targets;
+        const renderer = &self.renderer.?;
+        const targets = &renderer.targets;
         var sheet: Sheet = try .init(self.gpa, self.options.film.?, targets.width, targets.height);
         defer sheet.free();
 
@@ -122,7 +147,7 @@ pub const Session = struct {
         while (!sheet.isFull()) {
             try self.step(look);
             if (!sheet.wants(self.time() - first)) continue;
-            const pixels = try self.renderer.picture(self.gpa);
+            const pixels = try renderer.picture(self.gpa);
             defer self.gpa.free(pixels);
             sheet.add(pixels);
         }
@@ -141,7 +166,7 @@ pub const Session = struct {
     }
 
     fn playOn(self: *Session, look: Look) !void {
-        const ready = (try self.renderer.wait()).?;
+        const ready = if (self.renderer) |*renderer| (try renderer.wait()).? else null;
         self.now += step_time;
         self.match.catchUp();
         for (&self.players, 0..) |*player, i| self.walk(player, i);
@@ -149,13 +174,17 @@ pub const Session = struct {
         const shared = self.players[0].host.shared;
         if (look.pose.len > 0) if (look.eye) |eye| lineUp(shared, eye, look.pose);
         self.watch.second = self.time();
-        try self.players[0].draw(&self.renderer, ready, look.eye, self.time());
+        if (self.renderer) |*renderer| try self.players[0].draw(renderer, ready.?, look.eye, self.time());
+        if (self.blind) |*blind| try blind.look(look.eye orelse shared.camera, shared, &self.watch, self.time());
+        self.recorder.hearing.show(look.eye orelse shared.camera);
+        try self.recorder.listenUntil(self.time());
 
         self.lookForJumps();
         try self.things.look(shared, &self.watch, dt);
+        const renderer = if (self.renderer) |*known| known else return;
         // A film shows whatever was drawn last, and that must not be a problem from close by.
         const wants_evidence = self.options.problems.len > 0 and self.options.film == null;
-        if (wants_evidence and self.evidence.isNeeded(&self.watch)) try self.evidence.collect(&self.watch, &self.renderer, shared, self.time());
+        if (wants_evidence and self.evidence.isNeeded(&self.watch)) try self.evidence.collect(&self.watch, renderer, shared, self.time());
     }
 
     /// What a player sees must move smoothly, whatever the server says.
@@ -188,7 +217,7 @@ pub const Session = struct {
 
     /// Measures what a look costs while nobody else draws, and takes its picture.
     fn lookClosely(self: *Session, look: Look) !void {
-        try self.renderer.waitForPipelines(self.players[0].host.shared);
+        try self.renderer.?.waitForPipelines(self.players[0].host.shared);
         {
             if (self.card) |card| try card.takeAlone();
             defer if (self.card) |card| card.leaveAlone();
@@ -203,7 +232,7 @@ pub const Session = struct {
         for (0..left_by_others) |_| try self.playOn(look);
         for (0..measured) |_| {
             try self.playOn(look);
-            all.add(self.renderer.times);
+            all.add(self.renderer.?.times);
         }
         self.times[self.look_count] = all.dividedBy(measured);
     }
@@ -211,11 +240,12 @@ pub const Session = struct {
     fn photograph(self: *Session, look: Look) !void {
         const path = self.options.picture;
         if (path.len == 0) return;
-        const pixels = try self.renderer.picture(self.gpa);
+        const renderer = &self.renderer.?;
+        const pixels = try renderer.picture(self.gpa);
         defer self.gpa.free(pixels);
 
         var name: [1024]u8 = undefined;
-        try png.write(self.gpa, self.io, try look.fileOf(&name, path), pixels, self.renderer.targets.width, self.renderer.targets.height);
+        try png.write(self.gpa, self.io, try look.fileOf(&name, path), pixels, renderer.targets.width, renderer.targets.height);
     }
 };
 

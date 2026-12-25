@@ -1,6 +1,7 @@
 //! The scanned materials of a game and of its map.
 const std = @import("std");
 const bridge = @import("bridge");
+const scene = @import("scene");
 const Shared = bridge.Shared;
 const Scan = bridge.Scan;
 const Shelf = @import("scans").Shelf;
@@ -19,7 +20,7 @@ pub fn scansOfWorld(options: Options) []const Scan {
 
 /// Makes what the game and its map have named ready before anybody plays, because the first time takes a while. A wrong name ends here.
 pub fn prepareScans(gpa: std.mem.Allocator, io: std.Io, options: Options, shared: *const Shared) !void {
-    var names: [2 * bridge.max_scans][]const u8 = undefined;
+    var names: [bridge.max_scans + scene.max_scans][]const u8 = undefined;
     var count: usize = 0;
     for ([_][]const Scan{ shared.namedScans(), scansOfWorld(options) }) |named| for (named) |*scan| {
         if (isAmong(names[0..count], scan.text())) continue;

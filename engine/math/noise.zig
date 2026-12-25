@@ -1,7 +1,13 @@
 const std = @import("std");
 const math = @import("math.zig");
 const V3 = math.V3;
-const Cell = @Vector(3, i32);
+
+/// One number for each corner of a cube.
+const Corners = @Vector(8, u32);
+const Shares = @Vector(8, f32);
+const is_right: @Vector(8, bool) = .{ false, true, false, true, false, true, false, true };
+const is_upper: @Vector(8, bool) = .{ false, false, true, true, false, false, true, true };
+const is_back: @Vector(8, bool) = .{ false, false, false, false, true, true, true, true };
 
 /// Smooth random hills from 0 to 1, always the same for the same point. One hill is about one unit wide.
 pub fn noise(point: V3) f32 {
@@ -9,19 +15,24 @@ pub fn noise(point: V3) f32 {
     const inside = point - low;
     const smooth = inside * inside * (math.splat(3) - math.splat(2) * inside);
 
-    const cell: Cell = @intFromFloat(low);
-    var sum: f32 = 0;
-    inline for (0..8) |corner| {
-        const offset: Cell = .{ corner & 1, corner >> 1 & 1, corner >> 2 };
-        const near = @select(f32, offset == @as(Cell, @splat(1)), smooth, math.splat(1) - smooth);
-        sum += @reduce(.Mul, near) * random(cell + offset);
-    }
-    return sum;
+    // All corners at once. A program that is compiled for quick changes would take ten times as long for one after the other.
+    const cell: @Vector(3, i32) = @intFromFloat(low);
+    const near = sharesOf(smooth[0], is_right) * sharesOf(smooth[1], is_upper) * sharesOf(smooth[2], is_back);
+    return @reduce(.Add, near * random(partOf(cell[0], 374761393, is_right) +% partOf(cell[1], 668265263, is_upper) +% partOf(cell[2], 1274126177, is_back)));
 }
 
-fn random(cell: Cell) f32 {
-    var hash: u32 = @bitCast(cell[0] *% 374761393 +% cell[1] *% 668265263 +% cell[2] *% 1274126177);
-    hash = (hash ^ hash >> 13) *% 1103515245;
-    hash ^= hash >> 16;
-    return @as(f32, @floatFromInt(hash & 0xffffff)) / 0xffffff;
+fn sharesOf(part: f32, is_far: @Vector(8, bool)) Shares {
+    return @select(f32, is_far, @as(Shares, @splat(part)), @as(Shares, @splat(1 - part)));
+}
+
+fn partOf(cell: i32, factor: i32, is_far: @Vector(8, bool)) Corners {
+    const near: u32 = @bitCast(cell *% factor);
+    const far: u32 = @bitCast((cell +% 1) *% factor);
+    return @select(u32, is_far, @as(Corners, @splat(far)), @as(Corners, @splat(near)));
+}
+
+fn random(mixed: Corners) Shares {
+    var hash = (mixed ^ mixed >> @splat(13)) *% @as(Corners, @splat(1103515245));
+    hash ^= hash >> @splat(16);
+    return @as(Shares, @floatFromInt(hash & @as(Corners, @splat(0xffffff)))) / @as(Shares, @splat(0xffffff));
 }

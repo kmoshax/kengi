@@ -18,13 +18,19 @@ const Description = struct {
 };
 
 var description: ?Description = null;
+var trunks: piece.Trunks = .{};
 var squareAt: *const fn (x: f64, z: f64) Square = undefined;
 
-pub fn begin(size: f64, dense: f64, swards: anytype, kinds: anytype, sow: anytype) Plants {
+pub fn begin(on: anytype, dense: f64, swards: anytype, kinds: anytype, sow: anytype) Plants {
     if (description != null) @panic("a game says only once what grows");
 
     const Sowing = struct {
         var sower: @TypeOf(sow) = undefined;
+        var land: @TypeOf(on) = undefined;
+
+        fn ground(x: f32, z: f32) f32 {
+            return @floatCast(land.height(.{ x, 0, z }));
+        }
 
         fn square(x: f64, z: f64) Square {
             var chances: std.Random.SplitMix64 = .init(seedOf(x, z));
@@ -34,8 +40,10 @@ pub fn begin(size: f64, dense: f64, swards: anytype, kinds: anytype, sow: anytyp
         }
     };
     Sowing.sower = sow;
+    Sowing.land = on;
     squareAt = Sowing.square;
-    description = describe(size, dense, swards, kinds);
+    trunks.ground = Sowing.ground;
+    description = describe(on.size(), dense, swards, kinds);
     return .{};
 }
 
@@ -144,12 +152,13 @@ fn sameOf(comptime Known: type, value: anytype) Known {
 /// What the engine's library asks.
 pub const PartOfWorld = struct {
     pub fn now() piece.Trunks {
-        return .{};
+        return trunks;
     }
 
     pub fn begin(_: bool) void {
         const wanted = description orelse return;
         const share = &engine.shared.*.pieces.plants;
+        trunks.share = share;
         const is_same = std.mem.eql(u8, std.mem.asBytes(&wanted.herbs), std.mem.asBytes(&share.herbs)) and
             std.mem.eql(u8, std.mem.asBytes(&wanted.kinds), std.mem.asBytes(&share.kinds)) and
             std.meta.eql(wanted.swards, share.swards) and wanted.dense == share.dense;

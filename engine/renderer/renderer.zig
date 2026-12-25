@@ -37,6 +37,7 @@ const device = vk.device;
 /// What the world is made of. The app fills in what a piece needs from it.
 pub const Pieces = @import("pieces").Pieces;
 pub const Part = @import("clock.zig").Part;
+pub const viewFrom = view.look;
 
 const piece_names = std.meta.fieldNames(Pieces);
 
@@ -356,13 +357,13 @@ pub const Renderer = struct {
         describePanels(&frame, turn, shared.panels[0..@min(shared.panel_count, bridge.max_panels)]);
         try describePuffs(&frame, room, shared.puffs[0..@min(shared.puff_count, bridge.max_puffs)]);
         frame.marks = try copied(shaders.Mark, room, shared.leftMarks());
-        try describeFlashes(&frame, room, shared.flashes[0..@min(shared.flash_count, bridge.max_flashes)]);
 
         frame.level = @intCast(@min(level.len, max_traced));
         frame.traced = @intCast(@min(if (strong) boxes.len else level.len, max_traced));
 
-        var plan = self.planFor(level);
-        const shot: drawing.Shot = .{
+        var plan: ?Plan = null;
+        var lamps: drawing.Lamps = try .init(room);
+        var shot: drawing.Shot = .{
             .gpa = self.gpa,
             .gpu = &self.gpu,
             .shared = shared,
@@ -371,6 +372,7 @@ pub const Renderer = struct {
             .room = room,
             .bindings = &self.bindings,
             .frame = &frame,
+            .lamps = &lamps,
             .plan = &plan,
             .watch = self.watch,
         };
@@ -378,12 +380,17 @@ pub const Renderer = struct {
         defer gpu.who = "core";
         gpu.who = "scans";
         frame.scans = try self.scans.prepare(&shot);
+        shot.scans = self.scans.table.items;
         inline for (piece_names, self.present, 0..) |name, is_present, place| {
             gpu.who = name;
             if (is_present) frame.pieces[place] = try @field(self.pieces, name).prepare(&shot);
         }
+        frame.lasting_lamps = lamps.count;
+        _ = try lamps.add(shared.flashes[0..@min(shared.flash_count, bridge.max_flashes)]);
+        frame.lamps = lamps.list.address;
+        frame.lamp_count = lamps.count;
         gpu.who = "probes";
-        try self.light.describe(gpu, &frame, plan);
+        try self.light.describe(gpu, &frame, plan orelse self.planFor(level));
         return frame;
     }
 
@@ -404,11 +411,6 @@ pub const Renderer = struct {
 
     fn isFarther(eye: V3, a: shaders.Puff, b: shaders.Puff) bool {
         return math.length(@as(V3, a.begin) - eye) > math.length(@as(V3, b.begin) - eye);
-    }
-
-    fn describeFlashes(frame: *shaders.Frame, room: *Room, flashes: []const shaders.Flash) !void {
-        frame.flashes = try copied(shaders.Flash, room, flashes);
-        frame.flash_count = @intCast(flashes.len);
     }
 
     fn copied(comptime Item: type, room: *Room, items: []const Item) !shaders.At(Item) {

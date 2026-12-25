@@ -1,9 +1,9 @@
-// What something is made of, seen at one place: a scan of something real, or a surface that is made from numbers. Every piece asks
-// here, with a `Material` from its game.
+// What something is made of, seen at one place: a scan of something real, a picture that is painted over scans, or a surface that is
+// made from numbers. Every piece asks here, with a `Material` from its game.
 //
 // `materialAt` is for whatever has no picture coordinates of its own, such as ground, rocks and walls. `materialAlong` is for
-// whatever is wound or laid, such as trunks and planks. `leafAt` is for a sheet of leaves, and `coverAt` for its shadow. Both need
-// `samplesOf`.
+// whatever is wound or laid, such as trunks and planks, and `materialOn` for walls whose corners say how pictures lie on them.
+// `leafAt` is for a sheet of leaves. What has holes needs `coverAt` and `samplesOf`.
 __exported import lit;
 __exported import scans;
 import noise;
@@ -54,6 +54,10 @@ struct Laid {
 
     Laid moved(float2 away) {
         return { uv + away, to_right, to_below };
+    }
+
+    Laid scaled(float2 by) {
+        return { uv * by, to_right * by, to_below * by };
     }
 
     /// By a cosine and a sine.
@@ -160,7 +164,7 @@ float3 randomOf(int2 which) {
 Reading readWithoutRepeating(Scan scan, Laid laid, bool turns) {
     // So far away the pictures are nothing but their average.
     static const float too_far = 0.3;
-    if (scan.in_rows != 0 || laid.narrowSize() > too_far) return readScan(scan, laid, laid.read(scan.color));
+    if (scan.order == rows || laid.narrowSize() > too_far) return readScan(scan, laid, laid.read(scan.color));
 
     Patches patches = patchesAt(laid.uv);
     bool3 can_show = canShow(patches.near);
@@ -225,6 +229,11 @@ float3 nearOfSides(float3 normal) {
     return select(canShow(near), near, 0);
 }
 
+uint nearestSide(float3 normal) {
+    float3 facing = abs(normal);
+    return facing.y >= max(facing.x, facing.z) ? ground_side : facing.x > facing.z ? 0 : 2;
+}
+
 /// Tilts a normal by how much a surface rises along it (Mikkelsen 2020, "Surface Gradient-Based Bump Mapping
 /// Framework").
 float3 risen(float3 normal, float3 rise) {
@@ -244,12 +253,12 @@ Look scanAt(Material material, Place place) {
     Scan scan = scanOf(material);
     float3 near = nearOfSides(place.normal);
     // Turning pictures that are not as high as wide would bend them.
-    bool is_square = scan.per_metre.x == scan.per_metre.y;
+    bool may_turn = scan.order == no_order && scan.per_metre.x == scan.per_metre.y;
     Reading readings[3];
     float3 heights = 0;
     for (uint i = 0; i < 3; i++) {
         if (near[i] <= 0) continue;
-        readings[i] = readWithoutRepeating(scan, laidOn(sides[i], place, scan.per_metre), i == ground_side && is_square);
+        readings[i] = readWithoutRepeating(scan, laidOn(sides[i], place, scan.per_metre), i == ground_side && may_turn);
         heights[i] = readings[i].height;
     }
 
@@ -267,8 +276,8 @@ Look scanAt(Material material, Place place) {
 
 /// The same for what is made from numbers. It is laid on the side that looks most to it.
 Look numbersAt(Material material, Place place) {
-    float3 facing = abs(place.normal);
-    float2 uv = facing.y >= max(facing.x, facing.z) ? place.world.xz : facing.x > facing.z ? place.world.zy : place.world.xy;
+    uint side = nearestSide(place.normal);
+    float2 uv = side == ground_side ? place.world.xz : side == 0 ? place.world.zy : place.world.xy;
     float pixel_size = max(length(place.to_right), length(place.to_below));
     return numbersAlong(material, place, uv, pixel_size);
 }
@@ -280,29 +289,87 @@ Look numbersAlong(Material material, Place place, float2 uv, float pixel_size) {
     return { surface, normal, 1, 0.5 };
 }
 
+/// Which way in the world a picture goes on to its right and up. Their lengths say how much of it fits into a metre.
+struct Ways {
+    float3 right;
+    float3 up;
+
+    float3 rise(float2 slope) {
+        return right * slope.x + up * slope.y;
+    }
+};
+
+Ways waysOf(Place place, Laid laid) {
+    float3 across_below = cross(place.to_below, place.normal);
+    float3 across_right = cross(place.normal, place.to_right);
+    float area = dot(place.to_right, across_below);
+    if (area == 0) return { float3(0), float3(0) };
+    return {
+        (across_below * laid.to_right.x + across_right * laid.to_below.x) / area,
+        (across_below * laid.to_right.y + across_right * laid.to_below.y) / area,
+    };
+}
+
+/// `metres` go to the right and up.
+Look scanAlong(Material material, Place place, Laid metres) {
+    Scan scan = scanOf(material);
+    Laid laid = metres.scaled(scan.per_metre * float2(1, -1));
+    Reading reading = scan.order == grain ? readWithoutRepeating(scan, laid, false) : readScan(scan, laid, laid.read(scan.color));
+    return lookOf(material, place, reading, waysOf(place, metres).rise(reading.slope));
+}
+
+/// What has rows or a grain lies as the corners say. All else is laid on in a way that never repeats.
+Look scanOn(Material material, Place place, Laid metres) {
+    return scanOf(material).order == no_order ? scanAt(material, place) : scanAlong(material, place, metres);
+}
+
+/// The picture says which colour is where, and the scans under it what everything looks like from near: their colours only vary it.
+/// `laid` goes down as the picture does.
+Look paintedOn(Material material, Place place, Laid laid) {
+    Scan picture = scanOf(material);
+    Laid metres = laid.scaled(float2(1, -1) / picture.per_metre);
+    float4 shown = laid.read(picture.color);
+    float3 color = shown.rgb * dyeOf(material);
+
+    // Packing leaves a little of the second one everywhere, and it would cost as much as if it were seen.
+    float share = picture.second == no_scan ? 0 : saturate((shown.a - 0.05) / 0.9);
+    Look first = {};
+    Look second = {};
+    if (share < 1) first = scanOn({ color, first_scan + picture.over }, place, metres);
+    if (share > 0) second = scanOn({ color, first_scan + picture.second }, place, metres);
+    Look look = share <= 0 ? first : share >= 1 ? second : over(first, second, share);
+
+    if (picture.normal != no_picture) {
+        look.normal = risen(look.normal, waysOf(place, metres).rise(slopeOf(laid.read(picture.normal).rg)));
+    }
+    return look;
+}
+
 /// For ground, rock and walls: laid on from three sides, in its own size. Only while drawing pixels.
 Look materialAt(Material material, Place place) {
-    return isScan(material.kind) ? scanAt(material, place) : numbersAt(material, place);
+    if (!isScan(material.kind)) return numbersAt(material, place);
+    Scan scan = scanOf(material);
+    // Seen from three sides at once, nobody would know what a picture shows.
+    if (isPainted(scan)) return paintedOn(material, place, laidOn(sides[nearestSide(place.normal)], place, scan.per_metre));
+    return scanAt(material, place);
 }
 
 /// For whatever has its own way to the right and up, such as a trunk or a plank. `uv` counts metres, the second one up.
 Look materialAlong(Material material, Place place, float2 uv) {
-    float2 to_right = ddx(uv);
-    float2 to_below = ddy(uv);
-    if (!isScan(material.kind)) return numbersAlong(material, place, uv, max(length(to_right), length(to_below)));
-
+    Laid metres = { uv, ddx(uv), ddy(uv) };
+    if (!isScan(material.kind)) return numbersAlong(material, place, uv, max(length(metres.to_right), length(metres.to_below)));
     Scan scan = scanOf(material);
-    float2 scale = scan.per_metre * float2(1, -1);
-    Laid laid = { uv * scale, to_right * scale, to_below * scale };
-    Reading reading = readScan(scan, laid, laid.read(scan.color));
+    if (isPainted(scan)) return paintedOn(material, place, metres.scaled(scan.per_metre * float2(1, -1)));
+    return scanAlong(material, place, metres);
+}
 
-    // Which way in the world is right, and which is up.
-    float3 across_below = cross(place.to_below, place.normal);
-    float3 across_right = cross(place.normal, place.to_right);
-    float area = dot(place.to_right, across_below);
-    float3 right = (across_below * to_right.x + across_right * to_below.x) / area;
-    float3 up = (across_below * to_right.y + across_right * to_below.y) / area;
-    return lookOf(material, place, reading, right * reading.slope.x + up * reading.slope.y);
+/// For walls whose corners say how pictures lie on them. Of a painted picture `uv` counts pictures, of all else metres, and the second
+/// one goes down.
+Look materialOn(Material material, Place place, float2 uv) {
+    Laid laid = { uv, ddx(uv), ddy(uv) };
+    if (!isScan(material.kind)) return numbersAlong(material, place, uv, max(length(laid.to_right), length(laid.to_below)));
+    if (isPainted(scanOf(material))) return paintedOn(material, place, laid);
+    return scanOn(material, place, laid.scaled(float2(1, -1)));
 }
 
 /// By how much to stretch what is wound around a trunk, so that its two ends meet: multiply the first of `uv` with it.
@@ -344,12 +411,13 @@ float pixelOn(float2 uv) {
 }
 
 /// Small sizes of a sheet hold how much is covered. The largest one holds an edge as wide as its own pixels, which looks soft from
-/// near, so there it becomes as narrow as a pixel of the screen.
+/// near, so there it becomes as narrow as a pixel of the screen. Packing leaves full and empty places a little less so, which would
+/// become single dots.
 float coverOf(uint picture, float stored, float2 uv) {
     float2 size;
     pictures[NonUniformResourceIndex(picture)].GetDimensions(size.x, size.y);
     float texels = pixelOn(uv * size);
-    return saturate((stored - 0.5) / min(texels, 1) + 0.5);
+    return saturate((stored - 0.5) / min(texels, 0.92) + 0.5);
 }
 
 /// How much of a pixel something on the sheet covers at `uv`, which goes from 0 to 1 over the whole sheet, down as in the picture.
@@ -384,12 +452,15 @@ float chanceAt(float2 uv) {
     return 1 - (1 - mixed) * (1 - mixed) / (2 * less * rest);
 }
 
-/// Which samples of a pixel are covered, for `SV_Coverage`. From far away, where a pixel sees many leaves and holes, it is chance that
-/// decides, so that a tree covers as much as from near. With 0 nothing is left to draw: `discard` before asking for any light.
+/// Which samples of a pixel are covered, for `SV_Coverage`. An edge that can be seen is drawn as it is. From far away, where a pixel
+/// sees many leaves and holes, it is chance that decides, so that a tree covers as much as from near. With 0 nothing is left to draw:
+/// `discard` before asking for any light. Only while drawing pixels.
 uint samplesOf(float cover, float2 uv) {
     // Any first two, four or eight of these are spread evenly.
     static const float limits[8] = { 0, 0.5, 0.25, 0.75, 0.125, 0.625, 0.375, 0.875 };
-    float chance = chanceAt(uv);
+    // Across an edge the cover changes as fast as it can. Where it is in between and stays so, there are many edges.
+    float is_edge = saturate(fwidth(cover) / max(2 * cover * (1 - cover), 1e-3));
+    float chance = lerp(chanceAt(uv), 0.125, is_edge);
     uint samples = 0;
     for (uint i = 0; i < 8; i++) samples |= uint(cover > frac(limits[i] + chance)) << i;
     return samples;
