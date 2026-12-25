@@ -1,7 +1,6 @@
 //! The scanned materials of a game and of its map.
 const std = @import("std");
 const bridge = @import("bridge");
-const scene = @import("scene");
 const Shared = bridge.Shared;
 const Scan = bridge.Scan;
 const Shelf = @import("scans").Shelf;
@@ -14,26 +13,34 @@ pub fn shelfOf(gpa: std.mem.Allocator, io: std.Io, options: Options) ?Shelf {
 }
 
 /// Those that the map names.
-pub fn scansOfWorld(options: Options) []const Scan {
+pub fn scansOfMap(options: Options) []const Scan {
     return if (options.world) |map| map.list(.scans) else &.{};
 }
 
-/// Makes what the game and its map have named ready before anybody plays, because the first time takes a while. A wrong name ends here.
+/// Those of the map, and then those of each shape.
+pub fn scansOfFiles(arena: std.mem.Allocator, options: Options) ![]const Scan {
+    var all: std.ArrayList(Scan) = .empty;
+    try all.appendSlice(arena, scansOfMap(options));
+    for (options.shape_files) |shape| try all.appendSlice(arena, shape.list(.scans));
+    return all.items;
+}
+
+/// Makes what the game and its files have named ready before anybody plays, because the first time takes a while. A wrong name ends here.
 pub fn prepareScans(gpa: std.mem.Allocator, io: std.Io, options: Options, shared: *const Shared) !void {
-    var names: [bridge.max_scans + scene.max_scans][]const u8 = undefined;
-    var count: usize = 0;
-    for ([_][]const Scan{ shared.namedScans(), scansOfWorld(options) }) |named| for (named) |*scan| {
-        if (isAmong(names[0..count], scan.text())) continue;
-        names[count] = scan.text();
-        count += 1;
+    if (options.blind) return;
+
+    var names: std.ArrayList([]const u8) = .empty;
+    defer names.deinit(gpa);
+    for ([_][]const Scan{ shared.namedScans(), options.scans }) |named| for (named) |*scan| {
+        if (!isAmong(names.items, scan.text())) try names.append(gpa, scan.text());
     };
-    if (count == 0) return;
+    if (names.items.len == 0) return;
 
     const shelf = shelfOf(gpa, io, options) orelse {
-        std.log.err("the scanned material {s} is named, but the game has no folder of materials", .{names[0]});
+        std.log.err("the scanned material {s} is named, but the game has no folder of materials", .{names.items[0]});
         return error.NoFolderOfMaterials;
     };
-    try shelf.prepare(names[0..count]);
+    try shelf.prepare(names.items);
 }
 
 fn isAmong(names: []const []const u8, wanted: []const u8) bool {

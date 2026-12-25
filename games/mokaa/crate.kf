@@ -1,14 +1,17 @@
 import engine.*
 import math.*
 import physics.*
+import shapes
+import sound.*
 
 const side = 0.8m
-const wall = rgb(0x8a6a42)
-const edge = rgb(0x5e4527)
 
 /// Stands where the map wants one. It moves when somebody shoots it or walks into it.
 entity Crate(max: 32) {
     using body = Body(size: (side, side, side), mass: 25kg)
+    pace: m/s = 0
+    /// How hard it hit something, from 0 to 1.
+    bump: Moment<float>? = null
 
     on start {
         if slot >= countOnMap("crate") {
@@ -21,28 +24,26 @@ entity Crate(max: 32) {
         facing = place.look
     }
 
+    on update {
+        let lost = pace - velocity.length
+        if lost > 0.7m/s { bump = now(clamp(lost / 5m/s, 0, 1)) }
+        pace = velocity.length
+    }
+
     on shot(at: vec3<m>, along: vec3) {
         push(along * 50kg*m/s, at)
     }
 
     on view {
-        draw(boards, at: position, facing)
+        shapes.crate.draw(at: position, facing)
+        let bump = bump ?? return
+        if isFresh(bump.age) { play(boardsHit, at: position, bump.age, louder: (bump.what - 1) * 18dB) }
     }
 }
 
-/// Held together by a frame.
-const boards = [
-    Part(0m, size: (0.76, 0.76, 0.76)m, wall),
-    Part((0.36, 0.36, 0)m, size: (0.08, 0.08, 0.8)m, edge),
-    Part((0.36, -0.36, 0)m, size: (0.08, 0.08, 0.8)m, edge),
-    Part((-0.36, 0.36, 0)m, size: (0.08, 0.08, 0.8)m, edge),
-    Part((-0.36, -0.36, 0)m, size: (0.08, 0.08, 0.8)m, edge),
-    Part((0.36, 0, 0.36)m, size: (0.08, 0.64, 0.08)m, edge),
-    Part((0.36, 0, -0.36)m, size: (0.08, 0.64, 0.08)m, edge),
-    Part((-0.36, 0, 0.36)m, size: (0.08, 0.64, 0.08)m, edge),
-    Part((-0.36, 0, -0.36)m, size: (0.08, 0.64, 0.08)m, edge),
-    Part((0, 0.36, 0.36)m, size: (0.64, 0.08, 0.08)m, edge),
-    Part((0, 0.36, -0.36)m, size: (0.64, 0.08, 0.08)m, edge),
-    Part((0, -0.36, 0.36)m, size: (0.64, 0.08, 0.08)m, edge),
-    Part((0, -0.36, -0.36)m, size: (0.64, 0.08, 0.08)m, edge),
-]
+const boardsHit = sound(98dB, [
+    ring(118Hz, fades: 170ms),
+    ring(265Hz, fades: 110ms, louder: -4dB),
+    hiss(from: 200Hz, to: 2400Hz, fades: 45ms, louder: -6dB),
+    recording("fall-wood", fades: 500ms, louder: -3dB),
+])

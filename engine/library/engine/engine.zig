@@ -26,14 +26,15 @@ pub const markedOnMap = marked.markedOnMap;
 
 pub const camera = drawing.camera;
 pub const box = drawing.box;
-pub const panel = drawing.panel;
 pub const glow = drawing.glow;
+pub const flame = drawing.flame;
 pub const smoke = drawing.smoke;
 pub const light = drawing.light;
 pub const leaveMark = @import("native/marks.zig").leaveMark;
 pub const sky = drawing.sky;
 pub const ground = drawing.ground;
 pub const film = drawing.film;
+pub const drawShape = @import("native/shapes.zig").drawShape;
 
 /// For other libraries. One that puts something into the world has a `PartOfWorld`, which walls.zig describes.
 pub const canvas = drawing.canvas;
@@ -41,6 +42,7 @@ pub const materialOf = @import("native/materials.zig").materialOf;
 pub const sheetOf = @import("native/materials.zig").sheetOf;
 pub const brightnessOf = @import("native/materials.zig").brightnessOf;
 pub const shared = &work.shared;
+pub const Change = @import("bridge").Change;
 pub const isGuess = work.isGuess;
 pub const current = &work.current;
 pub const now = &work.now;

@@ -2,10 +2,19 @@
 __exported import frame;
 __exported import people.layout;
 
-/// Who is drawn, and which part of the body.
-static Cast* cast = (Cast*)frame.pieces[people_place] + thing;
-static uint own_joint = numbers.x;
-static uint toon_index = numbers.y;
+/// Whose triangle it is, and which part of the body. Every shader first calls `find` with the number of the instance.
+static uint whose = 0;
+static Cast* cast = nullptr;
+static uint own_joint = 0;
+static uint toon_index = 0;
+
+void find(uint instance) {
+    whose = instance;
+    cast = (Cast*)frame.pieces[people_place] + (instance >> part_bits);
+    Part part = cast.parts[instance & ((1 << part_bits) - 1)];
+    own_joint = part.first_joint;
+    toon_index = part.toon;
+}
 
 struct Posed {
     float3 world;

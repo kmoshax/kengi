@@ -162,9 +162,23 @@ void makeLeaves(Spot spot, inout Surface surface) {
     surface.rough = 0.6;
 }
 
+/// Ground smooth along its length, and a little uneven where hands were.
+void makeSteel(Spot spot, inout Surface surface) {
+    float ground = softNoise(spot.uv * float2(40, 900), spot.pixel_size * 900);
+
+    surface.color = spot.tint * (0.92 + 0.16 * spot.fine_noise);
+    surface.metal = 1;
+    surface.rough = 0.3 + 0.12 * spot.fine_noise + 0.08 * ground;
+}
+
 void makeNetting(inout Surface surface) {
     surface.metal = 0.8;
     surface.rough = 0.45;
+}
+
+void makeGlass(Spot spot, inout Surface surface) {
+    surface.color = 0.04 * spot.tint;
+    surface.rough = 0.1;
 }
 
 void makeTiles(Spot spot, inout Surface surface) {
@@ -193,7 +207,9 @@ Surface surfaceOf(Material material, float2 uv, float pixel_size) {
     case grass: makeGrass(spot, surface); break;
     case bark: makeBark(spot, surface); break;
     case leaves: makeLeaves(spot, surface); break;
+    case steel: makeSteel(spot, surface); break;
     case netting: makeNetting(surface); break;
+    case glass: makeGlass(spot, surface); break;
     default: makeTiles(spot, surface);
     }
     return surface;

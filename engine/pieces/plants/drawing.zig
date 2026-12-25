@@ -13,7 +13,11 @@ const Drawn = layout.Drawn;
 
 const Pipelines = drawing.Pipelines("plants", .{
     .light_herbs = Computing{ .shader = "lightHerbs" },
+    .cover_squares = Computing{ .shader = "coverSquares" },
+    .grow_patches = Computing{ .shader = "growPatches" },
     .begin_choosing = Computing{ .shader = "beginChoosing" },
+    .choose_squares = Computing{ .shader = "chooseSquares" },
+    .end_sowing = Computing{ .shader = "endSowing" },
     .choose_blades = Computing{ .shader = "chooseBlades" },
     .choose_tiles = Computing{ .shader = "chooseTiles" },
     .choose_trees = Computing{ .shader = "chooseTrees" },
@@ -21,15 +25,20 @@ const Pipelines = drawing.Pipelines("plants", .{
 
     .blades = Drawing{ .vertex = "bladeVertex", .pixel = "bladePixel" },
     .leaves = Drawing{ .vertex = "leafVertex", .pixel = "leafPixel" },
+    .near_leaves = Drawing{ .vertex = "nearLeafVertex", .pixel = "nearLeafPixel" },
     .sticks = Drawing{ .vertex = "stickVertex", .pixel = "stickPixel" },
+    .bodies = Drawing{ .vertex = "bodyVertex", .pixel = "bodyPixel" },
     .leaf_shadows = Drawing{ .vertex = "leafShadowVertex", .shadow = true },
     .stick_shadows = Drawing{ .vertex = "stickShadowVertex", .shadow = true },
+    .body_shadows = Drawing{ .vertex = "bodyShadowVertex", .shadow = true },
 });
 
 pub const Piece = struct {
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     garden: ?Garden = null,
+    /// Whether the crowns over each square are known.
+    is_covered: bool = false,
     /// What each view showed when plants were chosen for it. The picture is always chosen anew.
     seen: [views]?[16]f32 = @splat(null),
 
@@ -54,6 +63,7 @@ pub const Piece = struct {
             if (self.garden) |*old| old.free(shot.gpu);
             self.garden = garden;
             self.seen = @splat(null);
+            self.is_covered = false;
         }
         const garden = &self.garden.?;
 
@@ -67,7 +77,13 @@ pub const Piece = struct {
     pub fn compute(self: *Piece, canvas: *const drawing.Canvas) void {
         const groups = layout.near_squares / 8;
         vk.compute(canvas.commands, self.pipelines.get(.light_herbs), groups + 1, groups + 1);
+        vk.compute(canvas.commands, self.pipelines.get(.grow_patches), layout.near_patches / 8, layout.near_patches / 8);
 
+        if (!self.is_covered) {
+            const across = (self.garden.?.side + 7) / 8;
+            vk.compute(canvas.commands, self.pipelines.get(.cover_squares), across, across);
+            self.is_covered = true;
+        }
         self.chooseFor(canvas);
         for (canvas.frame.suns[0..layout.shadow_maps_with_trees], self.seen[1..][0..layout.shadow_maps_with_trees], 1..) |sun, *seen, view| {
             const is_same = if (seen.*) |before| std.mem.eql(f32, &before, &sun) else false;
@@ -83,7 +99,9 @@ pub const Piece = struct {
         vk.compute(canvas.commands, self.pipelines.get(.begin_choosing), 1, 1);
         if (canvas.view == 0) {
             const groups = layout.near_squares / 8;
-            vk.compute(canvas.commands, self.pipelines.get(.choose_blades), groups, groups);
+            vk.compute(canvas.commands, self.pipelines.get(.choose_squares), groups, groups);
+            vk.compute(canvas.commands, self.pipelines.get(.end_sowing), 1, 1);
+            vk.computeCounted(canvas.commands, self.pipelines.get(.choose_blades), garden.sown.handle);
         }
         vk.compute(canvas.commands, self.pipelines.get(.choose_tiles), garden.tileGroups(canvas.frame, canvas.view), 1);
         vk.computeCounted(canvas.commands, self.pipelines.get(.choose_trees), garden.chosen[canvas.view].tiles.handle);
@@ -95,12 +113,15 @@ pub const Piece = struct {
         vk.device.CmdBindIndexBuffer(canvas.commands, garden.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
         switch (stage) {
             .solid => {
+                self.drawChosen(canvas, .bodies, &.{ .bodies_fine, .bodies_middle, .bodies_coarse });
                 self.drawChosen(canvas, .sticks, &.{ .sticks_round, .sticks_thin });
-                self.drawChosen(canvas, .leaves, &.{ .leaves_near, .leaves_middle, .leaves_far });
+                self.drawChosen(canvas, .near_leaves, &.{.leaves_near});
+                self.drawChosen(canvas, .leaves, &.{ .leaves_middle, .leaves_far });
                 self.drawChosen(canvas, .blades, &.{ .blades_near, .blades_far });
             },
             .shadow => {
                 if (canvas.view > layout.shadow_maps_with_trees) return;
+                self.drawChosen(canvas, .body_shadows, &.{ .bodies_fine, .bodies_middle, .bodies_coarse });
                 self.drawChosen(canvas, .stick_shadows, &.{.sticks_thin});
                 self.drawChosen(canvas, .leaf_shadows, &.{ .leaves_middle, .leaves_far });
             },
@@ -109,7 +130,7 @@ pub const Piece = struct {
     }
 
     fn drawChosen(self: *const Piece, canvas: *const drawing.Canvas, way: Pipelines.Way, what: []const Drawn) void {
-        const size = @sizeOf(layout.Draw);
+        const size = @sizeOf(shaders.Draw);
         vk.use(canvas.commands, self.pipelines.get(way));
         for (what) |one| {
             canvas.say(0, .{ 0, @backingInt(one) });

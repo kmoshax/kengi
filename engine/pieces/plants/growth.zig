@@ -4,6 +4,9 @@ const std = @import("std");
 const math = @import("math");
 const plants = @import("plants.zig");
 const layout = @import("layout.zig");
+const Crown = @import("crown.zig").Crown;
+const Stand = @import("crown.zig").Stand;
+const packing = @import("packing.zig");
 const V3 = math.V3;
 const splat = math.splat;
 const rotation = math.rotation;
@@ -25,6 +28,9 @@ pub const Grown = struct {
     /// How far it reaches from its middle, and how high up its leaves begin.
     reach: f32,
     leaves_from: f32,
+    /// The middle of the crown.
+    middle: V3,
+    body: [layout.body_corners]layout.BodyCorner,
 
     pub fn free(self: Grown, gpa: std.mem.Allocator) void {
         gpa.free(self.sticks);
@@ -32,9 +38,9 @@ pub const Grown = struct {
     }
 };
 
-pub fn grow(gpa: std.mem.Allocator, plant: *const Plant, seed: u64) !Grown {
+pub fn grow(gpa: std.mem.Allocator, plant: *const Plant, stand: Stand, seed: u64) !Grown {
     var random: std.Random.DefaultPrng = .init(seed);
-    var growing: Growing = .{ .gpa = gpa, .plant = plant, .random = random.random() };
+    var growing: Growing = .{ .gpa = gpa, .plant = plant, .stand = stand, .random = random.random() };
     defer growing.nodes.deinit(gpa);
     defer growing.leaves.deinit(gpa);
 
@@ -69,6 +75,7 @@ const Stem = struct {
 const Growing = struct {
     gpa: std.mem.Allocator,
     plant: *const Plant,
+    stand: Stand,
     random: std.Random,
     nodes: std.ArrayList(Node) = .empty,
     leaves: std.ArrayList(LeafPlace) = .empty,
@@ -97,16 +104,17 @@ const Growing = struct {
         const wanted = branch.count * if (level == 0) 1 else std.math.clamp(length / self.usualLength(level), 0.3, 1.3);
         const count: usize = @intFromFloat(@max(1, @round(wanted * self.between(0.9, 1.1))));
         const turn = self.between(0, std.math.tau);
+        const lowest = if (level == 0) self.stand.lowest(branch.from, .{ 1, 0, 0 }) else branch.from;
         for (0..count) |number| {
             const share = (@as(f32, @floatFromInt(number)) + self.between(0.1, 0.9)) / @as(f32, @floatFromInt(count));
-            const node, const part = stem.find(branch.from + (1 - branch.from) * share);
+            const node, const part = stem.find(lowest + (1 - lowest) * share);
             const start = self.nodes.items[node];
             const next = self.nodes.items[node + 1];
 
             const angle = branch.angle + (branch.top_angle - branch.angle) * share + self.between(-0.12, 0.12);
             const around = if (branch.in_rows != 0) self.rowAngle(number) else turn + @as(f32, @floatFromInt(number)) * golden + self.between(-0.4, 0.4);
             const outward = turnedAway(start.way, angle, around);
-            const longest = if (level == 0) self.plant.height * self.plant.crown.width(share) else stem.length * (1.15 - 0.65 * share);
+            const longest = if (level == 0) self.lengthToward(outward, lowest + (1 - lowest) * share) orelse continue else stem.length * (1.15 - 0.65 * share);
             try self.growOut(
                 level + 1,
                 node,
@@ -122,6 +130,13 @@ const Growing = struct {
         const end = self.nodes.items[last];
         const longest = if (level == 0) self.plant.height * self.plant.crown.width(1) else stem.length * 0.5;
         try self.growOut(level + 1, last, end.at, end.way, @max(longest * branch.length, 0.05), branch.droop, branch.wander);
+    }
+
+    /// The longest branch at this height of a stem, or null when it would get no light there.
+    fn lengthToward(self: *const Growing, way: V3, high: f32) ?f32 {
+        const lowest = self.stand.lowest(self.plant.branches[0].from, way);
+        if (high < lowest) return null;
+        return self.plant.height * self.plant.crown.width((high - lowest) / (1 - lowest));
     }
 
     fn usualLength(self: *const Growing, level: usize) f32 {
@@ -198,15 +213,17 @@ const Growing = struct {
             number -= 1;
             if (nodes[number].before) |before| nodes[before].ends += nodes[number].ends;
         }
-        const sprays = try self.finishLeaves();
-        errdefer self.gpa.free(sprays);
+        const sticks = try self.finishSticks();
+        errdefer self.gpa.free(sticks);
 
-        var grown: Grown = .{ .sticks = try self.finishSticks(), .sprays = sprays, .height = 0, .reach = 0, .leaves_from = std.math.inf(f32) };
+        var grown: Grown = .{ .sticks = sticks, .sprays = undefined, .height = 0, .reach = 0, .leaves_from = std.math.inf(f32), .middle = splat(0), .body = undefined };
         for (self.leaves.items) |leaf| {
+            grown.middle += leaf.at / splat(@floatFromInt(self.leaves.items.len));
             grown.height = @max(grown.height, leaf.at[1]);
             grown.reach = @max(grown.reach, @sqrt(leaf.at[0] * leaf.at[0] + leaf.at[2] * leaf.at[2]));
             grown.leaves_from = @min(grown.leaves_from, leaf.at[1]);
         }
+        try self.finishLeaves(&grown);
         return grown;
     }
 
@@ -232,8 +249,8 @@ const Growing = struct {
                 // A branch begins thinner than the stem that it grows out of.
                 .from_radius = thinnest * std.math.pow(f32, @max(1, @min(from.ends, node.ends * 1.3)), power),
                 .to_radius = thinnest * std.math.pow(f32, @max(1, node.ends), power),
-                .from_way = packedWay(from.way),
-                .to_way = packedWay(node.way),
+                .from_way = packing.direction(from.way),
+                .to_way = packing.direction(node.way),
             });
         }
         const list = try sticks.toOwnedSlice(self.gpa);
@@ -245,98 +262,43 @@ const Growing = struct {
         return a.from_radius > b.from_radius;
     }
 
-    fn finishLeaves(self: *Growing) ![]layout.Spray {
+    fn finishLeaves(self: *Growing, grown: *Grown) !void {
+        const before = try self.crownOfLeaves();
+        self.dropLeavesInTheDark(&before);
+        before.free(self.gpa);
+
         self.random.shuffle(LeafPlace, self.leaves.items);
-        const open = try Openness.init(self.gpa, self.leaves.items);
-        defer open.free(self.gpa);
+        const crown = try self.crownOfLeaves();
+        defer crown.free(self.gpa);
 
-        const list = try self.gpa.alloc(layout.Spray, self.leaves.items.len);
-        for (list, self.leaves.items) |*spray, place| spray.* = .{
+        grown.body = crown.body(grown.middle, .{ grown.reach, (grown.height - grown.leaves_from) / 2, grown.reach });
+        grown.sprays = try self.gpa.alloc(layout.Spray, self.leaves.items.len);
+        for (grown.sprays, self.leaves.items) |*spray, place| spray.* = .{
             .at = place.at,
-            .way = packedWay(place.way),
-            .open = open.at(place.at),
-        };
-        return list;
-    }
-};
-
-/// A direction in two numbers of 16 bits: a sphere folded into a square.
-fn packedWay(way: V3) u32 {
-    const flat = way / splat(@abs(way[0]) + @abs(way[1]) + @abs(way[2]));
-    var x = flat[0];
-    var y = flat[2];
-    if (flat[1] < 0) {
-        x = (1 - @abs(flat[2])) * if (flat[0] < 0) @as(f32, -1) else 1;
-        y = (1 - @abs(flat[0])) * if (flat[2] < 0) @as(f32, -1) else 1;
-    }
-    const wide: u32 = @intFromFloat(@round((x * 0.5 + 0.5) * 65535));
-    const high: u32 = @intFromFloat(@round((y * 0.5 + 0.5) * 65535));
-    return wide | high << 16;
-}
-
-/// How much of the sky a place between the leaves of a plant sees, counted in cubes.
-const Openness = struct {
-    const across = 20;
-    const Cubes = [across][across][across]f32;
-
-    low: V3,
-    size: f32,
-    open: *Cubes,
-
-    fn init(gpa: std.mem.Allocator, leaves: []const Growing.LeafPlace) !Openness {
-        var low = splat(std.math.inf(f32));
-        var high = splat(-std.math.inf(f32));
-        for (leaves) |leaf| {
-            low = @min(low, leaf.at);
-            high = @max(high, leaf.at);
-        }
-        const self: Openness = .{ .low = low, .size = @max(@reduce(.Max, high - low), 0.01) / (across - 1), .open = try gpa.create(Cubes) };
-
-        const dense = try gpa.create(Cubes);
-        defer gpa.destroy(dense);
-        dense.* = @splat(@splat(@splat(0)));
-        for (leaves) |leaf| {
-            const cube = self.cubeOf(leaf.at);
-            dense[cube[0]][cube[1]][cube[2]] += 1;
-        }
-        self.look(dense, @floatFromInt(leaves.len));
-        return self;
-    }
-
-    fn free(self: Openness, gpa: std.mem.Allocator) void {
-        gpa.destroy(self.open);
-    }
-
-    fn cubeOf(self: Openness, place: V3) @Vector(3, usize) {
-        const inside = std.math.clamp((place - self.low) / splat(self.size) + splat(0.5), splat(0), splat(across - 1));
-        return @intFromFloat(inside);
-    }
-
-    /// From every cube into nine directions, most of them upward.
-    fn look(self: Openness, dense: *const Cubes, leaf_count: f32) void {
-        const ways = [_][3]i32{ .{ 0, 1, 0 }, .{ 1, 1, 0 }, .{ -1, 1, 0 }, .{ 0, 1, 1 }, .{ 0, 1, -1 }, .{ 1, 0, 0 }, .{ -1, 0, 0 }, .{ 0, 0, 1 }, .{ 0, 0, -1 } };
-        const shares = [_]f32{ 0.24, 0.13, 0.13, 0.13, 0.13, 0.06, 0.06, 0.06, 0.06 };
-        // Through the middle of a whole crown hardly any light comes.
-        const hides = 45 * across / leaf_count;
-
-        for (0..across) |x| for (0..across) |y| for (0..across) |z| {
-            var sum: f32 = 0;
-            for (ways, shares) |way, share| {
-                var passed: f32 = dense[x][y][z] * 0.4;
-                var cube = [3]i32{ @intCast(x), @intCast(y), @intCast(z) };
-                while (true) {
-                    for (&cube, way) |*place, step| place.* += step;
-                    if (@min(cube[0], cube[1], cube[2]) < 0 or @max(cube[0], cube[1], cube[2]) >= across) break;
-                    passed += dense[@intCast(cube[0])][@intCast(cube[1])][@intCast(cube[2])];
-                }
-                sum += share * @exp(-passed * hides);
-            }
-            self.open[x][y][z] = sum;
+            .way = packing.direction(place.way),
+            .light = crown.lightAt(place.at),
         };
     }
 
-    fn at(self: Openness, place: V3) f32 {
-        const cube = self.cubeOf(place);
-        return self.open[cube[0]][cube[1]][cube[2]];
+    fn crownOfLeaves(self: *const Growing) !Crown {
+        const places = try self.gpa.alloc(V3, self.leaves.items.len);
+        defer self.gpa.free(places);
+        for (places, self.leaves.items) |*place, leaf| place.* = leaf.at;
+
+        const leaf = &self.plant.leaf;
+        const area = leaf.length * leaf.width * layout.leaf_fills * @as(f32, @floatFromInt(leaf.together));
+        return .init(self.gpa, places, area, self.stand);
+    }
+
+    /// A leaf that gets less light than it needs to live falls off, so a crown has its leaves on the outside.
+    fn dropLeavesInTheDark(self: *Growing, crown: *const Crown) void {
+        const least = 0.05;
+        var kept: usize = 0;
+        for (self.leaves.items) |leaf| {
+            if (crown.skyAt(leaf.at) < least) continue;
+            self.leaves.items[kept] = leaf;
+            kept += 1;
+        }
+        self.leaves.shrinkRetainingCapacity(kept);
     }
 };

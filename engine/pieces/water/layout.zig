@@ -22,6 +22,9 @@ pub const calm_side = 256;
 
 /// What the shore does to waves is known for so many points along each side of a square.
 pub const coast_side = 512;
+/// So many of its outermost points fade into the open sea, which is this deep.
+pub const coast_fades = 16;
+pub const open_sea_depth = 100;
 
 /// Metres of water in which waves begin to feel that a beach is near.
 pub const breakers_from = 6;

@@ -84,18 +84,23 @@ pub const Shelf = struct {
         var scratch: std.heap.ArenaAllocator = .init(self.gpa);
         defer scratch.deinit();
 
-        var recorded: [recipe_layers][]const []const f32 = @splat(&.{});
+        var recorded: [recipe_layers][]const []f32 = @splat(&.{});
         var take_count: usize = if (recipe.is_steady) 1 else usual_takes;
         for (recipe.layers[0..recipe.layer_count], recorded[0..recipe.layer_count]) |layer, *list| {
             if (layer.kind != .recording) continue;
             list.* = try self.readTakes(scratch.allocator(), std.mem.sliceTo(&layer.name, 0));
             take_count = @min(@max(take_count, list.len), most_takes);
+            for (list.*) |take| fadeOut(take, layer.fades);
         }
+        const has_recording = for (recorded) |list| {
+            if (list.len > 0) break true;
+        } else false;
+        const leaves_rest_out = recipe.is_replaced and has_recording;
 
         var sound: Sound = .{ .loudness = recipe.loudness, .is_steady = recipe.is_steady };
         for (0..take_count) |turn| {
             var random: std.Random.DefaultPrng = .init(number * most_takes + turn);
-            const mixed = try mix(scratch.allocator(), recipe, recorded[0..recipe.layer_count], turn, random.random());
+            const mixed = try mix(scratch.allocator(), recipe, recorded[0..recipe.layer_count], leaves_rest_out, turn, random.random());
             const heard = if (recipe.is_steady) closed(mixed) else trimmed(mixed);
             if (heard.len == 0) continue;
             sound.takes[sound.take_count] = try self.keep(heard, recipe.is_steady);
@@ -106,7 +111,7 @@ pub const Shelf = struct {
 
     const recipe_layers = @import("share.zig").max_layers;
 
-    fn mix(gpa: std.mem.Allocator, recipe: Recipe, recorded: []const []const []const f32, turn: usize, chance: std.Random) ![]f32 {
+    fn mix(gpa: std.mem.Allocator, recipe: Recipe, recorded: []const []const []f32, leaves_rest_out: bool, turn: usize, chance: std.Random) ![]f32 {
         const all = recipe.layers[0..recipe.layer_count];
         var longest: f32 = if (recipe.is_steady) steady_length + steady_overlap else 0;
         if (!recipe.is_steady) for (all, recorded) |layer, takes| {
@@ -123,12 +128,18 @@ pub const Shelf = struct {
             if (layer.kind == .recording) {
                 if (takes.len == 0) continue;
                 copyRepeated(part, takes[turn % takes.len], recipe.is_steady);
-            } else layers.make(layer, recipe.is_steady, chance, part);
+            } else if (leaves_rest_out) continue else layers.make(layer, recipe.is_steady, chance, part);
 
             const louder = units.fromDecibels(layer.louder + 2 * chance.float(f32) - 1) / @max(loudest(part), 1e-9);
             for (sum[begin..], part) |*to, sample| to.* += sample * louder;
         }
         return sum;
+    }
+
+    /// A recording holds the answer of the place where it was made. Whoever wants only the beginning leaves the rest to our own places.
+    fn fadeOut(take: []f32, fades: f32) void {
+        if (fades == 0) return;
+        for (take, 0..) |*sample, number| sample.* *= @exp(-layers.gone * units.seconds(number) / fades);
     }
 
     fn copyRepeated(to: []f32, from: []const f32, is_steady: bool) void {
@@ -193,9 +204,9 @@ pub const Shelf = struct {
     }
 
     /// `name.wav`, or `name-1.wav` and so on when there are several of the same thing.
-    fn readTakes(self: *Shelf, gpa: std.mem.Allocator, name: []const u8) ![]const []const f32 {
+    fn readTakes(self: *Shelf, gpa: std.mem.Allocator, name: []const u8) ![]const []f32 {
         if (self.folder.len == 0) return &.{};
-        var list: std.ArrayList([]const f32) = .empty;
+        var list: std.ArrayList([]f32) = .empty;
         for (0..most_takes + 1) |number| {
             var text: [512]u8 = undefined;
             const path = if (number == 0)
@@ -233,7 +244,7 @@ fn loudest(samples: []const f32) f32 {
 }
 
 /// Reads between the samples of a recording that has more or fewer of them in a second.
-fn atOurRate(gpa: std.mem.Allocator, recording: wave.Recording) ![]const f32 {
+fn atOurRate(gpa: std.mem.Allocator, recording: wave.Recording) ![]f32 {
     if (recording.rate == rate or recording.samples.len == 0) return recording.samples;
 
     const step = @as(f64, @floatFromInt(recording.rate)) / rate;

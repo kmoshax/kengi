@@ -1,38 +1,38 @@
-// Trees, bushes, palms, ferns: whatever has a stem, branches and leaves.
+// Trees, bushes, palms, ferns: whatever has a stem, branches and leaves, and between those a dark body.
 //
 // The leaves of a tree lie in no order. From afar only a first part of them is drawn, and each is larger for it, so a tree gets lighter with
 // every step away and never changes at once (after Robert Cook and others, "Stochastic Simplification of Aggregate Detail", 2007).
 import light;
-import lit;
+import materials;
 import noise;
 import plants.leaf;
 import plants.wind;
 __exported import plants.squares;
 __exported import plants.strips;
 
-/// The tree of a square, if one grows there. Its place and how it is turned are always the same. trunks.zig does the same.
-struct Place {
+/// The tree of a square, if one grows there. Its place and how it is turned are always the same. `placeIn` in plants.zig says where, too.
+struct Planted {
     float2 at;
     float2 turn;
     float size;
     uint kind;
-    uint model;
-    /// Decides who stays when some are left out.
+    /// Decides which model it is, and who stays when some are left out, from 0 to 1.
+    float pick;
     float rank;
 };
 
-Place placeIn(int2 square_at, uint4 grows) {
+Planted plantedIn(int2 square_at, uint4 grows) {
     float3 own = uneven(uint3(square_at, 21));
     float3 other = uneven(uint3(square_at, 22));
 
-    Place place;
-    place.at = (square_at + margin + (1 - 2 * margin) * own.xy) * square;
-    place.turn = float2(cos(own.z * 6.283), sin(own.z * 6.283));
-    place.kind = grows.x - 1;
-    place.size = grows.y / float(size_parts);
-    place.model = uint(other.x * plants.kinds[place.kind].model_count);
-    place.rank = other.y;
-    return place;
+    Planted planted;
+    planted.at = (square_at + margin + (1 - 2 * margin) * own.xy) * square;
+    planted.turn = float2(cos(own.z * 6.283), sin(own.z * 6.283));
+    planted.kind = grows.x - 1;
+    planted.size = grows.y / float(size_parts);
+    planted.pick = other.x;
+    planted.rank = other.y;
+    return planted;
 }
 
 /// From two numbers of 16 bits back to a direction.
@@ -43,14 +43,52 @@ float3 unpackedWay(uint packed) {
     return normalize(way);
 }
 
+/// From six numbers of 5 bits: how much light comes from one direction (Gary McTaggart's ambient cube, 2004).
+float lightFrom(uint packed, float3 way) {
+    float3 squared = way * way;
+    uint3 shifts = select(way > 0, uint3(0, 10, 20), uint3(5, 15, 25));
+    float3 roots = float3(packed >> shifts & 31) / 31;
+    return dot(squared, roots * roots);
+}
+
+/// How much of the light from the whole sky. `skyAt` in crown.zig does the same.
+float skyLight(uint packed) {
+    float4 roots = float4(packed >> uint4(0, 5, 20, 25) & 31) / 31;
+    float above = float(packed >> 10 & 31) / 31;
+    return 0.45 * above * above + 0.55 * dot(roots * roots, 0.25);
+}
+
 /// From the space of the model into the world. Whoever stands crowded is narrower.
 float3 placeOn(Tree tree, float3 at) {
-    at.xz *= tree.narrow;
+    at.xz *= tree.wide;
     return tree.at + turnedWith(tree, at) * tree.size;
 }
 
 float3 turnedWith(Tree tree, float3 way) {
     return float3(way.x * tree.turn.x - way.z * tree.turn.y, way.y, way.x * tree.turn.y + way.z * tree.turn.x);
+}
+
+float3 turnedBack(Tree tree, float3 way) {
+    return float3(way.x * tree.turn.x + way.z * tree.turn.y, way.y, way.z * tree.turn.x - way.x * tree.turn.y);
+}
+
+/// How much of the sun comes there. Shadow maps know it near the eye. Farther away they are too coarse for a crown, and what
+/// was found out while the tree grew is better.
+float sunOn(Tree tree, float3 world, uint light) {
+    float own = lightFrom(light, turnedBack(tree, frame.sun_direction));
+    return min(sunlit(world, frame.sun_direction, 0), lerp(1, own, smoothstep(15, 90, tree.far)));
+}
+
+/// Every tree is a little different.
+float3 leafColorOf(Tree tree, Kind kind) {
+    float own = frac(dot(tree.at.xz, float2(0.137, 0.713)));
+    return kind.leaf_color * lerp(float3(0.82, 0.88, 0.85), float3(1.22, 1.12, 0.95), own);
+}
+
+/// Dead leaves hang on the lowest branches. `own` is a number of the leaf from 0 to 1.
+bool isWithered(Kind kind, Model model, float height, float own) {
+    float high = (height - model.leaves_from) / max(model.height - model.leaves_from, 0.01);
+    return high + (own - 0.5) * 0.1 < kind.withers;
 }
 
 /// Where the wind carries a place on a tree. The higher and the farther from the stem, the more it moves.
@@ -79,6 +117,8 @@ struct LeafPoint {
     nointerpolation float3 color : COLOR;
     nointerpolation float rough : ROUGH;
     nointerpolation uint kind : KIND;
+    /// Which of the leaves on its sheet it looks like.
+    nointerpolation float2 on_sheet : ON_SHEET;
 };
 
 /// How wide a leaf is on its way from the stalk to the tip, compared with its widest place.
@@ -93,12 +133,12 @@ float leafWidth(uint form, float along) {
 struct OnTree {
     float3 at;
     float3 normal;
-    float grown;
-    float open;
+    uint light;
 };
 
-/// One corner of leaf number `index` in the space of the tree. No more than `tree.leaves` are there.
-OnTree leafAt(Tree tree, Kind kind, Model model, uint index, OnStrip on) {
+/// One corner of leaf number `index` in the space of the tree. No more than `tree.leaves` are there. One that is cut out of a sheet
+/// needs room for the whole picture.
+OnTree leafCorner(Tree tree, Kind kind, Model model, uint index, OnStrip on, bool is_cut) {
     Spray spray = model.sprays[index % model.spray_count];
     uint part = index / model.spray_count;
     float3 own = uneven(uint3(index, tree.model, 9));
@@ -108,11 +148,14 @@ OnTree leafAt(Tree tree, Kind kind, Model model, uint index, OnStrip on) {
 
     // The last leaves are only just growing.
     float grown = saturate((tree.leaves - index) / (0.2 * tree.leaves + 0.01));
-    float length = kind.leaf_length * tree.larger * (0.75 + 0.5 * own.x) * grown;
-    float width = kind.leaf_width * tree.larger * (0.8 + 0.4 * own.y) * grown;
+    // A long one mostly gets wider, because it would reach out of the crown.
+    float longer = kind.leaf_form >= long ? sqrt(tree.larger) : tree.larger;
+    float length = kind.leaf_length * longer * (0.75 + 0.5 * own.x) * grown;
+    float width = kind.leaf_width * tree.larger * tree.larger / longer * (0.8 + 0.4 * own.y) * grown;
+    if (is_cut) width = length * kind.on_sheet.y / kind.on_sheet.x;
 
     // Large ones begin farther in, so that the tree does not grow with them.
-    float3 at = spray.at - way * (length - length / tree.larger) * 0.5;
+    float3 at = spray.at - way * (length - length / longer) * 0.5;
     // One sits at the end of the shoot, and the others left and right of it.
     if (kind.together > 1) {
         uint pair = (part + 1) / 2;
@@ -124,22 +167,21 @@ OnTree leafAt(Tree tree, Kind kind, Model model, uint index, OnStrip on) {
     float3 normal = normalize(cross(aside, way));
     if (normal.y < 0) { normal = -normal; }
     float along = on.along;
-    float across = on.side * leafWidth(kind.leaf_form, along);
+    float across = on.side * (is_cut ? 1 : leafWidth(kind.leaf_form, along));
 
     OnTree point;
     point.at = at + way * length * along - float3(0, 1, 0) * kind.limp * length * along * along;
     // Folded along its middle, like a book that is not quite open.
     point.at += (aside * across + normal * abs(across) * 0.25) * width * 0.5;
     point.normal = normalize(normal + aside * across * -0.35 + way * kind.limp * along * 0.8);
-    point.grown = grown;
-    point.open = spray.open;
+    point.light = spray.light;
     return point;
 }
 
-LeafPoint leafPoint(Tree tree, uint index, OnStrip on) {
+LeafPoint leafPoint(Tree tree, uint index, OnStrip on, bool is_near) {
     Kind kind = plants.kinds[tree.kind];
     Model model = kind.models[tree.model];
-    OnTree point = leafAt(tree, kind, model, index, on);
+    OnTree point = leafCorner(tree, kind, model, index, on, is_near && isScan(kind.sheet.kind));
     float3 own = uneven(uint3(index, tree.model, 10));
 
     // Leaves flutter when a gust comes.
@@ -147,9 +189,8 @@ LeafPoint leafPoint(Tree tree, uint index, OnStrip on) {
     float flutter = trembling(own.x * 9, 6) * (0.10 + 0.5 * gust) * kind.sways;
     float3 at = swayed(tree, kind, point.at) + point.normal * flutter * on.along * kind.leaf_length * tree.larger * 0.5;
 
-    // From the middle of the crown outward. Large leaves stand for many small ones, which together are lit like a part of a ball.
-    float3 middle = float3(0, lerp(model.leaves_from, model.height, 0.45), 0);
-    float3 outward = normalize((point.at - middle) / float3(model.reach, (model.height - model.leaves_from) * 0.55, model.reach) + float3(0, 0.15, 0));
+    // Large leaves stand for many small ones, which together are lit like a part of a ball.
+    float3 outward = normalize((point.at - model.middle) / float3(model.reach, (model.height - model.leaves_from) * 0.5, model.reach) + float3(0, 0.15, 0));
     float together = saturate((tree.larger - 1) * 0.35) * 0.75;
 
     LeafPoint output;
@@ -160,25 +201,18 @@ LeafPoint leafPoint(Tree tree, uint index, OnStrip on) {
     output.normal = normalize(lerp(normal, outward, together));
     output.on_leaf = float2(on.side, on.along);
     output.kind = tree.kind;
+    output.on_sheet = floor(own.xz * 0.999 * kind.on_sheet);
 
-    // Where trees stand close together, light comes only from above, and at the edge of a forest also from its open side.
-    float high = saturate((point.at.y - model.leaves_from) / (model.height - model.leaves_from));
-    float aside = saturate(0.5 + 0.5 * dot(outward.xz, tree.room));
-    float shut = tree.crowded * (1 - high * high) * (1 - 0.7 * aside * saturate(length(tree.room) * 1.5));
-    float open = point.open * (1 - 0.93 * shut);
-    output.around = lightOfProbe(*frame.open, output.normal) * open;
-    output.sun = sunlit(output.world, frame.sun_direction, 0);
+    output.around = lightOfProbe(*frame.open, output.normal) * skyLight(point.light);
+    output.sun = sunOn(tree, output.world, point.light);
 
-    // Every tree is a little different, and so is every leaf.
-    float of_tree = frac(dot(tree.at.xz, float2(0.137, 0.713)));
-    float3 color = kind.leaf_color * lerp(float3(0.82, 0.88, 0.85), float3(1.22, 1.12, 0.95), of_tree);
     // Many leaves together shine toward every side.
     output.rough = lerp(kind.leaf_rough, 1, saturate((tree.larger - 1) * 0.7));
-    output.color = color * lerp(0.7 + 0.6 * own.y, 1, saturate(tree.larger * 0.2 - 0.2));
+    output.color = (isWithered(kind, model, point.at.y, own.z) ? kind.withered : leafColorOf(tree, kind)) * lerp(0.7 + 0.6 * own.y, 1, saturate(tree.larger * 0.2 - 0.2));
     return output;
 }
 
-float4 leafColor(LeafPoint input) {
+float4 leafColor(LeafPoint input, float3 plain) {
     float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);
     to_eye /= far;
@@ -188,17 +222,37 @@ float4 leafColor(LeafPoint input) {
     float middle = smoothstep(0.10, 0.02, across);
     float veins = smoothstep(0.35, 0.1, abs(frac(input.on_leaf.y * 7 - across * 1.6) - 0.5)) * 0.5;
     float near = saturate(1.5 - far * 0.25);
-    float3 color = input.color * (1 + (middle * 0.6 + veins * 0.25) * near);
+    float3 color = plain * (1 + (middle * 0.6 + veins * 0.25) * near);
 
-    Leaf leaf = { color, throughLeaf(color) * (1 - middle * near * 0.6), input.rough };
+    Tissue leaf = { color, throughLeaf(color) * (1 - middle * near * 0.6), input.rough };
     return float4(hazy(lightOn(leaf, normalize(input.normal), to_eye, input.sun, input.around), -to_eye, far), 1);
+}
+
+/// A scanned leaf, cut out of its sheet.
+float4 nearLeafColor(LeafPoint input, out uint samples) {
+    samples = 15;
+    Kind kind = plants.kinds[input.kind];
+    if (!isScan(kind.sheet.kind)) return leafColor(input, input.color);
+
+    float2 in_picture = float2(input.on_leaf.x * 0.5 + 0.5, 1 - input.on_leaf.y);
+    Leaf scanned = leafAt(kind.sheet, (input.on_sheet + in_picture) / kind.on_sheet);
+    samples = (1u << uint(round(scanned.cover * 4))) - 1;
+    if (samples == 0) discard;
+
+    float3 to_eye = frame.eye - input.world;
+    float far = length(to_eye);
+    to_eye /= far;
+    // The game says how green it is, and the picture what is lighter and darker on it.
+    float3 color = input.color * clamp(scanned.color / scanOf(kind.sheet).average, 0.3, 2);
+    Tissue leaf = { color, throughLeaf(color), scanned.rough };
+    return float4(hazy(lightOn(leaf, normalize(input.normal), to_eye, saturate(input.sun), max(input.around, 0)), -to_eye, far), 1);
 }
 
 struct StickPoint {
     float4 place : SV_Position;
     float3 world : WORLD;
     float3 normal : NORMAL;
-    /// Around the stem and along it, in metres.
+    /// Around the stem, from 0 to 1, and along it, in metres.
     float2 on_bark : ON_BARK;
     float3 around : AROUND;
     float sun : SUN;
@@ -235,14 +289,14 @@ StickPoint stickPoint(Tree tree, uint index, uint corner, uint sides) {
     output.world = placeOn(tree, place);
     output.place = mul(frame.view, float4(output.world, 1));
     output.normal = turnedWith(tree, normal);
-    output.on_bark = float2(turn / 6.28319, at.y);
+    output.on_bark = float2(float(corner % (sides + 1)) / sides, dot(at, normalize(stick.to - stick.from)) * tree.size);
     output.kind = tree.kind;
-    output.radius = radius;
+    output.radius = stick.from_radius * tree.size;
 
+    // Sticks have no light of their own, so they take that of the body at the same side.
     float high = saturate((at.y - model.leaves_from) / (model.height - model.leaves_from));
-    float under = smoothstep(model.leaves_from * 1.1, model.leaves_from * 0.5, at.y);
-    float open = lerp(0.25 + 0.3 * high, 0.6, under) * (1 - 0.88 * tree.crowded * (1 - 0.5 * saturate(dot(output.normal.xz, tree.room))));
-    output.around = lightOfProbe(*frame.open, output.normal) * open;
+    bool is_alone = tree.model < kind.models_each;
+    output.around = lightOfProbe(*frame.open, output.normal) * lerp(is_alone ? 0.55 : 0.12, 0.3, high);
     output.sun = sunlit(output.world, output.normal, 0);
     return output;
 }
@@ -251,24 +305,87 @@ float4 barkColor(StickPoint input) {
     float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);
     to_eye /= far;
-    Kind kind = plants.kinds[input.kind];
+    Material bark = plants.kinds[input.kind].bark;
 
-    // Furrows run along the stem, and split it into long plates.
-    float around = input.radius * 6.283;
-    float pixel_size = far * frame.tan_y * 2 / frame.drawn.y;
-    float2 on = float2(input.on_bark.x * max(1, round(around / 0.09)) * 0.64, input.on_bark.y * 1.7);
-    float plates = softNoise(on * float2(2, 0.55) + softNoise(on * 0.8, pixel_size) * 0.7, pixel_size * 8);
-    float fine = softNoise(on * float2(9, 4), pixel_size * 40);
-    float furrows = smoothstep(0.28, 0.62, plates);
-    float height = (furrows * 0.8 + fine * 0.2) * kind.furrow;
-    float3 normal = bumped(input.world, normalize(input.normal), height * saturate(input.radius * 8));
+    // The pictures go around the stem a whole number of times.
+    float around = input.radius * 6.28319;
+    float2 on_bark = float2(input.on_bark.x * around * fittingAround(bark, around), input.on_bark.y);
+    Look look = materialAlong(bark, placeHere(input.world, normalize(input.normal)), on_bark);
 
-    float3 color = kind.bark_color * lerp(0.35, 1.15, furrows) * (0.7 + 0.6 * fine);
     // Moss likes the shade, near the ground.
+    float pixel_size = far * frame.tan_y * 2 / frame.drawn.y;
     float moss = smoothstep(0.45, 0.75, softNoise(input.world.xz * 1.3 + input.world.y * 0.4, pixel_size) + 0.25 * saturate(1 - input.on_bark.y * 0.5) - 0.12);
-    color = lerp(color, float3(0.035, 0.055, 0.014) * (0.6 + fine), moss * 0.6 * saturate(input.radius * 10));
+    float3 color = lerp(look.surface.color, float3(0.035, 0.055, 0.014) * (0.6 + look.height), moss * 0.6 * saturate(input.radius * 10));
 
-    float facing = saturate(dot(normal, frame.sun_direction));
-    float3 light = frame.sun_light * facing * input.sun + input.around * lerp(0.4, 1, furrows);
+    float facing = saturate(dot(look.normal, frame.sun_direction));
+    float3 light = frame.sun_light * facing * saturate(input.sun) + input.around * look.shade;
     return float4(hazy(color * light, -to_eye, far), 1);
+}
+
+struct BodyPoint {
+    float4 place : SV_Position;
+    float3 world : WORLD;
+    float3 normal : NORMAL;
+    /// In metres, in the space of the tree.
+    float3 on_body : ON_BODY;
+    float3 around : AROUND;
+    float sun : SUN;
+    /// 0 within the crown, and 1 where the body stands for its leaves.
+    nointerpolation float rim : RIM;
+    nointerpolation float3 color : COLOR;
+};
+
+float3 bodyAt(Tree tree, Model model, uint corner) {
+    BodyCorner on = model.body[corner];
+    if (tree.body < 1) return lerp(model.middle, on.deep, tree.body);
+    float rim = tree.body - 1;
+    return lerp(on.deep, on.rim, rim * rim);
+}
+
+BodyPoint bodyPoint(Tree tree, uint corner) {
+    Kind kind = plants.kinds[tree.kind];
+    Model model = kind.models[tree.model];
+    BodyCorner on = model.body[corner];
+    float3 at = bodyAt(tree, model, corner);
+
+    BodyPoint output;
+    output.on_body = at * tree.size + float3(tree.at.x, 0, tree.at.z);
+    output.world = placeOn(tree, swayed(tree, kind, at));
+    output.place = mul(frame.view, float4(output.world, 1));
+    output.normal = turnedWith(tree, unpackedWay(on.normal));
+    output.rim = saturate(tree.body - 1);
+    output.around = lightOfProbe(*frame.open, output.normal) * lerp(skyLight(on.deep_light), skyLight(on.rim_light), output.rim);
+    output.sun = lerp(sunOn(tree, output.world, on.deep_light), sunOn(tree, output.world, on.rim_light), output.rim);
+    output.color = isWithered(kind, model, at.y, 0.5) ? kind.withered : leafColorOf(tree, kind);
+    return output;
+}
+
+/// Leaves too small to be seen one by one: clumps with dark gaps between them.
+float4 bodyColor(BodyPoint input) {
+    float3 to_eye = frame.eye - input.world;
+    float far = length(to_eye);
+    to_eye /= far;
+    // Nothing finer than a few pixels, because the slope is taken between pixels.
+    float pixel_size = far * frame.tan_y * 8 / frame.drawn.y;
+
+    float3 normal = normalize(input.normal);
+    float2 aside = normalize(float2(-normal.z, normal.x) + 1e-4);
+    float from_side = softNoise(float2(dot(input.on_body.xz, aside), input.on_body.y) * 1.1, pixel_size * 1.1);
+    float from_above = softNoise(input.on_body.xz * 1.1, pixel_size * 1.1);
+    float clumps = lerp(from_side, from_above, normal.y * normal.y);
+    // Within the crown it is nearly dark.
+    float shown = lerp(0.3, 1, sqrt(input.rim));
+
+    // Where one looks past the crown, there are only single clumps in front of the sky.
+    float past = 1 - abs(dot(normal, to_eye));
+    if (input.rim > 0 && clumps < lerp(-0.4, 0.62, past * input.rim)) discard;
+    normal = bumped(input.world, normal, clumps * 0.4 * input.rim);
+    float gaps = lerp(0.15, 1.15, smoothstep(0.25, 0.65, clumps));
+
+    // Leaves turn to every side, so some of them always face the sun, and some are lit from behind.
+    float facing = dot(normal, frame.sun_direction);
+    float3 through = throughLeaf(input.color);
+    float3 from_sun = input.color * (0.12 + 0.6 * saturate(facing)) + through * (0.08 + 0.1 * saturate(1 - abs(facing)));
+    float3 light = from_sun * input.sun * frame.sun_light + (input.color + through * 0.5) * input.around;
+    return float4(hazy(light * gaps * shown, -to_eye, far), 1);
 }

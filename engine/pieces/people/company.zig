@@ -99,6 +99,8 @@ pub const Company = struct {
         out[0] = .{ .who = viewer, .at = eye, .pull = 1.3 };
         var count: usize = 1;
         for (looks) |look| {
+            // Whoever sees their own arms is the viewer.
+            if (look.only_arms) continue;
             const body = self.bodyOf(look) orelse continue;
             const talks: f32 = @reduce(.Max, @as(@Vector(5, f32), look.mouth));
             out[count] = .{ .who = look.key, .at = body.eyes(), .pull = 1 + 3 * talks + 0.25 * @min(math.length(@as(V3, look.velocity)), 6) };

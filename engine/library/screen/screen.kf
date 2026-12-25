@@ -1,0 +1,255 @@
+//! What lies flat over the picture: boxes, arcs, letters, outlines and pictures, and springs that move them.
+//!
+//! The picture is 1 high, whatever its size, and (0, 0) is its middle. Up is plus, and the right edge is at `halfWidth`.
+import engine.*
+import math.*
+
+/// Something that is drawn over the picture on this computer only. There is one of each from the beginning, also while nobody plays yet. What
+/// it holds is never sent, and stays from one picture to the next. It sees the match as the person at this computer does: the own player
+/// ahead of the server, and all others where they are drawn.
+pub native kind overlay {
+    /// Before every picture. `dt` is how long the last one was there.
+    on view(dt: s)
+}
+
+pub native halfWidth: float
+/// How high one pixel is.
+pub native pixel: float
+
+/// What happens to the whole picture, but not to what lies over it. `exposure` is how much light there is: 0 is black, and much more than
+/// 1 is a flash. `blur` goes from 0 to 1. `color` is 0 for gray, and `edges` is how much darker the corners are. Said more than once, all of
+/// it counts.
+pub native fn lens(exposure: float = 1, blur: float = 0, color: float = 1, edges: float = 1)
+
+/// A place to draw on, as a sheet of glass over the picture. It can be moved, turned, made larger and fainter, and what is drawn on it
+/// goes along.
+pub struct Pane {
+    middle: vec2 = 0
+    scale = 1.0
+    turn: rad = 0
+    strength = 1.0
+    window: Window? = null
+
+    pub fn moved(by: vec2) -> Pane {
+        var pane = self
+        pane.middle = placeOf(by)
+        return pane
+    }
+
+    /// To the left.
+    pub fn turned(by: rad) -> Pane {
+        var pane = self
+        pane.turn += by
+        return pane
+    }
+
+    pub fn scaled(by: float) -> Pane {
+        var pane = self
+        pane.scale *= by
+        return pane
+    }
+
+    /// 0 is gone, and 1 changes nothing.
+    pub fn faded(to: float) -> Pane {
+        var pane = self
+        pane.strength *= clamp(to, 0, 1)
+        return pane
+    }
+
+    /// Nothing is seen outside of this box, which is never turned. It fades at its edge over `soft`.
+    pub fn within(at: vec2, size: vec2, soft: vec2 = 0) -> Pane {
+        var pane = self
+        pane.window = Window(middle: placeOf(at), half: size * scale / 2, soft: soft * scale)
+        return pane
+    }
+
+    /// `strength` is how much of what is behind it cannot be seen. At its upper end a box may have another `top` colour or `topStrength`.
+    /// With a `border` only that much is left of it along its edge.
+    pub fn box(
+        at: vec2, size: vec2, _ color: vec3, strength: float = 1, corner: float = 0, soft: float = 0, border: float = 0,
+        top: vec3? = null, topStrength: float? = null,
+    ) {
+        var flat = flatAt(at, color, strength, soft)
+        flat.half = size * scale / 2
+        flat.corner = min(corner * scale, min(flat.half.x, flat.half.y))
+        flat.border = border * scale
+        flat.high = top ?? color
+        flat.highStrength = (topStrength ?? strength) * self.strength
+        putBox(flat)
+    }
+
+    pub fn disc(at: vec2, radius: float, _ color: vec3, strength: float = 1, soft: float = 0, top: vec3? = null) {
+        box(at, size: (radius * 2, radius * 2), color, strength: strength, corner: radius, soft: soft, top: top)
+    }
+
+    pub fn line(from: vec2, to: vec2, width: float, _ color: vec3, strength: float = 1, soft: float = 0) {
+        let way = to - from
+        turned(by: angle(way)).boxAlong(placeOf((from + to) / 2), size: (way.length, width), color, strength, soft)
+    }
+
+    /// A line around `at`, so far away. Without `open` it is a whole ring, and else an arc of that angle whose middle is at `toward`, counted
+    /// from the right to the left as angles are.
+    pub fn arc(at: vec2, radius: float, width: float, _ color: vec3, toward: rad = 0, open: rad = 360deg, strength: float = 1, soft: float = 0) {
+        var flat = flatAt(at, color, strength, soft)
+        flat.turn += toward
+        flat.half = (radius, width / 2) * scale
+        putArc(flat, open: open)
+    }
+
+    /// `size` is how long 1 is in the outline.
+    pub fn shape(_ outline: Outline, at: vec2, size: float, _ color: vec3, strength: float = 1, soft: float = 0, top: vec3? = null) {
+        var flat = flatAt(at, color, strength, soft)
+        flat.half = (size, size) * scale
+        flat.high = top ?? color
+        putShape(flat, outline.strokes)
+    }
+
+    /// A picture whose middle is at `at`. `size` is how wide it is. `color` is what light falls on it: 0 makes a shadow of it, and `soft`
+    /// one without a clear edge.
+    pub fn picture(_ picture: Picture, at: vec2, size: float, _ color: vec3 = 1, strength: float = 1, soft: float = 0) {
+        var flat = flatAt(at, color, strength, soft)
+        flat.half = (size, size / picture.wide) * scale / 2
+        putPicture(flat, picture.name)
+    }
+
+    /// A picture bent along an arc, whose middle is above `at`. With `seen` it is wound around the inside of a drum and goes once around it, beginning
+    /// at its left edge. So much of the drum is seen, and `turned` stands in the middle.
+    pub fn band(
+        _ picture: Picture, at: vec2, radius: float, height: float, open: rad, turned: rad = 0, seen: rad = 0, _ color: vec3 = 1,
+        strength: float = 1, soft: float = 0,
+    ) {
+        var flat = flatAt(at, color, strength, soft)
+        flat.turn += 90deg
+        flat.half = (radius, height / 2) * scale
+        putBand(flat, picture.name, open: open, turned: turned, seen: seen)
+    }
+
+    /// Shines on pictures that have a relief, and on nothing else.
+    pub fn lamp(at: vec2, reach: float, _ color: vec3) { putLamp(at: placeOf(at), reach: reach * scale, color * strength) }
+
+    /// One line in any language. `size` is how high its capital letters are, and `at` is the middle of that height. All figures are as wide as
+    /// each other, so a number does not move while it changes. `apart` puts that much between two letters, where they are not joined.
+    pub fn text(
+        _ text: string, at: vec2, size: float, _ color: vec3, font: Font, side: Side = .right, strength: float = 1, soft: float = 0,
+        apart: float = 0,
+    ) {
+        var flat = flatAt(at, color, strength, soft)
+        flat.half = (size, size) * scale
+        putText(flat, text, font: font, side: side, apart: apart * scale)
+    }
+
+    fn boxAlong(_ place: vec2, size: vec2, _ color: vec3, strength: float, _ soft: float) {
+        var flat = flatAt((0, 0), color, strength, soft)
+        flat.at = place
+        flat.half = size * scale / 2
+        putBox(flat)
+    }
+
+    fn placeOf(_ at: vec2) -> vec2 {
+        let along: vec2 = (cos(turn), sin(turn))
+        let above: vec2 = (-sin(turn), cos(turn))
+        return middle + (along * at.x + above * at.y) * scale
+    }
+
+    fn flatAt(_ at: vec2, _ color: vec3, _ strength: float, _ soft: float) -> Flat {
+        let seen = strength * self.strength
+        return Flat(at: placeOf(at), turn: turn, soft: soft * scale, low: color, high: color, lowStrength: seen, highStrength: seen, window: window)
+    }
+}
+
+/// Where a text stands from the place that was given for it.
+pub enum Side { left, middle, right }
+
+/// A font file beside the game. `import fonts` has one for each, so nobody has to write its name.
+pub struct Font { pub name: string }
+
+/// A picture beside the game. `import pictures` has one for each. It is so wide when it is 1 high. When the relief of `dial.png` lies beside it as
+/// `dial-relief.png`, the light of the world falls on it, as on something in the hands of whoever looks.
+pub struct Picture {
+    pub name: string
+    pub wide: float
+}
+
+/// How wide a text is with capital letters of height 1.
+pub native fn widthOf(_ text: string, font: Font) -> float
+
+/// A closed shape. What is inside of two rounds is full too, except when one of them goes the other way round.
+pub struct Outline { pub strokes: [Stroke] }
+
+pub enum Stroke {
+    move(to: vec2)
+    line(to: vec2)
+    /// Pulled toward `via`.
+    curve(via: vec2, to: vec2)
+}
+
+/// Goes where it should as a thing with weight does: it begins slowly, and may swing past. It comes out the same with any number of pictures
+/// in a second, because it is not added up but worked out (Holden 2021, "Spring-It-On").
+pub struct Spring {
+    pub value = 0.0
+    /// On every second.
+    speed = 0.0
+
+    /// Half of the way is done after `half`. `swing` is 0 for one that stops where it should, and nearer to 1 the longer it swings.
+    pub fn follow(_ goal: float, half: s, dt: s, swing: float = 0) {
+        let time = dt / 1s
+        let eager = 1.678 / (half / 1s)
+        let slowed = 1 - clamp(swing, 0, 0.99)
+        let left = exp(-slowed * eager * time)
+        let away = value - goal
+        if swing <= 0 {
+            let push = speed + away * eager
+            value = goal + (away + push * time) * left
+            speed = (speed - push * eager * time) * left
+            return
+        }
+
+        let turning = eager * sqrt(1 - slowed * slowed)
+        let phase = turning * time * 1rad
+        value = goal + left * (away * cos(phase) + (speed + away * slowed * eager) / turning * sin(phase))
+        speed = left * (speed * cos(phase) - (away * eager + speed * slowed) * eager / turning * sin(phase))
+    }
+
+    /// The same for an angle, on the shorter way round.
+    pub fn turn(to: rad, half: s, dt: s, swing: float = 0) {
+        let whole = 360deg / 1rad
+        let ahead = (to / 1rad - value + whole / 2) % whole - whole / 2
+        follow(value + ahead, half: half, dt: dt, swing: swing)
+    }
+
+    /// Something hits it.
+    pub fn push(_ by: float) { speed += by }
+
+    pub fn jump(to: float) {
+        value = to
+        speed = 0
+    }
+}
+
+struct Window {
+    middle: vec2
+    half: vec2
+    soft: vec2
+}
+
+struct Flat {
+    at: vec2
+    turn: rad
+    half: vec2 = 0
+    corner = 0.0
+    soft: float
+    border = 0.0
+    low: vec3
+    high: vec3
+    lowStrength: float
+    highStrength: float
+    window: Window?
+}
+
+native fn putBox(_ flat: Flat)
+native fn putArc(_ flat: Flat, open: rad)
+native fn putShape(_ flat: Flat, _ strokes: [Stroke])
+native fn putPicture(_ flat: Flat, _ name: string)
+native fn putBand(_ flat: Flat, _ name: string, open: rad, turned: rad, seen: rad)
+native fn putLamp(at: vec2, reach: float, _ color: vec3)
+native fn putText(_ flat: Flat, _ text: string, font: Font, side: Side, apart: float)

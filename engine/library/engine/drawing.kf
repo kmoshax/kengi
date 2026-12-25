@@ -21,11 +21,11 @@ pub fn draw(_ parts: [Part], at: vec3<m>, facing: Look) {
     for part in parts { box(at + facing * part.at, part.size, part.color, facing.tilted(part.tilt)) }
 }
 
-/// Lies flat on the picture. The middle is (0, 0), and the picture is 1 high.
-pub native fn panel(at: vec2, size: vec2, color: vec3)
-
 /// Something soft that shines and comes to a point: fire, a spark, or a bullet with its trail. Colours above 1 dazzle.
 pub native fn glow(from: vec3<m>, to: vec3<m>, width: m, color: vec3)
+
+/// Burning gas: torn, brightest inside, and never the same twice. Of the colour its thin edges keep only the warm part.
+pub native fn flame(from: vec3<m>, to: vec3<m>, width: m, color: vec3)
 
 /// Something soft that hides what is behind it. How much is its thickness, from 0 to 1.
 pub native fn smoke(at: vec3<m>, width: m, color: vec3, thickness: float)

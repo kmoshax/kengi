@@ -66,6 +66,7 @@ fn describe(size: f64, dense: f64, swards: anytype, kinds: anytype) Description 
 
     var count: u32 = 0;
     for (swards.items, made.swards[0..swards.items.len]) |sward, *known| {
+        if (sward.items.len > layout.herbs_each) @panic("a sward has up to eight herbs");
         if (count + sward.items.len > layout.most_herbs) @panic("all swards together have up to 32 herbs");
         known.* = .{ .first = count, .count = @intCast(sward.items.len) };
         var all: f64 = 0;
@@ -91,7 +92,7 @@ fn herbOf(herb: anytype, until: f32) layout.Herb {
         .until = until,
         .patchy = @floatCast(herb.patchy),
         .color = engine.brightnessOf(@floatCast(herb.color)),
-        .rough = 0.42,
+        .rough = @floatCast(herb.rough),
         .head_color = engine.brightnessOf(@floatCast(herb.headColor)),
     };
 }
@@ -135,9 +136,12 @@ fn plantOf(plant: anytype) piece.Plant {
             .in_rows = @intFromBool(plant.leaf.inRows),
             .color = engine.brightnessOf(@floatCast(plant.leaf.color)),
             .rough = @floatCast(plant.leaf.rough),
+            .withered = engine.brightnessOf(@floatCast(plant.leaf.withered)),
+            .withers = @floatCast(plant.leaf.withers),
+            .sheet = if (plant.leaf.sheet) |sheet| engine.sheetOf(sheet) else .{ .tint = @splat(1), .kind = .plaster },
+            .on_sheet = .{ @intCast(plant.leaf.across), @intCast(plant.leaf.down) },
         },
-        .bark_color = engine.brightnessOf(@floatCast(plant.bark.color)),
-        .furrow = @floatCast(plant.bark.furrow),
+        .bark = engine.materialOf(plant.bark),
         .sways = @floatCast(plant.sways),
     };
 }
@@ -215,11 +219,17 @@ pub fn Bed(comptime Field: type, comptime Tree: type) type {
             self.made.thick = @intFromFloat(std.math.clamp(thick, 0, 1) * 255);
         }
 
-        pub fn grow(self: Self, tree: Tree, chance: f64, size: f64) void {
-            const drawn = @as(f64, @floatFromInt(self.chances.next() >> 11)) / (1 << 53);
-            if (drawn >= chance) return;
+        pub fn grow(self: Self, tree: Tree, chance: f64, size: f64, varies: f64) void {
+            const is_grown = self.draw() < chance;
+            const own_size = size * (1 + varies * (2 * self.draw() - 1));
+            if (!is_grown) return;
             self.made.tree = @as(u8, @backingInt(tree)) + 1;
-            self.made.size = @intFromFloat(std.math.clamp(size * piece.size_parts, 1, 255));
+            self.made.size = @intFromFloat(std.math.clamp(own_size * layout.size_parts, 1, 255));
+        }
+
+        /// From 0 to 1.
+        fn draw(self: Self) f64 {
+            return @as(f64, @floatFromInt(self.chances.next() >> 11)) / (1 << 53);
         }
     };
 }

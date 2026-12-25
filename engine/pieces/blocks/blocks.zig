@@ -1,156 +1,70 @@
-//! A world of blocks. Every block is one metre. The middle of the world is at x 0 and z 0, and its floor at y 0.
+//! A world of blocks without an end, seen up to the horizon. Every block is one metre, and the floor of the world is at y 0.
+//!
+//! 1. A game says what every column holds. The land is made of that in parts of 32 by 32 columns (`parts.zig`), only where somebody
+//!    walks or looks. A server without a window has only the parts that people touch, and those around them.
+//! 2. A part of level 0 has whole blocks. In each further level a column is twice as wide, so each level reaches twice as far as the one
+//!    before and costs the same. The last one ends beyond any horizon. A wide column is asked for at four places. It is as high as at
+//!    least half of them, and shows the mean of their colours, also on its sides, so that a slope is no stairs (`making.zig`).
+//! 3. The game program makes parts on a few threads and puts them into the `Store`. What physics misses is made at once.
+//! 4. The engine wishes for the parts that it wants to draw, the most urgent first, and takes them out of the store. It keeps only
+//!    what the GPU needs of them: faces to draw, and columns for rays, which so hit exactly what is drawn (`rays.slang`).
+//! 5. A part stays until everything that takes its place is there (`choice.zig`), and then one dissolves into the other.
+//! 6. The sides of a part go down to the floor of the world at its edge, so there is no crack beside a part of another level.
+//! 7. What was built and dug is in the ledger, in order. Every part knows how many of these changes it has. One that lacks some is
+//!    made again, near or far. So changes are seen from everywhere, by whoever joins later, after a crash and by new code.
 const std = @import("std");
-const math = @import("math");
-const physics = @import("physics");
-const V3 = math.V3;
 
 pub const layout = @import("layout.zig");
 pub const Kind = layout.Kind;
+pub const Cells = @import("cells.zig").Cells;
+pub const Changed = @import("changes.zig").Changed;
+pub const Key = @import("parts.zig").Key;
+pub const Packer = @import("parts.zig").Packer;
+pub const Part = @import("parts.zig").Part;
+pub const Run = @import("parts.zig").Run;
+pub const Spot = @import("changes.zig").Spot;
+pub const Tops = @import("parts.zig").Tops;
+pub const Store = @import("store.zig").Store;
+pub const highest = @import("parts.zig").highest;
+pub const kindAt = @import("parts.zig").kindAt;
+pub const levels = @import("parts.zig").levels;
+pub const stored_parts = @import("store.zig").places;
+pub const wide = @import("parts.zig").wide;
+pub const with_edge = @import("parts.zig").with_edge;
+pub const writeRuns = @import("parts.zig").write;
 
 /// As many as a byte can name, so no byte is a wrong kind.
 pub const max_kinds = 256;
 
-/// What a game says about its world of blocks, in the memory that it shares with the engine. Which block is where is in the
-/// ledger, because that changes.
+/// So many parts can be made at the same time, and a few more are ready to be next.
+pub const max_wishes = 64;
+
+/// A part with at least so many of the changes in the ledger.
+pub const Wish = extern struct { key: Key, changes: u32 = 0, unused: u32 = 0 };
+
+/// What a game and the engine tell each other about the world, in the memory that they share.
 pub const Share = extern struct {
-    /// In blocks. Zeros when there is no such world.
-    size: [3]u32,
+    /// In blocks. Zero when there is no such world.
+    height: u32,
+    /// Goes up when all the land may be another.
+    version: u32,
     kinds: [max_kinds]Kind,
+    /// From the engine, the most urgent first.
+    wishes: [max_wishes]Wish,
+    wish_count: u32,
+    store: Store,
 
     /// The world stays from one picture to the next.
     pub fn clear(_: *Share) void {}
 
-    /// `bytes` are those of the ledger.
-    pub fn walls(self: *const Share, bytes: [*]u8) Cells {
-        const size: @Vector(3, i32) = @intCast(@as(@Vector(3, u32), self.size));
-        return .{ .size = size, .kinds = &self.kinds, .at = bytes };
-    }
-};
-
-pub const Cells = struct {
-    size: [3]i32 = .{ 0, 0, 0 },
-    kinds: [*]const Kind = undefined,
-    at: [*]u8 = undefined,
-
-    pub fn total(self: Cells) usize {
-        return @intCast(self.size[0] * self.size[1] * self.size[2]);
+    pub fn walls(self: *Share) Cells {
+        return .{ .height = @intCast(self.height), .share = self, .kinds = &self.kinds };
     }
 
-    fn isEmpty(self: Cells) bool {
-        return self.size[0] == 0;
-    }
-
-    /// Columns lie in one piece, because most work goes up or down.
-    pub fn index(self: Cells, x: i32, y: i32, z: i32) u32 {
-        return @intCast(y + self.size[1] * (x + self.size[0] * z));
-    }
-
-    /// The other way round.
-    pub fn placeOf(self: Cells, cell: u32) [3]i32 {
-        const number: i32 = @intCast(cell);
-        const column = @divTrunc(number, self.size[1]);
-        return .{ @mod(column, self.size[0]), @mod(number, self.size[1]), @divTrunc(column, self.size[0]) };
-    }
-
-    pub fn holds(self: Cells, x: i32, y: i32, z: i32) bool {
-        return x >= 0 and y >= 0 and z >= 0 and x < self.size[0] and y < self.size[1] and z < self.size[2];
-    }
-
-    /// Outside the world everything is air.
-    pub fn get(self: Cells, x: i32, y: i32, z: i32) u8 {
-        return if (self.holds(x, y, z)) self.at[self.index(x, y, z)] else 0;
-    }
-
-    /// For walking. Nobody falls out of the world, and nobody walks out of it.
-    pub fn wall(self: Cells, x: i32, y: i32, z: i32) bool {
-        if (y >= self.size[1]) return false;
-        if (!self.holds(x, y, z)) return true;
-        return self.isSolid(self.at[self.index(x, y, z)]);
-    }
-
-    pub fn corner(self: Cells) V3 {
-        return .{ @as(f32, @floatFromInt(self.size[0])) * -0.5, 0, @as(f32, @floatFromInt(self.size[2])) * -0.5 };
-    }
-
-    /// Which block a point is in.
-    pub fn place(self: Cells, point: V3) [3]i32 {
-        const inside = std.math.clamp(point - self.corner(), math.splat(-1e6), math.splat(1e6));
-        return @as(@Vector(3, i32), @intFromFloat(@floor(inside)));
-    }
-
-    pub fn middle(self: Cells, at: [3]i32) V3 {
-        return self.corner() + V3{ @floatFromInt(at[0]), @floatFromInt(at[1]), @floatFromInt(at[2]) } + math.splat(0.5);
-    }
-
-    /// Every block between two corners that stops what moves.
-    pub fn near(self: Cells, low: V3, high: V3, found: *physics.Near) void {
-        if (self.isEmpty()) return;
-        const first = self.place(low);
-        const last = self.place(high);
-
-        var x = first[0];
-        while (x <= last[0]) : (x += 1) {
-            var z = first[2];
-            while (z <= last[2]) : (z += 1) {
-                var y = first[1];
-                while (y <= last[1]) : (y += 1) {
-                    if (self.wall(x, y, z)) found.addBox(.{ .center = self.middle(.{ x, y, z }), .size = .{ 1, 1, 1 } });
-                }
-            }
-        }
-    }
-
-    pub fn distance(self: Cells, from: V3, direction: V3, reach: f32) ?f32 {
-        if (self.isEmpty()) return null;
-        const hit = self.ray(from, direction, reach) orelse return null;
-        return hit.far;
-    }
-
-    /// Below the water there are caves, and holes that somebody dug.
-    pub fn isDry(self: Cells, point: V3) bool {
-        const x, const y, const z = self.place(point);
-        return self.holds(x, y, z) and self.get(x, y, z) == 0;
-    }
-
-    pub const Hit = struct {
-        far: f32,
-        at: [3]i32,
-        /// The block the ray was in before it.
-        before: [3]i32,
-    };
-
-    /// The first solid block along a ray: goes from one block to the next.
-    pub fn ray(self: Cells, from: V3, direction: V3, reach: f32) ?Hit {
-        const start: [3]f32 = from - self.corner();
-        const way: [3]f32 = direction;
-
-        // How far along the ray the next border is on each axis, and how far apart borders are.
-        var next: [3]f32 = @splat(std.math.inf(f32));
-        var between: [3]f32 = @splat(std.math.inf(f32));
-        for (0..3) |axis| {
-            if (@abs(way[axis]) < 1e-9) continue;
-            const inside = start[axis] - @floor(start[axis]);
-            const to_border = if (way[axis] > 0) 1 - inside else inside;
-            between[axis] = 1 / @abs(way[axis]);
-            next[axis] = to_border * between[axis];
-        }
-
-        var at = self.place(from);
-        var before = at;
-        var far: f32 = 0;
-        while (far <= reach) {
-            if (self.isSolid(self.get(at[0], at[1], at[2]))) return .{ .far = far, .at = at, .before = before };
-
-            const axis: usize = if (next[0] < next[1] and next[0] < next[2]) 0 else if (next[1] < next[2]) 1 else 2;
-            before = at;
-            far = next[axis];
-            next[axis] += between[axis];
-            at[axis] += if (way[axis] > 0) 1 else -1;
-        }
-        return null;
-    }
-
-    fn isSolid(self: Cells, kind: u8) bool {
-        return kind != 0 and self.kinds[kind].solid();
+    pub fn wish(self: *Share, wanted: Wish) void {
+        if (self.wish_count == max_wishes) return;
+        for (self.wishes[0..self.wish_count]) |known| if (known.key == wanted.key) return;
+        self.wishes[self.wish_count] = wanted;
+        self.wish_count += 1;
     }
 };

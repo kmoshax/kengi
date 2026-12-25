@@ -1,25 +1,27 @@
 import engine.*
+import materials.*
 import math.*
 import plants.*
 
-const fresh = rgb(0x4d6634)
-const deep = rgb(0x3f5b33)
-const straw = rgb(0x8a7d55)
+const fresh = rgb(0x435630)
+const deep = rgb(0x354a2c)
+const straw = rgb(0x5f583f)
 
 enum Field(herbs: [Herb]): Sward {
     meadow([
-        Herb(length: 0.75m, width: 5mm, color: fresh, bend: 1.4rad, parts: 9),
-        Herb(length: 0.60m, width: 8mm, color: deep, bend: 0.7rad, parts: 4),
-        Herb(length: 0.40m, width: 4mm, color: straw, lean: 0.6rad, bend: 1.9rad, parts: 0.4),
-        Herb(form: .seeded, length: 0.85m, width: 2mm, color: fresh, lean: 0.1rad, bend: 0.5rad, head: 8mm, headColor: straw, parts: 0.12),
-        Herb(form: .leafy, length: 0.24m, width: 2mm, color: rgb(0x3c5c30), head: 26mm, parts: 4, patchy: 0.8),
-        Herb(form: .leafy, length: 0.42m, width: 3mm, color: rgb(0x46622f), head: 48mm, parts: 2, patchy: 0.7),
-        Herb(form: .flowering, length: 0.55m, width: 2mm, color: fresh, head: 14mm, headColor: rgb(0xe6c419), parts: 0.15, patchy: 1),
-        Herb(form: .flowering, length: 0.70m, width: 2mm, color: fresh, head: 30mm, headColor: rgb(0xd8d8c8), parts: 0.06, patchy: 1),
+        Herb(length: 0.60m, width: 6mm, color: fresh, bend: 1.5rad, parts: 9),
+        Herb(length: 0.75m, width: 9mm, color: deep, lean: 0.35rad, bend: 1rad, parts: 5, patchy: 0.5),
+        Herb(length: 0.38m, width: 4mm, color: straw, lean: 0.7rad, bend: 1.9rad, parts: 0.3, patchy: 0.4),
+        Herb(form: .broad, length: 0.24m, width: 30mm, color: rgb(0x3a5030), lean: 0.6rad, bend: 0.9rad, parts: 1, patchy: 0.8, rough: 0.6),
+        Herb(form: .leafy, length: 0.26m, width: 2mm, color: rgb(0x3a5230), head: 24mm, parts: 2.5, patchy: 0.8, rough: 0.75),
+        Herb(form: .seeded, length: 0.95m, width: 2mm, color: fresh, lean: 0.25rad, bend: 0.6rad, head: 5mm, headColor: straw, parts: 0.10, patchy: 0.5),
+        Herb(form: .flowering, length: 0.55m, width: 2mm, color: fresh, head: 22mm, headColor: rgb(0xc9a81c), parts: 0.05, patchy: 0.7),
+        Herb(form: .umbel, length: 0.70m, width: 2mm, color: fresh, head: 11mm, headColor: rgb(0x9a9a84), parts: 0.02, patchy: 0.7),
     ])
     woodland([
-        Herb(length: 0.35m, width: 5mm, color: deep, bend: 1.5rad, parts: 3),
-        Herb(form: .leafy, length: 0.30m, width: 3mm, color: rgb(0x36522b), head: 50mm, parts: 5, patchy: 0.4),
+        Herb(length: 0.35m, width: 5mm, color: deep, bend: 1.5rad, parts: 3, patchy: 0.5),
+        Herb(form: .leafy, length: 0.30m, width: 3mm, color: rgb(0x31482a), head: 34mm, parts: 3, patchy: 0.4, rough: 0.75),
+        Herb(form: .broad, length: 0.32m, width: 28mm, color: rgb(0x33492b), lean: 0.6rad, bend: 1.2rad, parts: 2, patchy: 0.6, rough: 0.7),
     ])
 }
 
@@ -33,8 +35,8 @@ enum Tree(plant: Plant): Kind {
             Branch(count: 16, from: 0.18, angle: 1rad, topAngle: 0.6rad, length: 0.42, droop: 0.3rad),
             Branch(count: 9, from: 0.1, angle: 0.9rad, length: 0.55, droop: 0.5rad, inRows: true),
         ],
-        leaf: Leaf(form: .oval, color: rgb(0x3b5628), length: 11cm, width: 8cm, apart: 7cm, together: 3, inRows: true),
-        bark: Bark(color: rgb(0x77756b), furrow: 3mm),
+        leaf: Leaf(form: .oval, color: rgb(0x33442a), length: 9cm, width: 6cm, apart: 6cm, together: 3, inRows: true, sheet: leafSet014, across: 3, down: 2),
+        bark: japanese_sycamore.dyed((0.5, 0.52, 0.5)),
         sways: 0.35,
     ))
     oak(Plant(
@@ -47,8 +49,8 @@ enum Tree(plant: Plant): Kind {
             Branch(count: 14, from: 0.2, angle: 1.1rad, topAngle: 0.7rad, length: 0.42, wander: 0.6),
             Branch(count: 9, from: 0.15, angle: 1rad, length: 0.5, droop: 0.2rad, wander: 0.5),
         ],
-        leaf: Leaf(form: .lobed, color: rgb(0x36492a), length: 13cm, width: 9cm, apart: 7cm, together: 4),
-        bark: Bark(color: rgb(0x5d5548), furrow: 2cm),
+        leaf: Leaf(form: .lobed, color: rgb(0x2f3f28), length: 12cm, width: 7cm, apart: 7cm, together: 4, sheet: leafSet016, across: 3, down: 2),
+        bark: jolcham_oak_bark_01,
         sways: 0.25,
     ))
     birch(Plant(
@@ -61,8 +63,8 @@ enum Tree(plant: Plant): Kind {
             Branch(count: 14, angle: 0.8rad, length: 0.45, droop: 1.2rad),
             Branch(count: 5, angle: 0.7rad, length: 0.6, droop: 1.2rad),
         ],
-        leaf: Leaf(form: .pointed, color: rgb(0x4b6631), length: 6cm, width: 5cm, apart: 5cm, together: 3, droop: 0.9rad),
-        bark: Bark(color: rgb(0xb9b4a6), furrow: 4mm),
+        leaf: Leaf(form: .pointed, color: rgb(0x3d5130), length: 6cm, width: 5cm, apart: 3cm, together: 3, droop: 0.9rad),
+        bark: japanese_sycamore.dyed((1.1, 1.15, 1.2)),
         sways: 0.8,
     ))
     hazel(Plant(
@@ -74,8 +76,8 @@ enum Tree(plant: Plant): Kind {
             Branch(count: 14, from: 0.08, angle: 1rad, length: 0.26, droop: 0.1rad),
             Branch(count: 8, from: 0.1, angle: 0.9rad, length: 0.5, droop: 0.3rad),
         ],
-        leaf: Leaf(form: .oval, color: rgb(0x405d2c), length: 11cm, width: 9cm, apart: 7cm, together: 3),
-        bark: Bark(color: rgb(0x6a5a45), furrow: 2mm),
+        leaf: Leaf(form: .oval, color: rgb(0x36492b), length: 9cm, width: 8cm, apart: 4cm, together: 3, sheet: leafSet024, across: 3, down: 3),
+        bark: bark_brown_02,
         sways: 0.6,
     ))
 }
@@ -90,12 +92,13 @@ fn sow(bed: Bed<Field, Tree>) {
     if shade > 0.1 { plantWoods(bed, shade) }
 }
 
-/// Bushes close the forest at its edge. Within, high trees leave them no light.
+/// Bushes close the forest at its edge. Within, a few old trees make the roof, and young ones wait below it.
 fn plantWoods(bed: Bed<Field, Tree>, _ shade: float) {
-    let age = 0.65 + 0.5 * noiseAt(bed.x, z: bed.z, wide: 25m)
+    let age = 0.7 + 0.45 * noiseAt(bed.x, z: bed.z, wide: 25m)
     let oaks = noiseAt(bed.x, z: bed.z + 3000m, wide: 140m)
-    bed.grow(.hazel, chance: 0.75 * (1 - shade), size: 0.5 + age * 0.6)
-    bed.grow(.birch, chance: 0.12 * (1 - shade * 0.8), size: age)
-    bed.grow(.oak, chance: (oaks - 0.35) * shade, size: age)
-    bed.grow(.beech, chance: (0.8 - oaks) * shade, size: age)
+    bed.grow(.hazel, chance: 0.75 - 0.5 * shade, size: age, varies: 0.5)
+    bed.grow(.birch, chance: 0.12 - 0.08 * shade, size: age)
+    bed.grow(.beech, chance: 0.15 * shade, size: 0.4 * age, varies: 0.5)
+    bed.grow(.oak, chance: 0.6 * (oaks - 0.2) * shade, size: age)
+    bed.grow(.beech, chance: 0.6 * (0.8 - oaks) * shade, size: age)
 }

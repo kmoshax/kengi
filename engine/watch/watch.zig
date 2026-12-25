@@ -6,6 +6,7 @@ const V3 = math.V3;
 
 const max_faults = 32;
 const max_lines = 64;
+const max_notes = 8;
 
 /// Something that must not happen, however often it was looked at.
 pub const Fault = struct {
@@ -32,17 +33,50 @@ pub const Fault = struct {
     }
 };
 
+/// What a piece of the world says about itself.
+pub const Note = struct {
+    about: []const u8,
+    text: [300]u8 = undefined,
+    length: usize = 0,
+
+    pub fn read(self: *const Note) []const u8 {
+        return self.text[0..self.length];
+    }
+};
+
 /// One thing that was measured.
 pub const Look = struct { what: []const u8, amount: f32, limit: f32, at: V3, who: u32 };
 
 pub const Watch = struct {
     list: [max_faults]Fault = undefined,
     count: usize = 0,
+    all_notes: [max_notes]Note = undefined,
+    note_count: usize = 0,
     /// Seconds since the match began.
     second: f32 = 0,
 
     pub fn faults(self: *Watch) []Fault {
         return self.list[0..self.count];
+    }
+
+    pub fn notes(self: *Watch) []Note {
+        return self.all_notes[0..self.note_count];
+    }
+
+    /// Only the last one about something counts.
+    pub fn note(self: *Watch, about: []const u8, comptime format: []const u8, values: anytype) void {
+        const place = for (self.notes()) |*known| {
+            if (std.mem.eql(u8, known.about, about)) break known;
+        } else self.addNote(about);
+        const text = std.fmt.bufPrint(&place.text, format, values) catch &place.text;
+        place.length = text.len;
+    }
+
+    fn addNote(self: *Watch, about: []const u8) *Note {
+        std.debug.assert(self.note_count < max_notes);
+        self.all_notes[self.note_count] = .{ .about = about };
+        self.note_count += 1;
+        return &self.all_notes[self.note_count - 1];
     }
 
     /// Gives the fault when it was never this bad, so that lines can be added to it.

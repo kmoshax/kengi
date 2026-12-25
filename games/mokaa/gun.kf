@@ -19,6 +19,12 @@ enum Gun(clip: int, load: s, rest: s, damage: int, spread: Spread, pace: float, 
         else => false
     }
 
+    /// It takes the short rounds of pistols.
+    isSmall: bool => match self {
+        thompson, mp40, colt, p38 => true
+        else => false
+    }
+
     /// Some throw out the empty shell at once, and the bolt of others has to be pulled first.
     ejects: s => self == .kar98 ? 0.45s : 0.01s
 
@@ -43,10 +49,17 @@ struct Held {
     gun: Gun
     rounds: int
     rest = Timer()
+    grasp = Timer()
     isLoading = false
     heat = 0.0
     calm = Timer()
     wasPulled = false
+
+    /// The hands still put away what they held before.
+    isComing: bool => grasp.left > 0.32s
+
+    /// The clip goes out, another one in, and the bolt closes. Each of them shakes the gun for a moment.
+    knock: float => isLoading ? knockOf(1 - rest.left / gun.load) : 0
 
     /// How far the bullet may miss that leaves it now, if one does. `speed` is 1 for somebody who runs.
     fn use(isPulled: bool, wantsLoad: bool, speed: float, dt: s) -> rad? {
@@ -78,7 +91,18 @@ struct Held {
     fn takeOut() {
         isLoading = false
         rest = after(0.5s)
+        grasp = after(0.5s)
     }
+}
+
+/// `done` is how much of the loading is over, from 0 to 1.
+fn knockOf(_ done: float) -> float {
+    var sum = 0.0
+    for moment in [0.22, 0.58, 0.86] {
+        let away = (done - moment) / 0.025
+        sum += exp(-away * away)
+    }
+    return sum
 }
 
 fn full(_ gun: Gun) -> Held => Held(gun: gun, rounds: gun.clip)
