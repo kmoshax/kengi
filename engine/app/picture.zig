@@ -15,6 +15,8 @@ pub fn startRenderer(gpa: std.mem.Allocator, io: std.Io, options: Options, windo
         .vsync = !options.fast,
         .shaders = options.shaders,
         .shelf = shelfOf(gpa, io, options),
+        .fonts = options.lettering.fonts,
+        .pictures = options.album.pictures,
         .scans = options.scans,
         .pieces = .{
             .map = .{ .file = options.world },

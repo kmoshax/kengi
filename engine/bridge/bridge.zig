@@ -22,7 +22,11 @@ pub const max_message = 128 * 1024;
 pub const max_solids = 131_072;
 /// Things in one picture that move and that nobody walks through.
 pub const max_things = 1024;
-pub const max_panels = 64;
+pub const max_flats = 4096;
+/// Font files that one game can use.
+pub const max_fonts = 8;
+pub const max_pictures = 64;
+pub const max_flat_lamps = 8;
 pub const max_puffs = 4096;
 pub const max_flashes = 16;
 /// So many stay on the walls. A new one takes the place of the oldest.
@@ -39,7 +43,50 @@ pub const Camera = extern struct {
     view: f32 = 1.2,
 };
 
-/// A scanned material that the game named. Its place in the list is its number.
+/// Where a file is that lies beside the game.
+pub const File = extern struct {
+    /// With zeros after it.
+    path: [256]u8 = @splat(0),
+
+    pub fn of(path: []const u8) !File {
+        var file: File = .{};
+        if (path.len >= file.path.len) return error.NameTooLong;
+        @memcpy(file.path[0..path.len], path);
+        return file;
+    }
+
+    /// Without its folder and its ending.
+    pub fn name(self: *const File) []const u8 {
+        return std.fs.path.stem(self.whole());
+    }
+
+    pub fn whole(self: *const File) []const u8 {
+        return std.mem.sliceTo(&self.path, 0);
+    }
+};
+
+/// Flat things over the picture, in the order in which they are drawn, and the outlines that the game has drawn for them itself.
+pub const Overlay = extern struct {
+    flat_count: u32,
+    shape_count: u32,
+    band_count: u32,
+    curve_count: u32,
+    lamp_count: u32,
+    flats: [max_flats]gpu.Flat,
+    shapes: [256]gpu.Outline,
+    bands: [4096]gpu.Band,
+    curves: [16384]gpu.Curve,
+    lamps: [max_flat_lamps]gpu.FlatLamp,
+
+    pub fn clear(self: *Overlay) void {
+        self.flat_count = 0;
+        self.shape_count = 0;
+        self.band_count = 0;
+        self.curve_count = 0;
+        self.lamp_count = 0;
+    }
+};
+
 pub const Command = enum(u32) {
     /// Start a fresh world.
     start,
@@ -118,8 +165,16 @@ pub const Shared = extern struct {
     /// The colour below the horizon, where nothing is built.
     ground: [3]f32,
     film: Film,
-    panel_count: u32,
-    panels: [max_panels]gpu.Panel,
+    /// Seconds since the last picture, and how many pixels this one has.
+    picture_dt: f32,
+    picture_size: [2]f32,
+    overlay: Overlay,
+    lens: gpu.Lens,
+    /// The engine fills these before the game starts.
+    font_count: u32,
+    fonts: [max_fonts]File,
+    picture_count: u32,
+    pictures: [max_pictures]File,
     puff_count: u32,
     puffs: [max_puffs]gpu.Puff,
     flash_count: u32,
@@ -168,6 +223,14 @@ pub const Shared = extern struct {
 
     pub fn namedScans(self: *const Shared) []const Scan {
         return self.scans[0..@min(self.scan_count, max_scans)];
+    }
+
+    pub fn fontFiles(self: *const Shared) []const File {
+        return self.fonts[0..@min(self.font_count, max_fonts)];
+    }
+
+    pub fn pictureFiles(self: *const Shared) []const File {
+        return self.pictures[0..@min(self.picture_count, max_pictures)];
     }
 
     /// Before the game says what is in the next picture.

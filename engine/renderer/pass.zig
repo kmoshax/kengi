@@ -52,6 +52,18 @@ pub fn beginWorld(commands: c.VkCommandBuffer, targets: *const Targets, size: [2
     begin(commands, .{ .extent = .{ .width = size[0], .height = size[1] } }, &color, &depth);
 }
 
+/// Over the finished picture, all of it.
+pub fn beginFlats(commands: c.VkCommandBuffer, screen: vk.Image) void {
+    const color = c.VkRenderingAttachmentInfo{
+        .sType = c.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .imageView = screen.drawn_view,
+        .imageLayout = vk.general,
+        .loadOp = c.VK_ATTACHMENT_LOAD_OP_LOAD,
+        .storeOp = c.VK_ATTACHMENT_STORE_OP_STORE,
+    };
+    begin(commands, .{ .extent = .{ .width = screen.width, .height = screen.height } }, &color, null);
+}
+
 /// What was drawn can be read from now on.
 pub fn end(commands: c.VkCommandBuffer, written: []const vk.Image) void {
     device.CmdEndRendering(commands);
@@ -62,7 +74,7 @@ fn begin(
     commands: c.VkCommandBuffer,
     area: c.VkRect2D,
     color: ?*const c.VkRenderingAttachmentInfo,
-    depth: *const c.VkRenderingAttachmentInfo,
+    depth: ?*const c.VkRenderingAttachmentInfo,
 ) void {
     device.CmdBeginRendering(commands, &.{
         .sType = c.VK_STRUCTURE_TYPE_RENDERING_INFO,

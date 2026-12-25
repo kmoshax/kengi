@@ -26,7 +26,6 @@ pub const markedOnMap = marked.markedOnMap;
 
 pub const camera = drawing.camera;
 pub const box = drawing.box;
-pub const panel = drawing.panel;
 pub const glow = drawing.glow;
 pub const flame = drawing.flame;
 pub const smoke = drawing.smoke;

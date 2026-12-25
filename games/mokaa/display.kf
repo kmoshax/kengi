@@ -1,0 +1,17 @@
+import engine.*
+import screen.*
+
+/// Everything that lies over the picture while somebody plays.
+overlay Display {
+    sight = Sight()
+    instrument = Instrument()
+
+    on view(dt) {
+        for player in Player.all {
+            if !player.isLocal { continue }
+
+            sight.draw(Pane(), player, dt)
+            instrument.draw(Pane(), player, dt)
+        }
+    }
+}

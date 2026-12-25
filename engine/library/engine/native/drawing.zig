@@ -7,7 +7,6 @@ const Shared = @import("bridge").Shared;
 const anglesOf = @import("blend.zig").anglesOf;
 const work = @import("work.zig");
 
-const Vec2 = @Vector(2, f64);
 const Vec3 = @Vector(3, f64);
 
 pub const Canvas = struct {
@@ -27,8 +26,9 @@ pub fn begin() void {
     const shared = work.shared;
     shared.box_count = 0;
     shared.clearPieces();
+    shared.overlay.clear();
+    shared.lens = .{};
     shared.sounds.clear();
-    shared.panel_count = 0;
     shared.puff_count = 0;
     shared.flash_count = 0;
     shared.sky = .{ 0, 9, 0.1 };
@@ -44,17 +44,6 @@ pub fn camera(eye: Vec3, look: anytype, view: f64) void {
 pub fn box(at: Vec3, size: Vec3, color: Vec3, facing: anytype) void {
     const to = canvas() orelse return;
     to.shared.box(@floatCast(at), @floatCast(size), anglesOf(facing), @floatCast(color));
-}
-
-pub fn panel(at: Vec2, size: Vec2, color: Vec3) void {
-    const shared = (canvas() orelse return).shared;
-    if (shared.panel_count == shared.panels.len) return;
-    shared.panels[shared.panel_count] = .{
-        .center = @as(math.V2, @floatCast(at)),
-        .size = @as(math.V2, @floatCast(size)),
-        .color = @as(math.V3, @floatCast(color)),
-    };
-    shared.panel_count += 1;
 }
 
 pub fn glow(from: Vec3, to: Vec3, width: f64, color: Vec3) void {
