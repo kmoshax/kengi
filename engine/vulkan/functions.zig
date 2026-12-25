@@ -130,6 +130,7 @@ const device_names = .{
     "CmdSetCullMode",
     "CmdCopyBufferToImage2",
     "CmdDispatch",
+    "CmdDispatchIndirect",
     "CmdBlitImage2",
     "CmdCopyImageToBuffer2",
 };

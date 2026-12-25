@@ -23,11 +23,78 @@ enum Field(herbs: [Herb]): Sward {
     ])
 }
 
+enum Tree(plant: Plant): Kind {
+    beech(Plant(
+        height: 19m,
+        girth: 55cm,
+        stem: Stem(reaches: 0.8, wander: 0.12),
+        branches: [
+            Branch(count: 34, from: 0.16, angle: 1.35rad, topAngle: 0.4rad, length: 0.36, droop: -0.35rad),
+            Branch(count: 11, from: 0.18, angle: 1rad, topAngle: 0.6rad, length: 0.42, droop: 0.2rad),
+            Branch(count: 7, from: 0.1, angle: 0.9rad, length: 0.55, droop: 0.4rad, inRows: true),
+        ],
+        leaf: Leaf(form: .oval, color: rgb(0x3b5628), length: 9cm, width: 6cm, apart: 6cm, together: 3, inRows: true),
+        bark: Bark(color: rgb(0x77756b), furrow: 3mm),
+        sways: 0.35,
+    ))
+    oak(Plant(
+        height: 16m,
+        girth: 75cm,
+        stem: Stem(reaches: 0.62, wander: 0.3),
+        crown: .dome,
+        branches: [
+            Branch(count: 20, from: 0.28, angle: 1.4rad, topAngle: 0.5rad, length: 0.44, droop: -0.25rad, wander: 0.55),
+            Branch(count: 10, from: 0.2, angle: 1.1rad, topAngle: 0.7rad, length: 0.42, wander: 0.6),
+            Branch(count: 8, from: 0.15, angle: 1rad, length: 0.5, droop: 0.2rad, wander: 0.5),
+        ],
+        leaf: Leaf(form: .lobed, color: rgb(0x36492a), length: 11cm, width: 7cm, apart: 7cm, together: 4),
+        bark: Bark(color: rgb(0x5d5548), furrow: 2cm),
+        sways: 0.25,
+    ))
+    birch(Plant(
+        height: 15m,
+        girth: 24cm,
+        stem: Stem(reaches: 0.95, wander: 0.15),
+        crown: .flame,
+        branches: [
+            Branch(count: 30, from: 0.25, angle: 0.8rad, topAngle: 0.4rad, length: 0.24, droop: 0.5rad),
+            Branch(count: 9, angle: 0.8rad, length: 0.5, droop: 1.4rad),
+        ],
+        leaf: Leaf(form: .pointed, color: rgb(0x4b6631), length: 5cm, width: 4cm, apart: 4cm, together: 3, droop: 0.9rad),
+        bark: Bark(color: rgb(0xb9b4a6), furrow: 4mm),
+        sways: 0.8,
+    ))
+    hazel(Plant(
+        height: 4m,
+        girth: 6cm,
+        stem: Stem(count: 9, lean: 0.55rad, reaches: 0.85, droop: 0.3rad, wander: 0.25),
+        crown: .even,
+        branches: [
+            Branch(count: 9, from: 0.08, angle: 0.9rad, length: 0.24, droop: 0.1rad),
+            Branch(count: 5, from: 0.1, angle: 0.9rad, length: 0.5, droop: 0.3rad),
+        ],
+        leaf: Leaf(form: .oval, color: rgb(0x405d2c), length: 9cm, width: 7cm, apart: 7cm, together: 3),
+        bark: Bark(color: rgb(0x6a5a45), furrow: 2mm),
+        sways: 0.6,
+    ))
+}
+
 const flora = plants(on: land, dense: 1700, sow)
 
-fn sow(bed: Bed<Field>) {
+fn sow(bed: Bed<Field, Tree>) {
     let shade = woodsAt(bed.x, z: bed.z)
     let trodden = ramp(fromPath(bed.x, z: bed.z), from: 1.5m, to: 5m)
     let dry = ramp(fromStream(bed.x, z: bed.z), from: 7m, to: 16m)
     bed.sow(shade > 0.5 ? .woodland : .meadow, thick: trodden * dry * (1 - shade * 0.75))
+    if shade > 0.1 { plantWoods(bed, shade) }
+}
+
+/// Bushes close the forest at its edge. Within, high trees leave them no light.
+fn plantWoods(bed: Bed<Field, Tree>, _ shade: float) {
+    let age = 0.65 + 0.5 * noiseAt(bed.x, z: bed.z, wide: 25m)
+    let oaks = noiseAt(bed.x, z: bed.z + 3000m, wide: 140m)
+    bed.grow(.hazel, chance: 0.75 * (1 - shade), size: 0.5 + age * 0.6)
+    bed.grow(.birch, chance: 0.12 * (1 - shade * 0.8), size: age)
+    bed.grow(.oak, chance: (oaks - 0.35) * shade, size: age)
+    bed.grow(.beech, chance: (0.8 - oaks) * shade, size: age)
 }

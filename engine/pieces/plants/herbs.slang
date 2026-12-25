@@ -9,6 +9,7 @@ import meadow;
 import noise;
 import plants.wind;
 __exported import plants.squares;
+__exported import plants.strips;
 
 /// How many of the blades of a whole square are drawn at this distance.
 float bladesAt(float far) {
@@ -146,17 +147,6 @@ struct BladePoint {
     float3 around : AROUND;
     float sun : SUN;
 };
-
-/// One point of a strip: how far it is along the blade, from 0 to 1, and on which side.
-struct OnStrip {
-    float along;
-    float side;
-};
-
-OnStrip onStrip(uint corner, uint pieces) {
-    if (corner == pieces * 2) return { 1, 0 };
-    return { float(corner / 2) / pieces, corner % 2 == 0 ? -1.0 : 1.0 };
-}
 
 /// The light from around, above the grass.
 float3 lightAround(float2 place) {

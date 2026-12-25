@@ -4,6 +4,9 @@ __exported import plants.rays;
 
 static Plants plants = readPlants();
 
+/// `numbers.x` says for what plants are chosen: 0 is the picture, and the shadow maps come after it.
+static Chosen chosen = plants.chosen[numbers.x];
+
 /// Three uneven numbers from 0 to 1 for three whole ones (Mark Jarzynski and Marc Olano, "Hash Functions for GPU Rendering", 2020).
 float3 uneven(uint3 seed) {
     seed = seed * 1664525 + 1013904223;
