@@ -48,8 +48,8 @@ course, where Kelvin says 19.5; at 8 m/s at 12.0, narrower as it must be; a curv
 metre for every metre of the way leaves a smooth wake, one for every two metres leaves faint ripples. Those angles were measured in Python; in the engine the wake has been looked at, not measured. Its weakness: it knows neither walls nor how waves
 slow down in shallow water, so a wake goes through a pier. It shrinks where the water is less than about a metre deep, and ends at the shore.
 
-**What it costs.** The last 4096 pushes are kept. A place looks through all that are alive, 8 at once, and leaves out those whose ring cannot have
-reached it. With 20 boats and 40 swimmers near each other, 3000 to 4096 pushes, one height took 7.8 to 19.4 µs instead of 1.6 to 5.7 (one run, on a
+**What it costs.** The last 4096 pushes are kept. Eight in a row of the same mover share one circle, and a place only asks those whose rings can
+have reached it. That is not measured yet. Before there were circles, a place looked at every push: with 20 boats and 40 swimmers near each other, 3000 to 4096 pushes, one height took 7.8 to 19.4 µs instead of 1.6 to 5.7 (one run, on a
 computer that was busy with much else; on a quiet one a height without wakes takes 0.9). For the picture a shader adds them up in two maps of
 512x512 points around the eye, 20 and 80 cm apart; the whole water took 1.42 ms with that load. Nobody sees a push end: it fades over the last 40 %
 of its life.
@@ -92,8 +92,9 @@ the beach stays a function of the wave that made it: sharp at any distance, and 
 A ray for every pixel of water cost 3.8 of the 4.9 ms that a lake took. Looking for the mirrored thing in the finished picture first
 ([McGuire, Mara 2014](https://jcgt.org/published/0003/04/04/) [P]) shows people and palms too, which rays do not know, but saved nothing: the few pixels without an
 answer lie scattered, and each holds up its neighbours. So what *calm* water would mirror is worked out once for the picture, with 256x256 rays that
-lie close together, and every wave looks up its own direction there. Lake view 12.24 ms before, 8.95 after, 0.13 of that for the calm mirror; so far one
-run of the new way. Weak: things outside of the picture are only what rays know, so no people and no palms made of leaves.
+lie close together, and every wave looks up its own direction there. Whole pictures of `waha`, three
+rounds in turns: the lake 12.92 ms before and 9.65 after, from high above the sea 8.61 before and 9.06 after, under water no difference to speak of.
+So the far sea pays 0.45 ms for looking into the picture, where it mostly finds sky. Weak: things outside of the picture are only what rays know, so no people and no palms made of leaves.
 
 ## What we do that none of these does
 
