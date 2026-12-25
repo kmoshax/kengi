@@ -33,6 +33,11 @@ export const WHITE_PAINT: Look = { kind: "plaster", tint: [0.62, 0.6, 0.55], stu
 /** With light behind it, as bright as this. */
 export const LIT_GLASS: Look = { kind: "lamp", tint: [7, 4.6, 2.1], stuff: "glass" };
 export const MILK_GLASS: Look = { kind: "lamp", tint: [2.2, 1.6, 0.85], stuff: "glass" };
+export const RED_SIGNAL: Look = { kind: "lamp", tint: [5, 0.32, 0.14], stuff: "glass" };
+export const GREEN_SIGNAL: Look = { kind: "lamp", tint: [0.4, 3.6, 0.8], stuff: "glass" };
+/** Cloth with a bulb behind it. */
+export const SHADE: Look = { kind: "lamp", tint: [1.5, 0.95, 0.42], stuff: "cloth" };
+export const WAX: Look = { kind: "plaster", tint: [0.66, 0.6, 0.45], stuff: "wood" };
 /** What one sees of the room behind a window. */
 export const DARK_ROOM: Look = { kind: "pane", tint: [0.035, 0.036, 0.034], stuff: "glass" };
 export const CURTAINS: Look = { kind: "pane", tint: [0.3, 0.27, 0.23], stuff: "glass" };

@@ -2,7 +2,7 @@
 import type { Look } from "../../../engine/scene/authoring/shapes.ts";
 import { lying, placed, Thing, UPRIGHT, type Frame } from "../../../engine/scene/authoring/thing.ts";
 import { add, scale, type Vector2, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
-import { BLACK_IRON, BRASS, ENAMEL, GREEN_ENAMEL, GREY_STEEL, LIT_GLASS, MILK_GLASS, WHITE_PAINT } from "./looks.ts";
+import { BLACK_IRON, BRASS, ENAMEL, GREEN_ENAMEL, GREY_STEEL, LIT_GLASS, MILK_GLASS, SHADE, WAX, WHITE_PAINT } from "./looks.ts";
 
 /** Outlines go upward in it. */
 const UP: Frame = lying([0, 0, 0], [0, 0, 1], [0, 1, 0]);
@@ -93,7 +93,7 @@ export function coveredBulb(): Thing {
 }
 
 /** On a wall behind it: a base, a jar of thick glass, and wires around that. */
-export function cagedBulb(): Thing {
+export function cagedBulb(glass: Look): Thing {
   const thing = new Thing();
   const ahead = { ...UPRIGHT, at: [0, 0.085, 0.09] as Vector3 };
   thing.turned(
@@ -110,7 +110,7 @@ export function cagedBulb(): Thing {
     BLACK_IRON,
     { around: 28 },
   );
-  thing.turned([[0.042, 0.046], [0.044, 0.06], [0.044, 0.135], ...arc([0.004, 0.135], 0.04, 0, 90, 6), [0, 0.175]], ahead, LIT_GLASS, {
+  thing.turned([[0.042, 0.046], [0.044, 0.06], [0.044, 0.135], ...arc([0.004, 0.135], 0.04, 0, 90, 6), [0, 0.175]], ahead, glass, {
     around: 22,
   });
 
@@ -236,7 +236,7 @@ function addBowl(thing: Thing, far: number, deep: number, rim: number): void {
 }
 
 /** Links lie across each other. */
-function chain(thing: Thing, from: Vector3, to: Vector3): void {
+function chain(thing: Thing, from: Vector3, to: Vector3, look = BRASS): void {
   const [link, wire] = [0.022, 0.0016];
   const way = to.map((value, axis) => value - from[axis]!) as Vector3;
   const count = Math.round(Math.hypot(...way) / link);
@@ -249,7 +249,7 @@ function chain(thing: Thing, from: Vector3, to: Vector3): void {
       const angle = ((step % 8) / 8) * 2 * Math.PI;
       return add(middle, add(scale(along, Math.cos(angle) * link * 0.62), scale(across, Math.sin(angle) * 0.0055)));
     });
-    thing.rod(links, wire, BRASS, 5);
+    thing.rod(links, wire, look, 5);
   }
 }
 
@@ -385,52 +385,48 @@ function curve(places: Vector3[]): Vector3[] {
   return [...points, places.at(-1)!];
 }
 
+const CORNERS: Vector2[] = [
+  [-1, 1],
+  [1, 1],
+  [1, -1],
+  [-1, -1],
+];
+
+/** Four of them in a square, from so far out and so high to so far out and so high. */
+function addWalls(thing: Thing, at: Vector3, [half, low]: Vector2, [upperHalf, high]: Vector2, look: Look): void {
+  const corner = ([x, z]: Vector2, far: number, y: number): Vector3 => add(at, [x * far, y, z * far]);
+  const uv: Vector2[] = [
+    [0, 0],
+    [2 * half, 0],
+    [2 * half, high - low],
+    [0, high - low],
+  ];
+  const faces = CORNERS.map((here, i) => {
+    const next = CORNERS[(i + 1) % 4]!;
+    return { points: [corner(here, half, low), corner(next, half, low), corner(next, upperHalf, high), corner(here, upperHalf, high)], uv };
+  });
+  thing.add(faces, look);
+}
+
 /** Iron with four panes, wider at the top. It is 0.42 high, and its foot is there. */
 function addLantern(thing: Thing, at: Vector3): void {
   const [low, high] = [0.066, 0.1];
   const [foot, eaves] = [0.07, 0.29];
   const corner = (x: number, z: number, half: number, y: number): Vector3 => add(at, [x * half, y, z * half]);
-  const corners: Vector2[] = [
-    [-1, 1],
-    [1, 1],
-    [1, -1],
-    [-1, -1],
-  ];
-
   const wall = (half: number, y: number, upperHalf: number, upperY: number, look: Look) =>
-    thing.add(
-      corners.map(([x, z], i) => {
-        const [nextX, nextZ] = corners[(i + 1) % 4]!;
-        const points = [
-          corner(x, z, half, y),
-          corner(nextX, nextZ, half, y),
-          corner(nextX, nextZ, upperHalf, upperY),
-          corner(x, z, upperHalf, upperY),
-        ];
-        return {
-          points,
-          uv: [
-            [0, 0],
-            [2 * half, 0],
-            [2 * half, upperY - y],
-            [0, upperY - y],
-          ] as Vector2[],
-        };
-      }),
-      look,
-    );
+    addWalls(thing, at, [half, y], [upperHalf, upperY], look);
 
   wall(low - 0.004, foot, high - 0.004, eaves, MILK_GLASS);
   wall(0.03, 0, 0.045, 0.02, BLACK_IRON);
   wall(0.045, 0.02, low + 0.006, foot, BLACK_IRON);
   wall(high + 0.018, eaves - 0.004, high + 0.018, eaves + 0.008, BLACK_IRON);
   wall(high + 0.018, eaves + 0.008, 0.035, eaves + 0.085, BLACK_IRON);
-  for (const [x, z] of corners) thing.rod([corner(x, z, low, foot), corner(x, z, high, eaves)], 0.006, BLACK_IRON);
+  for (const [x, z] of CORNERS) thing.rod([corner(x, z, low, foot), corner(x, z, high, eaves)], 0.006, BLACK_IRON);
   for (const [half, y] of [
     [low, foot],
     [high, eaves],
   ] as Vector2[]) {
-    corners.forEach(([x, z], i) => thing.rod([corner(x, z, half, y), corner(...corners[(i + 1) % 4]!, half, y)], 0.006, BLACK_IRON));
+    CORNERS.forEach(([x, z], i) => thing.rod([corner(x, z, half, y), corner(...CORNERS[(i + 1) % 4]!, half, y)], 0.006, BLACK_IRON));
   }
   const knob: Vector2[] = [
     [0.034, 0.37],
@@ -585,4 +581,180 @@ export function stormLantern(): Thing {
     BLACK_IRON,
   );
   return thing;
+}
+
+/** On a chain. The original hangs along its own way ahead, which is up. */
+export function lanternOnChain(): Thing {
+  const upright = new Thing();
+  addLantern(upright, [0, -0.79, 0]);
+  chain(upright, [0, -0.37, 0], [0, 0, 0], BLACK_IRON);
+  return hungAhead(upright);
+}
+
+export function lanternChain(): Thing {
+  const upright = new Thing();
+  chain(upright, [0, 0, 0], [0, 0.48, 0], BLACK_IRON);
+  return hungAhead(upright);
+}
+
+function hungAhead(upright: Thing): Thing {
+  const thing = new Thing();
+  thing.take(upright, { at: [0, 0, 0], right: [1, 0, 0], up: [0, 0, -1], ahead: [0, -1, 0] });
+  return thing;
+}
+
+/** Hangs from its handle, and is lit. */
+export function hangingStormLantern(): Thing {
+  const thing = stormLantern();
+  thing.move([0, -0.465, 0]);
+  return thing;
+}
+
+/** A small house of brass and glass that stands or hangs by its ring. */
+export function brassLantern(): Thing {
+  const thing = new Thing();
+  const at: Vector3 = [0, 0, -0.05];
+  addWalls(thing, at, [0.068, 0], [0.068, 0.018], BRASS);
+  addWalls(thing, at, [0.068, 0.018], [0.05, 0.022], BRASS);
+  addWalls(thing, at, [0.056, 0.02], [0.056, 0.135], MILK_GLASS);
+  addWalls(thing, at, [0.074, 0.133], [0.074, 0.143], BRASS);
+  addWalls(thing, at, [0.074, 0.143], [0.03, 0.205], BRASS);
+  addWalls(thing, at, [0.038, 0.203], [0.03, 0.225], BRASS);
+  addWalls(thing, at, [0.03, 0.225], [0.004, 0.238], BRASS);
+  for (const [x, z] of CORNERS) {
+    const place = (y: number): Vector3 => add(at, [x * 0.06, y, z * 0.06]);
+    thing.rod([place(0.015), place(0.136)], 0.006, BRASS);
+  }
+  const loop: Frame = { at: add(at, [0, 0.275, 0]), right: [1, 0, 0], up: [0, 1, 0], ahead: [0, 0, -1] };
+  thing.rod(ring(loop, 0.04, 0, 20), 0.003, BRASS);
+  return thing;
+}
+
+/** For a table: a turned foot, and a shade of cloth over the light. */
+export function tableLamp(): Thing {
+  const thing = new Thing();
+  thing.turned(
+    [
+      [0.11, 0],
+      [0.11, 0.012],
+      [0.1, 0.02],
+      [0.045, 0.032],
+      [0.022, 0.05],
+      [0.016, 0.09],
+      [0.03, 0.15],
+      [0.033, 0.19],
+      [0.017, 0.26],
+      [0.013, 0.32],
+      [0.028, 0.35],
+      [0.028, 0.365],
+      [0.012, 0.38],
+      [0.012, 0.47],
+    ],
+    UP,
+    BRASS,
+    { around: 28 },
+  );
+  const shade: Vector2[] = [
+    [0.208, 0.46],
+    [0.09, 0.72],
+  ];
+  thing.turned(shade, UP, SHADE, { around: 36 });
+  thing.turned(shade.map(([far, high]): Vector2 => [far - 0.003, high]).reverse(), UP, SHADE, { around: 36 });
+  for (const [far, high] of shade) thing.rod(ring({ ...UP, at: [0, high, 0] }, far - 0.001, 0, 36), 0.003, BRASS, 6);
+  addBulb(thing, [0, 0.56, 0]);
+  return thing;
+}
+
+export function wallCandles(): Thing {
+  const thing = new Thing();
+  addPlate(thing, [0, 0.12, 0.062], 0.05, 0.12);
+  for (const side of [-1, 1]) {
+    const x = side * 0.115;
+    thing.rod(
+      curve([
+        [0, 0.1, 0.055],
+        [side * 0.03, 0.07, 0.02],
+        [side * 0.085, 0.09, -0.01],
+        [x, 0.17, -0.02],
+      ]),
+      0.005,
+      BRASS,
+    );
+    addCandle(thing, [x, 0.17, -0.02]);
+  }
+  return thing;
+}
+
+/** Its saucer, the wax, and the flame. */
+function addCandle(thing: Thing, at: Vector3): void {
+  const saucer: Vector2[] = [
+    [0.004, 0],
+    [0.034, 0.012],
+    [0.036, 0.016],
+    [0.016, 0.012],
+    [0.016, 0.03],
+    [0.012, 0.03],
+  ];
+  const wax: Vector2[] = [
+    [0.012, 0.028],
+    [0.0115, 0.15],
+    [0.009, 0.156],
+    [0, 0.153],
+  ];
+  const flame: Vector2[] = [
+    [0.0015, 0.158],
+    [0.006, 0.168],
+    [0.0065, 0.176],
+    [0.004, 0.192],
+    [0, 0.21],
+  ];
+  thing.turned(saucer, upAt(at), BRASS, { around: 20 });
+  thing.turned(wax, upAt(at), WAX, { around: 16 });
+  thing.turned(flame, upAt(at), LIT_GLASS, { around: 12 });
+}
+
+/** Arms with cups of milk glass around a stem that reaches so high. */
+export function chandelier(arms: number, far: number, high: number): Thing {
+  const thing = new Thing();
+  const stem: Vector2[] = [
+    [0, 0],
+    [0.012, 0.012],
+    [0.012, 0.03],
+    [0.036, 0.06],
+    [0.036, 0.09],
+    [0.014, 0.13],
+    [0.009, 0.2],
+    [0.018, 0.4],
+    [0.018, 0.42],
+    [0.006, 0.45],
+  ];
+  thing.turned(stem, UP, BRASS, { around: 20 });
+  thing.rod(
+    [
+      [0, 0.44, 0],
+      [0, high, 0],
+    ],
+    0.006,
+    BRASS,
+  );
+
+  for (let arm = 0; arm < arms; arm++) {
+    const angle = Math.PI + (arm / arms) * 2 * Math.PI;
+    const out = (from: number, y: number): Vector3 => [from * Math.cos(angle), y, from * Math.sin(angle)];
+    thing.rod(curve([out(0.03, 0.075), out(0.09, 0.12), out(0.16, 0.05), out(far, 0.05), out(far, 0.1)]), 0.006, BRASS);
+    addCup(thing, out(far, 0.09));
+  }
+  return thing;
+}
+
+function addCup(thing: Thing, at: Vector3): void {
+  const cup: Vector2[] = [
+    [0.012, 0],
+    [0.045, 0.014],
+    [0.066, 0.045],
+    [0.074, 0.085],
+    [0.082, 0.14],
+  ];
+  thing.turned(cup, upAt(at), MILK_GLASS, { around: 26 });
+  thing.turned(cup.map(([far, high]): Vector2 => [Math.max(0, far - 0.003), high]).reverse(), upAt(at), MILK_GLASS, { around: 26 });
 }

@@ -187,11 +187,16 @@ export class Thing {
     for (const { corners } of this.byLook.values()) for (const corner of corners) corner.dye *= shareAt(corner.position);
   }
 
-  /** All of another one, where it is. */
-  take(other: Thing): void {
+  /** All of another one, which stands upright in this frame. */
+  take(other: Thing, frame: Frame = UPRIGHT): void {
+    const way = { ...frame, at: [0, 0, 0] as Vector3 };
+    const turned = (of: Frame, [x, y, z]: Vector3) => placed(of, [x, y, -z]);
+
     for (const { look, corners, indices } of other.parts) {
       const part = this.partOf(look);
-      const numbers = corners.map(corner => numberOf(part, corner));
+      const numbers = corners.map(corner =>
+        numberOf(part, { ...corner, position: turned(frame, corner.position), normal: turned(way, corner.normal) }),
+      );
       part.indices.push(...indices.map(index => numbers[index]!));
     }
   }

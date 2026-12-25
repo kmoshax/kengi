@@ -7,6 +7,7 @@ import * as doors from "../things/doors.ts";
 import { evenRows, windowOf, type Form } from "../things/windows.ts";
 import * as lamps from "../things/lamps.ts";
 import * as looks from "../things/looks.ts";
+import * as wire from "../things/wire.ts";
 import { boxOf, isInside, type Box, type Plane } from "./boxes.ts";
 import type { Brush, Bsp } from "./bsp.ts";
 import { FURNISHINGS } from "./furnishings.ts";
@@ -22,8 +23,8 @@ const FOR_MODELS: Record<string, (variant: number) => Thing> = {
   "static/lightbulb_nowire.tik": lamps.bulb,
   "static/lightbulb_on_wire_short.tik": lamps.bulbOnWire,
   "static/lightbulb_covered_nowire.tik": lamps.coveredBulb,
-  "static/lightbulb_caged.tik": lamps.cagedBulb,
-  "lights/lightbulb_caged.tik": lamps.cagedBulb,
+  "static/lightbulb_caged.tik": () => lamps.cagedBulb(looks.LIT_GLASS),
+  "lights/lightbulb_caged.tik": () => lamps.cagedBulb(looks.LIT_GLASS),
   "static/static_cagelight.tik": lamps.bulkheadLamp,
   "static/static_cagelight_shadow.tik": lamps.bulkheadLamp,
   "lights/wallsconce-frosted.tik": lamps.wallTulips,
@@ -35,6 +36,24 @@ const FOR_MODELS: Record<string, (variant: number) => Thing> = {
   "static/lightpost_globe.tik": lamps.globeOnPost,
   "static/lightpost_triple.tik": lamps.lanternsOnPost,
   "static/german_lantern.tik": lamps.stormLantern,
+  "lights/swinging_lantern.tik": lamps.hangingStormLantern,
+  "lights/lightbulb_caged_red.tik": () => lamps.cagedBulb(looks.RED_SIGNAL),
+  "lights/lightbulb_caged_green.tik": () => lamps.cagedBulb(looks.GREEN_SIGNAL),
+  "static/maltalantern.tik": lamps.lanternOnChain,
+  "static/maltalanternchain.tik": lamps.lanternChain,
+  "static/lightbulb_desertcage.tik": lamps.brassLantern,
+  "lights/glasslamp.tik": lamps.tableLamp,
+  "lights/wallsconce-candle.tik": lamps.wallCandles,
+  "lights/hang3lamp.tik": () => lamps.chandelier(3, 0.255, 0.79),
+  "lights/hang5lamp.tik": () => lamps.chandelier(5, 0.255, 0.5),
+  "static/lightpost_tripler_winter.tik": lamps.lanternsOnPost,
+  "static/lightpost_sidemounted_winter.tik": lamps.lanternOnWall,
+  "static/barbwire.tik": variant => wire.coils(-2, 2, variant),
+  "static/barbwire_long.tik": variant => wire.coils(-6.37, 2.41, variant),
+  "static/barbwire_two_post.tik": variant => wire.coilsBetweenPosts(-2.2, 2.16, variant),
+  "static/barbwire_long_two_post.tik": variant => wire.coilsBetweenPosts(-4.7, 4.37, variant),
+  "static/barbwire_post.tik": wire.leaningPost,
+  "static/barbwire_tetra_post.tik": wire.threePoles,
 };
 
 interface Kind {
