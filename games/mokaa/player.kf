@@ -237,7 +237,7 @@ entity Player(max: 64) {
         let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below)
         drawGun(at: place, isInFront: true)
         drawInHand(eye, sight(), isInFront: true)
-        if people.count > 0 { people.Arms(model: team.uniform, face: slot / 2, eye, look: sight(), holds: holdsAt(place)).draw() }
+        if people.count > 0 { people.Arms(model: team.uniform, eye, look: sight(), holds: holdsAt(place), face: slot / 2).draw() }
     }
 
     /// Whoever has died sees from above how they fall. The bullet pushes them that way.
@@ -260,11 +260,11 @@ entity Player(max: 64) {
         let isDead = alive == null
         people.Person(
             model: team.uniform,
-            face: slot / 2,
             feet,
             look,
             velocity,
             grounded: isGrounded,
+            face: slot / 2,
             bent: isCrouching ? 1 : 0,
             limp: isDead,
             pushed: push,
