@@ -1553,3 +1553,25 @@ fn main() {
 -- said c
 -- said d
 -- ["b!": ["c!", "d!"]]
+
+== short answers of things
+kind actor {
+    on forget
+}
+
+actor Scale {
+    weight: float
+    asked = 0
+
+    on weigh -> float => weight
+    on double(times: int) -> float => weight * times
+    on forget => print("asked {asked} times")
+}
+
+fn main() {
+    let scale = Scale(weight: 2.5)
+    print("{wait scale.weigh()} {wait scale.double(3)}")
+    send scale.forget()
+}
+-- 2.5 7.5
+-- asked 0 times

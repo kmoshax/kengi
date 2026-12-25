@@ -101,6 +101,7 @@ functions inside functions, and `wait` for something slow. So far it only waits 
   `using page: Page` the functions of what is given are called directly. Only the handler that is given one can call them, so nothing else
   needs a rule against it. `Actor` is any thing of the kind `actor`, `Actor.all` are all of them, and `actor as? Printer` asks for one sort.
   A handler that gives something has to be there in every thing, and in every state. `on key('q')` runs only for that key.
+  A short answer needs no braces: `on weigh -> float => weight`.
 - A kind may also say what all of its things have: `label: string => "nobody"`, or without `=>` when each of them has to say so itself.
   Something that the thing uses may answer for it.
 - `native fn` and `native clock: s` have no body, because they are written in Zig. The things of a `native kind` are kept by its library,

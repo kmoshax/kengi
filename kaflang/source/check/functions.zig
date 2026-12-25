@@ -139,7 +139,7 @@ pub fn checkBody(checker: *Checker, function: *Function) Error!void {
 
     const written: tree.Body = switch (function.declared) {
         .function => |declared| declared.body.?,
-        .handler => |handler| .{ .block = handler.body },
+        .handler => |handler| handler.body.?,
         .value => |field| .{ .value = field.worked_out.? },
     };
     switch (written) {

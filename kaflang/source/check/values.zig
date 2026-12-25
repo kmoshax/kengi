@@ -89,7 +89,7 @@ pub fn isBareNumber(written: *const tree.Expr) bool {
 }
 
 /// `(a + b)` is no tuple.
-fn inBrackets(written: *const tree.Expr) ?*const tree.Expr {
+pub fn inBrackets(written: *const tree.Expr) ?*const tree.Expr {
     if (written.is != .tuple) return null;
     const tuple = written.is.tuple;
     const is_only_brackets = tuple.values.len == 1 and tuple.values[0].name == null and tuple.unit.len == 0;

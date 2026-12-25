@@ -62,6 +62,7 @@ fn isCase(body: *Body, operator: Operator, of: *const Expr, name: []const u8, sp
 }
 
 fn adapts(written: *const tree.Expr) bool {
+    if (values.inBrackets(written)) |inside| return adapts(inside);
     return values.isBareNumber(written) or written.is == .case or written.is == .tuple;
 }
 

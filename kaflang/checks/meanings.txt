@@ -93,6 +93,9 @@ match(a)
 match.count
     match.count
 
+match (a + b) { else => 1 }
+    match (a + b) { else => 1 }
+
 socket.send(data)
     socket.send(data)
 

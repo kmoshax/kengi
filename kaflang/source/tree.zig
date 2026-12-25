@@ -161,7 +161,8 @@ pub const Handler = struct {
     /// One without a type takes it from the library. One without a name must be exactly that value.
     receives: []const Field,
     gives: ?*const Type,
-    body: []const Statement,
+    /// Missing in a kind, which only says what may arrive.
+    body: ?Body = null,
 };
 
 pub const Statement = struct {

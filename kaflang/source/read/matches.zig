@@ -10,7 +10,14 @@ const Pattern = tree.Match.Pattern;
 
 /// `match` is a word only where something to match follows it.
 pub fn atMatch(reader: *const Reader) bool {
-    return atQuestions(reader) or reader.atWord("match", &.{ .name, .number, .text, .letter, .self, .@"try", .wait });
+    if (atQuestions(reader) or atBrackets(reader)) return true;
+    return reader.atWord("match", &.{ .name, .number, .text, .letter, .self, .@"try", .wait });
+}
+
+/// `match (a + b) { ... }`, and not `match(a, b)`, which calls something of that name.
+fn atBrackets(reader: *const Reader) bool {
+    const stands_apart = reader.next().span.from > reader.now().span.to;
+    return stands_apart and reader.atWord("match", &.{.@"("});
 }
 
 /// `match { a > b => ... }` has nothing to match, and asks one arm after another.

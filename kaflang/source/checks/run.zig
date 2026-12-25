@@ -30,6 +30,7 @@ pub const Checks = struct {
         try self.checkSaid("programs.txt", saidWhileChecking);
         try self.checkResults();
         try self.checkLibraries();
+        try self.checkExamples();
         try self.out.print("{d} are as they should be, {d} are not\n", .{ self.good, self.wrong });
     }
 
@@ -51,6 +52,19 @@ pub const Checks = struct {
         var checker: Checker = .init(self.arena, &mistakes, core);
         try checker.check(module);
         try self.compare(name, "-- nothing was said", try listed(self.arena, &mistakes));
+    }
+
+    fn checkExamples(self: *Checks) !void {
+        var around = try std.Io.Dir.cwd().openDir(self.io, "examples", .{ .iterate = true });
+        defer around.close(self.io);
+        var each = around.iterate();
+        while (try each.next(self.io)) |entry| {
+            const path = try std.fs.path.join(self.arena, &.{ "examples", entry.name });
+            const source: Source = .{ .path = path, .text = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.arena, .unlimited) };
+            var mistakes: Mistakes = .{ .arena = self.arena };
+            try saidWhileChecking(self, &source, &mistakes);
+            try self.compare(path, "-- nothing was said", try listed(self.arena, &mistakes));
+        }
     }
 
     fn load(self: *Checks, comptime name: []const u8) ![]const u8 {

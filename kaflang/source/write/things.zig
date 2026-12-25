@@ -123,6 +123,7 @@ pub fn declareThing(w: *Writer, thing: *const Thing) Error!void {
     try lines.leave(w);
     try table(w, thing);
     try w.print("}});\n", .{});
+    try lines.leave(w);
     for (thing.handlers) |handler| try handlerFunction(w, thing, handler);
 }
 

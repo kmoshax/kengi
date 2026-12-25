@@ -73,7 +73,7 @@ fn state(reader: *Reader) Error!tree.State {
 
 pub fn handler(reader: *Reader) Error!tree.Handler {
     var found = try handlerHead(reader);
-    found.body = try code.body(reader);
+    found.body = try shortOrLong(reader);
     return found;
 }
 
@@ -89,7 +89,7 @@ pub fn handlerHead(reader: *Reader) Error!tree.Handler {
         receives = try reader.list(tree.Field, .@")", receivedOrNamed);
     }
     const gives = if (reader.eat(.@"->")) try types.full(reader) else null;
-    return .{ .name = name, .receives = receives, .gives = gives, .body = &.{} };
+    return .{ .name = name, .receives = receives, .gives = gives };
 }
 
 fn receivedOrNamed(reader: *Reader) Error!tree.Field {
@@ -163,14 +163,15 @@ pub fn function(reader: *Reader, public: bool, has_body: HasBody) Error!tree.Fun
     if (reader.eat(.@"->")) found.gives = try types.full(reader);
     if (has_body == .never) return found;
 
-    if (reader.at(.@"=>")) {
-        if (public and found.gives == null) return reader.refuse(from, "a public function says what it returns");
-        _ = reader.take();
-        found.body = .{ .value = try expressions.expression(reader) };
-    } else if (has_body == .must or reader.follows(.@"{")) {
-        found.body = .{ .block = try code.body(reader) };
-    }
+    const is_short = reader.at(.@"=>");
+    if (is_short and public and found.gives == null) return reader.refuse(from, "a public function says what it returns");
+    if (is_short or has_body == .must or reader.follows(.@"{")) found.body = try shortOrLong(reader);
     return found;
+}
+
+fn shortOrLong(reader: *Reader) Error!tree.Body {
+    if (reader.eat(.@"=>")) return .{ .value = try expressions.expression(reader) };
+    return .{ .block = try code.body(reader) };
 }
 
 fn functionName(reader: *Reader) Error!tree.Name {

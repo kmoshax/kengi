@@ -22,8 +22,8 @@ What is marked "secondhand" was read in a summary or a wiki, and not in the sour
 | 15 | Our own back-end | quicker building | known from TPDE | very large | no | refuse for now |
 
 ## Measured before any change
-Linux, 12 cores, Zig 0.17.1. Best of several runs. The scripts are in `NEXT-files/`: `generated/make.py N out.kf` makes a program of N
-functions, and `generated/t.py TIMES command...` measures a command. Other programs were running on the machine.
+Linux, 12 cores, Zig 0.17.1. Best of several runs, with programs of N functions that a script wrote. Other
+programs were running on the machine.
 
 | Functions | `kaf check`, debug kaf | `kaf check`, release kaf | `kaf run`, release kaf |
 |---|---|---|---|
@@ -33,12 +33,12 @@ functions, and `generated/t.py TIMES command...` measures a command. Other progr
 | 10 000 | 566.8 ms | 76.2 ms | 1.41 s |
 
 - Almost all the time of a small program is Zig's. A plain `zig build` makes a debug kaf. Only `--release` makes the quick one.
-- Where Zig's time goes (`generated/run1.sh`, the program with 5 functions): 225 ms as it is, 231 with `-fstrip`, 228 with
+- Where Zig's time goes (the program with 5 functions): 225 ms as it is, 231 with `-fstrip`, 228 with
   `-fsingle-threaded`, 212 with both, 203 with `-fno-unwind-tables`, 250 with `-fincremental`, 186 without writing a program.
-- An empty Zig program: 203 ms, and 125 ms with stack traces and the segfault handler switched off (`zig-trials/quiet.zig`).
+- An empty Zig program: 203 ms, and 125 ms with stack traces and the segfault handler switched off.
   With `main(init)`: 220 ms and 139 ms.
 
-Against the same programs written by hand in Zig (`bench/bench.sh`, all with `-Osafe`, `text.txt` has 9.2 MB):
+Against the same programs written by hand in Zig (all with `-Osafe`, and a text of 9.2 MB):
 
 | Program | By hand | kaflang | Memory by hand | Memory kaflang |
 |---|---|---|---|---|
@@ -51,11 +51,10 @@ Against the same programs written by hand in Zig (`bench/bench.sh`, all with `-O
 
 - `texts` is quicker than by hand only because nothing is ever freed. The hand-written `people`, `lexing` and `words` also do the work
   in another way (in place, on bytes), so they show what is possible and not only what the compiler costs.
-- 20 000 times `text += "x"` holds 294 MB (`probe/e.kf`).
-- Copies of lists that were really made: 501 209 in `people` (12 MB), 1 in `words`, none in the others. Counted with the two
-  `counting-*.zig` files in place of `native/process.zig` and `native/values.zig`. Texts are shared and never copied today.
+- 20 000 times `text += "x"` holds 294 MB.
+- Copies of lists that were really made: 501 209 in `people` (12 MB), 1 in `words`, none in the others. Texts are shared and never copied today.
 
-Messages for 25 common slips (`slips/`): most are good. Weak ones: a name that is nearly right gets no hint (01, 02, 03, 04, 05), `func`
+Messages for 25 common slips: most are good. Weak ones: a name that is nearly right gets no hint (01, 02, 03, 04, 05), `func`
 says "a type begins with a capital letter" (11), and `a++` or a missing `return` says "this line does nothing" (09, 10).
 
 ## 1. Values stay apart (applied)
