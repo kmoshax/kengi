@@ -46,7 +46,7 @@ pub const Portion = struct {
     /// Among the corners of all dolls.
     first: u32,
     count: u32,
-    /// Its number among the parts of all levels of the doll.
+    /// Its number among the parts of the doll: those of all levels, and then of its arms.
     part: u32,
     /// From one end to the other, in metres.
     size: f32,
@@ -62,6 +62,8 @@ pub const Doll = struct {
     picture: u32,
     /// What there is to draw of each level.
     levels: []const Portions,
+    /// What there is to draw where only the arms are.
+    arms: Portions,
 
     pub const Portions = std.EnumArray(Way, std.EnumArray(Sides, []const Portion));
 
@@ -69,14 +71,17 @@ pub const Doll = struct {
     pub fn init(arena: std.mem.Allocator, gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, model: *const Model, corners: *std.ArrayList(u32)) !Doll {
         const first_picture = bindings.pictures.items.len;
         for (model.parts.textures) |texture| try bindings.addPicture(gpa, gpu, pictureOf(texture));
+        const levels = try std.mem.concat(arena, Level, &.{ model.levels, &.{model.arms} });
+        const portions = try portionsOf(arena, gpa, model, levels, corners);
         return .{
             .model = model,
             .vertices = try .with(gpu, model.parts.vertices),
             .toons = try .with(gpu, model.parts.materials),
-            .parts = try .with(gpu, try partsOf(arena, model.levels)),
+            .parts = try .with(gpu, try partsOf(arena, levels)),
             .wet = try .with(gpu, model.wet),
             .picture = @intCast(first_picture),
-            .levels = try levelsOf(arena, gpa, model, corners),
+            .levels = portions[0..model.levels.len],
+            .arms = portions[model.levels.len],
         };
     }
 
@@ -93,16 +98,16 @@ fn partsOf(arena: std.mem.Allocator, levels: []const Level) ![]const layout.Part
     return out.items;
 }
 
-fn levelsOf(arena: std.mem.Allocator, gpa: std.mem.Allocator, model: *const Model, corners: *std.ArrayList(u32)) ![]const Doll.Portions {
+fn portionsOf(arena: std.mem.Allocator, gpa: std.mem.Allocator, model: *const Model, levels: []const Level, corners: *std.ArrayList(u32)) ![]const Doll.Portions {
     var sorting: Sorting = .{ .arena = arena, .model = model, .first = @intCast(corners.items.len), .first_wet = undefined };
     try corners.appendSlice(gpa, model.parts.indices);
     // What is wet has its corners in a list of its own, and they are only counted here.
     sorting.first_wet = @intCast(corners.items.len);
     for (0..model.wet.len) |corner| try corners.append(gpa, @intCast(corner));
 
-    const levels = try arena.alloc(Doll.Portions, model.levels.len);
-    for (model.levels, levels) |level, *portions| portions.* = try sorting.sort(level);
-    return levels;
+    const all = try arena.alloc(Doll.Portions, levels.len);
+    for (levels, all) |level, *portions| portions.* = try sorting.sort(level);
+    return all;
 }
 
 /// Puts the pieces of each level where they are drawn.

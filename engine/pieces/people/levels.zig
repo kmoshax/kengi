@@ -35,6 +35,7 @@ pub const Leveled = struct {
     /// those first that are left the longest.
     parts: Parts,
     levels: []const Level,
+    arms: Level,
     wet: []const layout.Wet,
     first_soft: u32,
 };
@@ -82,11 +83,18 @@ const Leveling = struct {
                 .hair_width = if (draft.hairs > 0) 1 / draft.hairs else 0,
             };
         }
+        const arms: Level = .{
+            .off = 0,
+            .pieces = try self.addPieces(try self.onlyArms(drafts[0]), new_place, &indices),
+            .wet = .{ .first = 0, .count = 0 },
+            .soft_count = 0,
+            .hair_width = 0,
+        };
         out.pieces = levels[0].pieces;
         out.indices = indices.items;
 
         const hard: u32 = @intCast(std.mem.countScalar(bool, is_soft, false));
-        return .{ .parts = out, .levels = levels, .wet = corners.items, .first_soft = hard };
+        return .{ .parts = out, .levels = levels, .arms = arms, .wet = corners.items, .first_soft = hard };
     }
 
     fn draftAll(self: *Leveling) ![]const Draft {
@@ -105,6 +113,40 @@ const Leveling = struct {
             draft.* = .{ .off = off, .hairs = hairs, .pieces = try self.sorted(if (number == 0) triangles.items else thinned[number - 1], hairs) };
         }
         return drafts;
+    }
+
+    /// What the bones of the arms hold, down to the fingers.
+    fn onlyArms(self: *Leveling, draft: Draft) !Draft {
+        const nodes = self.from.nodes;
+        const in_arm = try self.scratch.alloc(bool, nodes.len);
+        for (nodes, in_arm, 0..) |node, *is_in, n| {
+            const begins = n == self.from.bones.get(.leftUpperArm).? or n == self.from.bones.get(.rightUpperArm).?;
+            is_in.* = begins or if (node.parent) |parent| in_arm[parent] else false;
+        }
+
+        const pieces = try self.scratch.alloc([]const u32, draft.pieces.len);
+        for (draft.pieces, pieces, self.from.pieces) |all, *left, piece| {
+            var kept: std.ArrayList(u32) = .empty;
+            if (!self.isHair(piece)) for (0..all.len / 3) |t| {
+                const corners = all[t * 3 ..][0..3];
+                const is_held = for (corners) |corner| {
+                    if (self.shareOf(in_arm, self.from.vertices[corner], piece.first_joint) < 0.5) break false;
+                } else true;
+                if (is_held) try kept.appendSlice(self.scratch, corners);
+            };
+            left.* = kept.items;
+        }
+        return .{ .off = 0, .hairs = 0, .pieces = pieces };
+    }
+
+    fn shareOf(self: *const Leveling, in_arm: []const bool, vertex: gpu.Vertex, first_joint: u32) f32 {
+        const joints: [4]u8 = @bitCast(vertex.joints);
+        const weights: [4]u8 = @bitCast(vertex.weights);
+        var sum: f32 = 0;
+        for (joints, weights) |joint, weight| {
+            if (in_arm[self.from.joints[first_joint + joint].node]) sum += @as(f32, @floatFromInt(weight)) / 255;
+        }
+        return sum;
     }
 
     /// Hairs are left out one by one, and what nobody but the person sees is not drawn yet.

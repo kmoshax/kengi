@@ -177,7 +177,7 @@ entity Player(max: 64) {
     on view {
         hearAll()
         if isLocal {
-            sky(sun: placeOnMap("sun", 0)?.look ?? Look(yaw: 2.2rad, pitch: 0.5rad), dust: 0.3)
+            drawDaylight()
             if alive == null { watchBody() } else { lookOut() }
         } else if people.count > 0 {
             drawPerson()
@@ -200,7 +200,9 @@ entity Player(max: 64) {
         let part = ramp(raised, from: 0, to: 1)
         let below = up * (ramp(hidden, from: 0, to: 1) * 0.35m + lowered * 0.05m + inHand.knock * 0.012m)
         camera(eye, sight(), view: mix(1.2rad, to: 0.86rad, part))
-        drawGun(at: eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below))
+        let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below)
+        drawGun(at: place)
+        if people.count > 0 { people.Arms(model: slot, eye, look: sight(), holds: holdsAt(place)).draw() }
     }
 
     /// Whoever has died sees from above how they fall. The bullet pushes them that way.
@@ -230,10 +232,12 @@ entity Player(max: 64) {
             bent: isCrouching ? 1 : 0,
             limp: isDead,
             pushed: push,
-            holds: isDead ? null : people.Bar(stock(shoulder), along: aim, right: make.ahead + make.right, left: make.ahead + make.left),
+            holds: isDead ? null : holdsAt(shoulder + aim.forward * make.ahead),
         ).draw()
         if !isDead { drawGun(at: shoulder + aim.forward * make.ahead) }
     }
+
+    fn holdsAt(_ place: vec3<m>) -> people.Bar => people.Bar(stock(place), along: aim, right: make.right, left: make.left)
 
     /// Where the gun begins when it has room at that place.
     fn stock(_ place: vec3<m>) -> vec3<m> {
