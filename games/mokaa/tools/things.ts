@@ -17,12 +17,16 @@ const VARIANTS = 4;
 /** By the name of a model. The number says which of the variants. */
 const FOR_MODELS: Record<string, (variant: number) => Thing> = {
   ...FURNISHINGS,
+  "static/nazi_crate.tik": variant => crate([1.1, 0.35, 0.46], variant, true),
   "static/winecasks.tik": casks,
   "static/lightbulb_nowire.tik": lamps.bulb,
   "static/lightbulb_on_wire_short.tik": lamps.bulbOnWire,
   "static/lightbulb_covered_nowire.tik": lamps.coveredBulb,
   "static/lightbulb_caged.tik": lamps.cagedBulb,
   "lights/lightbulb_caged.tik": lamps.cagedBulb,
+  "static/static_cagelight.tik": lamps.bulkheadLamp,
+  "static/static_cagelight_shadow.tik": lamps.bulkheadLamp,
+  "lights/wallsconce-frosted.tik": lamps.wallTulips,
   "lights/hanglamp.tik": lamps.hangingBowl,
   "lights/ceilinglamp1.tik": lamps.ceilingBowl,
   "lights/wallsconce-single.tik": lamps.wallBell,

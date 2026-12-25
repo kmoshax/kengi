@@ -2,7 +2,7 @@
 import type { Look } from "../../../engine/scene/authoring/shapes.ts";
 import { lying, placed, Thing, UPRIGHT, type Frame } from "../../../engine/scene/authoring/thing.ts";
 import { add, scale, type Vector2, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
-import { BLACK_IRON, BRASS, ENAMEL, GREEN_ENAMEL, LIT_GLASS, MILK_GLASS, WHITE_PAINT } from "./looks.ts";
+import { BLACK_IRON, BRASS, ENAMEL, GREEN_ENAMEL, GREY_STEEL, LIT_GLASS, MILK_GLASS, WHITE_PAINT } from "./looks.ts";
 
 /** Outlines go upward in it. */
 const UP: Frame = lying([0, 0, 0], [0, 0, 1], [0, 1, 0]);
@@ -126,6 +126,45 @@ export function cagedBulb(): Thing {
     );
   }
   for (const high of [0.075, 0.13]) thing.rod(ring(ahead, 0.0555, high, 24), wire, BLACK_IRON);
+  return thing;
+}
+
+/** As ships and tunnels have them: an oval box on a wall, with a dome of thick glass behind wires. */
+export function bulkheadLamp(): Thing {
+  const thing = new Thing();
+  const oval: Frame = { ...UPRIGHT, up: [0, 1.7, 0] };
+  thing.turned(
+    [
+      [0.07, 0],
+      [0.07, 0.044],
+      [0.066, 0.05],
+      [0.058, 0.052],
+      [0.056, 0.046],
+    ],
+    oval,
+    GREY_STEEL,
+    { around: 32 },
+  );
+  thing.turned([[0.056, 0.046], ...arc([0.02, 0.046], 0.036, 0, 90, 5), [0, 0.083]], oval, LIT_GLASS, { around: 28 });
+
+  const over = (x: number, y: number): Vector3 => placed(oval, [x, y, 0.05 + 0.062 * Math.sqrt(Math.max(0, 1 - (x * x + y * y) / 0.0038))]);
+  const steps = Array.from({ length: 11 }, (_, step) => step / 5 - 1);
+  for (const x of [-0.026, 0, 0.026]) {
+    const far = Math.sqrt(0.0038 - x * x);
+    thing.rod(
+      steps.map(step => over(x, step * far)),
+      0.0028,
+      BLACK_IRON,
+    );
+  }
+  for (const y of [-0.03, 0, 0.03]) {
+    const far = Math.sqrt(0.0038 - y * y);
+    thing.rod(
+      steps.map(step => over(step * far, y)),
+      0.0028,
+      BLACK_IRON,
+    );
+  }
   return thing;
 }
 
