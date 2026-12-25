@@ -2,6 +2,7 @@
 import noise;
 import blocks.rays;
 import lit;
+import waves;
 import world;
 
 static Land land = readLand();
@@ -168,65 +169,6 @@ float4 landPixel(LandPoint input) : SV_Target {
     return float4(hazy(lit(input.world, flat_normal, normal, to_eye, surface, input.place.xy, open), -to_eye, far), 1);
 }
 
-/// What a mirror would show in this direction.
-float3 mirrored(float3 position, float3 direction) {
-    if (!is_strong) return lerp(bounced(position, direction), sky(direction), saturate(direction.y * 3));
-
-    static const float reach = 150;
-    Hit hit = nothingWithin(reach);
-    Ray ray = { position, direction };
-    traceWorld(ray, hit);
-    if (hit.far >= reach) return heaven(direction);
-
-    float3 hit_position = position + direction * hit.far + hit.normal * 0.02;
-    float sun = saturate(dot(hit.normal, frame.sun_direction));
-    if (sun > 0) sun *= sunlit(hit_position, hit.normal, float2(0));
-    return hazy(hit.color * (frame.sun_light * sun + bounced(hit_position, hit.normal)), direction, hit.far);
-}
-
-float waveHeight(float2 large, float2 small, float pixel_size) {
-    return softNoise(large, pixel_size) + 0.5 * softNoise(small, pixel_size);
-}
-
-float3 waveNormal(float2 position, float up, float pixel_size, float far) {
-    float time = frame.time;
-    // Far away the waves lie flat, so they do not flicker.
-    float strength = exp(-far * 0.02);
-    float2 large = position * 0.55 + float2(time * 0.06, time * 0.045);
-    float2 small = position * 1.3 - float2(time * 0.09, -time * 0.05);
-
-    float here = waveHeight(large, small, pixel_size);
-    float beside_x = waveHeight(large + float2(0.05, 0), small + float2(0.12, 0), pixel_size);
-    float beside_z = waveHeight(large + float2(0, 0.05), small + float2(0, 0.12), pixel_size);
-    return normalize(float3((here - beside_x) * 0.9 * strength, up, (here - beside_z) * 0.9 * strength));
-}
-
-float4 waterColor(LandPoint input, Kind kind, float3 flat_normal, bool is_level, float3 in_land, float3 to_eye, float far) {
-    float pixel_size = far * 0.002;
-    float3 normal = flat_normal;
-    if (is_level) normal = waveNormal(in_land.xz, flat_normal.y, pixel_size, far);
-
-    // Look down through it: the deeper, the more colour. 0.75 is how much light bends from air into water.
-    float3 down = refract(-to_eye, normal, 0.75);
-    Hit ground = nothingWithin(14);
-    Ray ray = { input.world + down * 0.02, down };
-    traceWorld(ray, ground);
-    float depth_color = 1 - exp(-ground.far * 0.42);
-    float mirror_share = 0.02 + 0.98 * grazing(normal, to_eye);
-    float3 light = bounced(input.world, float3(0, 1, 0)) + frame.sun_light * 0.35 * sunlit(input.world, flat_normal, input.place.xy);
-
-    float3 mirror = reflect(-to_eye, normal);
-    mirror.y = max(mirror.y, 0.02);
-    float3 shown = mirrored(input.world + normal * 0.02, normalize(mirror))
-        + 6 * shine(normal, to_eye, frame.sun_direction, 0.12, float3(0.02)) * frame.sun_light * saturate(dot(normal, frame.sun_direction));
-
-    // Foam where it gets shallow.
-    float foam = saturate(1 - ground.far * 1.6) * smoothstep(0.45, 0.7, softNoise(in_land.xz * 3 + frame.time * 0.15, pixel_size * 3));
-    float3 color = lerp(kind.color * light, shown, mirror_share) + foam * light * 0.35;
-    float cover = lerp(depth_color * 0.92, 1, mirror_share);
-    return float4(hazy(color, -to_eye, far), saturate(cover + foam * 0.5));
-}
-
 /// Glass mirrors a little, and has a rim that nothing shines through.
 float4 glassColor(LandPoint input, Kind kind, float3 normal, float2 uv, float3 to_eye, float far) {
     float2 to_edge = 0.5 - abs(frac(uv) - 0.5);
@@ -248,12 +190,12 @@ float4 landClearPixel(LandPoint input) : SV_Target {
     uint side = sideOf(face) == sea_side ? top_side : sideOf(face);
     uint axis = side / 2;
     float3 normal = sideNormal(side);
+    if (kind.surface == water) return waterColor(input.world, normal, kind.color, input.place.xy);
 
     float3 to_eye = frame.eye - input.world;
     float3 in_land = input.world - landCorner(land);
     float far = length(to_eye);
     to_eye /= far;
-    if (kind.surface == water) return waterColor(input, kind, normal, axis == 1, in_land, to_eye, far);
 
     float2 uv = axis == 0 ? in_land.zy : axis == 1 ? in_land.xz : in_land.xy;
     return glassColor(input, kind, normal, uv, to_eye, far);
