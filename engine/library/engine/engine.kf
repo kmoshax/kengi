@@ -49,5 +49,26 @@ pub struct Moment<T> {
 /// `shot = now(place)`
 pub fn now<T>(_ what: T) -> Moment<T> => Moment(what: what, began: clock)
 
+/// The last eight times that something happened. What happens faster than it can be shown needs this.
+pub struct Moments<T> {
+    kept: [Moment<T>?; 8] = null
+    count = 0
+
+    pub last: Moment<T>? => kept[(count + 7) % 8]
+
+    pub fn all() -> [Moment<T>] {
+        var found: [Moment<T>] = []
+        for moment in kept {
+            if let known = moment { found.append(known) }
+        }
+        return found
+    }
+
+    pub fn add(_ what: T) {
+        kept[count % 8] = now(what)
+        count += 1
+    }
+}
+
 /// `rest = after(3s)`
 pub fn after(_ time: s) -> Timer => Timer(end: clock + time)

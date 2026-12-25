@@ -16,6 +16,9 @@ pub native fn power(_ value: float, _ exponent: float) -> float
 pub native fn exp(_ value: float) -> float
 pub native fn log(_ value: float) -> float
 
+/// From 0 to 1, as if by chance, but always the same for the same number.
+pub native fn chance(_ number: int) -> float
+
 /// From the first to the second, `part` of the way.
 pub fn mix<T>(_ from: T, to: T, _ part: float) -> T => from + (to - from) * part
 

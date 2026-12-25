@@ -2,9 +2,25 @@ const std = @import("std");
 const packet = @import("packet.zig");
 pub const Address = std.Io.net.IpAddress;
 
+/// Where everybody in a match gets the time from.
+pub const Clock = struct {
+    io: std.Io,
+    /// In nanoseconds, for a match whose time only passes when somebody says so. Then a slow computer changes nothing in it.
+    played: ?*const i96 = null,
+
+    pub fn now(self: Clock) i96 {
+        return if (self.played) |time| time.* else realNow(self.io);
+    }
+};
+
+pub fn realNow(io: std.Io) i96 {
+    return std.Io.Clock.awake.now(io).nanoseconds;
+}
+
 /// A socket that can pretend to be a bad connection.
 pub const Wire = struct {
     io: std.Io,
+    clock: Clock,
     socket: std.Io.net.Socket,
     /// One way, in milliseconds. Half of the ping.
     delay: f32 = 0,
@@ -16,9 +32,9 @@ pub const Wire = struct {
 
     const Late = struct { due: i96, to: Address, len: u16, data: [packet.most]u8 };
 
-    pub fn init(gpa: std.mem.Allocator, io: std.Io, port: u16) !Wire {
+    pub fn init(gpa: std.mem.Allocator, clock: Clock, port: u16) !Wire {
         const any: Address = .{ .ip4 = .unspecified(port) };
-        return .{ .gpa = gpa, .io = io, .socket = try any.bind(io, .{ .mode = .dgram }) };
+        return .{ .gpa = gpa, .io = clock.io, .clock = clock, .socket = try any.bind(clock.io, .{ .mode = .dgram }) };
     }
 
     pub fn deinit(self: *Wire) void {
@@ -33,13 +49,13 @@ pub const Wire = struct {
         if (self.delay <= 0) return self.socket.send(self.io, &to, data) catch {};
 
         const delay: i96 = @intFromFloat(self.delay * std.time.ns_per_ms);
-        var late: Late = .{ .due = now(self.io) + delay, .to = to, .len = @intCast(data.len), .data = undefined };
+        var late: Late = .{ .due = self.clock.now() + delay, .to = to, .len = @intCast(data.len), .data = undefined };
         @memcpy(late.data[0..data.len], data);
         self.waiting.append(self.gpa, late) catch {};
     }
 
     pub fn receive(self: *Wire, buffer: []u8) ?struct { from: Address, data: []const u8 } {
-        const time = now(self.io);
+        const time = self.clock.now();
         while (self.waiting.items.len > 0 and self.waiting.items[0].due <= time) {
             const late = self.waiting.orderedRemove(0);
             self.socket.send(self.io, &late.to, late.data[0..late.len]) catch {};
@@ -50,7 +66,3 @@ pub const Wire = struct {
         return .{ .from = message.from, .data = message.data };
     }
 };
-
-pub fn now(io: std.Io) i96 {
-    return std.Io.Clock.awake.now(io).nanoseconds;
-}

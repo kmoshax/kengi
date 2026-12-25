@@ -11,19 +11,20 @@ const noise = @import("noise.zig");
 const pass = @import("pass.zig");
 const targets = @import("targets.zig");
 const view = @import("view.zig");
-const Clock = @import("clock.zig").Clock;
+const Air = @import("air.zig").Air;
 const Light = @import("light.zig").Light;
 const Resolution = @import("resolution.zig").Resolution;
 const Scans = @import("scans.zig").Scans;
 const Shadows = @import("shadows.zig").Shadows;
 const Shelf = @import("scans").Shelf;
 const Targets = targets.Targets;
-const Times = @import("clock.zig").Times;
+pub const Times = @import("clock.zig").Times;
 const Turn = @import("turn.zig").Turn;
 const Bindings = drawing.Bindings;
 const Computing = drawing.Computing;
 const Drawing = drawing.Drawing;
 const Grid = drawing.Grid;
+const Kept = drawing.Kept;
 const Plan = drawing.Plan;
 const Room = drawing.Room;
 const Workshop = drawing.Workshop;
@@ -39,8 +40,6 @@ pub const Part = @import("clock.zig").Part;
 
 const piece_names = std.meta.fieldNames(Pieces);
 
-/// Pictures the CPU may prepare while the GPU is still drawing. More would only add delay.
-const ahead = 2;
 /// Boxes that bounced light can see. The level comes first, so this drops players before walls.
 const max_traced = 512;
 
@@ -83,6 +82,15 @@ pub const Settings = struct {
     pieces: Pieces,
     /// The scanned materials that the game may name.
     shelf: ?Shelf = null,
+    /// Those that the world itself names. They stay in memory as long as the renderer.
+    scans: []const bridge.Scan = &.{},
+};
+
+/// The GPU and the window can take another picture. Only `wait` gives this, so that nobody reads hands too early.
+pub const Ready = struct {
+    /// Which image of the window it will be in.
+    image: u32,
+    since: i96,
 };
 
 /// Smooth edges and sharp shadows cost most, so a GPU inside the CPU gets less of both.
@@ -104,12 +112,13 @@ pub const Renderer = struct {
     shaders: []const u8,
     window: ?vk.Window,
     quality: Quality,
-    turns: [ahead]Turn,
+    turns: [drawing.turns]Turn,
     /// How many pictures were drawn, and when the last one was.
     count: u64 = 0,
     drawn_at: f32 = 0,
 
     bindings: Bindings,
+    kept: Kept,
     boxes: Boxes = .{},
     background: Background = .{},
     marks: Marks = .{},
@@ -121,30 +130,42 @@ pub const Renderer = struct {
     adapted: vk.Buffer(f32),
 
     pieces: Pieces,
+    /// Which of them are in the world, and have everything that it takes to draw them.
+    present: [piece_names.len]bool = @splat(false),
     scans: Scans,
+    air: Air,
     light: Light,
 
     resolution: Resolution = .{},
     drawn: [2]u32 = .{ 0, 0 },
-    /// Of the newest finished picture.
+    /// Of the newest finished picture, and when it was finished.
     times: Times = .{},
+    finished_at: i96 = 0,
     /// Looks for mistakes in what is drawn.
     watch: ?*Watch = null,
 
     pub fn init(gpa: std.mem.Allocator, io: std.Io, settings: Settings) !Renderer {
-        var gpu: vk.Gpu = try .init(settings.window, settings.gpu);
+        var gpu: vk.Gpu = try .init(gpa, settings.window, settings.gpu);
         const quality: Quality = .of(gpu);
-        var turns: [ahead]Turn = undefined;
-        for (&turns) |*turn| turn.* = try .init(&gpu);
-
         var bindings: Bindings = try .init(&gpu);
         // It must come first, because the shaders look for it at picture 0.
         try addNoise(gpa, &gpu, &bindings);
-        const shadows: Shadows = try .init(&gpu, quality.shadow_size);
-        const images: Targets = try .init(&gpu, settings.width, settings.height, quality.samples, false);
-        images.bind(&gpu, &bindings, shadows.image);
         const adapted: vk.Buffer(f32) = try .init(&gpu, 2, .gpu);
         @memset(adapted.items, 0);
+
+        gpu.who = "turns";
+        var turns: [drawing.turns]Turn = undefined;
+        for (&turns, 0..) |*turn, place| turn.* = try .init(&gpu, place);
+        gpu.who = "shadows";
+        const shadows: Shadows = try .init(&gpu, quality.shadow_size);
+        gpu.who = "air";
+        const air: Air = try .init(&gpu);
+        gpu.who = "targets";
+        const images: Targets = try .init(&gpu, settings.width, settings.height, quality.samples, false);
+        images.bind(&bindings, shadows.image, air.sky);
+        gpu.who = "probes";
+        const light: Light = try .init(&gpu);
+        gpu.who = "core";
 
         return .{
             .gpa = gpa,
@@ -157,9 +178,11 @@ pub const Renderer = struct {
             .targets = images,
             .adapted = adapted,
             .pieces = settings.pieces,
-            .scans = .{ .shelf = settings.shelf },
-            .light = try .init(&gpu),
+            .scans = .{ .shelf = settings.shelf, .of_world = settings.scans },
+            .air = air,
+            .light = light,
             .bindings = bindings,
+            .kept = try .read(gpa, io, &gpu, settings.shaders),
             .gpu = gpu,
         };
     }
@@ -167,10 +190,12 @@ pub const Renderer = struct {
     pub fn deinit(self: *Renderer) void {
         const gpu = &self.gpu;
         gpu.waitUntilIdle();
+        self.keepPipelines() catch |reason| std.log.warn("the next start will have to make its pipelines again ({t})", .{reason});
         if (self.window) |*window| window.free(gpu);
         inline for (piece_names) |name| @field(self.pieces, name).free(gpu);
         self.scans.free(self.gpa);
         self.light.free(gpu);
+        self.air.free(gpu);
         self.adapted.free(gpu);
         self.targets.free(gpu);
         self.shadows.free(gpu);
@@ -179,19 +204,34 @@ pub const Renderer = struct {
         self.marks.free(gpu);
         self.puffs.free(gpu);
         self.finish.free(gpu);
+        self.kept.free(gpu);
         self.bindings.free(self.gpa, gpu);
         for (self.turns) |turn| turn.free(gpu);
         gpu.deinit();
     }
 
-    /// Makes the pipelines for the first picture, and again when their shaders were compiled or another piece is in the world.
-    fn refreshPipelines(self: *Renderer, shared: *const Shared) !void {
+    /// Returns when all of them are made. It must be called before the first picture.
+    pub fn waitForPipelines(self: *Renderer, shared: *const Shared) !void {
+        while (try self.refreshPipelines(shared) > 0) try std.Io.sleep(self.io, .fromMilliseconds(1), .awake);
+        try self.keepPipelines();
+    }
+
+    fn keepPipelines(self: *Renderer) !void {
+        if (self.kept.is_new) try self.kept.save(self.gpa, self.io, &self.gpu);
+    }
+
+    /// Has pipelines made again when their shaders were compiled or another piece is in the world. Nobody waits for them: the old
+    /// ones stay in use, and a new piece comes into the picture when its own are done. Gives how many are not.
+    fn refreshPipelines(self: *Renderer, shared: *const Shared) !usize {
+        var progress: drawing.Progress = .{};
         var workshop: Workshop = .{
             .gpa = self.gpa,
             .io = self.io,
             .folder = self.shaders,
             .gpu = &self.gpu,
             .layout = self.bindings.layout,
+            .kept = &self.kept,
+            .progress = &progress,
             .samples = self.quality.samples,
             .constants = .{ .is_strong = @intFromBool(self.gpu.strong) },
         };
@@ -199,70 +239,104 @@ pub const Renderer = struct {
             workshop.constants.uses[place] = @intFromBool(@field(self.pieces, name).isUsed(shared));
         }
 
+        try self.air.pipelines.refresh(&workshop);
         try self.light.pipelines.refresh(&workshop);
         try self.boxes.refresh(&workshop);
         try self.background.refresh(&workshop);
         try self.marks.refresh(&workshop);
         try self.puffs.refresh(&workshop);
         try self.finish.refresh(&workshop);
-        inline for (piece_names) |name| {
+        inline for (piece_names, &self.present) |name, *is_present| {
             const piece = &@field(self.pieces, name);
+            const missing_before = progress.missing;
             if (piece.isUsed(shared)) try piece.refresh(&workshop);
+            is_present.* = piece.isUsed(shared) and progress.missing == missing_before;
         }
+        return progress.making;
     }
 
     /// Makes the images anew when the window has another size, or when the world begins or ends to need what is behind clear things.
     fn fitTargets(self: *Renderer, width: u32, height: u32, looks_behind: bool) !void {
         const old = &self.targets;
         if (width == old.width and height == old.height and looks_behind == (old.behind != null)) return;
-        self.gpu.waitUntilIdle();
-        const new: Targets = try .init(&self.gpu, width, height, self.quality.samples, looks_behind);
-        self.targets.free(&self.gpu);
+        const gpu = &self.gpu;
+        gpu.who = "targets";
+        defer gpu.who = "core";
+        const new: Targets = try .init(gpu, width, height, self.quality.samples, looks_behind);
+        old.free(gpu);
         self.targets = new;
-        self.targets.bind(&self.gpu, &self.bindings, self.shadows.image);
+        self.targets.bind(&self.bindings, self.shadows.image, self.air.sky);
     }
 
-    /// Draws what the game put into `shared`.
-    pub fn draw(self: *Renderer, camera: Camera, shared: *Shared, time: f32) !void {
+    /// Waits until another picture can be made. Read hands and move things after this, so that the picture shows them as they are
+    /// now. Nothing while the window is hidden.
+    pub fn wait(self: *Renderer) !?Ready {
         const gpu = &self.gpu;
-        var size: [2]u32 = .{ self.targets.width, self.targets.height };
+        const turn = self.nextTurn();
+        try gpu.waitFor(turn.work);
+
+        var image: u32 = 0;
         if (self.window) |*window| {
             if (window.old) try window.make(gpu);
             const is_hidden = window.chain == null;
-            if (is_hidden) return;
-            size = .{ window.width, window.height };
+            if (is_hidden) return null;
+            image = try window.next(gpu, turn.acquired) orelse return null;
         }
-        try self.fitTargets(size[0], size[1], self.looksBehind(shared));
-        try self.refreshPipelines(shared);
+        if (turn.work > 0) self.takeTimes(turn);
+        return .{ .image = image, .since = self.now() };
+    }
 
-        const turn = &self.turns[self.count % ahead];
-        try turn.wait(gpu);
-        const target = if (self.window) |*window| try window.next(gpu, turn.acquired) orelse return else 0;
-        if (turn.used) self.takeTimes(turn.clock);
-        try turn.start(gpu);
+    fn nextTurn(self: *Renderer) *Turn {
+        return &self.turns[self.count % drawing.turns];
+    }
+
+    fn now(self: *const Renderer) i96 {
+        return std.Io.Clock.awake.now(self.io).nanoseconds;
+    }
+
+    /// Draws what the game put into `shared`.
+    pub fn draw(self: *Renderer, ready: Ready, camera: Camera, shared: *Shared, time: f32) !void {
+        const gpu = &self.gpu;
+        const turn = self.nextTurn();
+        turn.ready_at = ready.since;
+        turn.began_at = self.now();
+
+        const size = if (self.window) |window| .{ window.width, window.height } else .{ self.targets.width, self.targets.height };
+        _ = try self.refreshPipelines(shared);
+        try self.fitTargets(size[0], size[1], self.looksBehind());
         self.count += 1;
 
         const boxes = shared.boxes[0..@min(shared.box_count, bridge.max_boxes)];
         @memcpy(turn.boxes.items[0..boxes.len], boxes);
         var room: Room = .{ .buffer = turn.room };
         const frame = try self.describe(turn, &room, camera, shared, boxes, time);
-        turn.frames.items[0] = frame;
+        turn.frame.items[0] = frame;
         self.drawn_at = time;
 
-        const commands = try turn.list.begin(gpu);
+        const commands = try gpu.begin(turn.list);
         self.record(commands, turn, &frame, .{ .boxes = @intCast(boxes.len), .marks = @intCast(shared.leftMarks().len), .puffs = @min(shared.puff_count, bridge.max_puffs) });
-        if (self.window) |*window| window.copy(commands, self.targets.screen, target);
+        if (self.window) |*window| window.copy(commands, self.targets.screen, ready.image);
         turn.clock.finish(commands, .finish);
         try turn.list.end();
+        turn.given_at = self.now();
 
-        const window = if (self.window) |*window| window else return gpu.submit(commands, .{ .done = turn.done });
-        try gpu.submit(commands, .{ .after = turn.acquired, .before = window.ready[target], .done = turn.done });
-        try window.show(gpu, target);
+        const window = if (self.window) |*window| window else {
+            turn.work = try gpu.submit(commands, .{});
+            return;
+        };
+        turn.work = try gpu.submit(commands, .{ .after = turn.acquired, .before = window.ready[ready.image] });
+        try window.show(gpu, ready.image);
     }
 
-    fn takeTimes(self: *Renderer, clock: Clock) void {
-        self.times = clock.read(&self.gpu) orelse return;
+    fn takeTimes(self: *Renderer, turn: *const Turn) void {
+        self.times = turn.clock.read(&self.gpu) orelse return;
         self.resolution.follow(self.times.total, self.count);
+
+        // The GPU begins a picture when it has it and is done with the one before.
+        const took: i96 = @intFromFloat(self.times.total * std.time.ns_per_ms);
+        self.finished_at = @max(self.finished_at, turn.given_at) + took;
+        self.times.cpu = milliseconds(turn.given_at - turn.began_at);
+        self.times.age = milliseconds(self.finished_at - turn.ready_at);
     }
 
     /// Everything the shaders need to know about this picture.
@@ -271,13 +345,13 @@ pub const Renderer = struct {
         const level = boxes[0..@min(shared.level_count, boxes.len)];
 
         const shape = @as(f32, @floatFromInt(self.targets.width)) / @as(f32, @floatFromInt(self.targets.height));
-        var frame = view.look(camera, shape, shared.sky, time);
+        var frame = view.look(camera, shape, shared, time);
         self.shadows.describe(&frame, self.count);
         self.drawn = self.resolution.of(self.targets.width, self.targets.height);
-        frame.ground = shared.ground;
         frame.tick = @truncate(self.count);
         frame.drawn = self.drawn;
         frame.adapted = self.adapted.address;
+        frame.scattered = self.air.scattered.address;
         frame.boxes = turn.boxes.address;
         describePanels(&frame, turn, shared.panels[0..@min(shared.panel_count, bridge.max_panels)]);
         try describePuffs(&frame, room, shared.puffs[0..@min(shared.puff_count, bridge.max_puffs)]);
@@ -300,12 +374,16 @@ pub const Renderer = struct {
             .plan = &plan,
             .watch = self.watch,
         };
+        const gpu = &self.gpu;
+        defer gpu.who = "core";
+        gpu.who = "scans";
         frame.scans = try self.scans.prepare(&shot);
-        inline for (piece_names, 0..) |name, place| {
-            const piece = &@field(self.pieces, name);
-            if (piece.isUsed(shared)) frame.pieces[place] = try piece.prepare(&shot);
+        inline for (piece_names, self.present, 0..) |name, is_present, place| {
+            gpu.who = name;
+            if (is_present) frame.pieces[place] = try @field(self.pieces, name).prepare(&shot);
         }
-        self.light.describe(&self.gpu, &frame, plan);
+        gpu.who = "probes";
+        try self.light.describe(gpu, &frame, plan);
         return frame;
     }
 
@@ -348,47 +426,38 @@ pub const Renderer = struct {
     /// Tells the GPU what to draw, in this order.
     fn record(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, counts: Counts) void {
         const clock = turn.clock;
-        const canvas: drawing.Canvas = .{ .commands = commands, .bindings = &self.bindings, .frame = frame, .frame_at = turn.frames.address };
+        const canvas: drawing.Canvas = .{ .commands = commands, .bindings = &self.bindings, .frame = frame, .frame_at = turn.frame.address };
         clock.start(commands);
-        self.bindings.bind(commands);
-        self.bindings.push(commands, .{ .frame = turn.frames.address });
+        self.bindings.bind(&self.gpu, commands, turn.place);
+        canvas.say(0, .{ 0, 0 });
 
         self.computePieces(&canvas);
         clock.finish(commands, .pieces);
 
         self.targets.discard(commands);
-        self.drawShadows(commands, turn, frame, counts);
+        self.drawShadows(&canvas, counts);
         clock.finish(commands, .shadows);
 
-        self.bindings.push(commands, .{ .frame = turn.frames.address });
+        canvas.say(0, .{ 0, 0 });
+        self.air.compute(commands);
         self.light.compute(commands, frame.updates);
         clock.finish(commands, .light);
 
         self.drawWorld(&canvas, counts);
         clock.finish(commands, .world);
 
-        self.finishPicture(commands, turn);
+        self.finishPicture(&canvas);
     }
 
-    /// Whoever draws into a shadow map gets a frame of its own, so nobody needs to know how many maps there are.
-    fn drawShadows(self: *const Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, counts: Counts) void {
+    fn drawShadows(self: *const Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
         var due = self.shadows.due.iterator(.{});
         while (due.next()) |number| {
-            var of_map = frame.*;
-            of_map.sun = frame.suns[number];
-            turn.frames.items[1 + number] = of_map;
-            const canvas: drawing.Canvas = .{
-                .commands = commands,
-                .bindings = &self.bindings,
-                .frame = &of_map,
-                .frame_at = turn.frames.address.plus(1 + number),
-            };
-
-            canvas.say(0, .{ 0, 0 });
-            pass.beginShadows(commands, self.shadows.image, self.shadows.areaOf(number));
-            drawBoxes(commands, self.boxes.get(.shadow), counts.boxes);
-            self.drawPieces(&canvas, .shadow);
-            pass.end(commands, &.{self.shadows.image});
+            const of_map = canvas.of(@intCast(1 + number));
+            of_map.say(0, .{ 0, 0 });
+            pass.beginShadows(canvas.commands, self.shadows.image, self.shadows.areaOf(number));
+            drawBoxes(canvas.commands, self.boxes.get(.shadow), counts.boxes);
+            self.drawPieces(&of_map, .shadow);
+            pass.end(canvas.commands, &.{self.shadows.image});
         }
     }
 
@@ -406,10 +475,9 @@ pub const Renderer = struct {
     }
 
     /// Whether a piece in the world reads what was drawn before it.
-    fn looksBehind(self: *const Renderer, shared: *const Shared) bool {
-        inline for (piece_names) |name| {
-            const Piece = @FieldType(Pieces, name);
-            if (@hasDecl(Piece, "looks_behind") and @field(self.pieces, name).isUsed(shared)) return true;
+    fn looksBehind(self: *const Renderer) bool {
+        inline for (piece_names, self.present) |name, is_present| {
+            if (@hasDecl(@FieldType(Pieces, name), "looks_behind") and is_present) return true;
         }
         return false;
     }
@@ -456,12 +524,12 @@ pub const Renderer = struct {
     }
 
     /// From light to the colours of the screen.
-    fn finishPicture(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn) void {
-        const at = turn.frames.address;
-        self.bindings.push(commands, .{ .frame = at });
+    fn finishPicture(self: *Renderer, canvas: *const drawing.Canvas) void {
+        const commands = canvas.commands;
+        canvas.say(0, .{ 0, 0 });
         if (self.gpu.strong) vk.compute(commands, self.finish.get(.air), self.drawn[0] / 16 + 1, self.drawn[1] / 16 + 1);
         for (self.targets.glow, 0..) |image, level| {
-            self.bindings.push(commands, .{ .frame = at, .thing = @intCast(level) });
+            canvas.say(@intCast(level), .{ 0, 0 });
             vk.compute(commands, self.finish.get(.glow), groups(image.width, 8), groups(image.height, 8));
         }
         vk.compute(commands, self.finish.get(.adapt), 1, 1);
@@ -481,6 +549,10 @@ pub const Renderer = struct {
         return gpa.dupe(u8, pixels.items);
     }
 };
+
+fn milliseconds(nanoseconds: i96) f32 {
+    return @as(f32, @floatFromInt(nanoseconds)) / std.time.ns_per_ms;
+}
 
 /// How many groups a compute shader runs in, when each does `size`.
 fn groups(amount: u32, size: u32) u32 {

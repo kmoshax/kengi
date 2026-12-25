@@ -106,9 +106,11 @@ fn spreadOf(rough: f32) u16 {
     return @intFromFloat(squared * squared * most);
 }
 
-/// Small bumps that are too far away to be seen still spread the light: what differed in direction becomes rough (after Toksvig).
+/// Small bumps that are too far away to be seen still spread the light: what differed in direction becomes rough (Toksvig 2004,
+/// "Mipmapping Normal Maps", equations 1 and 5).
 fn restShown(ways: Level, pixel: Pixel, number: usize) [4]u8 {
-    const lost = 1 - @min(1, lengthOf(wayOf(ways.pixels[number])));
-    const spread = @min(1, @as(f32, @floatFromInt(pixel[0])) / most + 2 * lost);
+    const length = std.math.clamp(lengthOf(wayOf(ways.pixels[number])), 0.01, 1);
+    const differed = (1 - length) / length;
+    const spread = @min(1, @as(f32, @floatFromInt(pixel[0])) / most + 2 * differed);
     return .{ @intFromFloat(@sqrt(@sqrt(spread)) * 255 + 0.5), @intCast(pixel[1] / 257), 0, 0 };
 }

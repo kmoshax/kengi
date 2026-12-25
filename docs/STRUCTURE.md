@@ -55,4 +55,4 @@ call. A change to how blocks look must not compile the game again.
 - [x] Games are written in kaflang. A library for each piece, joined while compiling. The old language is gone.
 - [x] The memory of blocks and people out of `bridge`.
 - [ ] Boxes and the sky as pieces, once a game wants to do without them.
-- [ ] Surface patterns from the game: `crate`, `door`, `barrel` and `fence` leave the engine.
+- [ ] Surface patterns from the game: map files name scanned materials, and the patterns made from numbers leave the engine.

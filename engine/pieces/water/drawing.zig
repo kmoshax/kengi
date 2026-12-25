@@ -117,15 +117,14 @@ pub const Piece = struct {
             .format = .gray,
             .bytes = pixels[0..made.bytes],
         };
-        return shot.bindings.add(shot.gpa, shot.gpu, try picture.upload(shot.gpu));
+        return shot.bindings.add(shot.gpa, try picture.upload(shot.gpu));
     }
 
     fn takeCoast(self: *Piece, gpu: *vk.Gpu, share: *const Share) !void {
         if (self.coast != null and self.version == share.version) return;
-        gpu.waitUntilIdle();
+        const coast: vk.Buffer(layout.CoastPoint) = try .with(gpu, &share.coast.points);
         if (self.coast) |old| old.free(gpu);
-        self.coast = null;
-        self.coast = try .with(gpu, &share.coast.points);
+        self.coast = coast;
         self.version = share.version;
     }
 
@@ -142,7 +141,7 @@ pub const Piece = struct {
         const room = shot.room.take(layout.Patch, most_patches) orelse return error.NoRoom;
         var patches: Patches = .{
             .out = room.items,
-            .view = .{ .frame = shot.frame, .shadow = false },
+            .view = .{ .frame = shot.frame },
             .level = share.look.level,
             .margin = 2,
         };

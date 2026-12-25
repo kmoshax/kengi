@@ -31,7 +31,7 @@ float probeWeight(Probe probe, float3 from_probe, float3 normal, float3 share) {
 
     // A probe behind the surface cannot light it.
     float facing = dot(-from_probe, normal) * 0.5 + 0.5;
-    weight *= facing > 0.5 ? facing * facing : 1e-3;
+    weight *= facing >= 0.5 ? facing * facing : 1e-3;
 
     float open = probe.all.w + from_probe.x * probe.side[0].w + from_probe.y * probe.side[1].w + from_probe.z * probe.side[2].w;
     float seen = saturate(1 - (far - open) / (0.4 * frame.spacing));
@@ -53,13 +53,14 @@ float beyondProbes(float3 in_grid) {
     return smoothstep(0, 1, (past + frame.border) / steps);
 }
 
-/// Bounced light on a surface, from the eight probes around it. Probes behind a wall count for almost nothing.
-float3 bounced(float3 position, float3 normal) {
+/// Bounced light from the eight probes around. Probes behind a wall count for almost nothing, and `side` is the side of the wall where
+/// the place is, or nothing where there is no wall.
+float3 bouncedBeside(float3 position, float3 normal, float3 side) {
     static const float least_weight = 1e-7;
     // Where no probe could look around, not much of the sky is seen.
     static const float seen_from_inside = 0.25;
 
-    float3 in_grid = (position + normal * frame.spacing * 0.25 - frame.corner) / frame.spacing;
+    float3 in_grid = (position + side * frame.spacing * 0.25 - frame.corner) / frame.spacing;
     float3 on_open_land = lightOfProbe(*frame.open, normal);
     float beyond = beyondProbes(in_grid);
     if (beyond == 1) return on_open_land;
@@ -74,8 +75,8 @@ float3 bounced(float3 position, float3 normal) {
         int3 cell = clamp(base + offset, frame.window, frame.window + frame.grid - 1);
         Probe probe = frame.probes[probeIndex(cell)];
 
-        float3 from_probe = position + normal * 0.05 - (frame.corner + cell * frame.spacing);
-        float weight = probeWeight(probe, from_probe, normal, lerp(1 - inside, inside, offset));
+        float3 from_probe = position + side * 0.05 - (frame.corner + cell * frame.spacing);
+        float weight = probeWeight(probe, from_probe, side, lerp(1 - inside, inside, offset));
         if (probe.count == 0 || probe.tag != probeTag(cell)) weight = 0;
 
         sum += weight * lightOfProbe(probe, normal);
@@ -84,6 +85,16 @@ float3 bounced(float3 position, float3 normal) {
 
     float3 measured = total > least_weight ? sum / total : on_open_land * seen_from_inside;
     return lerp(measured, on_open_land, beyond);
+}
+
+/// Bounced light on a surface of the world.
+float3 bounced(float3 position, float3 normal) {
+    return bouncedBeside(position, normal, normal);
+}
+
+/// Bounced light on something small that stands free. All probes around it count the same for each side of it.
+float3 bouncedAround(float3 position, float3 normal) {
+    return bouncedBeside(position, normal, float3(0));
 }
 
 /// Small lamps on walls and ceilings. They reach only a few metres.

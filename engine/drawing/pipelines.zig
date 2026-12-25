@@ -2,6 +2,7 @@
 const std = @import("std");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
+const Kept = @import("kept.zig").Kept;
 const c = vk.c;
 const device = vk.device;
 
@@ -9,31 +10,59 @@ const device = vk.device;
 pub const hdr_format = c.VK_FORMAT_R16G16B16A16_SFLOAT;
 pub const depth_format = c.VK_FORMAT_D32_SFLOAT;
 
-/// One pipeline for each of the `ways`, all made from one file of shaders. They are made again when it changes.
+const MakeError = @typeInfo(@typeInfo(@TypeOf(vk.check)).@"fn".return_type.?).error_union.error_set || std.Io.Cancelable;
+
+/// One pipeline for each of the `ways`, all made from one file of shaders. When it changes, new ones are made beside the pictures
+/// that go on, and are used as soon as they are done.
 pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
     return struct {
         const Self = @This();
         pub const Way = std.meta.FieldEnum(@TypeOf(ways));
         const All = std.EnumArray(Way, c.VkPipeline);
 
-        /// Nothing before the first `refresh`.
-        all: All = .initFill(null),
-        /// When the shaders in use were compiled, and what was put into them.
+        /// Nothing before the first ones are done.
+        all: ?All = null,
+        making: ?*Making = null,
+        /// When the newest shaders were compiled, and what was put into them.
         compiled: i96 = 0,
         constants: Constants = undefined,
 
-        pub fn free(self: Self, gpu: *const vk.Gpu) void {
-            freeAll(self.all, gpu);
+        /// Whoever is still drawing with them may finish.
+        pub fn free(self: Self, gpu: *vk.Gpu) void {
+            if (self.making) |making| if (making.end()) |new| freeAll(new, gpu) else |_| {};
+            if (self.all) |all| freeAll(all, gpu);
         }
 
         pub fn get(self: *const Self, way: Way) c.VkPipeline {
-            return self.all.get(way);
+            return self.all.?.get(way);
         }
 
-        /// Makes them when there are none, when their shaders were compiled again, and when other pieces are in the world.
-        /// New shaders that do not work are left aside, and the old ones stay in use.
+        /// Takes what is done, and begins to make new ones when there are none, when their shaders were compiled again, and when
+        /// other pieces are in the world. New shaders that do not work are left aside, and the old ones stay in use.
         pub fn refresh(self: *Self, workshop: *const Workshop) !void {
-            const is_first = self.compiled == 0;
+            try self.takeFinished(workshop);
+            if (self.making == null) try self.begin(workshop);
+
+            if (self.making != null) workshop.progress.making += 1;
+            if (self.all == null) workshop.progress.missing += 1;
+        }
+
+        fn takeFinished(self: *Self, workshop: *const Workshop) !void {
+            const making = self.making orelse return;
+            if (!making.is_done.load(.acquire)) return;
+            self.making = null;
+            const new = making.end() catch |reason| {
+                if (self.all == null) return reason;
+                std.log.err("the new shaders in {s} do not work ({t}), keeping the old ones", .{ file, reason });
+                return;
+            };
+            if (self.all) |old| freeAll(old, workshop.gpu);
+            self.all = new;
+            workshop.kept.is_new = true;
+        }
+
+        fn begin(self: *Self, workshop: *const Workshop) !void {
+            const is_first = self.all == null;
             var name: [512]u8 = undefined;
             const path = try std.fmt.bufPrint(&name, "{s}/{s}.spv", .{ workshop.folder, file });
             const about = std.Io.Dir.cwd().statFile(workshop.io, path, .{}) catch |reason| return if (is_first) reason else {};
@@ -43,33 +72,76 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
             if (is_current) return;
 
             const code = try std.Io.Dir.cwd().readFileAllocOptions(workshop.io, path, workshop.gpa, .unlimited, .@"4", null);
-            defer workshop.gpa.free(code);
-            if (!isComplete(code)) return if (is_first) error.NoShaders else {};
+            errdefer workshop.gpa.free(code);
+            if (!isComplete(code)) {
+                if (is_first) return error.NoShaders;
+                workshop.gpa.free(code);
+                return;
+            }
 
+            self.making = try .start(workshop, code);
             self.compiled = compiled;
             self.constants = workshop.constants;
-            const new = make(workshop, code) catch |reason| {
-                if (is_first) return reason;
-                std.log.err("the new shaders in {s} do not work ({t}), keeping the old ones", .{ file, reason });
-                return;
-            };
-            workshop.gpu.waitUntilIdle();
-            freeAll(self.all, workshop.gpu);
-            self.all = new;
         }
 
-        fn make(workshop: *const Workshop, code: []align(4) const u8) !All {
+        /// The compiler of the driver may take as long as many pictures.
+        const Making = struct {
+            workshop: Workshop,
+            code: []align(4) const u8,
+            work: std.Io.Future(void),
+            is_done: std.atomic.Value(bool) = .init(false),
+            result: MakeError!All = undefined,
+
+            fn start(workshop: *const Workshop, code: []align(4) const u8) !*Making {
+                const self = try workshop.gpa.create(Making);
+                errdefer workshop.gpa.destroy(self);
+                self.* = .{ .workshop = workshop.*, .code = code, .work = undefined };
+                self.work = try workshop.io.concurrent(run, .{self});
+                return self;
+            }
+
+            fn run(self: *Making) void {
+                self.result = make(&self.workshop, self.code);
+                self.is_done.store(true, .release);
+            }
+
+            fn end(self: *Making) MakeError!All {
+                self.work.await(self.workshop.io);
+                defer self.workshop.gpa.destroy(self);
+                self.workshop.gpa.free(self.code);
+                return self.result;
+            }
+        };
+
+        /// All of them at the same time.
+        fn make(workshop: *const Workshop, code: []align(4) const u8) MakeError!All {
             const module = try workshop.load(code);
             defer workshop.unload(module);
 
+            var results: std.EnumArray(Way, MakeError!c.VkPipeline) = .initFill(null);
+            var group: std.Io.Group = .init;
+            inline for (comptime std.enums.values(Way)) |way| group.async(workshop.io, Maker(way).makeInto, .{ workshop, module, results.getPtr(way) });
+            try group.await(workshop.io);
+
             var all: All = .initFill(null);
-            errdefer freeAll(all, workshop.gpu);
-            inline for (comptime std.enums.values(Way)) |way| all.set(way, try workshop.make(module, @field(ways, @tagName(way))));
+            for (results.values, &all.values) |result, *pipeline| pipeline.* = result catch null;
+            for (results.values) |result| _ = result catch |reason| {
+                for (all.values) |pipeline| device.DestroyPipeline(workshop.gpu.device, pipeline, null);
+                return reason;
+            };
             return all;
         }
 
-        fn freeAll(all: All, gpu: *const vk.Gpu) void {
-            for (all.values) |pipeline| device.DestroyPipeline(gpu.device, pipeline, null);
+        fn Maker(comptime way: Way) type {
+            return struct {
+                fn makeInto(workshop: *const Workshop, module: c.VkShaderModule, result: *MakeError!c.VkPipeline) void {
+                    result.* = workshop.make(module, @field(ways, @tagName(way)));
+                }
+            };
+        }
+
+        fn freeAll(all: All, gpu: *vk.Gpu) void {
+            for (all.values) |pipeline| gpu.leave(.{ .pipeline = pipeline });
         }
     };
 }
@@ -112,6 +184,9 @@ pub const Drawing = struct {
     picks_sides: bool = false,
 };
 
+/// How many files of shaders are being made into pipelines, and for how many of them there are no old ones to draw with.
+pub const Progress = struct { making: u32 = 0, missing: u32 = 0 };
+
 /// What it takes to make pipelines.
 pub const Workshop = struct {
     gpa: std.mem.Allocator,
@@ -120,10 +195,12 @@ pub const Workshop = struct {
     folder: []const u8,
     gpu: *vk.Gpu,
     layout: c.VkPipelineLayout,
+    kept: *Kept,
+    progress: *Progress,
     samples: u32,
     constants: Constants,
 
-    fn load(self: *const Workshop, code: []align(4) const u8) !c.VkShaderModule {
+    fn load(self: *const Workshop, code: []align(4) const u8) MakeError!c.VkShaderModule {
         var module: c.VkShaderModule = null;
         try vk.check(device.CreateShaderModule(self.gpu.device, &.{
             .sType = c.VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
@@ -137,7 +214,7 @@ pub const Workshop = struct {
         device.DestroyShaderModule(self.gpu.device, module, null);
     }
 
-    fn make(self: *const Workshop, module: c.VkShaderModule, way: anytype) !c.VkPipeline {
+    fn make(self: *const Workshop, module: c.VkShaderModule, way: anytype) MakeError!c.VkPipeline {
         return switch (@TypeOf(way)) {
             Computing => self.computing(module, way),
             Drawing => self.drawing(module, way),
@@ -145,10 +222,10 @@ pub const Workshop = struct {
         };
     }
 
-    fn computing(self: *const Workshop, module: c.VkShaderModule, wanted: Computing) !c.VkPipeline {
+    fn computing(self: *const Workshop, module: c.VkShaderModule, wanted: Computing) MakeError!c.VkPipeline {
         const constants = self.constants.describe();
         var pipeline: c.VkPipeline = null;
-        try vk.check(device.CreateComputePipelines(self.gpu.device, null, 1, &.{
+        try vk.check(device.CreateComputePipelines(self.gpu.device, self.kept.cache, 1, &.{
             .sType = c.VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
             .stage = stage(module, wanted.shader, c.VK_SHADER_STAGE_COMPUTE_BIT, &constants),
             .layout = self.layout,
@@ -156,7 +233,7 @@ pub const Workshop = struct {
         return pipeline;
     }
 
-    fn drawing(self: *const Workshop, module: c.VkShaderModule, wanted: Drawing) !c.VkPipeline {
+    fn drawing(self: *const Workshop, module: c.VkShaderModule, wanted: Drawing) MakeError!c.VkPipeline {
         const constants = self.constants.describe();
         const stages = [_]c.VkPipelineShaderStageCreateInfo{
             stage(module, wanted.vertex, c.VK_SHADER_STAGE_VERTEX_BIT, &constants),
@@ -199,7 +276,7 @@ pub const Workshop = struct {
         };
 
         var pipeline: c.VkPipeline = null;
-        try vk.check(device.CreateGraphicsPipelines(self.gpu.device, null, 1, &.{
+        try vk.check(device.CreateGraphicsPipelines(self.gpu.device, self.kept.cache, 1, &.{
             .sType = c.VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
             .pNext = &targets,
             .stageCount = if (wanted.pixel == null) 1 else 2,

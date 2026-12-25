@@ -2,6 +2,7 @@
 const std = @import("std");
 const vrm0 = @import("vrm0.zig");
 const vrm1 = @import("vrm1.zig");
+const Tissue = @import("people").layout.Toon.Tissue;
 
 pub const Description = struct {
     nodes: []const Node = &.{},
@@ -46,6 +47,9 @@ pub const Attributes = struct {
     TEXCOORD_0: ?u32 = null,
     JOINTS_0: ?u32 = null,
     WEIGHTS_0: ?u32 = null,
+    /// What skin is like there, and how open the place is. people/layout.zig says what each number means.
+    _LOOK: ?u32 = null,
+    _OPEN: ?u32 = null,
 };
 pub const Target = struct { POSITION: ?u32 = null, NORMAL: ?u32 = null };
 pub const Skin = struct { joints: []const u32, inverseBindMatrices: ?u32 = null };
@@ -64,6 +68,7 @@ pub const Material = struct {
     extensions: struct {
         VRMC_materials_mtoon: ?vrm1.Toon = null,
         KHR_materials_unlit: ?struct {} = null,
+        KENGI_tissue: ?struct { tissue: Tissue } = null,
         KHR_materials_emissive_strength: struct { emissiveStrength: f32 = 1 } = .{},
     } = .{},
 };

@@ -3,6 +3,7 @@
 //   engine/kengi play|serve|join|check|build <game folder> [options]     add --help for all options
 //   engine/kengi check <game folder> <game folder> ...                   checks them all at the same time
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { spawn, type Subprocess } from "bun";
 
@@ -59,8 +60,8 @@ if (live) {
 const problems = `${made}/problems`;
 if (mode === "check") {
   rmSync(problems, { recursive: true, force: true });
-  mkdirSync(problems);
-  engineOptions.unshift("--problems", problems);
+  mkdirSync(problems, { recursive: true });
+  engineOptions.unshift("--problems", problems, "--turns", `${tmpdir()}/kengi-turns`);
 }
 
 const files = ["--game", `${made}/bin/game`, "--shaders", `${engine}/zig-out/shaders`, ...foundMap(), ...foundCharacters(), ...foundMaterials()];
@@ -107,7 +108,8 @@ function mapFile(source: string): string {
 function outdatedMaps(): string[][] {
   const changed = (file: string) => (existsSync(file) ? statSync(file).mtimeMs : 0);
   const authoring = `${engine}/scene/authoring`;
-  const tools = Math.max(...readdirSync(authoring).map(file => changed(`${authoring}/${file}`)), changed(`${engine}/scene/scene.zig`));
+  const layouts = ["scene/scene.zig", "shaders/layout.zig", "physics/physics.zig"].map(file => `${engine}/${file}`);
+  const tools = Math.max(...[...readdirSync(authoring).map(file => `${authoring}/${file}`), ...layouts].map(changed));
 
   return mapSources()
     .filter(source => changed(mapFile(source)) < Math.max(tools, changed(`${folder}/${source}`)))

@@ -2,4 +2,6 @@ import engine.*
 
 const jump: [Key] = [.space]
 const crouch: [Key] = [.leftCtrl, .c]
+const quietly: [Key] = [.leftShift]
 const fire: [Key] = [.leftMouse]
+const load: [Key] = [.r]

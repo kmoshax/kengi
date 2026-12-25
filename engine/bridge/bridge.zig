@@ -17,17 +17,18 @@ pub const Change = @import("ledger.zig").Change;
 
 pub const max_players = 64;
 pub const max_boxes = 131_072;
-pub const max_message = 64 * 1024;
-pub const max_solids = 8192;
+pub const max_message = 128 * 1024;
+pub const max_solids = 131_072;
 /// Things in one picture that move and that nobody walks through.
 pub const max_things = 1024;
 pub const max_panels = 64;
-pub const max_puffs = 512;
+pub const max_puffs = 4096;
 pub const max_flashes = 16;
 /// So many stay on the walls. A new one takes the place of the oldest.
 pub const max_marks = 256;
-/// Scanned materials that one game can use.
-pub const max_scans = 64;
+/// A scanned material that a game or a map names, and how many each of them can use.
+pub const Scan = pack.Scan;
+pub const max_scans = pack.max_scans;
 
 pub const Camera = extern struct {
     position: [3]f32 = .{ 0, 2, 6 },
@@ -38,13 +39,6 @@ pub const Camera = extern struct {
 };
 
 /// A scanned material that the game named. Its place in the list is its number.
-pub const Scan = extern struct {
-    /// Of its folder, with zeros after it.
-    name: [48]u8 = @splat(0),
-    /// How many metres its pictures show from left to right.
-    wide: f32 = 0,
-};
-
 pub const Command = enum(u32) {
     /// Start a fresh world.
     start,
@@ -92,6 +86,9 @@ const Walls = @Tuple(types: {
     break :types types;
 });
 
+/// What everything is photographed on.
+pub const Film = enum(u32) { natural, vivid };
+
 pub const Shared = extern struct {
     /// The engine raises `asked` to run `command`. The game sets `answered` to the same number when it is done.
     asked: u32,
@@ -119,6 +116,7 @@ pub const Shared = extern struct {
     sky: [3]f32,
     /// The colour below the horizon, where nothing is built.
     ground: [3]f32,
+    film: Film,
     panel_count: u32,
     panels: [max_panels]gpu.Panel,
     puff_count: u32,
@@ -150,11 +148,13 @@ pub const Shared = extern struct {
     dropped: u32,
     /// From the map file. The engine fills these before the game starts.
     solid_count: u32,
+    solid_group_count: u32,
     plane_count: u32,
     place_count: u32,
     solids: [max_solids]pack.Solid,
-    planes: [max_solids * 12]physics.Plane,
-    places: [64]pack.Place,
+    solid_groups: [max_solids * 2]pack.solids.Group,
+    planes: [max_solids * 8]physics.Plane,
+    places: [256]pack.Place,
     /// What the game says about each piece of the world, by its name in the list. Zeros where it says nothing.
     pieces: Shares,
     ledger: Ledger,
@@ -176,10 +176,19 @@ pub const Shared = extern struct {
         return self.things[0..@min(self.thing_count, max_things)];
     }
 
+    /// What of the map stops movement and rays.
+    pub fn map(self: *const Shared) pack.Solids {
+        return .{
+            .list = self.solids[0..self.solid_count],
+            .planes = self.planes[0..self.plane_count],
+            .groups = self.solid_groups[0..self.solid_group_count],
+        };
+    }
+
     /// Everything that stops movement and rays: the map, what moves in it, and what the pieces of the world put into it.
     pub fn walls(self: *Shared) Walls {
         var all: Walls = undefined;
-        all[0] = .{ .list = self.solids[0..self.solid_count], .planes = self.planes[0..self.plane_count] };
+        all[0] = self.map();
         all[1] = .{ .list = self.movingThings() };
         inline for (names_with_walls, 2..) |name, place| all[place] = @field(self.pieces, name).walls(&self.ledger.bytes);
         return all;

@@ -17,7 +17,7 @@ float3 sunDisc(float toward_sun) {
 }
 
 float3 moonDisc(float3 direction, float toward_moon) {
-    float spots = 0.7 + 0.5 * softNoise((direction.xz - frame.sun_direction.xz) * 60, 0.05);
+    float spots = 0.7 + 0.5 * softNoise((direction.xz + realSun().xz) * 60, 0.05);
     float3 disc = float3(1.5, 1.6, 1.8) * smoothstep(0.99972, 0.99980, toward_moon) * spots;
     float3 glow_around = float3(0.05, 0.07, 0.11) * pow(saturate(toward_moon), 400);
     return disc + glow_around;
@@ -64,12 +64,12 @@ float3 heaven(float3 direction) {
     float3 color = sky(direction);
     if (direction.y < 0) return color;
 
-    float toward_light = dot(direction, frame.sun_direction);
+    float toward_sun = dot(direction, realSun());
     float night = smoothstep(0.02, -0.18, frame.day);
 
     float3 shining = 0;
-    if (frame.day >= 0) shining = sunDisc(toward_light);
-    else shining = moonDisc(direction, toward_light);
+    if (frame.day >= 0) shining = sunDisc(toward_sun);
+    else shining = moonDisc(direction, -toward_sun);
     if (night > 0) addStars(direction, night, shining);
 
     return withClouds(direction, color, shining);

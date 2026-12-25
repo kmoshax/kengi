@@ -60,10 +60,10 @@ pub const Patches = struct {
     }
 
     /// Those that can be seen.
-    pub fn draw(self: Patches, canvas: *const drawing.Canvas, stage: drawing.Stage, index_count: u32) void {
+    pub fn draw(self: Patches, canvas: *const drawing.Canvas, index_count: u32) void {
         const choice: Choice = .{
             .patches = self,
-            .view = .{ .frame = canvas.frame, .shadow = stage == .shadow },
+            .view = canvas.sight(),
             .canvas = canvas,
             .index_count = index_count,
         };

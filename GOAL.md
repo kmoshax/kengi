@@ -3,8 +3,9 @@
 kengi is a game engine with no editor. The engine is written in Zig, with its shaders in Slang. It knows no game: what follows is how we
 prove it. Games are written in a small language of our own, and later in kaflang, which is a project of its own.
 
-**The test:** a private re-creation of the multiplayer gameplay of Medal of Honor: Allied Assault (2002), with
-modern graphics. When every line under "Done means" is true, the engine is complete enough for real games.
+**The test:** `games/mokaa/`, a shooter for many people that takes its spirit from Medal of Honor: Allied Assault (2002) and is a game of
+its own: fun for everybody, with shooting that feels better than in the best games, and pictures that stun. The original's levels and
+numbers are where we begin, not where we must end. When every line under "Done means" is true, the engine is complete enough for real games.
 
 **The second test:** everything the older engine in `~/dev/moqaf/engine` really does, for an open-world city: traffic,
 vehicles, people, weather, streaming. The full list, taken from its code, is in `docs/PARITY.md`. It comes after the
@@ -20,8 +21,7 @@ What we learned from Godot, Wicked, O3DE, s&box, Stride and others is in `docs/R
   kept in a local, ignored settings file.
 - Engine code never depends on those files. Every map, model and sound can be swapped for our own.
 - OpenMoHAA is GPL-2.0. Run it to compare behaviour, but do not copy its code.
-- Numbers that make the game feel right (run speed, jump height, fire rate, spread, damage) live in one tuning
-  file. Each one says how it was measured in the original. Anything not measured is marked as a guess.
+- Numbers that make the game feel right (run speed, jump height, fire rate, spread, damage) stand together, not among other code.
 - A feature enters the language only when this game needs it. Anything the language cannot do is written in Zig.
 
 ## Done means
@@ -29,10 +29,12 @@ What we learned from Godot, Wicked, O3DE, s&box, Stride and others is in `docs/R
 ### Game
 - [ ] Four modes: free-for-all, team deathmatch, round-based, objective
 - [ ] Two maps: one for deathmatch, one with objectives. More maps are content, not engine work.
-- [ ] Allies and Axis, with weapon classes and grenades matching the original (list to be checked against it)
-- [ ] Movement matching the original, side by side
+- [ ] Allies and Axis, with weapon classes and grenades. They begin with the original's numbers, and each change says why it is more fun
+- [ ] Every shot is felt: the gun, the sound, what it hits, and whoever is hit
+- [ ] What is on the screen helps and looks good: ammunition, health, where shots come from, who shot whom, the score
+- [ ] A match begins, ends and changes its level without a hard cut or an empty screen
 - [ ] Spectating, score table, chat, server list on the local network
-- [ ] The owner, who knows the original, plays a match and says it feels right
+- [ ] The owner, who knows the original, plays a match and is stunned
 
 ### Network
 - [ ] The server decides everything; clients only predict

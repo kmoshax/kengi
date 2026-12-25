@@ -1,14 +1,17 @@
-// Characters, drawn the way the MToon description says.
-import light;
-import people.layout;
+// Characters. Whatever says what it is made of looks like the real thing, and all else is drawn the way the MToon description says.
+import mirror;
+import people.eye;
+import people.hair;
+import people.mouth;
+import people.skin;
+import people.sparks;
+import seeing;
 
-/// Who is drawn, and which part of the body.
-static Cast* cast = (Cast*)frame.pieces[people_place] + thing;
-static uint first_joint = numbers.x;
-static uint toon_index = numbers.y;
-
-/// How much of the sun's light a character takes.
-static const float toon_sun = 0.62;
+/// How much of the sun's light a character takes, and how much of that is left in the shade that was painted for it.
+static const float toon_sun = 0.5;
+static const float shaded_sun = 0.4;
+/// So far aside, in metres, nothing of the body itself is in the way of the sun any more.
+static const float beside_body = 0.45;
 
 struct DollPoint {
     float4 place : SV_Position;
@@ -17,51 +20,20 @@ struct DollPoint {
     float2 uv : UV;
 };
 
-/// The four bones that hold a point, mixed by how much each one pulls.
-Bone mixedBone(Vertex vertex) {
-    Bone mixed = { float4(0), float4(0), float4(0) };
-    for (uint i = 0; i < 4; i++) {
-        float weight = (vertex.weights >> (8 * i) & 255) / 255.0;
-        if (weight == 0) continue;
-
-        Bone joint = cast.joints[first_joint + (vertex.joints >> (8 * i) & 255)];
-        mixed.x += joint.x * weight;
-        mixed.y += joint.y * weight;
-        mixed.z += joint.z * weight;
-    }
-    return mixed;
-}
-
-/// Moves one point with the face and the bones.
-DollPoint posed(uint which) {
-    Vertex vertex = cast.vertices[which];
-    float3 position = vertex.position;
-    float3 normal = vertex.normal;
-    uint soft_index = which - cast.soft_first;
-    if (soft_index < cast.soft_count) {
-        position += cast.soft[soft_index].position;
-        normal += cast.soft[soft_index].normal;
-    }
-
-    Bone bone = mixedBone(vertex);
-    float4 resting = float4(position, 1);
-
-    DollPoint output;
-    output.world = float3(dot(bone.x, resting), dot(bone.y, resting), dot(bone.z, resting));
-    output.normal = normalize(float3(dot(bone.x.xyz, normal), dot(bone.y.xyz, normal), dot(bone.z.xyz, normal)));
-    output.uv = vertex.uv;
-    output.place = mul(frame.view, float4(output.world, 1));
+DollPoint dollPoint(uint which) {
+    Posed point = posed(which, own_joint);
+    DollPoint output = { toScreen(point.world), point.world, point.normal, point.from.uv };
     return output;
 }
 
 [shader("vertex")]
 DollPoint dollVertex(uint vertex : SV_VertexID) {
-    return posed(vertex);
+    return dollPoint(vertex);
 }
 
 [shader("vertex")]
 float4 dollShadowVertex(uint vertex : SV_VertexID) : SV_Position {
-    return mul(frame.sun, float4(posed(vertex).world, 1));
+    return inShadowMap(posed(vertex, own_joint).world);
 }
 
 /// Reads one of the character's pictures, or gives `without` if the material has none.
@@ -75,7 +47,7 @@ DollPoint dollLineVertex(uint vertex : SV_VertexID) {
     static const uint same_width_on_screen = 2;
 
     Toon toon = cast.toons[toon_index];
-    DollPoint output = posed(vertex);
+    DollPoint output = dollPoint(vertex);
     float width = toon.outline_width;
     float far = length(output.world - frame.eye);
     if (toon.width_map >= 0) {
@@ -88,7 +60,7 @@ DollPoint dollLineVertex(uint vertex : SV_VertexID) {
     else width *= saturate(6 / max(far, 0.01));
 
     output.world += output.normal * width;
-    output.place = mul(frame.view, float4(output.world, 1));
+    output.place = toScreen(output.world);
     return output;
 }
 
@@ -132,6 +104,11 @@ float toonLight(Toon toon, float3 normal, float2 uv) {
     return saturate((facing + edge) / (2 * edge));
 }
 
+/// A place on the way to the sun that the body itself does not shade.
+float3 besideBody(float3 world) {
+    return world + frame.sun_direction * (beside_body / max(length(frame.sun_direction.xz), 0.25));
+}
+
 /// Light around the edge of the body, and a picture of a shining ball (matcap) laid over it.
 float3 toonRim(Toon toon, float3 normal, float3 to_eye) {
     float3 rim = 0;
@@ -162,14 +139,18 @@ float4 toonColor(DollPoint input, bool front) {
 
     float light = toonLight(toon, normal, uv);
     if (light > 0) light *= sunlit(input.world, flat_normal, input.place.xy);
+    // Whoever stands in the sun has the painted shade where it does not reach. In the shade of something else there is none of it.
+    float3 sun = frame.sun_light * toon_sun;
+    float in_sun = light < 1 ? sunlit(besideBody(input.world), frame.sun_direction, input.place.xy) : 1;
+    float3 color = sun * lerp(shade * shaded_sun * in_sun, base.rgb, light);
 
-    // The sun gives the lit colour. What is left comes from the room, evened out so faces stay smooth.
+    // What is left comes from the room, evened out so faces stay smooth.
     float3 even_light = (bounced(input.world, float3(0, 1, 0)) + bounced(input.world, float3(0, -1, 0))) * 0.5;
     float3 room_light = lerp(bounced(input.world, normal), even_light, toon.even);
     room_light += lamplight(input.world, flat_normal) + flashlight(input.world, flat_normal);
-    float3 color = base.rgb * frame.sun_light * toon_sun * light + lerp(shade, base.rgb, 0.35 + 0.65 * light) * room_light;
+    color += lerp(shade, base.rgb, 0.35 + 0.65 * light) * room_light;
 
-    float3 all_light = frame.sun_light * toon_sun * light + room_light;
+    float3 all_light = sun * light + room_light;
     float3 rim = toonRim(toon, normal, to_eye);
     color += rim * sampled(toon.rim_map, uv, float4(1)).rgb * lerp(float3(1), all_light, toon.rim_mix);
     color += toon.emissive * sampled(toon.emissive_map, uv, float4(1)).rgb;
@@ -197,4 +178,107 @@ float4 dollLinePixel(DollPoint input) : SV_Target {
     float3 light = bounced(input.world, normal)
         + frame.sun_light * toon_sun * saturate(dot(normal, frame.sun_direction)) * sunlit(input.world, normal, input.place.xy);
     return float4(toon.outline * lerp(float3(1), light, toon.outline_mix), 1);
+}
+
+struct WetPoint {
+    float4 place : SV_Position;
+    float3 world : WORLD;
+    float3 normal : NORMAL;
+    float2 uv : UV;
+    float2 on_eye : ON_EYE;
+    nointerpolation uint material : MATERIAL;
+};
+
+/// The eye again, a hair in front of itself, and round.
+[shader("vertex")]
+WetPoint wetVertex(uint corner : SV_VertexID) {
+    Wet wet = cast.wet[corner];
+    Posed eye = posed(wet.point, wet.first_joint);
+
+    WetPoint output;
+    output.world = eye.world + normalize(frame.eye - eye.world) * 0.0002;
+    output.place = toScreen(output.world);
+    output.normal = turned(eye.bone, wet.normal);
+    output.uv = eye.from.uv;
+    output.on_eye = wet.place;
+    output.material = wet.material;
+    return output;
+}
+
+/// What an eye mirrors and gathers. It is laid over the eye that is drawn already.
+[shader("fragment")]
+float4 wetPixel(WetPoint input) : SV_Target {
+    Toon toon = cast.toons[input.material];
+    float4 base = toon.base * sampled(toon.base_map, animated(toon, input.uv), float4(1));
+    if (see(toon) == cut_out && base.a < toon.cutoff) discard;
+
+    float3 to_eye = frame.eye - input.world;
+    float far = length(to_eye);
+    to_eye /= far;
+    float3 normal = normalize(input.normal);
+    float3 mirror = reflect(-to_eye, normal);
+
+    // As much as water mirrors, so that the colours of the eye stay deep.
+    float share = 0.025 + 0.975 * pow(1 - saturate(dot(normal, to_eye)), 5);
+    // The upper lid and its lashes hang over the top.
+    share *= smoothstep(1.0, 0.5, input.on_eye.y);
+    // Nobody sees it from far away, so it fades before it is left out.
+    static const float reach = 3.6;
+    float near = smoothstep(reach, reach * 0.6, far * frame.tan_y);
+
+    float3 added = sparks(input.world, normal, mirror, input.place.xy)
+        + base.rgb * 0.35 * gathered(input.world, normal, input.on_eye, input.place.xy);
+    share = max(share, 0.01);
+    float3 seen = mirrored(input.world + normal * 0.01, mirror) + added / share;
+    return float4(hazy(seen, -to_eye, far), share * near);
+}
+
+[shader("vertex")]
+FleshPoint fleshVertex(uint vertex : SV_VertexID) {
+    return fleshPoint(vertex);
+}
+
+[shader("fragment")]
+float4 skinPixel(FleshPoint input) : SV_Target {
+    return skinSeen(input);
+}
+
+[shader("fragment")]
+float4 gumsPixel(FleshPoint input) : SV_Target {
+    return gumsSeen(input);
+}
+
+[shader("fragment")]
+float4 teethPixel(FleshPoint input) : SV_Target {
+    return teethSeen(input);
+}
+
+[shader("fragment")]
+float4 lidsPixel(FleshPoint input) : SV_Target {
+    return lidShadeSeen(input);
+}
+
+[shader("fragment")]
+float4 tearsPixel(FleshPoint input) : SV_Target {
+    return tearsSeen(input);
+}
+
+[shader("vertex")]
+EyePoint eyeVertex(uint vertex : SV_VertexID) {
+    return eyePoint(vertex);
+}
+
+[shader("fragment")]
+float4 eyePixel(EyePoint input) : SV_Target {
+    return eyeSeen(input);
+}
+
+[shader("vertex")]
+HairPoint hairVertex(uint vertex : SV_VertexID) {
+    return hairPoint(vertex);
+}
+
+[shader("fragment")]
+float4 hairPixel(HairPoint input) : SV_Target {
+    return hairSeen(input);
 }
