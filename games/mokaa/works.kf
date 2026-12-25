@@ -25,7 +25,7 @@ struct Works {
     lean: rad => magazine == null ? 0.35rad : -0.5rad
 
     /// A hand at the bolt goes back with it.
-    fn held(_ knob: vec3<m>, _ back: float) -> people.Grip => people.Grip(knob - (0m, 0m, travel * back), thick: 0.03m)
+    fn held(_ knob: vec3<m>, _ back: float) -> people.Grip => people.Grip(knob - (0m, 0m, travel * back), thick: 0.02m, over: 0.7, tips: 1)
 }
 
 /// Where the pieces and both hands are at one moment.
@@ -53,10 +53,11 @@ struct Working {
             let above = ramp(done, from: 0.2, to: 0.42)
             let over = ramp(done, from: 0.32, to: 0.48)
             let pressed = ramp(done, from: 0.5, to: 0.58)
-            fed = (mix(-0.16m, to: 0m, over), mix(-0.28m, to: 0.07m, above) - pressed * 0.07m, mix(-0.2m, to: 0m, above))
+            fed = (mix(-0.16m, to: 0m, over), mix(-0.28m, to: 0.07m, above) - pressed * 0.07m, mix(-0.08m, to: 0m, above))
             seesRounds = done > 0.2 && done < 0.62
         }
-        let taken = people.Grip(works.hold + fed, thick: 0.045m, stands: works.magazine == null ? 0rad : 1.4rad)
+        let place = works.hold + fed
+        let taken = works.magazine == null ? people.Grip(place, thick: 0.02m, over: 1, tips: 1) : people.Grip(place, thick: 0.045m, stands: 1.4rad)
         left = between(left, taken, during(done, 0, 0.14, 0.6, 0.74))
     }
 }
@@ -94,5 +95,7 @@ fn between(_ from: people.Grip, _ to: people.Grip, _ part: float) -> people.Grip
     mix(from.place, to: to.place, part),
     thick: mix(from.thick, to: to.thick, part),
     stands: mix(from.stands, to: to.stands, part),
+    over: mix(from.over, to: to.over, part),
+    tips: mix(from.tips, to: to.tips, part),
     pointsAt: part < 0.1 ? from.pointsAt : null,
 )
