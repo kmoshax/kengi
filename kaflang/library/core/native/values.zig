@@ -1,6 +1,8 @@
 //! What works for every value by itself: copying, comparing, and finding it again in a map.
 const std = @import("std");
 
+const there = @import("things.zig").there;
+
 const Text = []const u8;
 
 fn isListOrMap(comptime Value: type) bool {
@@ -48,8 +50,8 @@ pub fn equal(one: anytype, other: @TypeOf(one)) bool {
             return true;
         },
         .optional => {
-            const inside = one orelse return other == null;
-            return equal(inside, other orelse return false);
+            const inside = there(one) orelse return there(other) == null;
+            return equal(inside, there(other) orelse return false);
         },
         .array => return sameItems(&one, &other),
         .@"union" => {

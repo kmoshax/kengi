@@ -21,7 +21,7 @@ pub fn needsCopyToLeave(value: *const Expr) bool {
 
 fn isPlace(value: *const Expr) bool {
     return switch (value.is) {
-        .local, .before, .constant, .item, .case_field, .as => true,
+        .local, .before, .constant, .item, .case_field, .as, .held, .inside_state, .in_state => true,
         .field => |field| isPlace(field.of),
         .some => |some| isPlace(some.of),
         .entry => |entry| isPlace(entry.of) or (entry.default != null and isPlace(entry.default.?)),
@@ -73,9 +73,11 @@ const Changing = struct {
             .call => |call| if (call.function.changes_self) call.self else null,
             else => null,
         };
-        if (changed) |place| if (looksAt(self.looked_at, changes.rootOf(place))) {
+        if (changed) |place| if (looksAt(self.looked_at, changes.rootOf(place)) or changes.mayMeet(place, self.looked_at)) {
             self.found = true;
         };
+        const others_work = other.is == .wait or (other.is == .call and other.is.call.function.waits);
+        if (others_work and changes.mayMeet(null, self.looked_at)) self.found = true;
         if (!self.found) try inside.ofValue(other, self);
     }
 

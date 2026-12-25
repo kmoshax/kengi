@@ -10,6 +10,7 @@ const generics = @import("generics.zig");
 const members = @import("members.zig");
 const names = @import("names.zig");
 const program = @import("program.zig");
+const things = @import("things.zig");
 const values = @import("values.zig");
 const Body = @import("body.zig").Body;
 const Error = @import("checker.zig").Error;
@@ -41,7 +42,7 @@ fn byName(body: *Body, written: @FieldType(tree.Expr.Is, "name"), given: Argumen
     }
     if (try body.useSelf()) |self| {
         const of = try body.expr(self.type, .{ .local = self });
-        if (try members.find(body.checker, self.type, name)) |found| return onMember(body, of, found, name, given, wanted, name_span, span);
+        if (try values.memberFrom(body, of, name)) |found| return onMember(body, of, found, name, given, wanted, name_span, span);
     }
     if (names.builtIn(name)) |is| return converted(body, is, given, span);
     if (std.meta.stringToEnum(Known, name)) |known| return known.call(body, given, span);
@@ -78,7 +79,7 @@ fn byMember(body: *Body, written: Call, wanted: ?*const Type, span: Span) Error!
 }
 
 fn onNamedMember(body: *Body, of: *const Expr, name: tree.Name, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
-    const found = try members.find(body.checker, of.type, name.text) orelse {
+    const found = try values.memberFrom(body, of, name.text) orelse {
         if (of.type.is == .maybe) return body.fail(name.span, "{f} may be missing. Write ?.{s}", .{ of.type, name.text });
         return body.fail(name.span, "{f} has no {s}", .{ of.type, name.text });
     };
@@ -95,7 +96,11 @@ fn onMember(body: *Body, of: *const Expr, found: members.Found, name: []const u8
             const promise = of.type.is.interface.promises[index];
             if (!promise.is_value) return ask(body, of, index, given, span);
         },
-        .field, .case_field => {},
+        .remove => {
+            if (given.len > 0) return body.fail(span, "remove receives nothing", .{});
+            return body.expr(try body.plain(.nothing), .{ .remove = of });
+        },
+        .handler, .field, .case_field, .thing_field, .state, .state_field, .setting => {},
     }
     return onFunctionValue(body, try values.valueMember(body, of, name, name_span), given, span);
 }
@@ -138,6 +143,7 @@ fn onItem(body: *Body, declared: Module.Declared, types: []const tree.Type.Of, g
             return make(body, type_.?, given, span);
         },
         .enumeration => return body.fail(span, "say which one, such as {s}.{s}", .{ name, declared.item.is.enumeration.cases[0].name.text }),
+        .thing => return make(body, try things.typeOf(body.checker, declared), given, span),
         .constant => return onFunctionValue(body, (try constants.constantOf(body.checker, declared)).value, given, span),
         else => return body.fail(span, "{s} cannot be called", .{name}),
     }
@@ -170,6 +176,7 @@ fn onDeclared(body: *Body, written: *const tree.Function, scope: Scope, self: ?S
     else
         try constants.inScope(checker, function.scope, received.default.?, received.local.type);
     if (self) |of| try changes.need(body, of.value, call_id, function, of.span);
+    try changes.needCall(body, function, span);
     return body.expr(function.gives, .{ .call = .{ .function = function, .self = if (self) |of| of.value else null, .values = found } });
 }
 
@@ -196,8 +203,14 @@ fn onFunctionValue(body: *Body, of: *const Expr, given: Arguments, span: Span) E
 
 /// `Circle(radius: 2)`
 fn make(body: *Body, type_: *const Type, given: Arguments, span: Span) Error!*const Expr {
-    if (type_.is != .structure) return body.fail(span, "{f} is not made this way", .{type_});
-    const structure = type_.is.structure;
+    const structure = switch (type_.is) {
+        .structure => |structure| structure,
+        .thing => |thing| blk: {
+            try things.ready(body.checker, thing);
+            break :blk thing.fields;
+        },
+        else => return body.fail(span, "{f} is not made this way", .{type_}),
+    };
     if (structure.declared.native) return body.fail(span, "only its own library makes a {f}", .{type_});
     try declarations.readyStruct(body.checker, structure);
 
@@ -212,7 +225,7 @@ fn make(body: *Body, type_: *const Type, given: Arguments, span: Span) Error!*co
 
 const Filled = struct { ordered: []const ?*const tree.Argument, values: []const *const Expr };
 
-fn fields(body: *Body, list: []const program.Field, given: Arguments, span: Span) Error!Filled {
+pub fn fields(body: *Body, list: []const program.Field, given: Arguments, span: Span) Error!Filled {
     const arena = body.checker.arena;
     const places = try arena.alloc(Place, list.len);
     const types = try arena.alloc(*const Type, list.len);
@@ -238,6 +251,7 @@ pub fn shortCase(body: *Body, name: []const u8, given: Arguments, wanted: ?*cons
 }
 
 pub fn caseOf(body: *Body, type_: *const Type, name: []const u8, given: Arguments, span: Span) Error!*const Expr {
+    if (type_.isThing() and given.len == 0) return things.ofType(body, type_, name, span);
     if (type_.is != .enumeration) return body.fail(span, "{f} has no .{s}", .{ type_, name });
     const enumeration = type_.is.enumeration;
     try declarations.readyEnum(body.checker, enumeration);

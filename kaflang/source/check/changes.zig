@@ -13,7 +13,8 @@ const Span = @import("../source.zig").Span;
 
 /// Somebody changes a place, or calls a function on it that may do so.
 pub const Needed = struct {
-    place: *const Expr,
+    /// Missing when somebody waits. Others are at work meanwhile, and may change whatever things hold.
+    place: ?*const Expr,
     /// The same number for everything that one call lends.
     call: usize,
     /// Missing when the place is changed for sure.
@@ -25,7 +26,8 @@ pub const Needed = struct {
     span: Span,
 
     fn happens(self: Needed) bool {
-        return if (self.called) |function| function.changes_self else true;
+        const function = self.called orelse return true;
+        return if (self.place == null) function.waits else function.changes_self;
     }
 };
 
@@ -35,6 +37,28 @@ pub fn need(body: *Body, place: *const Expr, call: usize, called: ?*const Functi
         .call = call,
         .called = called,
         .outside = isOutside(body, place),
+        .by = body.function,
+        .scope = body.scope,
+        .span = span,
+    });
+}
+
+/// `wait` stands here.
+pub fn needWait(body: *Body, span: Span) Error!void {
+    return needOthers(body, null, span);
+}
+
+/// Somewhere in this function there may be a `wait`.
+pub fn needCall(body: *Body, function: *const Function, span: Span) Error!void {
+    if (!function.native) return needOthers(body, function, span);
+}
+
+fn needOthers(body: *Body, called: ?*const Function, span: Span) Error!void {
+    try body.checker.changes.append(body.checker.arena, .{
+        .place = null,
+        .call = body.checker.newId(),
+        .called = called,
+        .outside = false,
         .by = body.function,
         .scope = body.scope,
         .span = span,
@@ -71,9 +95,9 @@ pub fn watch(body: *const Body) Watch {
 }
 
 pub fn checkAll(checker: *Checker) error{OutOfMemory}!void {
-    findThoseThatChangeSelf(checker);
+    findWhatFunctionsDo(checker);
     for (checker.watched.items) |watched| try checkWatched(checker, watched);
-    for (checker.changes.items, 0..) |needed, i| if (needed.happens()) {
+    for (checker.changes.items, 0..) |needed, i| if (needed.place != null and needed.happens()) {
         try checkPlace(checker, needed);
         try checkLentOnce(checker, checker.changes.items[0..i], needed);
     };
@@ -81,31 +105,63 @@ pub fn checkAll(checker: *Checker) error{OutOfMemory}!void {
 }
 
 /// Goes on until nobody new is found, because functions call each other.
-fn findThoseThatChangeSelf(checker: *Checker) void {
+fn findWhatFunctionsDo(checker: *Checker) void {
     var found_more = true;
     while (found_more) {
         found_more = false;
-        for (checker.changes.items) |needed| {
-            const by = needed.by orelse continue;
-            const local = rootOf(needed.place) orelse continue;
-            const is_new = local == by.self and !needed.outside and needed.happens() and !by.changes_self;
-            if (!is_new) continue;
-            by.changes_self = true;
-            found_more = true;
-        }
+        for (checker.changes.items) |needed| if (needed.by) |by| {
+            if (needed.happens() and learn(by, needed)) found_more = true;
+        };
     }
 }
 
+/// Whether something new is known about the function that does this.
+fn learn(by: *Function, needed: Needed) bool {
+    const place = needed.place orelse {
+        defer by.waits = true;
+        return !by.waits;
+    };
+    if (needed.outside or by.self == null or rootOf(place) != by.self) return false;
+    const changes_state = if (needed.called) |function| function.changes_state else isState(place);
+    const is_new = !by.changes_self or (changes_state and !by.changes_state);
+    by.changes_self = true;
+    by.changes_state = by.changes_state or changes_state;
+    return is_new;
+}
+
+/// The field in which a thing keeps its state.
+pub fn isState(place: *const Expr) bool {
+    if (place.is != .field or place.is.field.of.is != .held) return false;
+    return place.is.field.of.is.held.type.is.thing.state_field == place.is.field.index;
+}
+
 fn checkWatched(checker: *Checker, watched: Watched) error{OutOfMemory}!void {
-    const root = rootOf(watched.place) orelse return;
     for (checker.changes.items[watched.from..watched.to]) |needed| {
-        if (!needed.happens() or rootOf(needed.place) != root) continue;
+        if (!needed.happens() or !mayMeet(needed.place, watched.place)) continue;
         for (watched.locals) |local| {
             local.disturbed = true;
             if (local.lent) try checker.mistakes.add(watched.scope.file.source, needed.span, "{s} is a part of this, so it cannot change now", .{local.name});
         }
         return;
     }
+}
+
+/// Whether changing the one may change the other. Two names can stand for the same thing.
+pub fn mayMeet(changed: ?*const Expr, looked_at: *const Expr) bool {
+    const place = changed orelse return thingOf(looked_at) != null;
+    const root = rootOf(place);
+    if (root != null and root == rootOf(looked_at)) return true;
+
+    const thing = if (place.type.is == .thing) place else thingOf(place) orelse return false;
+    var holder = thingOf(looked_at);
+    while (holder) |each| : (holder = thingOf(each)) if (each.type == thing.type) return true;
+    return false;
+}
+
+/// The thing that holds this.
+pub fn thingOf(place: *const Expr) ?*const Expr {
+    if (place.is == .held) return place.is.held;
+    return thingOf(outer(place) orelse return null);
 }
 
 /// The variable that a place is in.
@@ -117,10 +173,17 @@ pub fn rootOf(place: *const Expr) ?*const Local {
 fn checkPlace(checker: *Checker, needed: Needed) error{OutOfMemory}!void {
     const mistakes = checker.mistakes;
     const source = needed.scope.file.source;
-    if (closedField(needed.scope, needed.place)) |name| {
+    const place = needed.place.?;
+    const thing = if (needed.called != null and place.type.is == .thing) place else thingOf(place);
+    if (thing) |holder| {
+        const self = if (needed.by) |function| function.self else null;
+        const is_self = self != null and holder.is == .local and holder.is.local == self;
+        if (!is_self) return mistakes.add(source, needed.span, "only a {f} itself changes what it holds. Send it something instead", .{holder.type});
+    }
+    if (closedField(needed.scope, place)) |name| {
         return mistakes.add(source, needed.span, "{s} can only be changed by its own module", .{name});
     }
-    const local = rootOf(needed.place) orelse return mistakes.add(source, needed.span, "this has no place where a change would stay", .{});
+    const local = rootOf(place) orelse return mistakes.add(source, needed.span, "this has no place where a change would stay", .{});
     if (needed.outside) return mistakes.add(source, needed.span, "{s} belongs to the outside, and in here is only a copy of it", .{local.name});
     if (local.can_change or local.lent) return;
     try mistakes.add(source, needed.span, "{s} cannot change. Make it with var, or receive it as &", .{local.name});
@@ -133,9 +196,9 @@ fn checkLentOnce(checker: *Checker, earlier: []const Needed, needed: Needed) err
         const other = earlier[i - 1];
         // What stands inside of a call is found after the call has begun.
         if (other.call < needed.call) return;
-        const is_twice = other.call == needed.call and other.happens() and overlap(other.place, needed.place);
+        const is_twice = other.place != null and other.call == needed.call and other.happens() and overlap(other.place.?, needed.place.?);
         if (!is_twice) continue;
-        const name = rootOf(needed.place).?.name;
+        const name = rootOf(needed.place.?).?.name;
         return checker.mistakes.add(needed.scope.file.source, needed.span, "this call changes {s} already, and nothing is lent twice at once", .{name});
     }
 }
@@ -168,6 +231,9 @@ fn outer(place: *const Expr) ?*const Expr {
         .item => |item| item.of,
         .entry => |entry| entry.of,
         .some => |some| some.of,
+        .held => |thing| thing,
+        .inside_state => |state| state.of,
+        .in_state => |state| state.of,
         else => null,
     };
 }

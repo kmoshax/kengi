@@ -3,6 +3,8 @@ const std = @import("std");
 const process = @import("process.zig");
 const List = @import("list.zig").List;
 
+const there = @import("things.zig").there;
+
 const Writer = std.Io.Writer;
 const Text = []const u8;
 /// No number has this size.
@@ -34,7 +36,7 @@ pub fn plain(out: *Writer, value: anytype) Writer.Error!void {
             try out.writeAll(bytes[0..length]);
         },
         else => |Value| if (@typeInfo(Value) == .optional) {
-            if (value) |inside| try plain(out, inside) else try out.writeAll("null");
+            if (there(value)) |inside| try plain(out, inside) else try out.writeAll("null");
         } else try show(out, value),
     }
 }
@@ -52,7 +54,7 @@ pub fn show(out: *Writer, value: anytype) Writer.Error!void {
     switch (@typeInfo(Value)) {
         .int, .float => try out.print("{d}", .{value}),
         .bool => try out.print("{}", .{value}),
-        .optional => if (value) |inside| try show(out, inside) else try out.writeAll("null"),
+        .optional => if (there(value)) |inside| try show(out, inside) else try out.writeAll("null"),
         .array => try showItems(out, &value),
         .@"enum" => try out.writeAll(@tagName(value)),
         .@"union" => switch (value) {
@@ -65,6 +67,7 @@ pub fn show(out: *Writer, value: anytype) Writer.Error!void {
             if (@hasDecl(Value, "is_list")) return showItems(out, value.items);
             if (@hasDecl(Value, "is_map")) return showEntries(out, value);
             if (@hasDecl(Value, "is_range")) return showRange(out, value);
+            if (@hasDecl(Value, "is_thing")) return out.print("{s} {d}", .{ value.name(), value.at.header.number });
             if (@hasDecl(Value, "is_interface")) return value.table.show(value.value, out);
             if (@hasDecl(Value, "kaf_name")) try out.writeAll(Value.kaf_name);
             if (info.is_tuple) try showParts(out, value) else try showFields(out, value);

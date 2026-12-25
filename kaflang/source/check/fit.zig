@@ -26,6 +26,10 @@ pub fn tryFit(body: *Body, value: *const Expr, to: *const Type, span: Span) Erro
             const from = value.type.number() orelse return null;
             return if (number.takes(from)) try body.expr(to, .{ .convert = value }) else null;
         },
+        .kind => |kind| {
+            const is_one = value.type.is == .thing and value.type.is.thing.kind == kind;
+            return if (is_one) try body.expr(to, .{ .convert = value }) else null;
+        },
         .interface => |interface| {
             if (!try interfaces.follows(body.checker, value.type, interface)) return null;
             _ = try interfaces.answer(body.checker, interface, value.type, body.scope, span);

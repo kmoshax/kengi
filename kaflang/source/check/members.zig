@@ -4,6 +4,7 @@ const tree = @import("../tree.zig");
 const declarations = @import("declarations.zig");
 const interfaces = @import("interfaces.zig");
 const program = @import("program.zig");
+const things = @import("things.zig");
 const Checker = @import("checker.zig").Checker;
 const Error = @import("checker.zig").Error;
 const Given = program.Given;
@@ -17,6 +18,17 @@ pub const Found = union(enum) {
     case_field: usize,
     /// Its place in the interface.
     promise: usize,
+    /// Its place among what a thing holds.
+    thing_field: usize,
+    /// Its place among the states of a thing.
+    state: usize,
+    /// Only from inside of that state.
+    state_field: struct { state: usize, index: usize },
+    /// The value that a thing gave its kind.
+    setting: usize,
+    /// Reached from outside only.
+    handler,
+    remove,
     member: Member,
 
     pub const Member = struct { declared: program.Function.Declared, scope: Scope, public: bool };
@@ -39,11 +51,44 @@ pub fn find(checker: *Checker, type_: *const Type, name: []const u8) Error!?Foun
             for (interface.promises, 0..) |promise, i| if (std.mem.eql(u8, promise.name, name)) return .{ .promise = i };
             return null;
         },
+        .thing => |thing| return inThing(checker, thing, name),
+        .kind => |kind| {
+            if (std.mem.eql(u8, name, "remove")) return .remove;
+            return if (kind.promiseIndex(name) != null) .handler else null;
+        },
         else => {
             const structure = try coreStruct(checker, type_) orelse return null;
             return inList(structure.declared.members, structure.scope, name);
         },
     }
+}
+
+fn inThing(checker: *Checker, thing: *program.Thing, name: []const u8) Error!?Found {
+    try things.ready(checker, thing);
+    if (thing.fields.fieldIndex(name)) |index| return .{ .thing_field = index };
+    if (thing.states()) |states| if (states.caseIndex(name)) |index| return .{ .state = index };
+    if (inList(thing.declared.members, thing.scope, name)) |member| return member;
+    if (std.mem.eql(u8, name, "remove")) return .remove;
+
+    for (thing.kind.settings, 0..) |setting, i| if (std.mem.eql(u8, setting.name, name)) return .{ .setting = i };
+    for (thing.declared.members) |member| switch (member) {
+        .handler => |handler| if (std.mem.eql(u8, handler.name.text, name)) return .handler,
+        else => {},
+    };
+    return null;
+}
+
+/// What a state has can only be seen from inside of it, and by the thing itself.
+pub fn inState(thing: *const program.Thing, state: usize, name: []const u8) ?Found {
+    const inside = thing.states().?.cases[state].inside.?;
+    if (inside.fieldIndex(name)) |index| return .{ .state_field = .{ .state = state, .index = index } };
+
+    var index: usize = 0;
+    for (thing.declared.members) |member| if (member == .state) {
+        defer index += 1;
+        if (index == state) return inList(member.state.members, things.inState(thing.scope, state), name);
+    };
+    return null;
 }
 
 fn inList(list: []const tree.Member, scope: Scope, name: []const u8) ?Found {

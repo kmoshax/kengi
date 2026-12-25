@@ -2,8 +2,8 @@
 
 A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Files end in `.kf`.
 
-`examples/` holds small programs: `kaf run examples/words.kf DESIGN.md`. What the compiler cannot do yet, it says: `kind`, `state`, `on`,
-`send`, `wait` and `using`.
+`examples/` holds small programs: `kaf run examples/words.kf DESIGN.md`. What the compiler cannot do yet, it says: `using`, contents given to
+a call, functions inside functions, and `wait` for something slow. So far it only waits for other things.
 
 ## The look
 - Braces, four spaces, no semicolons, no brackets around conditions. A line ends where it ends, except inside `( )` and `[ ]`.
@@ -33,7 +33,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - Everything is a value: numbers, texts, lists and structs. `let b = a` gives two that never touch each other. The compiler copies only when
   somebody could notice.
 - What a `kind` makes is the exception, because there is only one of each. A field that holds one is always `Printer?`, since it may be
-  gone.
+  gone. One that is gone counts as missing, wherever it was kept.
 - Every value has one owner: a variable, a field or a list. It goes when its owner goes. What a block makes goes when the block ends, unless
   it was given to something that lives longer. No garbage collector, no counting, no `free`.
 - `&buffer` lends something to be changed for the length of a call, and `for &item in items` for one round. It cannot be kept, and nothing
@@ -51,12 +51,16 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 | `send` | does not stay, and there is no answer |
 
 - `on` is reached from outside, by a library, `send` or `wait`. `fn` is an ordinary call from inside.
+- Everybody may read a thing, and only the thing itself changes what it holds. Others send it something.
+- What is sent arrives in the order in which it was sent, once the handler that sent it has ended. So a handler always finishes before
+  anybody else begins. What a `send` could not do is told to the library, because nobody waits for it.
+- `remove()` takes a thing away when everything that was sent has arrived. Until then whoever holds it can still read it.
 - A handler that receives nothing has no brackets: `on start { }`. What the library gives is named without its type, and only when it is
   used: `on tick(time)`. What others send has its types: `on paid(amount: int, from: Account)`.
 - A function that waits is not marked, but every call to it is, so the places where time passes can be seen. A library may say that
   one of its handlers cannot wait.
-- One thing does one job at a time, even while it waits, so no two handlers ever meet in its fields. A library may let
-  a kind do many jobs at once, and such a thing has no fields that change.
+- One thing does one job at a time, even while it waits, so no two handlers ever meet in its fields. Two that wait for each other are a
+  broken program. A library may let a kind do many jobs at once, and such a thing has no fields that change.
 - An index out of range, a number too big, or `crash("why")` is a broken program, and cannot be caught. It stops its handler, and
   the library says what happens then.
 
@@ -82,11 +86,15 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - `using` puts one struct inside another and uses its fields directly. No inheritance.
 - A struct may define `+ - * / <` for itself. No new symbols can be made. `==` and printing work by themselves.
 - `fn(int) -> bool` is a type, and so is `(vec3<m>, bool)`. `let name, age = split(line)` takes one apart.
-- **`state open { }`** holds fields and handlers that exist only in that state. From elsewhere it is something that may be missing:
-  `open?.visitors`. A state may carry values, `state closed(reason: string)`, and the first one is where it begins.
+- **`state open { }`** holds fields, functions and handlers that exist only in that state. From elsewhere it is something that may be
+  missing: `open?.visitors`. A state may carry values, `state closed(reason: string)`, and the first one is where it begins.
+  `state = .closed(reason)` changes it at once, and nothing of the old state can be used after that. A handler of the state wins over one
+  of the same name outside of it, which is for all other states.
+- `payment == .card` asks which case it is, whatever it carries.
 - **`kind`** lets a library add a word of its own, such as `actor` or `service`, and says what its handlers are given. With
   `using page: Page` the functions of what is given are called directly. Only the handler that is given one can call them, so nothing else
-  needs a rule against it.
+  needs a rule against it. `Actor` is any thing of the kind `actor`, `Actor.all` are all of them, and `actor as? Printer` asks for one sort.
+  A handler that gives something has to be there in every thing, and in every state. `on key('q')` runs only for that key.
 - `native fn` and `native clock: s` have no body, because they are written in Zig.
 
 ## What it takes from others
@@ -101,7 +109,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 
 ## Not settled
 1. **Memory** is decided on paper. The first thing to measure is how often values are really copied.
-2. **One job at a time while waiting:** what happens when two things wait for each other.
+2. **Waiting for something slow,** such as a file or another computer, while other things go on.
 3. **How strong `kind` should be:** only what libraries need now, or it becomes a second language.
 4. **Reading the fields of a type while compiling,** which JSON and stores need. The compiler does it for them until then.
 

@@ -6,6 +6,8 @@ const functions = @import("functions.zig");
 const changes = @import("changes.zig");
 const interfaces = @import("interfaces.zig");
 const program = @import("program.zig");
+const states = @import("states.zig");
+const things = @import("things.zig");
 const Mistakes = @import("../source.zig").Mistakes;
 const Module = @import("modules.zig").Module;
 const Span = @import("../source.zig").Span;
@@ -30,6 +32,7 @@ pub const Checker = struct {
 
     /// Their bodies are still to be checked.
     waiting: std.ArrayList(*program.Function) = .empty,
+    unchecked_things: std.ArrayList(*program.Thing) = .empty,
     changes: std.ArrayList(changes.Needed) = .empty,
     watched: std.ArrayList(changes.Watched) = .empty,
     id_count: usize = 0,
@@ -48,6 +51,7 @@ pub const Checker = struct {
             }
         }
         try changes.checkAll(self);
+        try states.checkAll(self);
     }
 
     /// What goes wrong in native code is only said in words, and those become a `Failure`.
@@ -62,7 +66,13 @@ pub const Checker = struct {
     }
 
     fn checkWaiting(self: *Checker) error{OutOfMemory}!void {
-        while (self.waiting.pop()) |function| try goOn(functions.checkBody(self, function));
+        while (true) {
+            if (self.waiting.pop()) |function| {
+                try goOn(functions.checkBody(self, function));
+            } else if (self.unchecked_things.pop()) |thing| {
+                try goOn(things.check(self, thing));
+            } else return;
+        }
     }
 
     /// A mistake is already in the list, and does not hide those in other declarations.

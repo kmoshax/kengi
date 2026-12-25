@@ -506,3 +506,188 @@ fn main() {
 }
 -- abc Abc
 -- abc aBc
+
+== things, their states, and what is sent to them
+unit s
+
+kind actor(max: int = 8) {
+    on start
+    on tick(time: s)
+}
+
+actor Player(max: 4) {
+    name: string
+    kills = 0
+
+    on start {
+        print("{name} is here")
+    }
+
+    state alive {
+        health = 100
+
+        on hurt(damage: int, from: Player) {
+            health -= damage
+            print("{name} has {health}")
+            if health > 0 { return }
+
+            send from.scored()
+            state = .dead(killer: from)
+        }
+    }
+
+    state dead(killer: Player?) {
+        waited = 0s
+
+        on tick(time) {
+            waited += time
+            if waited >= 3s { state = .alive }
+        }
+    }
+
+    on scored {
+        kills += 1
+    }
+
+    /// In any other state.
+    on hurt(damage: int, from: Player) {
+        print("{name} is dead already")
+    }
+}
+
+fn main() {
+    let mona = Player("mona")
+    let omar = Player("omar")
+    for each in Actor.all { send each.start() }
+
+    for i in 0..<4 { send omar.hurt(40, from: mona) }
+    print("{omar.state == .dead} {omar.dead?.killer?.name} {mona.kills} {Player.max}")
+
+    for each in Player.all { send each.tick(2s) }
+    print(omar.state == .dead)
+    mona.remove()
+    print("{omar.dead?.killer} {Player.all}")
+    for each in Player.all { send each.tick(2s) }
+    print(omar.alive?.health)
+}
+-- mona is here
+-- omar is here
+-- omar has 60
+-- omar has 20
+-- omar has -20
+-- omar is dead already
+-- true mona 1 4
+-- true
+-- null [Player 2]
+-- 100
+
+== two names for the same thing
+kind actor {
+    on go
+}
+
+actor Bag {
+    name: string
+    items: [int] = [1, 2]
+    friend: Bag? = null
+
+    on go {
+        for other in Bag.all {
+            print(both(other.items, grow()))
+            if let mate = other.friend {
+                print("{mate.name} {mate}")
+            }
+        }
+        for item in items { items.append(item) }
+        print(items)
+    }
+
+    on meet(other: Bag) {
+        friend = other
+    }
+
+    fn grow() -> int {
+        items.append(9)
+        return items.count
+    }
+}
+
+fn both(_ items: [int], _ count: int) -> string => "{items} {count}"
+
+fn main() {
+    let first = Bag("first")
+    let second = Bag("second", items: [5])
+    send first.meet(second)
+    send first.meet(first)
+    send first.go()
+    print(first == second)
+    let any: Actor = second
+    print("{any} {(any as? Bag)?.items}")
+}
+-- [1, 2] 3
+-- first Bag 1
+-- [5] 4
+-- [1, 2, 9, 9, 1, 2, 9, 9]
+-- false
+-- Bag 2 [5]
+
+== waiting for an answer
+kind service(port: int = 90) {
+    on ask(what: string) -> string
+}
+
+enum Payment {
+    cash
+    card(number: int)
+}
+
+service Bank(port: 80) {
+    total = 0
+
+    on ask("total") { return "{total}" }
+    on ask("port") { return "{Bank.port}" }
+    on ask(what) { return "what is {what}?" }
+
+    on pay(amount: int, with: Payment) -> int! {
+        if amount <= 0 { fail Failure("nothing to pay") }
+        if with != .cash { total += 1 }
+        total += amount
+        return total
+    }
+}
+
+service Shop(bank: Bank?) {
+    sold = 0
+
+    on ask(what) { return bank == null ? "closed" : "open" }
+
+    on buy(price: int) -> int! {
+        let left = bank ?? return 0
+        let total = try wait left.pay(price, with: .card(7))
+        sold += 1
+        return total
+    }
+}
+
+fn main() {
+    let bank = Bank()
+    let shop = Shop(bank)
+    print(wait shop.buy(30) catch 0)
+    print(wait shop.buy(0) catch -1)
+    print(shop.sold)
+    for each in Service.all { print(wait each.ask("total")) }
+    print(wait bank.ask("port"))
+    print(wait bank.ask("hello"))
+    send bank.pay(0, with: .cash)
+    bank.remove()
+    print(wait shop.ask("open?"))
+}
+-- 31
+-- -1
+-- 1
+-- 31
+-- open
+-- 80
+-- what is hello?
+-- closed
+-- Failure(message: "nothing to pay")

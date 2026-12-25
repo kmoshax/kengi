@@ -110,7 +110,7 @@ fn keep(checker: *Checker, promise: Interface.Promise, interface: *Interface, ty
             const function = try functions.functionOf(checker, member.declared, member.scope, type_);
             if (keeps(function, promise)) return .{ .function = function };
         },
-        .case_field, .promise => {},
+        else => {},
     }
     return checker.fail(scope, span, "{f}.{s} is not what {s} promises", .{ type_, promise.name, interface.name });
 }

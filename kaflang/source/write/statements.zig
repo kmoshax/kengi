@@ -2,6 +2,7 @@
 const std = @import("std");
 const borrowing = @import("borrowing.zig");
 const code = @import("../check/code.zig");
+const things = @import("things.zig");
 const types = @import("types.zig");
 const values = @import("values.zig");
 const Error = @import("writer.zig").Error;
@@ -103,6 +104,10 @@ fn write(w: *Writer, statement: code.Statement) Error!void {
         },
         .each => |each| try goThrough(w, each),
         .leave => |leave_| try finish(w, leave_),
+        .send => |message| {
+            try things.reach(w, .send, message);
+            try w.print(";\n", .{});
+        },
     }
 }
 
@@ -139,7 +144,7 @@ fn beginVariable(w: *Writer, local: *const Local) Error!void {
 /// Also writes what is done then.
 fn condition(w: *Writer, asked: code.Condition, then: code.Block) Error!void {
     try w.print("(", .{});
-    try values.write(w, asked.value);
+    try values.present(w, asked.value);
     try w.print(") ", .{});
     const local = asked.local orelse return inBraces(w, then);
 

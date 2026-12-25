@@ -62,6 +62,7 @@ pub fn write(w: *Writer, type_: *const Type) Error!void {
             try w.name(structure.declared.name.text, structure.id),
         .enumeration => |enumeration| try w.name(enumeration.declared.name.text, enumeration.id),
         .interface => |interface| try w.name(interface.declared.name.text, interface.id),
+        inline .thing, .kind => |known| try w.name(known.name, known.id),
     }
 }
 

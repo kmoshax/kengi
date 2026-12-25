@@ -2,6 +2,7 @@
 const std = @import("std");
 const tree = @import("../tree.zig");
 const calls = @import("calls.zig");
+const declarations = @import("declarations.zig");
 const fit = @import("fit.zig");
 const members = @import("members.zig");
 const values = @import("values.zig");
@@ -39,12 +40,26 @@ pub fn two(body: *Body, written: *const tree.Expr) Error!*const Expr {
 pub fn withLeft(body: *Body, operator: Operator, left: *const Expr, left_span: Span, written_right: *const tree.Expr, span: Span) Error!*const Expr {
     if (left.type.is == .structure) return ownOperator(body, operator, left, left_span, written_right, span);
 
+    const asks_case = left.type.is == .enumeration and written_right.is == .case and (operator == .@"==" or operator == .@"!=");
+    if (asks_case) return isCase(body, operator, left, written_right.is.case, written_right.span);
+
     const adapts = values.isBareNumber(written_right) or written_right.is == .case;
     const right = if (adapts)
         try values.adapted(body, written_right, try likeOther(body, operator, left.type))
     else
         try values.settled(body, written_right, null);
     return combine(body, operator, left, right, written_right.span, span);
+}
+
+/// `payment == .card`, whatever it carries.
+fn isCase(body: *Body, operator: Operator, of: *const Expr, name: []const u8, span: Span) Error!*const Expr {
+    const enumeration = of.type.is.enumeration;
+    try declarations.readyEnum(body.checker, enumeration);
+    const index = enumeration.caseIndex(name) orelse return body.fail(span, "{f} has no .{s}", .{ of.type, name });
+
+    const boolean = try body.plain(.boolean);
+    const is_it = try body.expr(boolean, .{ .is_case = .{ .of = of, .index = index } });
+    return if (operator == .@"==") is_it else body.expr(boolean, .{ .not = is_it });
 }
 
 /// What a bare number next to this type is. `10m * 2` is twice as much of the same unit.

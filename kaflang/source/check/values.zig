@@ -5,6 +5,7 @@ const calls = @import("calls.zig");
 const constants = @import("constants.zig");
 const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
+const handlers = @import("handlers.zig");
 const interfaces = @import("interfaces.zig");
 const literals = @import("literals.zig");
 const matches = @import("matches.zig");
@@ -13,6 +14,7 @@ const names = @import("names.zig");
 const operators = @import("operators.zig");
 const program = @import("program.zig");
 const statements = @import("statements.zig");
+const things = @import("things.zig");
 const Block = @import("code.zig").Block;
 const Body = @import("body.zig").Body;
 const Error = @import("checker.zig").Error;
@@ -121,7 +123,7 @@ pub fn raw(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Error!*
         .flip => |inside| flip(body, inside),
         .lend => body.fail(span, "& lends something for the length of a call, so it only stands between its brackets", .{}),
         .@"try" => |inside| tried(body, inside, wanted, span),
-        .wait => body.fail(span, "the compiler cannot wait yet", .{}),
+        .wait => |inside| handlers.wait(body, inside, span),
         .choice => |choice| chosen(body, choice.condition, choice.yes, choice.no, wanted),
         .missing => |missing| orElse(body, missing.of, missing.then, wanted),
         .failed => |failed| caught(body, failed.of, failed.mistake, failed.then, wanted),
@@ -156,8 +158,18 @@ fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
 fn ofSelf(body: *Body, name: []const u8, span: Span) Error!?*const Expr {
     const function = body.function orelse return null;
     const owner = function.self orelse return null;
-    const found = try members.find(body.checker, owner.type, name) orelse return null;
+    const found = try memberFrom(body, try body.expr(owner.type, .{ .local = owner }), name) orelse return null;
     return try ofValue(body, try selfValue(body, span), found, name, span);
+}
+
+/// A thing sees also what the state holds that it is in.
+pub fn memberFrom(body: *Body, of: *const Expr, name: []const u8) Error!?members.Found {
+    const is_self = body.function != null and of.is == .local and of.is.local == body.function.?.self;
+    if (is_self and of.type.is == .thing) if (body.scope.state) |state| {
+        try things.ready(body.checker, of.type.is.thing);
+        if (members.inState(of.type.is.thing, state, name)) |found| return found;
+    };
+    return members.find(body.checker, of.type, name);
 }
 
 /// A constant, or a function that is used as a value.
@@ -250,7 +262,7 @@ pub fn valueMember(body: *Body, of: *const Expr, name: []const u8, span: Span) E
             if (is_it) return body.expr(part.type, .{ .field = .{ .of = of, .index = i } });
         }
     }
-    const found = try members.find(body.checker, of.type, name) orelse {
+    const found = try memberFrom(body, of, name) orelse {
         if (of.type.is == .maybe) return body.fail(span, "{f} may be missing. Write ?.{s}", .{ of.type, name });
         return body.fail(span, "{f} has no {s}", .{ of.type, name });
     };
@@ -265,6 +277,19 @@ fn ofValue(body: *Body, of: *const Expr, found: members.Found, name: []const u8,
             try needPublic(body, structure.scope.module, field.public, name, span);
             return body.expr(field.type, .{ .field = .{ .of = of, .index = index } });
         },
+        .thing_field => |index| {
+            const thing = of.type.is.thing;
+            try needPublic(body, thing.scope.module, thing.fields.fields[index].public, name, span);
+            return things.fieldOf(body, of, index);
+        },
+        .state => |index| {
+            try needPublic(body, of.type.is.thing.scope.module, false, name, span);
+            return things.stateFromOutside(body, of, index);
+        },
+        .state_field => |place| return things.fieldOfState(body, of, place.state, place.index, span),
+        .setting => |index| return of.type.is.thing.settings[index],
+        .handler => return body.fail(span, "{s} is reached from outside, with send or wait", .{name}),
+        .remove => return body.fail(span, "remove is a function, so it has brackets", .{}),
         .case_field => |index| return body.expr(of.type.is.enumeration.has[index].type, .{ .case_field = .{ .of = of, .index = index } }),
         .promise => |index| {
             const promise = of.type.is.interface.promises[index];
@@ -323,8 +348,14 @@ fn entryOf(body: *Body, of: *const Expr, given: []const tree.Argument, span: Spa
 fn asked(body: *Body, written: *const tree.Expr, type_: *const tree.Type, span: Span) Error!*const Expr {
     const of = try settled(body, written, null);
     const to = try names.typeOf(body.checker, body.scope, type_);
-    if (of.type.is != .interface) return body.fail(span, "{f} is always the same type", .{of.type});
+    const may_be_others = of.type.is == .interface or of.type.is == .kind;
+    if (!may_be_others) return body.fail(span, "{f} is always the same type", .{of.type});
 
+    if (of.type.is == .kind) {
+        const is_one = to.is == .thing and to.is.thing.kind == of.type.is.kind;
+        if (!is_one) return body.fail(type_.span, "{f} is never {f}", .{ of.type, to });
+        return body.expr(try body.checker.types.maybe(to), .{ .as = of });
+    }
     const interface = of.type.is.interface;
     const can_be = to.is != .interface and try interfaces.follows(body.checker, to, interface);
     if (!can_be) return body.fail(type_.span, "{f} is never {f}", .{ of.type, to });

@@ -3,6 +3,7 @@ const std = @import("std");
 const tree = @import("../tree.zig");
 const changes = @import("changes.zig");
 const code = @import("code.zig");
+const handlers = @import("handlers.zig");
 const interfaces = @import("interfaces.zig");
 const names = @import("names.zig");
 const operators = @import("operators.zig");
@@ -67,7 +68,8 @@ fn statement(body: *Body, written: tree.Statement) Error!code.Statement {
         .do => |value| .{ .do = try values.done(body, value) },
         .change => |change| makeChange(body, change, written.span),
         .function => body.fail(written.span, "the compiler cannot do functions inside functions yet. Write let name = (a) => ...", .{}),
-        .handler, .send => body.fail(written.span, "the compiler cannot do kinds and things yet", .{}),
+        .send => |call| handlers.send(body, call),
+        .handler => body.fail(written.span, "the compiler cannot give contents to a call yet", .{}),
     };
 }
 

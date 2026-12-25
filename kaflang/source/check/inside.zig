@@ -7,7 +7,7 @@ const Statement = code.Statement;
 /// `visitor` has a function `value` and a function `block`. Neither is asked to go deeper.
 pub fn ofValue(value: *const Expr, visitor: anytype) !void {
     switch (value.is) {
-        .whole, .decimal, .text, .letter, .boolean, .null, .local, .before, .constant, .named => {},
+        .whole, .decimal, .text, .letter, .boolean, .null, .local, .before, .constant, .named, .everyone => {},
 
         .join, .make, .list => |parts| try all(parts, visitor),
         .case => |case| try all(case.carries, visitor),
@@ -15,7 +15,10 @@ pub fn ofValue(value: *const Expr, visitor: anytype) !void {
 
         .field => |field| try visitor.value(field.of),
         .case_field => |field| try visitor.value(field.of),
-        .crash, .fill, .not, .minus, .flip, .lend, .convert, .as, .attempt => |inside| try visitor.value(inside),
+        .inside_state => |state| try visitor.value(state.of),
+        .in_state => |state| try visitor.value(state.of),
+        .is_case => |case| try visitor.value(case.of),
+        .crash, .fill, .not, .minus, .flip, .lend, .convert, .as, .attempt, .held, .remove => |inside| try visitor.value(inside),
         .round => |round| try visitor.value(round.value),
         .two => |two| try all(&.{ two.left, two.right }, visitor),
         .range => |range| try all(&.{ range.from, range.to }, visitor),
@@ -38,6 +41,7 @@ pub fn ofValue(value: *const Expr, visitor: anytype) !void {
             try visitor.value(ask.of);
             try all(ask.values, visitor);
         },
+        .wait => |message| try ofMessage(message, visitor),
         .function => |function| try visitor.block(function.body),
 
         .choice => |choice| try all(&.{ choice.condition, choice.yes, choice.no }, visitor),
@@ -74,7 +78,7 @@ pub fn ofBlock(block: Block, visitor: anytype) !void {
     if (block.value) |value| try visitor.value(value);
 }
 
-fn ofStatement(statement: Statement, visitor: anytype) !void {
+pub fn ofStatement(statement: Statement, visitor: anytype) !void {
     switch (statement) {
         .local => |local| try visitor.value(local.value),
         .change => |change| {
@@ -100,7 +104,13 @@ fn ofStatement(statement: Statement, visitor: anytype) !void {
             try visitor.block(each.body);
         },
         .leave => |leave| try ofLeave(leave, visitor),
+        .send => |message| try ofMessage(message, visitor),
     }
+}
+
+fn ofMessage(message: code.Message, visitor: anytype) !void {
+    try visitor.value(message.to);
+    try all(message.values, visitor);
 }
 
 fn ofLeave(leave: code.Leave, visitor: anytype) !void {

@@ -27,7 +27,7 @@ pub const TypeName = struct {
                 try out.print("{f}!", .{self.with(fails.value)});
                 if (fails.mistake) |mistake| try self.with(mistake).format(out);
             },
-            inline .structure, .enumeration, .interface => |declared| {
+            inline .structure, .enumeration, .interface, .thing, .kind => |declared| {
                 try out.writeAll(declared.name);
                 if (self.exact) try out.print("@{d}", .{declared.id});
             },

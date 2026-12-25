@@ -6,9 +6,11 @@ const code = @import("../check/code.zig");
 const interfaces = @import("interfaces.zig");
 const matches = @import("matches.zig");
 const statements = @import("statements.zig");
+const things = @import("things.zig");
 const types = @import("types.zig");
 const Error = @import("writer.zig").Error;
 const Expr = code.Expr;
+const Field = @import("../check/program.zig").Field;
 const Local = @import("../check/program.zig").Local;
 const Type = @import("../check/types.zig").Type;
 const Writer = @import("writer.zig").Writer;
@@ -40,7 +42,7 @@ pub fn write(w: *Writer, value: *const Expr) Error!void {
             try w.print("}})", .{});
         },
 
-        .local, .before, .field, .item => try place(w, value),
+        .local, .before, .field, .item, .held, .inside_state => try place(w, value),
         .constant => |constant| try w.name(constant.name, constant.id),
         .named => |function| try calls.asValue(w, function, value.type),
         .case_field => |field| {
@@ -120,7 +122,26 @@ pub fn write(w: *Writer, value: *const Expr) Error!void {
             try w.print(")))", .{});
         },
         .convert => |inside| try convert(w, inside, value.type),
-        .as => |inside| try interfaces.back(w, inside, value.type.is.maybe),
+        .as => |inside| if (inside.type.is == .kind)
+            try things.back(w, inside, value.type.is.maybe)
+        else
+            try interfaces.back(w, inside, value.type.is.maybe),
+
+        .in_state => |state| {
+            try w.print("core.inState(", .{});
+            try write(w, state.of);
+            try w.print(", \"{f}\")", .{std.zig.fmtString(state.of.type.is.enumeration.cases[state.index].name)});
+        },
+        .is_case => |case| {
+            try w.print("(", .{});
+            try write(w, case.of);
+            try w.print(" == .", .{});
+            try w.field(case.of.type.is.enumeration.cases[case.index].name);
+            try w.print(")", .{});
+        },
+        .everyone => try things.everyone(w, value.type.is.list),
+        .remove => |thing| try things.remove(w, thing),
+        .wait => |message| try things.reach(w, .wait, message),
 
         .choice => |choice| {
             try w.print("(if (", .{});
@@ -133,14 +154,14 @@ pub fn write(w: *Writer, value: *const Expr) Error!void {
         },
         .missing => |missing| {
             try w.print("(", .{});
-            try write(w, missing.of);
+            try present(w, missing.of);
             try w.print(" orelse ", .{});
             try statements.valueOf(w, missing.then, value.type);
             try w.print(")", .{});
         },
         .there => |there| {
             try w.print("(if (", .{});
-            try write(w, there.of);
+            try present(w, there.of);
             try w.print(") |", .{});
             try w.name(there.local.name, there.local.id);
             try w.print("| ", .{});
@@ -153,6 +174,15 @@ pub fn write(w: *Writer, value: *const Expr) Error!void {
         .questions => |questions| try matches.questions(w, questions, value.type),
         .leave => |leave| try statements.leave(w, leave),
     }
+}
+
+/// It may be missing. A thing that is gone is missing too, wherever it was kept.
+pub fn present(w: *Writer, value: *const Expr) Error!void {
+    const may_be_gone = value.type.is == .maybe and value.type.is.maybe.isThing();
+    if (!may_be_gone) return write(w, value);
+    try w.print("core.there(", .{});
+    try write(w, value);
+    try w.print(")", .{});
 }
 
 /// Zig is told the type of everything, because it would find others.
@@ -204,6 +234,15 @@ pub fn place(w: *Writer, value: *const Expr) Error!void {
     switch (value.is) {
         .local => |used| try local(w, used),
         .before => try place(w, w.place.changed.?),
+        .held => |thing| {
+            try write(w, thing);
+            try w.print(".held()", .{});
+        },
+        .inside_state => |state| {
+            try place(w, state.of);
+            try w.print(".", .{});
+            try w.field(state.of.type.is.enumeration.cases[state.index].name);
+        },
         .field => |field| {
             try place(w, field.of);
             switch (field.of.type.is) {
@@ -248,8 +287,13 @@ fn local(w: *Writer, used: *const Local) Error!void {
 
 /// What is changed for somebody else is received as a pointer.
 pub fn isPointer(w: *const Writer, used: *const Local) bool {
-    if (w.place.function) |function| if (function.self == used) return function.changes_self;
+    if (used.type.isThing()) return used.lent and !isSelf(w, used);
+    if (isSelf(w, used)) return w.place.function.?.changes_self;
     return used.lent;
+}
+
+fn isSelf(w: *const Writer, used: *const Local) bool {
+    return w.place.function != null and w.place.function.?.self == used;
 }
 
 fn part(w: *Writer, of: *const Expr, range: code.Range) Error!void {
@@ -272,37 +316,43 @@ fn make(w: *Writer, type_: *const Type, parts: []const *const Expr) Error!void {
         try several(w, parts, kept);
         return w.print(" }})", .{});
     }
+    if (type_.is == .thing) {
+        try types.write(w, type_);
+        try w.print(".make(", .{});
+        try fieldsOf(w, type_.is.thing.fields.fields, parts);
+        return w.print(")", .{});
+    }
     try start(w, type_);
+    try fieldsOf(w, type_.is.structure.fields, parts);
+    try w.print(")", .{});
+}
+
+fn fieldsOf(w: *Writer, fields: []const Field, parts: []const *const Expr) Error!void {
     try w.print(".{{ ", .{});
-    for (type_.is.structure.fields, parts) |field, value| {
+    for (fields, parts) |field, value| {
         try w.print(".", .{});
         try w.field(field.name);
         try w.print(" = ", .{});
         try kept(w, value);
         try w.print(", ", .{});
     }
-    try w.print("}})", .{});
+    try w.print("}}", .{});
 }
 
 fn makeCase(w: *Writer, type_: *const Type, index: usize, carries: []const *const Expr) Error!void {
     const case = type_.is.enumeration.cases[index];
     try start(w, type_);
-    if (carries.len == 0) {
+    const is_only_name = carries.len == 0 and case.inside == null;
+    if (is_only_name) {
         try w.print(".", .{});
         try w.field(case.name);
         return w.print(")", .{});
     }
     try w.print(".{{ .", .{});
     try w.field(case.name);
-    try w.print(" = .{{ ", .{});
-    for (case.carries, carries) |field, value| {
-        try w.print(".", .{});
-        try w.field(field.name);
-        try w.print(" = ", .{});
-        try kept(w, value);
-        try w.print(", ", .{});
-    }
-    try w.print("}} }})", .{});
+    try w.print(" = ", .{});
+    try fieldsOf(w, case.carries, carries);
+    try w.print(" }})", .{});
 }
 
 fn list(w: *Writer, type_: *const Type, items: []const *const Expr) Error!void {
@@ -373,6 +423,7 @@ fn convert(w: *Writer, value: *const Expr, to: *const Type) Error!void {
             try w.print(")", .{});
         },
         .interface => |interface| try interfaces.into(w, interface, value),
+        .kind => |kind| try things.into(w, kind, value),
         .text => {
             try w.print("core.written(", .{});
             try write(w, value);

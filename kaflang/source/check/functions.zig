@@ -2,6 +2,7 @@
 const std = @import("std");
 const tree = @import("../tree.zig");
 const constants = @import("constants.zig");
+const handlers = @import("handlers.zig");
 const names = @import("names.zig");
 const program = @import("program.zig");
 const statements = @import("statements.zig");
@@ -45,6 +46,7 @@ pub fn functionOf(checker: *Checker, declared: Function.Declared, scope: Scope, 
     if (owner) |type_| function.self = try checker.new(Local{ .name = "self", .id = checker.newId(), .type = type_, .span = name.span, .lent = true });
     switch (declared) {
         .function => |written| try readSignature(checker, function, written),
+        .handler => |written| try handlers.readSignature(checker, function, written),
         .value => |field| {
             function.native = field.native;
             try readGives(checker, function, field.type, if (field.worked_out) |value| .{ .value = value } else null);
@@ -120,7 +122,10 @@ fn readGives(checker: *Checker, function: *Function, written: ?*const tree.Type,
 
 fn enter(checker: *Checker, function: *Function) Error!Body {
     var body: Body = .{ .checker = checker, .scope = function.scope, .function = function };
-    for (function.receives) |received| try body.addLocal(received.local);
+    for (function.receives) |received| {
+        const is_used = received.local.name.len > 0;
+        if (is_used) try body.addLocal(received.local);
+    }
     return body;
 }
 
@@ -130,6 +135,7 @@ pub fn checkBody(checker: *Checker, function: *Function) Error!void {
 
     const written: tree.Body = switch (function.declared) {
         .function => |declared| declared.body.?,
+        .handler => |handler| .{ .block = handler.body },
         .value => |field| .{ .value = field.worked_out.? },
     };
     switch (written) {

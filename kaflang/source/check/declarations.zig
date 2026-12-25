@@ -5,8 +5,10 @@ const constants = @import("constants.zig");
 const functions = @import("functions.zig");
 const members = @import("members.zig");
 const interfaces = @import("interfaces.zig");
+const kinds = @import("kinds.zig");
 const names = @import("names.zig");
 const program = @import("program.zig");
+const things = @import("things.zig");
 const units = @import("units.zig");
 const Checker = @import("checker.zig").Checker;
 const Error = @import("checker.zig").Error;
@@ -32,7 +34,8 @@ pub fn checkItem(checker: *Checker, declared: Module.Declared) Error!void {
             const made = (try typeOfItem(checker, scope, declared, &.{}, declaration.name.span)).?;
             try checkMembers(checker, made, try members.builtInOf(checker, made) orelse made);
         },
-        .kind, .thing => return checker.fail(scope, declared.item.name().span, "the compiler cannot do kinds and things yet", .{}),
+        .kind => try kinds.ready(checker, (try kinds.typeOf(checker, declared)).is.kind),
+        .thing => _ = try things.typeOf(checker, declared),
     }
 }
 
@@ -54,7 +57,8 @@ fn checkMembers(checker: *Checker, made: *const Type, owner: *const Type) Error!
     }
 }
 
-fn checkFunctions(checker: *Checker, scope: Scope, owner: *const Type, list: []const tree.Member) Error!void {
+/// Handlers and states are looked at by whoever knows the thing.
+pub fn checkFunctions(checker: *Checker, scope: Scope, owner: *const Type, list: []const tree.Member) Error!void {
     for (list) |*member| switch (member.*) {
         .function => |*function| if (function.generics.len == 0) {
             _ = try functions.functionOf(checker, .{ .function = function }, scope, owner);
@@ -62,8 +66,10 @@ fn checkFunctions(checker: *Checker, scope: Scope, owner: *const Type, list: []c
         .field => |*field| if (field.worked_out != null or field.native) {
             _ = try functions.functionOf(checker, .{ .value = field }, scope, owner);
         },
-        .statement => |statement| return checker.fail(scope, statement.span, "only a kind has statements", .{}),
-        .handler, .state => return checker.fail(scope, nameOf(member.*).?.span, "only a kind has handlers and states", .{}),
+        .statement => |statement| return checker.fail(scope, statement.span, "wanted a field or a function", .{}),
+        .handler, .state => if (!owner.isThing()) {
+            return checker.fail(scope, nameOf(member.*).?.span, "only what is made with a kind has handlers and states", .{});
+        },
     };
 }
 
@@ -78,6 +84,8 @@ fn nameOf(member: tree.Member) ?tree.Name {
 pub fn typeOfItem(checker: *Checker, scope: Scope, declared: Module.Declared, given: []program.Given, span: Span) Error!?*const Type {
     const generics = switch (declared.item.is) {
         inline .structure, .enumeration, .interface => |declaration| declaration.generics,
+        .kind => return try kinds.typeOf(checker, declared),
+        .thing => return try things.typeOf(checker, declared),
         else => return null,
     };
     const inside: Scope = .{ .module = declared.module, .file = declared.file, .given = given };
@@ -152,20 +160,25 @@ pub fn readyStruct(checker: *Checker, structure: *program.Struct) Error!void {
     const scope = structure.scope;
     try needDifferentNames(checker, scope, structure.declared.members);
 
+    structure.fields = try ownFields(checker, scope, structure.declared.members);
+    structure.follows = try followedBy(checker, scope, structure.declared.follows);
+    structure.progress = .ready;
+    if (holds(structure.type, structure.type)) {
+        return checker.fail(scope, structure.declared.name.span, "a {s} would hold itself, and never end. Put the inner ones in a list", .{structure.name});
+    }
+}
+
+/// What takes up space, and is not worked out.
+pub fn ownFields(checker: *Checker, scope: Scope, list: []const tree.Member) Error![]const program.Field {
     var fields: std.ArrayList(program.Field) = .empty;
-    for (structure.declared.members) |*member| {
+    for (list) |*member| {
         if (member.* != .field) continue;
         const field = &member.field;
         if (field.worked_out != null or field.native) continue;
         if (field.using) return checker.fail(scope, field.name.span, "the compiler cannot do using yet", .{});
         try fields.append(checker.arena, try fieldOf(checker, scope, field));
     }
-    structure.fields = fields.items;
-    structure.follows = try followedBy(checker, scope, structure.declared.follows);
-    structure.progress = .ready;
-    if (holds(structure.type, structure.type)) {
-        return checker.fail(scope, structure.declared.name.span, "a {s} would hold itself, and never end. Put the inner ones in a list", .{structure.name});
-    }
+    return fields.items;
 }
 
 fn needDifferentNames(checker: *Checker, scope: Scope, list: []const tree.Member) Error!void {
@@ -212,12 +225,29 @@ pub fn begin(progress: *program.Progress) Error!bool {
 fn fieldOf(checker: *Checker, scope: Scope, field: *const tree.Field) Error!program.Field {
     const written = if (field.type) |type_| try names.typeOf(checker, scope, type_) else null;
     const default = if (field.value) |value| try constants.inScope(checker, scope, value, written) else null;
+    const type_ = written orelse default.?.type;
+    if (thingKept(type_)) |thing| return checker.fail(scope, field.name.span, "the {f} may be gone by then, so write {f}?", .{ thing, thing });
     return .{
         .name = field.name.text,
-        .type = written orelse default.?.type,
+        .type = type_,
         .default = default,
         .public = field.public,
         .open = field.open,
+    };
+}
+
+/// A thing that a value of this type would keep as if it were always there.
+fn thingKept(type_: *const Type) ?*const Type {
+    return switch (type_.is) {
+        .thing, .kind => type_,
+        .maybe => |inside| if (inside.isThing()) null else thingKept(inside),
+        .list => |item| thingKept(item),
+        .array => |array| thingKept(array.of),
+        .map => |map| thingKept(map.from) orelse thingKept(map.to),
+        .tuple => |parts| for (parts) |part| {
+            if (thingKept(part.type)) |thing| break thing;
+        } else null,
+        else => null,
     };
 }
 
@@ -268,7 +298,7 @@ fn needDifferentCases(checker: *Checker, enumeration: *program.Enum) Error!void 
     }
 }
 
-fn fieldsOf(checker: *Checker, scope: Scope, written: []const tree.Field) Error![]const program.Field {
+pub fn fieldsOf(checker: *Checker, scope: Scope, written: []const tree.Field) Error![]const program.Field {
     const fields = try checker.arena.alloc(program.Field, written.len);
     for (written, fields) |*field, *to| {
         to.* = try fieldOf(checker, scope, field);

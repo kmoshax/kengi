@@ -12,6 +12,8 @@ pub const Module = struct {
     path: []const u8 = "",
     files: []const *File = &.{},
     names: std.StringHashMapUnmanaged(Declared) = .empty,
+    /// `actor`, which a kind adds to the language.
+    words: std.StringHashMapUnmanaged(Declared) = .empty,
 
     pub const File = struct {
         source: *const Source,
@@ -20,6 +22,8 @@ pub const Module = struct {
         short: std.StringHashMapUnmanaged(*Module) = .empty,
         /// From `import files.*`.
         open: std.ArrayList(*Module) = .empty,
+        /// All of them.
+        imported: std.ArrayList(*Module) = .empty,
     };
 
     pub const Declared = struct { item: *const tree.Item, file: *const File, module: *Module };
@@ -61,7 +65,12 @@ pub const Modules = struct {
     }
 
     fn declare(self: *Modules, module: *Module, file: *const Module.File, item: *const tree.Item) !void {
-        const only_name = [_]tree.Name{item.name()};
+        var only_name = [_]tree.Name{item.name()};
+        if (item.is == .kind) {
+            const word = only_name[0].text;
+            try module.words.put(self.arena, word, .{ .item = item, .file = file, .module = module });
+            only_name[0].text = try nameOfKind(self.arena, word);
+        }
         const names: []const tree.Name = if (item.is == .unit) item.is.unit.names else &only_name;
 
         for (names) |name| {
@@ -76,11 +85,19 @@ pub const Modules = struct {
         }
     }
 
+    /// `Actor` is any thing that was made with the word `actor`.
+    pub fn nameOfKind(arena: std.mem.Allocator, word: []const u8) ![]const u8 {
+        const name = try arena.dupe(u8, word);
+        name[0] = std.ascii.toUpper(name[0]);
+        return name;
+    }
+
     fn addImport(self: *Modules, file: *Module.File, import: tree.Import) !void {
         const name = import.module;
         const module = self.known.get(name.text) orelse try self.loadLibrary(name.text) orelse {
             return self.mistakes.add(file.source, name.span, "there is no library called {s}", .{name.text});
         };
+        try file.imported.append(self.arena, module);
         if (import.all) return file.open.append(self.arena, module);
 
         const short = import.short orelse name;

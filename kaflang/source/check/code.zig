@@ -4,6 +4,7 @@ const program = @import("program.zig");
 const Constant = program.Constant;
 const Function = program.Function;
 const Local = program.Local;
+const Span = @import("../source.zig").Span;
 const Type = @import("types.zig").Type;
 
 pub const Block = struct {
@@ -28,6 +29,18 @@ pub const Statement = union(enum) {
     count: struct { local: *Local, range: Range, body: Block },
     each: struct { locals: []const *Local, of: *const Expr, lent: bool, body: Block },
     leave: Leave,
+    send: Message,
+};
+
+/// What reaches a thing from outside, through one of its handlers.
+pub const Message = struct {
+    to: *const Expr,
+    handler: union(enum) {
+        own: *program.Handler,
+        /// The place in the kind of `to`.
+        promise: usize,
+    },
+    values: []const *const Expr,
 };
 
 pub const Condition = struct {
@@ -107,6 +120,19 @@ pub const Expr = struct {
         failed: struct { of: *const Expr, mistake: ?*Local, then: Block },
         /// Hands the mistake on.
         attempt: *const Expr,
+
+        /// What a thing holds, as a struct.
+        held: *const Expr,
+        /// What the state holds that a thing is in, seen from inside of that state.
+        inside_state: struct { of: *const Expr, index: usize, span: Span },
+        /// The same from elsewhere, where the thing may be in another state.
+        in_state: struct { of: *const Expr, index: usize },
+        /// `state == .dead`, whatever it carries.
+        is_case: struct { of: *const Expr, index: usize },
+        /// `Player.all`
+        everyone,
+        remove: *const Expr,
+        wait: Message,
         match: Match,
         /// `match` without a value.
         questions: []const Question,

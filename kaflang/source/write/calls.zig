@@ -38,7 +38,7 @@ fn direct(w: *Writer, call: Call, type_: *const Type) Error!void {
     try begin(w, function);
 
     if (call.self) |self| {
-        if (function.changes_self) {
+        if (function.changes_self and !self.type.isThing()) {
             try w.print("&", .{});
             try values.place(w, self);
         } else try values.copiedIf(w, self, borrowing.isDisturbedIn(call, self));
@@ -92,7 +92,7 @@ pub fn end(w: *Writer, function: *const Function, type_: *const Type) Error!void
 pub fn functionName(w: *Writer, function: *const Function) Error!void {
     const owner = function.owner orelse return w.name(function.name, function.id);
     const declared = switch (owner.is) {
-        inline .structure, .enumeration => |declared| declared.declared.name.text,
+        inline .structure, .enumeration, .thing => |declared| declared.declared.name.text,
         else => "core",
     };
     try w.name(try std.fmt.allocPrint(w.arena, "{s}_{s}", .{ declared, function.name }), function.id);

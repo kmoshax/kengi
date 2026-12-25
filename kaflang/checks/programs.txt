@@ -642,3 +642,259 @@ fn main(name: string) { }
 == an ordinary member
 fn f(a: int) => a.count
 -- 1:19 int has no count
+
+== what a kind says about its things
+kind actor(max: int = 8) {
+    on start
+    on tick(time: float)
+}
+
+kind service {
+    on ask(what: string) -> int
+}
+
+actor Player(max: "many") {}
+
+service Quiet {}
+
+service Silent {
+    state open { on ask { return 1 } }
+    state closed {}
+}
+
+service Picky {
+    on ask("one") { return 1 }
+}
+
+unknown Thing {}
+
+actor Typed {
+    on tick(time: float) {}
+}
+
+actor Unknown {
+    on tick(speed) {}
+}
+
+actor Own {
+    on hit(damage) {}
+}
+
+actor Gives {
+    on start -> int { return 1 }
+}
+-- 10:19 wanted int, found string
+-- 12:9 every service answers ask, so this needs an on ask
+-- 15:21 somebody waits for what ask gives, so there has to be one for every state and value
+-- 20:8 somebody waits for what ask gives, so there has to be one for every state and value
+-- 23:1 there is no kind called unknown here
+-- 26:19 actor says already which type this is
+-- 30:13 actor gives no speed to tick
+-- 34:12 say the type of what is received here
+-- 38:17 actor says already what start gives
+
+== a thing with the same handler twice
+kind actor(max: int = 8) {
+    on start
+    on tick(time: float)
+}
+
+actor Twice {
+    on start {}
+    on start {}
+}
+
+actor Different {
+    state one { on hit(damage: int) {} }
+    state two { on hit(damage: float) {} }
+}
+
+actor Rest {
+    on tick(1) {}
+    on tick {}
+    on tick(2) {}
+}
+-- 8:8 an on start before this one takes everything already
+-- 13:20 every on hit of a Different receives and gives the same
+-- 19:8 an on tick before this one takes everything already
+
+== names of a thing
+kind actor(max: int = 8) {
+    on start
+    on tick(time: float)
+}
+
+actor Built {
+    remove = 2
+}
+
+actor Both {
+    value = 1
+    state one { value = 2 }
+}
+
+actor Carries {
+    state first(who: string) {}
+}
+
+actor Inside {
+    state one { state two {} }
+}
+
+struct Plain {
+    on start {}
+}
+-- 7:5 there is already a remove
+-- 12:17 there is already a value
+-- 15:7 a Carries begins as first, so who needs a value there
+-- 20:23 a state has no states inside
+-- 24:8 only what is made with a kind has handlers and states
+
+== a thing may be gone when it is needed again
+kind actor(max: int = 8) {
+    on start
+    on tick(time: float)
+}
+
+actor Player {
+    friends: [Player]
+}
+
+struct Team {
+    first: Player
+    others: [Player?]
+}
+
+enum Goal {
+    follow(who: Actor)
+    stay
+}
+-- 7:5 the Player may be gone by then, so write Player?
+-- 11:5 the Player may be gone by then, so write Player?
+-- 16:12 the Actor may be gone by then, so write Actor?
+
+== only a thing itself changes what it holds
+kind actor(max: int = 8) {
+    on start
+    on tick(time: float)
+}
+
+actor Counter {
+    count = 0
+    fn grow() { count += 1 }
+    fn seen() -> int => count
+    on both(other: Counter) {
+        grow()
+        other.count = other.seen()
+    }
+    on more(other: Counter) { other.grow() }
+    on later {
+        [1, 2].map(by => { count += by })
+    }
+}
+
+fn set(counter: Counter) { counter.count = 3 }
+
+fn main() {
+    Counter.all[0].count = 1
+}
+-- 16:28 self belongs to the outside, and in here is only a copy of it
+-- 14:37 only a Counter itself changes what it holds. Send it something instead
+-- 12:9 only a Counter itself changes what it holds. Send it something instead
+-- 20:28 only a Counter itself changes what it holds. Send it something instead
+-- 23:5 only a Counter itself changes what it holds. Send it something instead
+
+== what the old state held is gone with it
+kind actor(max: int = 8) {
+    on start
+    on tick(time: float)
+}
+
+actor Guard {
+    state calm {
+        depth = 1
+
+        on start {
+            if depth > 3 { state = .wild(1) }
+            depth += 1
+        }
+        on tick(time) {
+            for i in 0..<3 {
+                depth += i
+                leave()
+            }
+        }
+        on fine {
+            if depth > 3 {
+                state = .wild(depth)
+                return
+            }
+            depth += 1
+        }
+        on stop {
+            while true {
+                state = .wild(depth)
+                break
+            }
+            depth = 3
+        }
+
+        fn leave() { state = .wild(2) }
+    }
+
+    state wild(speed: int) {}
+}
+-- 12:13 the state has changed before this, so nothing of calm is left
+-- 16:17 the state has changed before this, so nothing of calm is left
+-- 29:31 the state has changed before this, so nothing of calm is left
+-- 32:13 the state has changed before this, so nothing of calm is left
+
+== how things are reached
+kind actor(max: int = 8) {
+    on start
+    on tick(time: float)
+}
+
+actor Good {
+    value = 1
+    on hit(damage: int) {}
+    on ask -> int { return wait self.ask() }
+    state calm { depth = 1 }
+    state wild {}
+}
+
+kind plain {}
+
+fn one(good: Good) { good.hit(3) }
+fn two(good: Good) { send good.look() }
+fn three(good: Good) { send good.hit("a") }
+fn four(number: int) { send number.hit(3) }
+fn five(good: Good) { print(good.calm.depth) }
+fn six(good: Good) { print(good.calm?.wrong) }
+fn seven(good: Good) -> Plain => good
+fn eight(any: Actor) { print(any.value) }
+fn nine(any: Actor) -> int? => any as? int
+fn ten(maybe: Good?) { send maybe.hit(3) }
+fn eleven() { print(Good.many) }
+fn twelve(good: Good) { good.remove(1) }
+fn thirteen(good: Good) { print(good.depth) }
+fn fourteen(any: Actor) { send any.hit(3) }
+fn fifteen() { print(wait 3) }
+fn sixteen(good: Good) { good.state = .wild }
+-- 9:28 it would wait for itself, and never end
+-- 16:27 hit is reached from outside, with send or wait
+-- 17:32 Good has no on look
+-- 18:38 wanted int, found string
+-- 19:36 int is no thing, so nothing can be sent there. Call its functions instead
+-- 20:39 Good.calm? may be missing. Write ?.depth
+-- 21:39 Good.calm has no wrong
+-- 22:34 wanted Plain, found Good
+-- 23:34 Actor has no value
+-- 24:40 Actor is never int
+-- 25:35 Good? may be missing. Write ?.hit
+-- 26:21 Good has no many
+-- 27:25 remove receives nothing
+-- 28:38 Good has no depth
+-- 29:36 Actor has no on hit
+-- 30:22 wait stays for the answer of a thing, such as wait bank.pay(amount)
+-- 31:26 only a Good itself changes what it holds. Send it something instead

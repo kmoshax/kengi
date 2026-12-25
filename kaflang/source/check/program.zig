@@ -12,6 +12,8 @@ pub const Program = struct {
     structs: std.ArrayList(*Struct) = .empty,
     enums: std.ArrayList(*Enum) = .empty,
     interfaces: std.ArrayList(*Interface) = .empty,
+    kinds: std.ArrayList(*Kind) = .empty,
+    things: std.ArrayList(*Thing) = .empty,
     constants: std.ArrayList(*Constant) = .empty,
     functions: std.ArrayList(*Function) = .empty,
     main: ?*Function = null,
@@ -30,6 +32,8 @@ pub const Scope = struct {
     module: *Module,
     file: *const Module.File,
     given: []const Given = &.{},
+    /// Inside of this state of a thing.
+    state: ?usize = null,
 };
 
 /// Declarations are looked into only when somebody needs them, and may need each other.
@@ -76,6 +80,8 @@ pub const Enum = struct {
         carries: []const Field = &.{},
         /// One for each of `has`.
         values: []const *const code.Expr = &.{},
+        /// For a state of a thing: what it carries and has, in a struct of its own.
+        inside: ?*Struct = null,
     };
 
     pub fn caseIndex(self: *const Enum, name: []const u8) ?usize {
@@ -115,6 +121,77 @@ pub const Interface = struct {
     pub const Part = union(enum) { function: *Function, field: usize };
 };
 
+/// A word that a library adds, and everything that was made with it.
+pub const Kind = struct {
+    name: []const u8,
+    id: usize,
+    declared: *const tree.Kind,
+    scope: Scope,
+    type: *const Type = undefined,
+    progress: Progress = .untouched,
+    /// What stands in brackets behind the name of a thing.
+    settings: []const Field = &.{},
+    promises: []const Promise = &.{},
+    things: std.ArrayList(*Thing) = .empty,
+
+    /// A handler that the library calls.
+    pub const Promise = struct {
+        name: []const u8,
+        receives: []const Field,
+        gives: *const Type,
+    };
+
+    pub fn promiseIndex(self: *const Kind, name: []const u8) ?usize {
+        return indexOf(self.promises, name);
+    }
+};
+
+/// There is only one of each that is made. A value of this type says which one.
+pub const Thing = struct {
+    name: []const u8,
+    id: usize,
+    declared: *const tree.Thing,
+    scope: Scope,
+    type: *const Type = undefined,
+    progress: Progress = .untouched,
+    kind: *Kind,
+    /// One for each of the kind.
+    settings: []const *const code.Expr = &.{},
+    /// What it holds, in all states.
+    fields: *Struct = undefined,
+    /// The place of `state` among the fields.
+    state_field: ?usize = null,
+    handlers: []const *Handler = &.{},
+    handlers_progress: Progress = .untouched,
+
+    pub fn states(self: *const Thing) ?*Enum {
+        return self.fields.fields[self.state_field orelse return null].type.is.enumeration;
+    }
+
+    pub fn handler(self: *const Thing, name: []const u8) ?*Handler {
+        for (self.handlers) |each| if (std.mem.eql(u8, each.name, name)) return each;
+        return null;
+    }
+};
+
+/// What a thing does when something of this name reaches it.
+pub const Handler = struct {
+    name: []const u8,
+    id: usize,
+    receives: []const Field,
+    gives: *const Type,
+    /// The first that fits is the one that runs.
+    answers: std.ArrayList(Answer) = .empty,
+
+    pub const Answer = struct {
+        function: *Function,
+        /// Only in this state.
+        state: ?usize,
+        /// Only when it receives these. One for each that it receives.
+        wanted: []const ?*const code.Expr,
+    };
+};
+
 pub const Constant = struct {
     name: []const u8,
     id: usize,
@@ -140,9 +217,14 @@ pub const Function = struct {
     native: bool = false,
     /// It changes the value that it is called on.
     changes_self: bool = false,
+    /// It changes the state of the thing that it is called on.
+    changes_state: bool = false,
+    /// Others may be at work before it ends.
+    waits: bool = false,
 
     pub const Declared = union(enum) {
         function: *const tree.Function,
+        handler: *const tree.Handler,
         /// `area => pi * radius * radius` has no brackets.
         value: *const tree.Field,
     };

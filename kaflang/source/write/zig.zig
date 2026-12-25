@@ -4,6 +4,7 @@ const calls = @import("calls.zig");
 const interfaces = @import("interfaces.zig");
 const program_ = @import("../check/program.zig");
 const statements = @import("statements.zig");
+const things = @import("things.zig");
 const types = @import("types.zig");
 const values = @import("values.zig");
 const Error = @import("writer.zig").Error;
@@ -28,6 +29,8 @@ pub fn write(arena: std.mem.Allocator, program: *const Program, out: *std.Io.Wri
     for (program.structs.items) |structure| try structure_(w, structure);
     for (program.enums.items) |enumeration| try enumeration_(w, enumeration);
     for (program.interfaces.items) |interface| try interfaces.declare(w, interface);
+    for (program.kinds.items) |kind| try things.declareKind(w, kind);
+    for (program.things.items) |thing| try things.declareThing(w, thing);
     for (program.constants.items) |constant| try constant_(w, constant);
     for (program.functions.items) |function| if (!function.native) try function_(w, function);
     try main(w);
@@ -70,7 +73,7 @@ fn fields(w: *Writer, list: []const program_.Field) Error!void {
 
 fn enumeration_(w: *Writer, enumeration: *const program_.Enum) Error!void {
     const carries_something = for (enumeration.cases) |case| {
-        if (case.carries.len > 0) break true;
+        if (case.carries.len > 0 or case.inside != null) break true;
     } else false;
 
     try w.print("\nconst ", .{});
@@ -78,7 +81,10 @@ fn enumeration_(w: *Writer, enumeration: *const program_.Enum) Error!void {
     try w.print(" = {s} {{\n", .{if (carries_something) "union(enum)" else "enum"});
     for (enumeration.cases) |case| {
         try w.field(case.name);
-        if (case.carries.len > 0) {
+        if (case.inside) |inside| {
+            try w.print(": ", .{});
+            try types.write(w, inside.type);
+        } else if (case.carries.len > 0) {
             try w.print(": struct {{\n", .{});
             try fields(w, case.carries);
             try w.print("}}", .{});
@@ -143,7 +149,7 @@ fn function_(w: *Writer, function: *const Function) Error!void {
     try calls.functionName(w, function);
     try w.print("(", .{});
     if (function.self) |self| {
-        try received(w, self, function.changes_self);
+        try received(w, self, function.changes_self and !self.type.isThing());
         try w.print(", ", .{});
     }
     for (function.receives) |each| {

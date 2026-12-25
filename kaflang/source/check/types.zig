@@ -31,6 +31,10 @@ pub const Type = struct {
         enumeration: *program.Enum,
         /// Any value whose type follows it.
         interface: *program.Interface,
+        /// One that was made with the word of a kind.
+        thing: *program.Thing,
+        /// Any thing of this kind.
+        kind: *program.Kind,
         function: struct { receives: []const *const Type, gives: *const Type },
     };
 
@@ -48,6 +52,10 @@ pub const Type = struct {
         return if (self.is == .maybe) self.is.maybe else self;
     }
 
+    pub fn isThing(self: *const Type) bool {
+        return self.is == .thing or self.is == .kind;
+    }
+
     /// Two copies would share memory, unless what is inside is copied as well. What an interface holds never
     /// changes, so nobody can notice that it is shared.
     pub fn holdsMemory(self: *const Type) bool {
@@ -61,7 +69,7 @@ pub const Type = struct {
             .enumeration => |enumeration| for (enumeration.cases) |case| {
                 if (anyHoldsMemory(case.carries)) break true;
             } else false,
-            .nothing, .never, .null, .boolean, .letter, .text, .number, .range, .function, .interface => false,
+            .nothing, .never, .null, .boolean, .letter, .text, .number, .range, .function, .interface, .thing, .kind => false,
         };
     }
 
