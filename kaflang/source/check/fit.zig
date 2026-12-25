@@ -1,6 +1,7 @@
 //! Turns a value into another type, where that needs no asking.
 const std = @import("std");
 const interfaces = @import("interfaces.zig");
+const values = @import("values.zig");
 const Body = @import("body.zig").Body;
 const Error = @import("checker.zig").Error;
 const Expr = @import("code.zig").Expr;
@@ -19,6 +20,7 @@ pub fn tryFit(body: *Body, value: *const Expr, to: *const Type, span: Span) Erro
     switch (to.is) {
         .maybe => |inside| {
             if (value.type.is == .null) return try body.expr(to, .null);
+            if (value.type.is == .maybe) return whenThere(body, value, inside, span);
             const present = try tryFit(body, value, inside, span) orelse return null;
             return try body.expr(to, .{ .convert = present });
         },
@@ -39,6 +41,14 @@ pub fn tryFit(body: *Body, value: *const Expr, to: *const Type, span: Span) Erro
         },
         else => return null,
     }
+}
+
+/// A `Dog?` is an `Actor?`, because a `Dog` is an `Actor`.
+fn whenThere(body: *Body, value: *const Expr, to: *const Type, span: Span) Error!?*const Expr {
+    const local = try values.hidden(body, value.type.is.maybe, span);
+    local.part_of = value;
+    const present = try tryFit(body, try body.expr(local.type, .{ .local = local }), to, span) orelse return null;
+    return try values.whenThere(body, value, local, present);
 }
 
 /// `(x, y, z)` is a `vec3`, when all three are numbers that fit into it.

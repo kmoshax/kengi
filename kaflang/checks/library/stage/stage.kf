@@ -1,0 +1,11 @@
+/// This library keeps its things itself, in a fixed number of seats, and knows how a program with them begins.
+pub native kind guest(max: int = 2) {
+    native seat: int
+    title: string => "guest on seat {seat}"
+    fn greeting(other: Guest) -> string => "{title} sees {other.title}"
+
+    on enter
+    on beat(count: int)
+}
+
+pub native fn main()

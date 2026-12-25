@@ -62,7 +62,8 @@ pub fn functionOf(checker: *Checker, declared: Function.Declared, scope: Scope, 
     return function;
 }
 
-fn takeMain(checker: *Checker, main: *Function, span: Span) Error!void {
+/// The program begins here.
+pub fn takeMain(checker: *Checker, main: *Function, span: Span) Error!void {
     const arguments = try checker.types.list(try checker.types.of(.text));
     const receives_right = switch (main.receives.len) {
         0 => true,
@@ -122,7 +123,7 @@ fn readGives(checker: *Checker, function: *Function, written: ?*const tree.Type,
     function.body = .{ .statements = &.{}, .value = value };
 }
 
-fn enter(checker: *Checker, function: *Function) Error!Body {
+pub fn enter(checker: *Checker, function: *Function) Error!Body {
     var body: Body = .{ .checker = checker, .scope = function.scope, .function = function };
     for (function.receives) |received| {
         const has_name = received.local.name.len > 0;

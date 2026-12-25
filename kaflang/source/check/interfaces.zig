@@ -18,13 +18,17 @@ pub fn ready(checker: *Checker, interface: *Interface) Error!void {
     errdefer interface.progress = .broken;
 
     const promises = try checker.arena.alloc(Interface.Promise, interface.declared.members.len);
-    for (interface.declared.members, promises) |*member, *promise| promise.* = switch (member.*) {
-        .function => |function| try promisedFunction(checker, interface.scope, member, function),
-        .field => |field| try promisedValue(checker, interface.scope, member, field),
-        else => unreachable,
-    };
+    for (interface.declared.members, promises) |*member, *promise| promise.* = try promisedBy(checker, interface.scope, member);
     interface.promises = promises;
     interface.progress = .ready;
+}
+
+pub fn promisedBy(checker: *Checker, scope: Scope, member: *const tree.Member) Error!Interface.Promise {
+    return switch (member.*) {
+        .function => |function| promisedFunction(checker, scope, member, function),
+        .field => |field| promisedValue(checker, scope, member, field),
+        else => unreachable,
+    };
 }
 
 fn promisedFunction(checker: *Checker, scope: Scope, member: *const tree.Member, function: tree.Function) Error!Interface.Promise {

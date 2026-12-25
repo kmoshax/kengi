@@ -92,7 +92,7 @@ pub fn end(w: *Writer, function: *const Function, type_: *const Type) Error!void
 pub fn functionName(w: *Writer, function: *const Function) Error!void {
     const owner = function.owner orelse return w.name(function.name, function.id);
     const declared = switch (owner.is) {
-        inline .structure, .enumeration, .thing => |declared| declared.declared.name.text,
+        inline .structure, .enumeration, .thing, .kind => |declared| declared.declared.name.text,
         else => "core",
     };
     try w.name(try std.fmt.allocPrint(w.arena, "{s}_{s}", .{ declared, function.name }), function.id);

@@ -125,8 +125,9 @@ fn lookInside(checker: *Checker, close: *Close, type_: *const Type) void {
             close.lookAtMembers(thing.declared.members);
             if (thing.states()) |states| for (states.cases) |state| close.look(state.name);
             lookInUsed(checker, close, thing.fields.fields);
+            for (thing.kind.offers) |offer| close.look(offer.name);
         },
-        .kind => {},
+        .kind => |kind| for (kind.offers) |offer| close.look(offer.name),
         .enumeration => |enumeration| {
             for (enumeration.has) |field| close.look(field.name);
             close.lookAtMembers(enumeration.declared.members);

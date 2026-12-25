@@ -18,8 +18,10 @@ pub const Command = struct {
     out: *std.Io.Writer,
     /// The folder of kaflang.
     home: []const u8,
+    /// Folders with more libraries than those of kaflang.
+    libraries: []const []const u8 = &.{},
 
-    pub const Name = enum { run, build, check, self };
+    pub const Name = enum { run, build, check, write, self };
 
     /// A file or a folder, or text that is in no file.
     const Written = union(enum) { path: []const u8, source: *const Source };
@@ -54,6 +56,20 @@ pub const Command = struct {
         return 0;
     }
 
+    /// Only the Zig file, for whoever makes the program of it.
+    pub fn write(self: Command, path: []const u8, to: []const u8) !u8 {
+        const program = try self.understand(.{ .path = path }) orelse return 1;
+        if (!try self.hasMain(program)) return 1;
+
+        const text = try zig.write(self.arena, program);
+        const before = current().readFileAlloc(self.io, to, self.arena, .unlimited) catch "";
+        if (std.mem.eql(u8, text, before)) return 0;
+
+        try current().createDirPath(self.io, std.fs.path.dirname(to) orelse ".");
+        try current().writeFile(self.io, .{ .sub_path = to, .data = text });
+        return 0;
+    }
+
     /// Everything that a program prints, or what is wrong with it.
     pub fn printedBy(self: Command, source: *const Source, name: []const u8) ![]const u8 {
         var said: std.Io.Writer.Allocating = .init(self.arena);
@@ -70,7 +86,7 @@ pub const Command = struct {
     fn understand(self: Command, written: Written) !?*const Program {
         var mistakes: Mistakes = .{ .arena = self.arena };
         const library = try self.pathOf(&.{ self.home, "library" });
-        const libraries = try self.arena.dupe([]const u8, &.{library});
+        const libraries = try std.mem.concat(self.arena, []const u8, &.{ &.{library}, self.libraries });
         var modules: Modules = .{ .arena = self.arena, .io = self.io, .mistakes = &mistakes, .libraries = libraries };
         const core = try modules.load("core", try self.pathOf(&.{ library, "core" }));
         const main = switch (written) {
@@ -87,13 +103,15 @@ pub const Command = struct {
         return if (mistakes.list.items.len == 0) &checker.program else null;
     }
 
+    fn hasMain(self: Command, program: *const Program) !bool {
+        if (program.main == null) try self.out.print("there is no fn main( ) to begin with\n", .{});
+        return program.main != null;
+    }
+
     /// Gives the finished program.
     fn make(self: Command, written: Written, place: Place, speed: Speed) !?[]const u8 {
         const program = try self.understand(written) orelse return null;
-        if (program.main == null) {
-            try self.out.print("there is no fn main( ) to begin with\n", .{});
-            return null;
-        }
+        if (!try self.hasMain(program)) return null;
 
         const text = try zig.write(self.arena, program);
         try current().createDirPath(self.io, place.folder);

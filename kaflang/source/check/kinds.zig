@@ -3,6 +3,8 @@ const std = @import("std");
 const tree = @import("../tree.zig");
 const close = @import("close.zig");
 const declarations = @import("declarations.zig");
+const functions = @import("functions.zig");
+const interfaces = @import("interfaces.zig");
 const names = @import("names.zig");
 const program = @import("program.zig");
 const Checker = @import("checker.zig").Checker;
@@ -11,6 +13,7 @@ const Kind = program.Kind;
 const Module = @import("modules.zig").Module;
 const Modules = @import("modules.zig").Modules;
 const Scope = program.Scope;
+const things = @import("things.zig");
 const Type = @import("types.zig").Type;
 
 pub fn typeOf(checker: *Checker, declared: Module.Declared) Error!*const Type {
@@ -59,18 +62,39 @@ pub fn ready(checker: *Checker, kind: *Kind) Error!void {
     if (!try declarations.begin(&kind.progress)) return;
     errdefer kind.progress = .broken;
 
+    try needDifferentNames(checker, kind);
     kind.settings = try declarations.fieldsOf(checker, kind.scope, kind.declared.receives);
-    const handlers = kind.declared.handlers;
-    const promises = try checker.arena.alloc(Kind.Promise, handlers.len);
-    for (handlers, promises, 0..) |handler, *promise, i| {
-        for (handlers[0..i]) |earlier| {
-            const is_known = std.mem.eql(u8, earlier.name.text, handler.name.text);
-            if (is_known) return checker.fail(kind.scope, handler.name.span, "there is already an on {s}", .{handler.name.text});
-        }
-        promise.* = try promised(checker, kind.scope, handler);
-    }
+
+    const promises = try checker.arena.alloc(Kind.Promise, kind.declared.handlers.len);
+    for (kind.declared.handlers, promises) |handler, *promise| promise.* = try promised(checker, kind.scope, handler);
     kind.promises = promises;
+
+    const offers = try checker.arena.alloc(Kind.Offer, kind.declared.members.len);
+    for (kind.declared.members, offers) |*member, *offer| {
+        const promise = try interfaces.promisedBy(checker, kind.scope, member);
+        offer.* = .{ .name = promise.name, .promise = promise };
+    }
+    kind.offers = offers;
     kind.progress = .ready;
+
+    // They may ask for each other, so all of them are known before the first is looked into.
+    for (kind.declared.members, offers) |*member, *offer| offer.usual = try usual(checker, kind, member);
+}
+
+fn needDifferentNames(checker: *Checker, kind: *const Kind) Error!void {
+    var known: things.Names = .{ .checker = checker, .scope = kind.scope };
+    for (kind.declared.receives) |field| try known.add(field.name);
+    for (kind.declared.handlers) |handler| try known.add(handler.name);
+    for (kind.declared.members) |member| try known.addMember(member);
+}
+
+fn usual(checker: *Checker, kind: *Kind, member: *const tree.Member) Error!?*program.Function {
+    const declared: program.Function.Declared, const says_nothing = switch (member.*) {
+        .function => |*function| .{ .{ .function = function }, function.body == null and !function.native },
+        .field => |*field| .{ .{ .value = field }, field.worked_out == null and !field.native },
+        else => unreachable,
+    };
+    return if (says_nothing) null else try functions.functionOf(checker, declared, kind.scope, kind.type);
 }
 
 fn promised(checker: *Checker, scope: Scope, handler: tree.Handler) Error!Kind.Promise {

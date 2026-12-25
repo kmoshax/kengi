@@ -2,6 +2,7 @@
 const std = @import("std");
 const tree = @import("../tree.zig");
 const calls = @import("calls.zig");
+const changes = @import("changes.zig");
 const close = @import("close.zig");
 const constants = @import("constants.zig");
 const declarations = @import("declarations.zig");
@@ -12,6 +13,7 @@ const literals = @import("literals.zig");
 const matches = @import("matches.zig");
 const members = @import("members.zig");
 const names = @import("names.zig");
+const offers = @import("offers.zig");
 const operators = @import("operators.zig");
 const program = @import("program.zig");
 const statements = @import("statements.zig");
@@ -322,6 +324,7 @@ pub fn ofValue(body: *Body, of: *const Expr, found: members.Found, name: []const
         },
         .state_field => |place| return things.fieldOfState(body, of, place.state, place.index, span),
         .setting => |index| return of.type.is.thing.settings[index],
+        .offer => |index| return offers.value(body, of, index, span),
         .through => |way| return ofValue(body, try ofValue(body, of, way.step.*, name, span), way.then.*, name, span),
         .clash => |both| return body.fail(span, "both {s} and {s} have a {s}. Say which one is meant", .{ both[0], both[1], name }),
         .handler => return body.fail(span, "{s} is reached from outside, with send or wait", .{name}),
@@ -331,6 +334,7 @@ pub fn ofValue(body: *Body, of: *const Expr, found: members.Found, name: []const
         .promise => |index| {
             const promise = of.type.is.interface.promises[index];
             if (!promise.is_value) return body.fail(span, "{s} is a function, so it has brackets", .{name});
+            try changes.needAsk(body, of, index, span);
             return body.expr(promise.gives, .{ .ask = .{ .of = of, .promise = index, .values = &.{} } });
         },
         .member => |member| {

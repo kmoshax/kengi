@@ -112,7 +112,8 @@ pub fn ask(w: *Writer, asked: @FieldType(Expr.Is, "ask")) Error!void {
     const number = w.helper();
     try w.print("(asked_{d}: {{ const of_{d} = ", .{ number, number });
     try values.write(w, asked.of);
-    try w.print("; break :asked_{d} of_{d}.table.ask_{d}(of_{d}.value, ", .{ number, number, asked.promise, number });
+    const who = if (asked.of.type.is == .kind) "at" else "value";
+    try w.print("; break :asked_{d} of_{d}.table.ask_{d}(of_{d}.{s}, ", .{ number, number, asked.promise, number, who });
     for (asked.values) |value| {
         try values.seen(w, value, asked.values);
         try w.print(", ", .{});

@@ -3,6 +3,7 @@ const std = @import("std");
 const code = @import("../check/code.zig");
 const program = @import("../check/program.zig");
 const calls = @import("calls.zig");
+const lines = @import("lines.zig");
 const types = @import("types.zig");
 const values = @import("values.zig");
 const Error = @import("writer.zig").Error;
@@ -16,63 +17,136 @@ const Writer = @import("writer.zig").Writer;
 pub fn declareKind(w: *Writer, kind: *const Kind) Error!void {
     try w.print("\nconst ", .{});
     try types.write(w, kind.type);
-    try w.print(" = core.Any(struct {{\nname: []const u8,\n", .{});
-    for (kind.promises, 0..) |promise, i| {
-        try w.print("on_{d}: *const fn (", .{i});
-        try receives(w, promise.receives);
-        try w.print(") ", .{});
-        try types.write(w, promise.gives);
+    try w.print(" = ", .{});
+    try keeper(w, kind);
+    try w.print(".Any(struct {{\npub const Table = struct {{\nname: []const u8,\n", .{});
+    for (kind.promises) |promise| {
+        const may_be_missing = promise.gives.is == .nothing;
+        try w.print("on_{s}: {s}*const fn (", .{ promise.name, if (may_be_missing) "?" else "" });
+        try receives(w, kind, promise.receives);
+        try gives(w, promise.gives);
         try w.print(",\n", .{});
     }
-    try w.print("}});\n", .{});
-    for (kind.things.items) |thing| try table(w, kind, thing);
+    for (kind.offers, 0..) |offer, i| if (!offer.isNative()) {
+        try w.print("ask_{d}: *const fn (", .{i});
+        try asked(w, kind, offer);
+        try w.print(",\n", .{});
+    };
+
+    try w.print("}};\npub const things = .{{ ", .{});
+    for (kind.things.items) |thing| {
+        try types.write(w, thing.type);
+        try w.print(", ", .{});
+    }
+    try w.print("}};\n}});\n", .{});
 }
 
-fn table(w: *Writer, kind: *const Kind, thing: *const Thing) Error!void {
-    try w.print("const ", .{});
-    try tableName(w, kind, thing);
-    try w.print(": ", .{});
-    try types.write(w, kind.type);
-    try w.print(".Table = .{{\n.name = \"{f}\",\n", .{std.zig.fmtString(thing.name)});
-    for (kind.promises, 0..) |promise, i| {
-        try w.print(".on_{d} = ", .{i});
-        if (thing.handler(promise.name)) |handler| {
-            try w.print("&", .{});
-            try handlerName(w, handler);
-        } else try nothingHappens(w, promise);
-        try w.print(",\n", .{});
-    }
+/// A library in Zig finds its kinds at `@import("root").kinds`.
+pub fn nativeKinds(w: *Writer) Error!void {
+    try w.print("\npub const kinds = struct {{\n", .{});
+    for (w.program.kinds.items) |kind| if (kind.declared.native) {
+        try w.print("pub const ", .{});
+        try w.field(kind.declared.name.text);
+        try w.print(" = ", .{});
+        try types.write(w, kind.type);
+        try w.print(";\n", .{});
+    };
     try w.print("}};\n", .{});
 }
 
-fn nothingHappens(w: *Writer, promise: Kind.Promise) Error!void {
-    try w.print("&struct {{ fn nothing(_: core.At", .{});
-    for (promise.receives) |field| {
-        try w.print(", _: ", .{});
-        try types.write(w, field.type);
-    }
-    try w.print(") void {{}} }}.nothing", .{});
+/// The library that keeps the things of a kind.
+fn keeper(w: *Writer, kind: *const Kind) Error!void {
+    if (kind.declared.native) try w.library(kind.scope.module) else try w.print("core", .{});
 }
 
-fn tableName(w: *Writer, kind: *const Kind, thing: *const Thing) Error!void {
-    try w.print("table_{d}_{d}", .{ kind.id, thing.id });
-}
-
-fn receives(w: *Writer, fields: []const program.Field) Error!void {
-    try w.print("at: core.At", .{});
+fn receives(w: *Writer, kind: *const Kind, fields: []const program.Field) Error!void {
+    try w.print("at: ", .{});
+    try keeper(w, kind);
+    try w.print(".At", .{});
     for (fields, 0..) |field, i| {
         try w.print(", given_{d}: ", .{i});
         try types.write(w, field.type);
     }
 }
 
+fn asked(w: *Writer, kind: *const Kind, offer: Kind.Offer) Error!void {
+    try receives(w, kind, &.{});
+    for (offer.promise.receives, 0..) |type_, i| {
+        try w.print(", given_{d}: ", .{i});
+        try types.write(w, type_);
+    }
+    try gives(w, offer.promise.gives);
+}
+
+fn gives(w: *Writer, type_: *const Type) Error!void {
+    try w.print(") ", .{});
+    try types.write(w, type_);
+}
+
+/// How this thing does what every one of its kind can do.
+fn table(w: *Writer, thing: *const Thing) Error!void {
+    const kind = thing.kind;
+    try w.print("pub const table: Kind.Table = .{{\n.name = name,\n", .{});
+    for (kind.promises) |promise| {
+        try w.print(".on_{s} = ", .{promise.name});
+        if (thing.handler(promise.name)) |handler| {
+            try w.print("&", .{});
+            try handlerName(w, handler);
+        } else try w.print("null", .{});
+        try w.print(",\n", .{});
+    }
+    for (kind.offers, thing.answers, 0..) |offer, answer, i| if (!offer.isNative()) {
+        try w.print(".ask_{d} = &struct {{ fn ask(", .{i});
+        try asked(w, kind, offer);
+        try w.print(" {{ return ", .{});
+        try calls.functionName(w, answer orelse offer.usual.?);
+        try w.print("(.{{ .at = at{s} }}", .{if (answer == null) ", .table = &table" else ""});
+        for (0..offer.promise.receives.len) |given_index| try w.print(", given_{d}", .{given_index});
+        try w.print("); }} }}.ask,\n", .{});
+    };
+    try w.print("}};\n", .{});
+}
+
 pub fn declareThing(w: *Writer, thing: *const Thing) Error!void {
     try w.print("\nconst ", .{});
     try types.write(w, thing.type);
-    try w.print(" = core.Thing(", .{});
+    try w.print(" = ", .{});
+    try keeper(w, thing.kind);
+    try w.print(".Thing(struct {{\npub const name = \"{f}\";\npub const Kind = ", .{std.zig.fmtString(thing.name)});
+    try types.write(w, thing.kind.type);
+    try w.print(";\npub const Data = ", .{});
     try types.write(w, thing.fields.type);
-    try w.print(");\n", .{});
+    try w.print(";\n", .{});
+    try settings(w, thing);
+    try beginning(w, thing);
+    try lines.leave(w);
+    try table(w, thing);
+    try w.print("}});\n", .{});
     for (thing.handlers) |handler| try handlerFunction(w, thing, handler);
+}
+
+/// `max: 64`
+fn settings(w: *Writer, thing: *const Thing) Error!void {
+    try w.print("pub const settings = .{{ ", .{});
+    for (thing.kind.settings, thing.settings) |setting, value| {
+        try w.print(".", .{});
+        try w.field(setting.name);
+        try w.print(" = ", .{});
+        try values.start(w, setting.type);
+        try values.write(w, value);
+        try w.print("), ", .{});
+    }
+    try w.print("}};\n", .{});
+}
+
+/// What it holds when nobody gives it anything. Missing when it needs something.
+fn beginning(w: *Writer, thing: *const Thing) Error!void {
+    const fields = thing.fields.fields;
+    const defaults = try w.arena.alloc(*const Expr, fields.len);
+    for (fields, defaults) |field, *default| default.* = field.default orelse return;
+    try w.print("pub fn begin() Data {{\nreturn ", .{});
+    try values.write(w, &.{ .type = thing.fields.type, .is = .{ .make = defaults } });
+    try w.print(";\n}}\n", .{});
 }
 
 /// Finds the one that answers in this state, and for these values.
@@ -80,9 +154,8 @@ fn handlerFunction(w: *Writer, thing: *const Thing, handler: *const Handler) Err
     try w.print("\nfn ", .{});
     try handlerName(w, handler);
     try w.print("(", .{});
-    try receives(w, handler.receives);
-    try w.print(") ", .{});
-    try types.write(w, handler.gives);
+    try receives(w, thing.kind, handler.receives);
+    try gives(w, handler.gives);
     try w.print(" {{\nconst self: ", .{});
     try types.write(w, thing.type);
     try w.print(" = .{{ .at = at }};\n", .{});
@@ -125,48 +198,32 @@ fn handlerName(w: *Writer, handler: *const Handler) Error!void {
 
 /// `Player.all`
 pub fn everyone(w: *Writer, item: *const Type) Error!void {
-    if (item.is == .thing) {
-        try types.write(w, item);
-        return w.print(".all()", .{});
-    }
-    try w.print("core.everyone(", .{});
     try types.write(w, item);
-    try w.print(", .{{ ", .{});
-    for (item.is.kind.things.items) |thing| {
-        try w.print(".{{ ", .{});
-        try types.write(w, thing.type);
-        try w.print(", &", .{});
-        try tableName(w, item.is.kind, thing);
-        try w.print(" }}, ", .{});
-    }
-    try w.print("}})", .{});
+    try w.print(".all()", .{});
 }
 
 /// A thing as any of its kind.
-pub fn into(w: *Writer, kind: *const Kind, value: *const Expr) Error!void {
-    try types.write(w, kind.type);
+pub fn into(w: *Writer, value: *const Expr) Error!void {
+    try types.write(w, value.type.is.thing.kind.type);
     try w.print("{{ .at = ", .{});
     try at(w, value);
-    try w.print(", .table = &", .{});
-    try tableName(w, kind, value.type.is.thing);
-    try w.print(" }}", .{});
+    try w.print(", .table = ", .{});
+    try types.write(w, value.type);
+    try w.print(".table }}", .{});
 }
 
 /// `entity as? Player`
 pub fn back(w: *Writer, value: *const Expr, to: *const Type) Error!void {
-    try w.print("core.known(", .{});
-    try types.write(w, to);
-    try w.print(", ", .{});
+    try w.print("(", .{});
     try values.write(w, value);
-    try w.print(", &", .{});
-    try tableName(w, value.type.is.kind, to.is.thing);
+    try w.print(").known(", .{});
+    try types.write(w, to);
     try w.print(")", .{});
 }
 
 pub fn remove(w: *Writer, value: *const Expr) Error!void {
-    try w.print("core.remove(", .{});
     try at(w, value);
-    try w.print(")", .{});
+    try w.print(".remove()", .{});
 }
 
 fn at(w: *Writer, value: *const Expr) Error!void {
@@ -177,20 +234,20 @@ fn at(w: *Writer, value: *const Expr) Error!void {
 
 /// `send` and `wait` are written alike.
 pub fn reach(w: *Writer, comptime how: enum { send, wait }, message: code.Message) Error!void {
-    const how_name = @tagName(how);
+    const how_name = "." ++ @tagName(how);
     switch (message.handler) {
         .own => |handler| {
-            try w.print("core." ++ how_name ++ "(&", .{});
-            try handlerName(w, handler);
-            try w.print(", ", .{});
             try at(w, message.to);
+            try w.print(how_name ++ "(&", .{});
+            try handlerName(w, handler);
             try given(w, message.values);
         },
         .promise => |index| {
             const number = w.helper();
+            const name = message.to.type.is.kind.promises[index].name;
             try w.print("(reached_{d}: {{ const to_{d} = ", .{ number, number });
             try values.write(w, message.to);
-            try w.print("; break :reached_{d} core." ++ how_name ++ "(to_{d}.table.on_{d}, to_{d}.at", .{ number, number, index, number });
+            try w.print("; break :reached_{d} to_{d}.at" ++ how_name ++ "(to_{d}.table.on_{s}", .{ number, number, number, name });
             try given(w, message.values);
             try w.print("; }})", .{});
         },

@@ -439,7 +439,7 @@ fn convert(w: *Writer, value: *const Expr, to: *const Type) Error!void {
             try w.print(")", .{});
         },
         .interface => |interface| try interfaces.into(w, interface, value),
-        .kind => |kind| try things.into(w, kind, value),
+        .kind => try things.into(w, value),
         .text => {
             try w.print("core.written(", .{});
             try write(w, value);

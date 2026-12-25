@@ -92,7 +92,7 @@ pub const Expr = struct {
 
         call: struct { function: *Function, self: ?*const Expr, values: []const *const Expr },
         call_value: struct { of: *const Expr, values: []const *const Expr },
-        /// Through an interface.
+        /// Through an interface, or a kind.
         ask: struct { of: *const Expr, promise: usize, values: []const *const Expr },
         crash: *const Expr,
 

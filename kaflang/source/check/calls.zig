@@ -10,6 +10,7 @@ const functions = @import("functions.zig");
 const generics = @import("generics.zig");
 const members = @import("members.zig");
 const names = @import("names.zig");
+const offers = @import("offers.zig");
 const program = @import("program.zig");
 const things = @import("things.zig");
 const values = @import("values.zig");
@@ -96,7 +97,15 @@ fn onMember(body: *Body, of: *const Expr, found: members.Found, name: []const u8
         },
         .promise => |index| {
             const promise = of.type.is.interface.promises[index];
-            if (!promise.is_value) return ask(body, of, index, given, span);
+            if (!promise.is_value) return ask(body, of, promise, index, given, span);
+        },
+        .offer => |index| if (!offers.kindOf(of).offers[index].promise.is_value) {
+            const any = try offers.asKind(body, of);
+            const offer = offers.kindOf(of).offers[index];
+            if (!offer.isNative()) return ask(body, any, offer.promise, index, given, span);
+            const usual = offer.usual.?;
+            const member: members.Found.Member = .{ .declared = usual.declared, .scope = usual.scope, .public = true };
+            return onValue(body, member, any, name_span, given, wanted, span);
         },
         .remove => {
             if (given.len > 0) return body.fail(span, "remove receives nothing", .{});
@@ -111,9 +120,8 @@ fn onMember(body: *Body, of: *const Expr, found: members.Found, name: []const u8
     return onFunctionValue(body, try values.ofValue(body, of, found, name, name_span), given, span);
 }
 
-/// Through an interface.
-fn ask(body: *Body, of: *const Expr, index: usize, given: Arguments, span: Span) Error!*const Expr {
-    const promise = of.type.is.interface.promises[index];
+/// Through an interface, or a kind.
+fn ask(body: *Body, of: *const Expr, promise: program.Interface.Promise, index: usize, given: Arguments, span: Span) Error!*const Expr {
     const receives = promise.declared.function.receives;
     const places = try placesOf(body, receives);
     const ordered = try arguments.order(body, places, given, span);
@@ -124,6 +132,7 @@ fn ask(body: *Body, of: *const Expr, index: usize, given: Arguments, span: Span)
         const value = argument orelse return body.fail(span, "a promise has no default values yet", .{});
         to.* = try values.settled(body, value.value, type_);
     }
+    try changes.needAsk(body, of, index, span);
     return body.expr(promise.gives, .{ .ask = .{ .of = of, .promise = index, .values = found } });
 }
 

@@ -33,6 +33,7 @@ pub fn write(arena: std.mem.Allocator, program: *const Program) Error![]const u8
     for (program.interfaces.items) |interface| try interfaces.declare(w, interface);
     for (program.kinds.items) |kind| try things.declareKind(w, kind);
     for (program.things.items) |thing| try things.declareThing(w, thing);
+    try things.nativeKinds(w);
     for (program.constants.items) |constant| try constant_(w, constant);
     for (program.functions.items) |function| if (!function.native) try function_(w, function);
     try main(w);
@@ -53,6 +54,9 @@ pub fn libraries(arena: std.mem.Allocator, program: *const Program) ![]const *Mo
     for (program.structs.items) |structure| {
         const is_own = structure.declared.native;
         if (is_own) try addOnce(arena, &found, structure.scope.module);
+    }
+    for (program.kinds.items) |kind| {
+        if (kind.declared.native) try addOnce(arena, &found, kind.scope.module);
     }
     return found.items;
 }
@@ -205,8 +209,9 @@ fn main(w: *Writer) Error!void {
 
     const may_fail = function.gives.is == .fails;
     if (may_fail) try w.print("switch (", .{});
-    try calls.functionName(w, function);
-    try w.print("({s})", .{if (function.receives.len > 0) "given" else ""});
+    try calls.begin(w, function);
+    if (function.receives.len > 0) try w.print("given", .{});
+    try calls.end(w, function, function.gives);
     if (!may_fail) return w.print(";\nreturn 0;\n}}\n", .{});
 
     const any = types.anyMistake(w).is.interface;

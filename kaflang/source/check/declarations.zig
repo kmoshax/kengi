@@ -209,6 +209,31 @@ fn anyHolds(parts: anytype, wanted: *const Type) bool {
     return false;
 }
 
+/// Something in here that may be of any length, and is kept elsewhere.
+pub fn partWithoutSize(checker: *Checker, type_: *const Type) Error!?*const Type {
+    return switch (type_.is) {
+        .text, .list, .map, .function, .interface => type_,
+        .maybe => |inside| partWithoutSize(checker, inside),
+        .array => |array| partWithoutSize(checker, array.of),
+        .tuple => |parts| anyWithoutSize(checker, parts),
+        .structure => |structure| blk: {
+            try readyStruct(checker, structure);
+            break :blk anyWithoutSize(checker, structure.fields);
+        },
+        .enumeration => |enumeration| blk: {
+            try readyEnum(checker, enumeration);
+            for (enumeration.cases) |case| if (try anyWithoutSize(checker, case.carries)) |found| break :blk found;
+            break :blk null;
+        },
+        else => null,
+    };
+}
+
+fn anyWithoutSize(checker: *Checker, parts: anytype) Error!?*const Type {
+    for (parts) |part| if (try partWithoutSize(checker, part.type)) |found| return found;
+    return null;
+}
+
 /// Whether there is something to do.
 pub fn begin(progress: *program.Progress) Error!bool {
     switch (progress.*) {

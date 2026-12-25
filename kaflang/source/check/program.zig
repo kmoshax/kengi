@@ -134,6 +134,8 @@ pub const Kind = struct {
     /// What stands in brackets behind the name of a thing.
     settings: []const Field = &.{},
     promises: []const Promise = &.{},
+    /// What every thing of this kind has.
+    offers: []const Offer = &.{},
     things: std.ArrayList(*Thing) = .empty,
 
     /// A handler that the library calls.
@@ -143,8 +145,23 @@ pub const Kind = struct {
         gives: *const Type,
     };
 
+    pub const Offer = struct {
+        name: []const u8,
+        promise: Interface.Promise,
+        /// For things that say nothing about it themselves, and for every thing when it is native.
+        usual: ?*Function = null,
+
+        pub fn isNative(self: Offer) bool {
+            return self.usual != null and self.usual.?.native;
+        }
+    };
+
     pub fn promiseIndex(self: *const Kind, name: []const u8) ?usize {
         return indexOf(self.promises, name);
+    }
+
+    pub fn offerIndex(self: *const Kind, name: []const u8) ?usize {
+        return indexOf(self.offers, name);
     }
 };
 
@@ -165,6 +182,8 @@ pub const Thing = struct {
     state_field: ?usize = null,
     handlers: []const *Handler = &.{},
     handlers_progress: Progress = .untouched,
+    /// How it answers what its kind offers. Missing where it says nothing about it.
+    answers: []const ?*Function = &.{},
 
     pub fn states(self: *const Thing) ?*Enum {
         return self.fields.fields[self.state_field orelse return null].type.is.enumeration;

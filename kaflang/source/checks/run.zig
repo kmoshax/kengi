@@ -12,6 +12,8 @@ const Command = @import("../command.zig").Command;
 const Modules = @import("../check/modules.zig").Modules;
 
 const folder = "checks/";
+/// The second folder is only for the checks.
+const libraries = [_][]const u8{ "library", folder ++ "library" };
 
 pub const Checks = struct {
     arena: std.mem.Allocator,
@@ -32,16 +34,23 @@ pub const Checks = struct {
     }
 
     fn checkLibraries(self: *Checks) !void {
-        for ([_][]const u8{ "core", "file" }) |name| {
-            var mistakes: Mistakes = .{ .arena = self.arena };
-            var modules: Modules = .{ .arena = self.arena, .io = self.io, .mistakes = &mistakes, .libraries = &.{"library"} };
-            const core = try modules.load("core", "library/core");
-            const module = modules.known.get(name) orelse try modules.load(name, try std.fs.path.join(self.arena, &.{ "library", name }));
-
-            var checker: Checker = .init(self.arena, &mistakes, core);
-            try checker.check(module);
-            try self.compare(name, "-- nothing was said", try listed(self.arena, &mistakes));
+        for (libraries) |path| {
+            var around = try std.Io.Dir.cwd().openDir(self.io, path, .{ .iterate = true });
+            defer around.close(self.io);
+            var each = around.iterate();
+            while (try each.next(self.io)) |entry| try self.checkLibrary(path, try self.arena.dupe(u8, entry.name));
         }
+    }
+
+    fn checkLibrary(self: *Checks, path: []const u8, name: []const u8) !void {
+        var mistakes: Mistakes = .{ .arena = self.arena };
+        var modules: Modules = .{ .arena = self.arena, .io = self.io, .mistakes = &mistakes, .libraries = &libraries };
+        const core = try modules.load("core", "library/core");
+        const module = modules.known.get(name) orelse try modules.load(name, try std.fs.path.join(self.arena, &.{ path, name }));
+
+        var checker: Checker = .init(self.arena, &mistakes, core);
+        try checker.check(module);
+        try self.compare(name, "-- nothing was said", try listed(self.arena, &mistakes));
     }
 
     fn load(self: *Checks, comptime name: []const u8) ![]const u8 {
@@ -99,7 +108,9 @@ pub const Checks = struct {
     fn resultOf(self: *const Checks, text: []const u8, number: usize) anyerror![]const u8 {
         const source = try self.arena.create(Source);
         source.* = .{ .path = "program.kf", .text = text };
-        const printed = try self.command.printedBy(source, try std.fmt.allocPrint(self.arena, "check-{d}", .{number}));
+        var command = self.command;
+        command.libraries = libraries[1..];
+        const printed = try command.printedBy(source, try std.fmt.allocPrint(self.arena, "check-{d}", .{number}));
 
         var marked: std.Io.Writer.Allocating = .init(self.arena);
         var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, printed, "\n"), '\n');
@@ -170,7 +181,7 @@ fn saidWhileReading(self: *Checks, source: *const Source, mistakes: *Mistakes) !
 }
 
 fn saidWhileChecking(self: *Checks, source: *const Source, mistakes: *Mistakes) !void {
-    var modules: Modules = .{ .arena = self.arena, .io = self.io, .mistakes = mistakes, .libraries = &.{"library"} };
+    var modules: Modules = .{ .arena = self.arena, .io = self.io, .mistakes = mistakes, .libraries = &libraries };
     const core = try modules.load("core", "library/core");
     const module = try modules.of("main", &.{source});
     if (mistakes.list.items.len > 0) return;

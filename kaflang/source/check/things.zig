@@ -7,6 +7,7 @@ const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
 const handlers = @import("handlers.zig");
 const kinds = @import("kinds.zig");
+const offers = @import("offers.zig");
 const program = @import("program.zig");
 const values = @import("values.zig");
 const Body = @import("body.zig").Body;
@@ -45,6 +46,7 @@ pub fn check(checker: *Checker, thing: *Thing) Error!void {
     try ready(checker, thing);
     try handlers.ready(checker, thing);
     try declarations.checkFunctions(checker, thing.scope, thing.type, thing.declared.members);
+    try offers.answer(checker, thing);
 
     var index: usize = 0;
     for (thing.declared.members) |member| if (member == .state) {
@@ -77,7 +79,22 @@ pub fn ready(checker: *Checker, thing: *Thing) Error!void {
         try fields.append(checker.arena, state);
     }
     thing.fields = try structOf(checker, thing.name, scope, fields.items);
+    if (thing.kind.declared.native) try needFixedSize(checker, thing, fields.items);
     thing.progress = .ready;
+}
+
+/// A library that keeps things itself copies, saves and sends them as they are.
+fn needFixedSize(checker: *Checker, thing: *const Thing, fields: []const program.Field) Error!void {
+    for (fields) |field| {
+        const wrong = try declarations.partWithoutSize(checker, field.type) orelse continue;
+        const kind = thing.kind;
+        return checker.fail(thing.scope, thing.declared.name.span, "{s} keeps every {s} itself, where a {f} has no room, and {s} holds one", .{
+            kind.scope.module.name,
+            kind.declared.name.text,
+            wrong,
+            field.name,
+        });
+    }
 }
 
 /// A struct that nobody wrote.
@@ -155,7 +172,7 @@ fn firstState(checker: *Checker, thing: *Thing, states: *program.Enum) Error!*co
 /// Inside of a state everything has its own name too.
 fn needDifferentNames(checker: *Checker, thing: *const Thing) Error!void {
     const declared = thing.declared;
-    var outside: Names = .{ .checker = checker, .scope = thing.scope };
+    var outside: Names = .{ .checker = checker, .scope = thing.scope, .kind = thing.kind };
     for (declared.receives) |field| try outside.add(field.name);
     for (declared.members) |member| try outside.addMember(member);
 
@@ -166,13 +183,15 @@ fn needDifferentNames(checker: *Checker, thing: *const Thing) Error!void {
     };
 }
 
-const Names = struct {
+/// Those that are taken already.
+pub const Names = struct {
     checker: *Checker,
     scope: Scope,
+    kind: ?*const program.Kind = null,
     outside: ?*const Names = null,
     known: std.StringHashMapUnmanaged(void) = .empty,
 
-    fn addMember(self: *Names, member: tree.Member) Error!void {
+    pub fn addMember(self: *Names, member: tree.Member) Error!void {
         switch (member) {
             .handler, .statement => {},
             .state => |state| {
@@ -183,7 +202,10 @@ const Names = struct {
         }
     }
 
-    fn add(self: *Names, name: tree.Name) Error!void {
+    pub fn add(self: *Names, name: tree.Name) Error!void {
+        if (self.kind) |kind| if (kind.offerIndex(name.text)) |index| if (kind.offers[index].isNative()) {
+            return self.checker.fail(self.scope, name.span, "every {s} has a {s} already", .{ kind.declared.name.text, name.text });
+        };
         const is_built_in = std.mem.eql(u8, name.text, "state") or std.mem.eql(u8, name.text, "remove");
         const is_outside = self.outside != null and self.outside.?.known.contains(name.text);
         const entry = try self.known.getOrPut(self.checker.arena, name.text);

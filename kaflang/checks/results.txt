@@ -859,7 +859,7 @@ fn main() {
 -- []
 -- program.kf:18: two that wait for each other would wait forever
 --     called from program.kf:9
---     called from program.kf:26
+--     called from program.kf:27
 
 == reading a thing that is gone
 kind actor {
@@ -899,7 +899,7 @@ fn main() {
 }
 -- 2
 -- program.kf:10: there is no place 2 in a list of 2
---     called from program.kf:17
+--     called from program.kf:18
 
 == vectors
 unit m, s
@@ -972,3 +972,113 @@ fn main() {
 -- 1.5 5
 -- 1024 3
 -- (1, 0, 2)
+
+== what a kind gives all of its things
+struct Box {
+    wide = 2
+
+    fn label(before: string) -> string => "{before} {wide}"
+}
+
+kind actor(max: int = 8) {
+    size: int
+    label: string => "somebody of size {size}"
+    fn greets(other: Actor, loudly: bool) -> string => loudly ? "HEY {other.label}" : "hey {other.label}"
+    fn half() -> int => size / 2
+    owner: Actor? => null
+
+    on start
+}
+
+actor Cat {
+    size = 4
+    boss: Dog?
+
+    owner => boss
+}
+
+actor Dog(max: 2) {
+    using box = Box()
+    size => wide * 10
+    label => "a dog"
+
+    fn greets(other: Actor, loudly: bool) -> string {
+        return "{label} barks at {other.label}"
+    }
+    on start { print("{label} starts, {half()} {max}") }
+}
+
+fn main() {
+    let dog = Dog()
+    let cat = Cat(boss: dog)
+    for one in Actor.all {
+        print("{one}: {one.label}, {one.size}, {one.half()}, {one.owner}")
+        for other in Actor.all { print(one.greets(other, loudly: true)) }
+        send one.start()
+    }
+    print(cat.greets(dog, loudly: false))
+    print(cat.owner?.label ?? "nobody")
+}
+-- Cat 1: somebody of size 4, 4, 2, Dog 1
+-- HEY somebody of size 4
+-- HEY a dog
+-- Dog 1: a dog, 20, 10, null
+-- a dog barks at somebody of size 4
+-- a dog barks at a dog
+-- a dog starts, 10 2
+-- hey a dog
+-- a dog
+
+== a library that keeps its things itself, and knows how to begin
+import stage.*
+
+guest Singer(max: 3) {
+    songs = 0
+    title => "singer"
+
+    on beat(count) {
+        songs += count
+        print("{self}, {title} on seat {seat}: {songs}")
+        if count == 3 { print(Guest.all) }
+    }
+}
+
+guest Child {
+    partner: Singer? = null
+
+    on enter {
+        partner = Singer()
+        for other in Guest.all { print(greeting(other)) }
+    }
+
+    on beat(2) {
+        partner?.remove()
+        remove()
+        print(partner)
+    }
+}
+-- guest on seat 1 sees singer
+-- guest on seat 1 sees singer
+-- guest on seat 1 sees guest on seat 1
+-- Singer 1, singer on seat 1: 1
+-- Singer 2, singer on seat 2: 1
+-- Singer 1, singer on seat 1: 3
+-- Singer 2, singer on seat 2: 3
+-- null
+-- Singer 1, singer on seat 1: 6
+-- [Singer 1]
+
+== what may be missing, as another type
+fn show(value: float?) { print(value) }
+
+fn main() {
+    let whole: int? = 3
+    show(whole)
+    let none: int? = null
+    show(none)
+    let deep: float? = whole
+    print(deep ?? 1.5)
+}
+-- 3
+-- null
+-- 3

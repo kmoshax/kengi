@@ -72,7 +72,7 @@ pub const Function = struct {
     generics: []const Generic,
     receives: []const Field,
     gives: ?*const Type,
-    /// Missing in an interface and when it is `native`.
+    /// Missing in an interface, in a kind, and when it is `native`.
     body: ?Body,
     native: bool = false,
     /// `(&self, ...)`. Only a native one has to say so.
@@ -123,8 +123,12 @@ pub const Enum = struct {
 /// A word that a library adds, such as `actor`, and the handlers that go with it.
 pub const Kind = struct {
     name: Name,
+    /// The library keeps these things itself, in Zig.
+    native: bool = false,
     receives: []const Field,
     handlers: []const Handler,
+    /// What every thing of this kind has.
+    members: []const Member,
 };
 
 /// `actor Printer(max: 64) { ... }`. Only the library that brought `actor` knows what it is.

@@ -5,6 +5,7 @@ const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
 const changes = @import("changes.zig");
 const interfaces = @import("interfaces.zig");
+const names = @import("names.zig");
 const program = @import("program.zig");
 const states = @import("states.zig");
 const things = @import("things.zig");
@@ -50,8 +51,30 @@ pub const Checker = struct {
                 try self.checkWaiting();
             }
         }
+        if (self.program.main == null) {
+            try goOn(self.findMain(module));
+            try self.checkWaiting();
+        }
         try changes.checkAll(self);
         try states.checkAll(self);
+    }
+
+    /// A library may know how such programs begin.
+    fn findMain(self: *Checker, module: *Module) Error!void {
+        var found: ?*Module = null;
+        for (module.files) |file| for (file.tree.imports, file.imported.items) |import, imported| {
+            const declared = names.publicName(imported, "main") orelse continue;
+            if (imported == found or declared.item.is != .function) continue;
+
+            const scope: program.Scope = .{ .module = imported, .file = declared.file };
+            if (found) |other| {
+                const here: program.Scope = .{ .module = module, .file = file };
+                return self.fail(here, import.module.span, "both {s} and {s} know how to begin, so this needs its own fn main( )", .{ other.name, imported.name });
+            }
+            found = imported;
+            const main = try functions.functionOf(self, .{ .function = &declared.item.is.function }, scope, null);
+            try functions.takeMain(self, main, declared.item.name().span);
+        };
     }
 
     /// What goes wrong in native code is only said in words, and those become a `Failure`.

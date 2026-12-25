@@ -47,6 +47,8 @@ pub fn item(reader: *Reader) Error!tree.Item {
             .{ .function = try members.nativeFunction(reader, public) }
         else if (reader.atWord("native", &.{.@"struct"}))
             .{ .structure = try nativeStructure(reader) }
+        else if (atNativeKind(reader))
+            .{ .kind = try nativeKind(reader) }
         else if (reader.atWord("native", &.{.name}))
             .{ .native = try fieldAfterWord(reader, public) }
         else
@@ -154,18 +156,42 @@ fn atEnumMember(reader: *const Reader) bool {
     return at_field or reader.atAny(&.{ .@"fn", .@"pub" });
 }
 
-fn kind(reader: *Reader) Error!tree.Kind {
-    _ = reader.take();
-    return .{
-        .name = try reader.smallName(),
-        .receives = try members.fieldsInBrackets(reader),
-        .handlers = try reader.block(tree.Handler, promisedHandler),
-    };
+fn atNativeKind(reader: *const Reader) bool {
+    if (!reader.atWord("native", &.{.name})) return false;
+    var ahead = reader.*;
+    _ = ahead.take();
+    return ahead.atWord("kind", &.{.name});
 }
 
-fn promisedHandler(reader: *Reader) Error!tree.Handler {
-    if (!reader.atWord("on", &.{.name})) return reader.fail("wanted on");
-    return members.handlerHead(reader);
+fn nativeKind(reader: *Reader) Error!tree.Kind {
+    _ = reader.take();
+    var found = try kind(reader);
+    found.native = true;
+    return found;
+}
+
+fn kind(reader: *Reader) Error!tree.Kind {
+    _ = reader.take();
+    const name = try reader.smallName();
+    const receives = try members.fieldsInBrackets(reader);
+    const lines = try reader.block(KindLine, kindLine);
+
+    var handlers: std.ArrayList(tree.Handler) = .empty;
+    var others: std.ArrayList(tree.Member) = .empty;
+    for (lines) |line| switch (line) {
+        .handler => |handler| try handlers.append(reader.arena, handler),
+        .member => |member| try others.append(reader.arena, member),
+    };
+    return .{ .name = name, .receives = receives, .handlers = handlers.items, .members = others.items };
+}
+
+/// What reaches a thing of the kind, or what each of them has.
+const KindLine = union(enum) { handler: tree.Handler, member: tree.Member };
+
+fn kindLine(reader: *Reader) Error!KindLine {
+    if (reader.atWord("on", &.{.name})) return .{ .handler = try members.handlerHead(reader) };
+    if (reader.atWord("native", &.{ .name, .@"fn" })) return .{ .member = try members.member(reader) };
+    return .{ .member = try promised(reader) };
 }
 
 fn thing(reader: *Reader) Error!tree.Thing {

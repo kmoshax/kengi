@@ -73,7 +73,7 @@ pub fn show(out: *Writer, value: anytype) Writer.Error!void {
             if (@hasDecl(Value, "is_list")) return showItems(out, value.items);
             if (@hasDecl(Value, "is_map")) return showEntries(out, value);
             if (@hasDecl(Value, "is_range")) return showRange(out, value);
-            if (@hasDecl(Value, "is_thing")) return out.print("{s} {d}", .{ value.name(), value.at.header.number });
+            if (@hasDecl(Value, "is_thing")) return out.print("{s} {d}", .{ value.name(), value.number() });
             if (@hasDecl(Value, "is_interface")) return value.table.show(value.value, out);
             if (@hasDecl(Value, "kaf_name")) try out.writeAll(Value.kaf_name);
             if (info.is_tuple) try showParts(out, value) else try showFields(out, value);

@@ -3,6 +3,7 @@ const std = @import("std");
 const tree = @import("../tree.zig");
 const declarations = @import("declarations.zig");
 const interfaces = @import("interfaces.zig");
+const kinds = @import("kinds.zig");
 const program = @import("program.zig");
 const things = @import("things.zig");
 const Checker = @import("checker.zig").Checker;
@@ -29,6 +30,8 @@ pub const Found = union(enum) {
     state_field: struct { state: usize, index: usize },
     /// The value that a thing gave its kind.
     setting: usize,
+    /// What the kind gives all of its things.
+    offer: usize,
     /// Reached from outside only.
     handler,
     remove,
@@ -61,7 +64,9 @@ pub fn find(checker: *Checker, type_: *const Type, name: []const u8) Error!?Foun
         },
         .thing => |thing| return inThing(checker, thing, name),
         .kind => |kind| {
+            try kinds.ready(checker, kind);
             if (std.mem.eql(u8, name, "remove")) return .remove;
+            if (kind.offerIndex(name)) |index| return .{ .offer = index };
             return if (kind.promiseIndex(name) != null) .handler else null;
         },
         else => {
@@ -90,7 +95,11 @@ fn inThing(checker: *Checker, thing: *program.Thing, name: []const u8) Error!?Fo
         .handler => |handler| if (std.mem.eql(u8, handler.name.text, name)) return .handler,
         else => {},
     };
-    return inUsed(checker, thing.fields.fields, name, .thing_field);
+    // What is used may answer for the thing, except where only the library can.
+    const offer = thing.kind.offerIndex(name);
+    if (offer) |index| if (thing.kind.offers[index].isNative()) return .{ .offer = index };
+    if (try inUsed(checker, thing.fields.fields, name, .thing_field)) |used| return used;
+    return if (offer) |index| .{ .offer = index } else null;
 }
 
 /// Own names win, so this comes last.

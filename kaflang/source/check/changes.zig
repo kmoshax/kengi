@@ -10,6 +10,7 @@ const Function = program.Function;
 const Local = program.Local;
 const Scope = program.Scope;
 const Span = @import("../source.zig").Span;
+const Type = @import("types.zig").Type;
 
 /// Somebody changes a place, or calls a function on it that may do so.
 pub const Needed = struct {
@@ -19,13 +20,37 @@ pub const Needed = struct {
     call: usize,
     /// Missing when the place is changed for sure.
     called: ?*const Function,
+    /// Somebody answers this, and nobody knows who.
+    asked: ?Asked = null,
     /// The place belongs to the function around this one, which gave away a copy.
     outside: bool,
     by: ?*Function,
     scope: Scope,
     span: Span,
 
+    const Asked = struct {
+        of: *const Type,
+        promise: usize,
+
+        /// Whether any of them waits.
+        fn waits(self: Asked) bool {
+            return switch (self.of.is) {
+                .interface => |interface| for (interface.answers.items) |answer| {
+                    const part = answer.parts[self.promise];
+                    if (part == .function and part.function.waits) break true;
+                } else false,
+                .kind => |kind| for (kind.things.items) |thing| {
+                    if (thing.answers.len == 0) continue;
+                    const function = thing.answers[self.promise] orelse kind.offers[self.promise].usual.?;
+                    if (function.waits) break true;
+                } else false,
+                else => unreachable,
+            };
+        }
+    };
+
     fn happens(self: Needed) bool {
+        if (self.asked) |asked| return asked.waits();
         const function = self.called orelse return true;
         return if (self.place == null) function.waits else function.changes_self;
     }
@@ -45,19 +70,25 @@ pub fn need(body: *Body, place: *const Expr, call: usize, called: ?*const Functi
 
 /// `wait` stands here.
 pub fn needWait(body: *Body, span: Span) Error!void {
-    return needOthers(body, null, span);
+    return needOthers(body, null, null, span);
 }
 
 /// Somewhere in this function there may be a `wait`.
 pub fn needCall(body: *Body, function: *const Function, span: Span) Error!void {
-    if (!function.native) return needOthers(body, function, span);
+    if (!function.native) return needOthers(body, function, null, span);
 }
 
-fn needOthers(body: *Body, called: ?*const Function, span: Span) Error!void {
+/// The same for whoever answers.
+pub fn needAsk(body: *Body, of: *const Expr, promise: usize, span: Span) Error!void {
+    return needOthers(body, null, .{ .of = of.type, .promise = promise }, span);
+}
+
+fn needOthers(body: *Body, called: ?*const Function, asked: ?Needed.Asked, span: Span) Error!void {
     try body.checker.changes.append(body.checker.arena, .{
         .place = null,
         .call = body.checker.newId(),
         .called = called,
+        .asked = asked,
         .outside = false,
         .by = body.function,
         .scope = body.scope,
@@ -101,7 +132,14 @@ pub fn checkAll(checker: *Checker) error{OutOfMemory}!void {
         try checkPlace(checker, needed);
         try checkLentOnce(checker, checker.changes.items[0..i], needed);
     };
-    for (checker.program.interfaces.items) |interface| try checkAnswers(checker, interface);
+    for (checker.program.interfaces.items) |interface| {
+        for (interface.answers.items) |answer| for (answer.parts) |part| {
+            if (part == .function) try checkAnswer(checker, interface.name, part.function);
+        };
+    }
+    for (checker.program.things.items) |thing| for (thing.answers) |answer| {
+        if (answer) |function| try checkAnswer(checker, thing.kind.name, function);
+    };
 }
 
 /// Goes on until nobody new is found, because functions call each other.
@@ -247,13 +285,10 @@ fn closedField(scope: Scope, place: *const Expr) ?[]const u8 {
     return closedField(scope, outer(place) orelse return null);
 }
 
-fn checkAnswers(checker: *Checker, interface: *const program.Interface) error{OutOfMemory}!void {
-    for (interface.answers.items) |answer| for (answer.parts) |part| {
-        if (part != .function or !part.function.changes_self) continue;
-        const function = part.function;
-        const span = switch (function.declared) {
-            inline else => |declared| declared.name.span,
-        };
-        try checker.mistakes.add(function.scope.file.source, span, "{s} promises {s}, and no promise may change its value", .{ interface.name, function.name });
+fn checkAnswer(checker: *Checker, promised_by: []const u8, function: *const Function) error{OutOfMemory}!void {
+    if (!function.changes_self) return;
+    const span = switch (function.declared) {
+        inline else => |declared| declared.name.span,
     };
+    try checker.mistakes.add(function.scope.file.source, span, "{s} promises {s}, and no promise may change its value", .{ promised_by, function.name });
 }

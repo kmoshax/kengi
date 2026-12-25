@@ -1052,3 +1052,96 @@ fn main() {
 -- 22:29 wanted vec3<m>, found m
 -- 23:23 wanted int, found (int, int)
 -- 26:12 one part of a vec3 cannot be lent by itself
+
+== what a kind gives all of its things
+kind actor {
+    size: int
+    label: string => "somebody"
+    fn touch(by: Actor)
+    on start
+}
+
+actor Without {
+    fn touch(by: Actor) {}
+}
+
+actor Wrong {
+    size = 1
+    label = 5
+    fn touch(by: Actor) {}
+}
+
+actor Changing {
+    size = 1
+    fn touch(by: Actor) { size += 1 }
+}
+
+actor OtherNames {
+    size = 1
+    fn touch(who: Actor) {}
+}
+
+fn main() {
+    let wrong = Wrong()
+    print(wrong.lable)
+    let any: Actor = wrong
+    print(any.touch)
+    print(any.siz)
+}
+-- 8:7 every actor has a size, so Without needs one
+-- 12:7 the label of every actor is string, and here it is int
+-- 25:8 the touch of every actor receives by here
+-- 30:17 Wrong has no lable, but there is label
+-- 18:7 Actor promises touch, and no promise may change its value
+
+== names of a kind that are taken
+kind actor(size: int = 2) {
+    size: int => 3
+    remove => 4
+    on start
+    on start
+}
+
+fn main() {}
+-- 5:8 there is already a start
+
+== a library that keeps its things itself
+import stage.*
+
+guest Reader {
+    seat = 3
+}
+
+guest Listener {
+    books = ["one"]
+}
+
+guest Writer {
+    pages: (int, [string]?) = (1, null)
+}
+
+guest Thinker {
+    state idle { word = "none" }
+}
+-- 4:5 every guest has a seat already
+-- 7:7 stage keeps every guest itself, where a [string] has no room, and books holds one
+-- 11:7 stage keeps every guest itself, where a [string] has no room, and pages holds one
+-- 15:7 stage keeps every guest itself, where a string has no room, and state holds one
+
+== an answer that waits while something else is looked at
+kind actor {
+    fn asks(other: Actor) -> int => 0
+    on ask -> int
+}
+
+actor Slow {
+    parts = [1, 2]
+    fn asks(other: Actor) -> int => wait other.ask()
+    on ask { return 1 }
+
+    on look(other: Actor) {
+        for part in parts { print(part + other.asks(self)) }
+        for &part in parts { part += other.asks(self) }
+    }
+}
+-- 13:38 part is a part of this, so it cannot change now
