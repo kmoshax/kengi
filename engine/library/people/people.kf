@@ -62,6 +62,10 @@ pub struct Grip {
     pub thick: m
     /// Nothing for a part that goes along the bar, and a quarter turn for a handle that stands upright below it.
     pub stands: rad = 0
+    /// From 0, where the palm lies below or beside it, to 1, where the hand comes from above with the thumb toward its owner.
+    pub over: float = 0
+    /// From 0, where the whole hand closes around it, to 1 for something small between the thumb and the tips of two fingers.
+    pub tips: float = 0
     /// Where the first finger points, if it does not close with the others.
     pub pointsAt: vec3<m>? = null
 }

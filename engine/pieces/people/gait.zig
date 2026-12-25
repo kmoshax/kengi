@@ -273,6 +273,17 @@ pub const Gait = struct {
             thumb,
             metre,
         );
+        if (grip.over > 0) grasp = grasp.toward(.init(
+            side,
+            grasp.middle,
+            rotation.turn(turned, .{ 0, 0, 1 }),
+            grasp.radius,
+            rotation.turn(turned, .{ side.sign() * 0.5, -0.866, 0 }),
+            -0.6,
+            across.thumb,
+            metre,
+        ), grip.over);
+        grasp.tips = grip.tips;
         if (grip.points) grasp.points_at = self.placeOn(body, grip.points_at);
         return grasp;
     }

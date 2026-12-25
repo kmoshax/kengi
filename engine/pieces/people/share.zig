@@ -25,6 +25,10 @@ pub const Grip = extern struct {
     thick: f32 = 0,
     /// How far it stands up from the way that the whole thing points, in radians.
     stands: f32 = 0,
+    /// How much the hand comes from above, from 0 to 1.
+    over: f32 = 0,
+    /// How much it holds with the tips of the fingers alone, from 0 to 1.
+    tips: f32 = 0,
     /// Where the first finger points, if it does not close with the others.
     points_at: [3]f32 = @splat(0),
     points: bool = false,

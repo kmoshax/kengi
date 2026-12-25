@@ -79,6 +79,8 @@ fn gripOf(grip: anytype) Grip {
         .place = near(grip.place),
         .thick = @floatCast(grip.thick),
         .stands = @floatCast(grip.stands),
+        .over = @floatCast(grip.over),
+        .tips = @floatCast(grip.tips),
         .points_at = if (grip.pointsAt) |place| near(place) else @splat(0),
         .points = grip.pointsAt != null,
     };
