@@ -5,7 +5,8 @@
 const std = @import("std");
 const gpu = @import("shaders");
 const physics = @import("physics");
-pub const Solids = @import("solids.zig").Solids;
+pub const solids = @import("solids.zig");
+pub const Solids = solids.Solids;
 
 pub const Map = File(struct {
     vertices: gpu.Vertex,
@@ -33,8 +34,8 @@ pub const Solid = extern struct {
     },
 };
 
-/// Somewhere the game wants to find again, and which way to look there.
-pub const Place = extern struct { position: [3]f32, yaw: f32 };
+/// Somewhere the game wants to find again by its name, and which way to look there.
+pub const Place = extern struct { position: [3]f32, yaw: f32, pitch: f32, name: [12]u8 };
 
 /// Files may come from anywhere, so every number that points somewhere is looked at once, here.
 pub fn readMap(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Map {

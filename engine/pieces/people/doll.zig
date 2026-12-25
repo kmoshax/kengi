@@ -13,6 +13,7 @@ pub const Doll = struct {
     vertices: vk.Buffer(shaders.Vertex),
     indices: vk.Buffer(u32),
     toons: vk.Buffer(layout.Toon),
+    wet: vk.Buffer(layout.Wet),
     picture: u32,
 
     pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, model: *const Model) !Doll {
@@ -23,6 +24,7 @@ pub const Doll = struct {
             .vertices = try .with(gpu, model.parts.vertices),
             .indices = try .with(gpu, model.parts.indices),
             .toons = try .with(gpu, model.parts.materials),
+            .wet = try .with(gpu, model.eyes.wet),
             .picture = @intCast(first_picture),
         };
     }
@@ -31,6 +33,7 @@ pub const Doll = struct {
         self.vertices.free(gpu);
         self.indices.free(gpu);
         self.toons.free(gpu);
+        self.wet.free(gpu);
     }
 };
 
