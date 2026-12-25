@@ -1,6 +1,7 @@
 import engine.*
 import math.*
 import people
+import physics.*
 
 const run: [Key] = [.leftShift]
 const rise: [Key] = [.space]
@@ -28,10 +29,23 @@ entity Visitor(max: 64) {
 
         let speed = isSwimming ? 2.5m/s : input.holds(run) ? 6.5m/s : 3m/s
         let grip = isGrounded || isSwimming ? 40m/s/s : 8m/s/s
+        let floor: vec3<m/s> = isGrounded ? speedBelow(feet) : 0
+        let carried: vec3<m/s> = (floor.x, 0, floor.z)
         let before: vec3<m/s> = (velocity.x, 0, velocity.z)
-        let flat = before.approach(input.way * speed, by: grip * dt)
+        let steps: vec3<m/s> = steer(input) ? 0 : input.way * speed
+        let flat = before.approach(carried + steps, by: grip * dt)
         let upwards = isSwimming ? swim(input, dt) : jump(input, dt)
         position, velocity, isGrounded = slide(position, flat + up * upwards, dt, size, step: 0.4m)
+    }
+
+    /// Whoever stands at the wheel of the boat moves it, and not themselves. They leave with a jump.
+    fn steer(input: Input) -> bool {
+        for boat in Boat.all {
+            if !isGrounded || !boat.isAtWheel(position) { continue }
+            send boat.steer(by: input.move)
+            return true
+        }
+        return false
     }
 
     fn jump(input: Input, dt: s) -> m/s {

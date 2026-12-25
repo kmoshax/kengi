@@ -26,6 +26,9 @@ pub struct Body {
     }
 }
 
+/// How fast that goes which somebody stands on with those feet: a ship, a lift. Whoever adds it to their own steps is carried along.
+pub native fn speedBelow(_ feet: vec3<m>) -> vec3<m/s>
+
 /// Physics moves whatever has one.
 native struct Mark {}
 native fn marked() -> Mark

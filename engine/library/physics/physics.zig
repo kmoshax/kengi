@@ -46,6 +46,12 @@ pub fn turnedBy(push: @Vector(3, f64), at: @Vector(3, f64), size: @Vector(3, f64
     return @as(V3, rotation.turn(turned, turn / inertia));
 }
 
+pub fn speedBelow(feet: @Vector(3, f64)) @Vector(3, f64) {
+    const place: V3 = @floatCast(feet);
+    const thing = PartOfWorld.now().below(place) orelse return @splat(0);
+    return thing.velocityAt(place);
+}
+
 /// Whatever the libraries of this game have put into the world to swim in.
 const Fluids = struct {
     pub fn fluid(place: V3) ?physics.Fluid {

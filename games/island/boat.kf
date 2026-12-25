@@ -9,17 +9,17 @@ const steel = rgb(0x4a4f52)
 
 /// Seen from the middle of the boat, which looks forward along its bow.
 const parts: [Part] = [
-    Part(at: (0, -0.18, 0)m, size: (2.2, 0.64, 5.2)m, color: hull),
-    Part(at: (0, -0.1, 2.85)m, size: (1.5, 0.6, 0.7)m, color: hull),
-    Part(at: (0, 0.0, 3.3)m, size: (0.7, 0.5, 0.5)m, color: hull),
-    Part(at: (0, 0.12, 0)m, size: (2.24, 0.08, 5.24)m, color: stripe),
-    Part(at: (0, 0.17, -0.2)m, size: (2, 0.04, 4.7)m, color: deck),
-    Part(at: (-1.05, 0.34, 0)m, size: (0.1, 0.36, 5.2)m, color: hull),
-    Part(at: (1.05, 0.34, 0)m, size: (0.1, 0.36, 5.2)m, color: hull),
-    Part(at: (0, 0.34, 2.55)m, size: (2.2, 0.36, 0.1)m, color: hull),
-    Part(at: (0, 0.55, 0.7)m, size: (1, 0.8, 0.5)m, color: hull),
-    Part(at: (0, 1.15, 0.9)m, size: (1.1, 0.5, 0.05)m, color: rgb(0x9fc4cc), tilt: 0.3rad),
-    Part(at: (0, 0.4, -2.75)m, size: (0.5, 0.7, 0.4)m, color: steel),
+    Part(at: (0, -0.05, 0)m, size: (2.2, 0.9, 5.2)m, color: hull),
+    Part(at: (0, 0.02, 2.85)m, size: (1.6, 0.8, 0.7)m, color: hull),
+    Part(at: (0, 0.12, 3.35)m, size: (0.8, 0.6, 0.5)m, color: hull),
+    Part(at: (0, 0.3, 0)m, size: (2.24, 0.1, 5.24)m, color: stripe),
+    Part(at: (0, 0.47, 0)m, size: (2, 0.06, 5)m, color: deck),
+    Part(at: (-1.05, 0.65, 0)m, size: (0.1, 0.42, 5.2)m, color: hull),
+    Part(at: (1.05, 0.65, 0)m, size: (0.1, 0.42, 5.2)m, color: hull),
+    Part(at: (0, 0.65, 2.55)m, size: (2.2, 0.42, 0.1)m, color: hull),
+    Part(at: (0, 0.95, 0.9)m, size: (1, 0.9, 0.45)m, color: hull),
+    Part(at: (0, 1.6, 1.05)m, size: (1.1, 0.5, 0.05)m, color: rgb(0x9fc4cc), tilt: 0.3rad),
+    Part(at: (0, 0.3, -2.75)m, size: (0.5, 0.9, 0.4)m, color: steel),
 ]
 
 /// It is light for its size, so it lies high in the water.
@@ -28,17 +28,27 @@ entity Boat(max: 1) {
     /// What the engine and the rudder are told, each from -1 to 1.
     power: float = 0
     rudder: float = 0
+    steered = Timer()
 
     on start {
         position = (-12, 0.3, -95)m
     }
 
+    /// Forward and to the right, each from -1 to 1.
+    on steer(by: vec2) {
+        power = by.y
+        rudder = by.x
+        steered = after(0.5s)
+    }
+
     on update(input, dt) {
-        circle()
+        if steered.isOver { circle() }
         if sea.depth(stern) > 0m { drive(dt) }
     }
 
     stern: vec3<m> => position + facing * (0, -0.45, -2.8)m
+
+    fn isAtWheel(_ place: vec3<m>) -> bool => (place - position - facing * (0, 1.38, 0.2)m).length < 0.9m
 
     /// Nobody steers it, so it goes round and round in the bay.
     fn circle() {

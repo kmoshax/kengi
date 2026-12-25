@@ -36,7 +36,7 @@ anything back from a graphics card. Whatever has to be simulated step by step fa
 | Simulation of waves on grids around the eye | [Crest](https://crest.readthedocs.io/en/4.23.0/user/waves.html) [S] | wakes for everything near the eye | 60 steps a second | no: a server has no eye |
 | FFT far, wave particles near | [arXiv 2511.02852](https://arxiv.org/abs/2511.02852), 2025 [S] | both in one surface | 86 pictures a second on an RTX 4080 | no |
 | Kelvin's wake for one straight course | [Colen, Kolomeisky 2020](https://arxiv.org/abs/1902.01884) [P] | why fast boats have narrow wakes: their size cuts off short waves | – | the physics of it, yes |
-| **Sum of what every past push did** | ours, below | true wakes also in curves, and rings around whoever swims | to be measured | **yes** |
+| **Sum of what every past push did** | ours, below | true wakes also in curves, and rings around whoever swims | see below | **yes** |
 
 A thing that moves through water pushes it down again and again. What one round push does to still, deep water is known exactly, as an
 integral (linear waves, equation 8 of Colen and Kolomeisky). It depends only on the distance and the age, both measured by the size of the
@@ -45,7 +45,23 @@ pushes of the last seconds. That is a function, not a simulation: the server, ev
 
 Tried with numbers before writing any of it in the engine (a table of 256x256): at 4 m/s the highest waves lie at 17.8 degrees from the
 course, where Kelvin says 19.5; at 8 m/s at 12.0, narrower as it must be; a curve bends the wake by itself. One push of one
-metre for every metre of the way leaves a smooth wake, one for every two metres leaves faint ripples. Tried only in Python, not in the engine. Its weakness: it knows neither walls nor shallow water, so a wake goes through a pier and does not climb a beach.
+metre for every metre of the way leaves a smooth wake, one for every two metres leaves faint ripples. Those angles were measured in Python; in the engine the wake has been looked at, not measured. Its weakness: it knows neither walls nor how waves
+slow down in shallow water, so a wake goes through a pier. It shrinks where the water is less than about a metre deep, and ends at the shore.
+
+**What it costs.** The last 4096 pushes are kept. A place looks through all that are alive, 8 at once, and leaves out those whose ring cannot have
+reached it. With 20 boats and 40 swimmers near each other, 3000 to 4096 pushes, one height took 7.8 to 19.4 µs instead of 1.6 to 5.7 (one run, on a
+computer that was busy with much else; on a quiet one a height without wakes takes 0.9). For the picture a shader adds them up in two maps of
+512x512 points around the eye, 20 and 80 cm apart; the whole water took 1.42 ms with that load. Nobody sees a push end: it fades over the last 40 %
+of its life.
+
+The server and a player do not have quite the same wakes: a player lets others push where it sees them, which is a moment ago. Whoever joins
+late sees no older ones.
+
+**Foam behind things** comes from the air that they mix into the water. Much of it lies on top as foam, a little only makes the water milky. It
+drifts to both sides in two arms. How fast it drifts and fades was chosen by looking, not taken from a source.
+
+**Floating.** `engine/physics/fluid.zig` cuts a box into pieces no longer than 1.6 m, asks once for the surface over each, and lifts and brakes its eight
+corners. Weak: a light body has to move no water aside when it starts to move, so very light things bob too quickly.
 
 ## Foam
 
@@ -65,10 +81,10 @@ the beach stays a function of the wave that made it: sharp at any distance, and 
 1. **Glitter.** A picture of slopes is looked up with 8 samples when seen flat, and the difference *between* those samples is lost: the far sea is too
    smooth, and it sparkles. The cure is to store the square of the slope, which may be averaged, and take the variance afterwards (Olano and Baker,
    LEAN mapping 2010 [M]; the same trick stands in Dupuy and Bruneton, equations 7 and 8). A few lines, no more time. **Done.**
-2. **Nothing that moves leaves a trace**: no wake, no foam behind a swimmer or around a rock.
+2. **No foam around what stands still**, like a rock or a pier. What moves leaves a wake and foam now.
 3. **Foam of the open sea repeats** with its square and never drifts. The grid above hides that near the eye.
 4. **No wave curls over.** Right for flat beaches, wrong for steep ones and for storms.
-5. **The water does not get milky** where a wave breaks.
+5. **The water does not get milky** where a wave breaks. Behind boats it does.
 6. The spectrum is simple. Horvath's would give calmer long waves and livelier short ones.
 
 ## Mirrors
