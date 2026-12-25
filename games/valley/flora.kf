@@ -82,18 +82,24 @@ enum Tree(plant: Plant): Kind {
     ))
 }
 
+enum Stones(stone: Stone): Rock {
+    boulder(Stone(width: 2.6m, height: 1.5m, material: mossy_rock.dyed((0.68, 0.7, 0.68)), worn: 0.25))
+    cobble(Stone(width: 0.9m, height: 0.4m, material: rock_boulder_dry.dyed((0.55, 0.57, 0.58)), worn: 0.6))
+}
+
 const flora = plants(on: land, dense: 1700, sow)
 
-fn sow(bed: Bed<Field, Tree>) {
+fn sow(bed: Bed<Field, Tree, Stones>) {
     let shade = woodsAt(bed.x, z: bed.z)
     let trodden = ramp(fromPath(bed.x, z: bed.z), from: 1.5m, to: 5m)
     let dry = ramp(fromStream(bed.x, z: bed.z), from: 7m, to: 16m)
     bed.sow(shade > 0.5 ? .woodland : .meadow, thick: trodden * dry * (1 - shade * 0.75))
     if shade > 0.1 { plantWoods(bed, shade) }
+    dropRocks(bed)
 }
 
 /// Bushes close the forest at its edge. Within, a few old trees make the roof, and young ones wait below it.
-fn plantWoods(bed: Bed<Field, Tree>, _ shade: float) {
+fn plantWoods(bed: Bed<Field, Tree, Stones>, _ shade: float) {
     let age = 0.7 + 0.45 * noiseAt(bed.x, z: bed.z, wide: 25m)
     let oaks = noiseAt(bed.x, z: bed.z + 3000m, wide: 140m)
     bed.grow(.hazel, chance: 0.75 - 0.5 * shade, size: age, varies: 0.5)
@@ -101,4 +107,12 @@ fn plantWoods(bed: Bed<Field, Tree>, _ shade: float) {
     bed.grow(.beech, chance: 0.15 * shade, size: 0.4 * age, varies: 0.5)
     bed.grow(.oak, chance: 0.6 * (oaks - 0.2) * shade, size: age)
     bed.grow(.beech, chance: 0.6 * (0.8 - oaks) * shade, size: age)
+}
+
+/// Water left them in its bed, the small ones in the middle and the large ones along its banks.
+fn dropRocks(bed: Bed<Field, Tree, Stones>) {
+    let far = fromStream(bed.x, z: bed.z)
+    bed.drop(.cobble, chance: 0.75 * ramp(far, from: 11m, to: 7m), varies: 0.6)
+    bed.drop(.boulder, chance: 0.22 * ramp(far, from: 18m, to: 10m), size: 0.8, varies: 0.6)
+    bed.drop(.boulder, chance: 0.004, varies: 0.6)
 }

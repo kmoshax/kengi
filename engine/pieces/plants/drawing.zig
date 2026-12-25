@@ -29,9 +29,11 @@ const Pipelines = drawing.Pipelines("plants", .{
     .near_leaves = Drawing{ .vertex = "nearLeafVertex", .pixel = "nearLeafPixel" },
     .sticks = Drawing{ .vertex = "stickVertex", .pixel = "stickPixel" },
     .bodies = Drawing{ .vertex = "bodyVertex", .pixel = "bodyPixel" },
+    .stones = Drawing{ .vertex = "stoneVertex", .pixel = "stonePixel" },
     .leaf_shadows = Drawing{ .vertex = "leafShadowVertex", .shadow = true },
     .stick_shadows = Drawing{ .vertex = "stickShadowVertex", .shadow = true },
     .body_shadows = Drawing{ .vertex = "bodyShadowVertex", .shadow = true },
+    .stone_shadows = Drawing{ .vertex = "stoneShadowVertex", .shadow = true },
 });
 
 pub const Piece = struct {
@@ -114,6 +116,7 @@ pub const Piece = struct {
         vk.device.CmdBindIndexBuffer(canvas.commands, garden.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
         switch (stage) {
             .solid => {
+                self.drawChosen(canvas, .stones, &.{ .stones_near, .stones_far });
                 self.drawChosen(canvas, .bodies, &.{ .bodies_fine, .bodies_middle, .bodies_coarse });
                 self.drawChosen(canvas, .sticks, &.{ .sticks_round, .sticks_thin });
                 self.drawChosen(canvas, .near_leaves, &.{.leaves_near});
@@ -123,6 +126,7 @@ pub const Piece = struct {
             },
             .shadow => {
                 if (canvas.view > layout.shadow_maps_with_trees) return;
+                self.drawChosen(canvas, .stone_shadows, &.{.stones_far});
                 self.drawChosen(canvas, .body_shadows, &.{ .bodies_fine, .bodies_middle, .bodies_coarse });
                 self.drawChosen(canvas, .stick_shadows, &.{.sticks_thin});
                 self.drawChosen(canvas, .leaf_shadows, &.{ .leaves_middle, .leaves_far });

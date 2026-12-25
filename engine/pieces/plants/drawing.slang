@@ -1,6 +1,7 @@
 // Everything that the GPU does with plants: it chooses which can be seen, and draws them.
 import light;
 import plants.choosing;
+import plants.stones;
 
 [shader("compute")] [numthreads(8, 8, 1)]
 void lightHerbs(uint3 id : SV_DispatchThreadID) {
@@ -219,4 +220,22 @@ float4 stickShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstan
 [shader("fragment")]
 float4 stickPixel(StickPoint input) : SV_Target {
     return barkColor(input);
+}
+
+static uint stone_pieces = numbers.y == stones_near ? stone_pieces_near : stone_pieces_far;
+
+[shader("vertex")]
+StonePoint stoneVertex(uint corner : SV_VertexID, uint which : SV_VulkanInstanceID) {
+    return stonePoint(treeOf(which), which, corner, stone_pieces);
+}
+
+[shader("vertex")]
+float4 stoneShadowVertex(uint corner : SV_VertexID, uint which : SV_VulkanInstanceID) : SV_Position {
+    Rock rock = rockOf(treeOf(which));
+    return inShadowMap(rock.middle + onRock(rock, corner, stone_pieces) * rock.reach);
+}
+
+[shader("fragment")]
+float4 stonePixel(StonePoint input) : SV_Target {
+    return stoneColor(treeOf(input.which), input);
 }

@@ -63,9 +63,14 @@ const palmLeaf = Leaf(
     withers: 0.22,
 )
 
+enum Stones(stone: Stone): Rock {
+    crag(Stone(width: 3.6m, height: 2m, material: seaside_rock, worn: 0.1))
+    boulder(Stone(width: 1.3m, height: 0.7m, material: seaside_rock, worn: 0.35))
+}
+
 const flora = plants(on: land, dense: 1100, sow)
 
-fn sow(bed: Bed<Field, Tree>) {
+fn sow(bed: Bed<Field, Tree, Stones>) {
     let shore = fromShore(bed.x, bed.z)
     let rock = headAt(bed.x, bed.z)
     let clumps = noiseAt(bed.x, bed.z, wide: 17m)
@@ -75,4 +80,7 @@ fn sow(bed: Bed<Field, Tree>) {
     bed.grow(.seedling, chance: 0.05 * ramp(shore, from: 8m, to: 14m), varies: 0.5)
     bed.grow(.bush, chance: 0.25 * inland * ramp(clumps, from: 0.45, to: 0.7), varies: 0.5)
     bed.grow(.palm, chance: 0.11 * inland, varies: 0.3)
+
+    bed.drop(.boulder, chance: 0.5 * ramp(rock, from: 0.1, to: 0.35) + 0.006 * ramp(shore, from: -8m, to: 0m), varies: 0.6)
+    bed.drop(.crag, chance: 0.3 * ramp(rock, from: 0.25, to: 0.5), varies: 0.7)
 }

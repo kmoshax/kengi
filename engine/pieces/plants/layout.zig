@@ -18,6 +18,7 @@ pub const Plants = extern struct {
     /// The crowns over each square, as rays see them. rays.slang says how they are packed.
     roofs: At(u32),
     kinds: At(Kind),
+    stones: At(Stone),
     /// Of all kinds.
     highest: f32,
     unused: u32 = 0,
@@ -83,6 +84,26 @@ pub const Chosen = extern struct {
     bunch_room: u32,
     tree_room: u32,
 };
+
+/// A rock, which stones.slang makes from numbers.
+pub const Stone = extern struct {
+    width: f32,
+    /// How far it stands out of the ground.
+    height: f32,
+    /// 0 has just broken, and 1 is as round as a pebble.
+    worn: f32,
+    unused: u32 = 0,
+    material: gpu.Material,
+};
+
+pub const most_kinds = 16;
+pub const most_stones = 8;
+
+/// So many flat pieces broke off a rock.
+pub const stone_sides = 8;
+
+/// How high the middle of a rock is, as a part of what stands out of the ground.
+pub const stone_sunk = 0.05;
 
 /// A plant of its usual size has this number in its square.
 pub const size_parts = 160;
@@ -267,9 +288,13 @@ pub const thin_sides = 4;
 pub const round_sticks = 8;
 pub const thin_sticks = 32;
 
+/// Along each side of the grid that is folded around a rock.
+pub const stone_pieces_near = 28;
+pub const stone_pieces_far = 8;
+
 /// The place of each in `Chosen.draws`.
-pub const Drawn = enum(u32) { blades_near, blades_far, stalks, leaves_near, leaves_middle, leaves_far, sticks_round, sticks_thin, bodies_fine, bodies_middle, bodies_coarse };
-pub const drawn_count = 11;
+pub const Drawn = enum(u32) { blades_near, blades_far, stalks, leaves_near, leaves_middle, leaves_far, sticks_round, sticks_thin, bodies_fine, bodies_middle, bodies_coarse, stones_near, stones_far };
+pub const drawn_count = 13;
 
 /// Trees are in so many of the shadow maps, beginning with the finest. In the last one a texel is as large as a tree.
 pub const shadow_maps_with_trees = 5;

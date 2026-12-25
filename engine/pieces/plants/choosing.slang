@@ -160,7 +160,7 @@ Neighbours neighboursOf(int2 at, float height) {
     for (int i = 0; i < 25; i++) {
         int2 way = (int2(i % 5, i / 5) - 2) * 2;
         uint4 other = squareAt(at + way);
-        if (all(way == 0) || other.x == 0) continue;
+        if (all(way == 0) || !isTree(other)) continue;
         float higher = plants.kinds[other.x - 1].height * other.y / float(size_parts) / height;
         float counts = saturate(higher * 2 - 0.8);
         count += counts;
@@ -177,7 +177,7 @@ Roof crownsOver(int2 at) {
     for (int i = 0; i < 25; i++) {
         int2 there = at + int2(i % 5, i / 5) - 2;
         uint4 grows = squareAt(there);
-        if (grows.x == 0) continue;
+        if (!isTree(grows)) continue;
 
         Planted planted = plantedIn(there, grows);
         Kind kind = plants.kinds[planted.kind];
@@ -261,8 +261,30 @@ void chooseLeaves(inout Tree tree, Kind kind, Model model, float pixel, float cr
     tree.leaves = all_leaves / (tree.larger * tree.larger) * on_rim * saturate(crown_pixels / 12 - 1);
 }
 
+/// `counted` is its number among the kinds of rocks.
+void chooseStone(int2 at, uint4 grows, uint counted) {
+    Planted planted = plantedIn(at, grows);
+    Stone stone = plants.stones[counted];
+    Tree tree = {};
+    tree.at = float3(planted.at.x, groundAt(planted.at).height, planted.at.y);
+    tree.size = planted.size;
+    tree.kind = counted;
+    float radius = max(stone.width * 0.5, stone.height) * planted.size;
+    if (!isSeen(tree.at, radius)) return;
+
+    float pixels = radius * 2 / pixelAt(max(length(tree.at - frame.eye) - radius, 0.3));
+    if (pixels < 3) return;
+
+    uint number;
+    InterlockedAdd(chosen.tiles[trees_chosen], 1, number);
+    if (number >= chosen.tree_room) return;
+    chosen.trees[number] = tree;
+    addBunches(pixels > 90 && !is_shadow ? stones_near : stones_far, number, 1);
+}
+
 void chooseTree(int2 at) {
     uint4 grows = squareAt(at);
+    if (grows.x > most_kinds) return chooseStone(at, grows, grows.x - most_kinds - 1);
     if (grows.x == 0) return;
 
     Planted planted = plantedIn(at, grows);
