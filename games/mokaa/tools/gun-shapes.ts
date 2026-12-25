@@ -19,8 +19,8 @@ interface Gun {
   triangles: { corners: number[]; isWood: boolean }[];
 }
 
-/** Where the picture does not tell the grips from the steel, they are all that is behind and below these places. Both are parts of the length,
- * counted from the back and from the top. */
+/** Where the picture does not tell the grips from the steel, they are all that is behind and below these places. Both are parts of the
+ * length, counted from the back and from the top. */
 interface Grip {
   ahead: number;
   below: number;
@@ -72,7 +72,13 @@ function gunOf(shape: Shape, picture: Picture, grip?: Grip): Gun {
     gun.points.push(...points.map(point => [...point.position]));
     for (let i = 0; i < indices.length; i += 3) {
       const corners = indices.slice(i, i + 3);
-      gun.triangles.push({ corners: corners.map(corner => first + corner), isWood: isWood(corners.map(corner => points[corner]!), picture) });
+      gun.triangles.push({
+        corners: corners.map(corner => first + corner),
+        isWood: isWood(
+          corners.map(corner => points[corner]!),
+          picture,
+        ),
+      });
     }
   }
   for (let round = 0; round < ROUNDS; round++) agree(gun);

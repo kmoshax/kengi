@@ -1,5 +1,5 @@
-# One gun out of the file of gun-shapes.ts as a mesh in Blender, for gun-pictures.py and gun-things.py. In metres, with the barrel along +x, up +z and
-# its right side at -y.
+# One gun out of the file of gun-shapes.ts as a mesh in Blender, for gun-pictures.py and gun-things.py. In metres, with the barrel along +x,
+# up +z and its right side at -y.
 import math
 
 import bpy
