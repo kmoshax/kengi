@@ -198,7 +198,7 @@ fn quickPart(settings: Maker) *std.Build.Step.Compile {
 
 /// The core's own shaders. Each file is compiled by itself, so a mistake in one holds up no other, and only what changed is
 /// made again.
-const shader_files = [_][]const u8{ "atmosphere", "things", "lamps", "probes", "boxes", "marks", "puffs", "background", "finish", "flat" };
+const shader_files = [_][]const u8{ "atmosphere", "things", "lamps", "probes", "boxes", "marks", "puffs", "solid", "gather", "finish", "flat" };
 
 fn buildShaders(b: *std.Build) void {
     const step = b.step("shaders", "Compile the shaders");

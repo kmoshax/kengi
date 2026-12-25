@@ -1,0 +1,27 @@
+import engine.*
+import math.*
+import screen.*
+
+/// Whoever is nearer to a grenade than this is told.
+const tooNear = 7m
+
+/// A grenade from the side, 1 high.
+const grenadeMark = Outline([.move((0.1, 0)), .line((-0.1, 0)), .line((-0.27, 0.14)), .line((-0.32, 0.36)), .line((-0.27, 0.56)), .line((-0.13, 0.7)), .line((-0.13, 0.98)), .line((0.34, 0.98)), .line((0.46, 0.66)), .line((0.46, 0.24)), .line((0.37, 0.24)), .line((0.37, 0.64)), .line((0.27, 0.86)), .line((0.13, 0.86)), .line((0.13, 0.7)), .line((0.27, 0.56)), .line((0.32, 0.36)), .line((0.27, 0.14))])
+
+/// Where grenades lie, on a circle around the middle. Below is behind.
+fn drawDanger(_ pane: Pane, _ player: Player) {
+    if player.alive == null { return }
+
+    for grenade in Grenade.all {
+        let way = grenade.position - player.eye
+        let near = 1 - ramp(way.length, from: tooNear - 1m, to: tooNear)
+        if near == 0 { continue }
+
+        let toward = angle((way.dot(player.look.flat) / 1m, -way.dot(player.look.right) / 1m))
+        let mark = pane.faded(to: near * 0.95)
+        let place: vec2 = (-sin(toward) * 0.2, cos(toward) * 0.2)
+        mark.shape(grenadeMark, at: place - (0.002, 0.0155), size: 0.031, soot, strength: 0.6, soft: 0.02)
+        mark.shape(grenadeMark, at: place - (0.002, 0.0145), size: 0.029, chalk)
+        mark.turned(by: toward + 180deg).shape(pointer, at: (0, -0.238), size: 0.012, chalk)
+    }
+}

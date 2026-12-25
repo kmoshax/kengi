@@ -26,6 +26,6 @@ pub const Memory = struct {
         var key: Key = .{ .painter = shown.painter, .shape = shown.shape, .turn = 0 };
         while (self.now.contains(key)) key.turn += 1;
         try self.now.put(gpa, key, pose);
-        return .{ .now = pose, .before = self.before.get(key) orelse pose };
+        return .{ .now = pose, .before = self.before.get(key) orelse pose, .is_in_front = @intFromBool(shown.is_in_front) };
     }
 };

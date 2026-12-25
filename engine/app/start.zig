@@ -128,6 +128,16 @@ pub const Start = struct {
         self.step = .reading;
     }
 
+    /// For `check`, when it does not go on.
+    pub fn tellWhatIsMissing(self: *const Start) error{NeverStarts} {
+        const renderer = self.renderer;
+        std.log.err("the start stopped at {t}: pipelines {}, scans {}, pieces {}, pictures {}, match {}, sound {}, player {}", .{
+            self.step,                     renderer.progress.making == 0, renderer.scans.areShown(), renderer.are_all_begun,
+            self.files.arePicturesTaken(), self.isMatchThere(),           self.has_hearing,          self.player.sees(),
+        });
+        return error.NeverStarts;
+    }
+
     fn isMatchThere(self: *const Start) bool {
         return self.match == null or self.has_match;
     }

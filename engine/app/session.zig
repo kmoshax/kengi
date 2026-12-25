@@ -39,6 +39,9 @@ const measured = 40;
 /// Pictures that others have begun may still be drawn while the first of ours are measured.
 const left_by_others = 8;
 
+/// No part of the start takes so many seconds, even on a busy computer.
+const longest_step = 180;
+
 pub const Session = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
@@ -157,7 +160,12 @@ pub const Session = struct {
         defer sheet.free();
 
         var last = self.beginning.began;
+        var present = opening.step;
+        var step_began = last;
         while (opening.step != .done) {
+            if (opening.step != present) present, step_began = .{ opening.step, last };
+            if (seconds(last - step_began) > longest_step) return opening.tellWhatIsMissing();
+
             // More pictures than a screen shows would only keep the computer from loading.
             const early = last + step_time - net.realNow(self.io);
             if (early > 0 and opening.step != .joining) try std.Io.sleep(self.io, .fromNanoseconds(early), .awake);
@@ -298,6 +306,7 @@ pub const Session = struct {
         var eye = look.eye orelse return null;
         const way = self.options.fly * (self.time() - self.look_began);
         eye.position = @as(V3, eye.position) + math.aim(eye.yaw, 0) * math.splat(way);
+        eye.yaw += self.options.swing(self.time());
         return eye;
     }
 
@@ -320,7 +329,8 @@ pub const Session = struct {
     fn walk(self: *Session, player: *Player, number: usize) void {
         const shared = player.host.shared;
         const from: V3 = shared.camera.position;
-        const stand = if (number == 0) self.options.stand else null;
+        var stand = if (number == 0) self.options.stand else null;
+        if (stand) |*hands| hands.yaw += self.options.swing(self.time());
         const hands = if (stand) |hands| pressedAgain(hands, self.time()) else net.bots.circle(number, from, self.time(), shared.asked_keys);
         player.advance(hands, dt);
 

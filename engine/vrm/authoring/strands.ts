@@ -1,6 +1,6 @@
 // Single hairs that grow out of the skin. Each is bound to the skin at its root, so that it goes wherever the face takes it.
 import { cross, dot, subtract, unit, type Vector2, type Vector3 } from "../../scene/authoring/vectors.ts";
-import { type Bound } from "./head.ts";
+import { type Bound } from "./person.ts";
 import { type Rays } from "./rays.ts";
 import { distance, middle, smooth, type Marks } from "./regions.ts";
 import { type Corner } from "./shapes.ts";
@@ -54,6 +54,59 @@ export function grownBrows(marks: Marks, rest: Float32Array, triangles: Uint32Ar
       return { points, bound: points.map(() => bound), width: 0.00011, random: random(), darkness: 0.75 };
     }).filter(strand => strand !== undefined);
   });
+}
+
+/** Hair that was cut short lately. `isSeen` says where there is nothing over it. */
+export function croppedHair(
+  marks: Marks,
+  rest: Float32Array,
+  triangles: Uint32Array,
+  isSeen: (at: Vector3, normal: Vector3) => boolean,
+): Strand[] {
+  const random = dice(5);
+  const count = 5200;
+  const at = (corner: number) => [...rest.subarray(corner * 3, corner * 3 + 3)] as Vector3;
+  const grows = Array.from({ length: triangles.length / 3 }, (_, i) => [...triangles.subarray(i * 3, i * 3 + 3)])
+    .map(corners => {
+      const [a, b, c] = corners.map(at) as [Vector3, Vector3, Vector3];
+      const across = cross(subtract(b, a), subtract(c, a));
+      return { corners, normal: unit(across), size: Math.hypot(...across) };
+    })
+    .filter(({ corners, normal }) => {
+      const place = middle(corners.map(at));
+      return hairiness(place, marks) > 0 && isSeen(place, normal);
+    });
+
+  let area = 0;
+  const areas = grows.map(({ size }) => (area += size));
+  return Array.from({ length: grows.length > 0 ? count : 0 }, () => {
+    const goal = random() * area;
+    const { corners, normal } = grows[areas.findIndex(value => value >= goal)]!;
+    const [first, second] = [Math.sqrt(random()), random()];
+    const shares = [1 - first, first * (1 - second), first * second];
+    const root = corners.reduce((total, corner, i) => sum(total, scaled(at(corner), shares[i]!)), [0, 0, 0] as Vector3);
+    // Toward its edge it gets thinner.
+    if (random() > hairiness(root, marks)) return undefined;
+
+    const down: Vector3 = [(random() - 0.5) * 0.5, -1, -0.45 + (random() - 0.5) * 0.4];
+    const way = unit(subtract(down, scaled(normal, dot(down, normal))));
+    const long = 0.007 + 0.007 * random();
+    const points = [0, 0.5, 1].map(part => sum(root, sum(scaled(way, part * long), scaled(normal, 0.0003 + 0.0022 * Math.sin(part * 2)))));
+    const bound = { points: corners, shares };
+    return { points, bound: points.map(() => bound), width: 0.00022, random: random(), darkness: 0.55 };
+  }).filter(strand => strand !== undefined);
+}
+
+/** How thick hair grows somewhere on a head, from 0 to 1. */
+export function hairiness(at: Vector3, marks: Marks): number {
+  const ear = middle([marks.at[0]!, marks.at[16]!]);
+  const [, up, ahead] = subtract(at, ear);
+  const isOnEar = up > -0.035 && up < 0.04 && ahead > -0.034 && ahead < 0.006;
+  if (isOnEar) return 0;
+  // In front of the ear it begins at the temple, and behind it goes down to the nape.
+  const temple = smooth(0.032, 0.02, ahead - 0.25 * smooth(0.03, 0.07, up) * 0.1) * smooth(-0.004, 0.014, up);
+  const nape = smooth(-0.02, -0.036, ahead) * smooth(-0.062, -0.03, up);
+  return Math.max(temple, nape);
 }
 
 /** Along strips that show where lashes go: across a strip is along the lid, and up a strip is from the root to the tip. */

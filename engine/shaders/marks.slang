@@ -1,6 +1,6 @@
 // What something small and fast left in a wall: a dark hole, and around it a hollow where the surface came off.
-import lit;
 import noise;
+import seen;
 
 struct MarkPoint {
     float4 place : SV_Position;
@@ -37,22 +37,34 @@ MarkPoint markVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID
     return output;
 }
 
+/// How rough the broken stuff is there: large lumps, and grains on them.
+float lumps(float2 inside, float seed) {
+    return noise(float3(inside * 5, seed)) + 0.45 * noise(float3(inside * 14, seed));
+}
+
 [shader("fragment")]
-float4 markPixel(MarkPoint input) : SV_Target {
+Stain markPixel(MarkPoint input) {
     Mark mark = frame.marks[input.which];
-    float jagged = noise(float3(input.inside * 3.5, hash(mark.at) * 90)) - 0.5;
+    float seed = hash(mark.at) * 90;
     float from_middle = length(input.inside);
-    float edge = from_middle + jagged * 0.7 * from_middle;
-    float hole = smoothstep(0.30, 0.18, edge);
-    float hollow = smoothstep(0.85, 0.60, edge);
+    float2 outward = input.inside / max(from_middle, 1e-3);
 
-    float3 outward = (input.aside * input.inside.x + input.above * input.inside.y) / max(from_middle, 1e-3);
-    float3 normal = normalize(mark.away - outward * 0.9 * hollow * (1 - hole));
-    Surface surface = { lerp(float3(0.34, 0.30, 0.25), float3(0.006), hole), 0.95, 0, 0 };
+    float jagged = noise(float3(input.inside * 3.5, seed)) - 0.5 + 0.35 * (noise(float3(input.inside * 13, seed)) - 0.5);
+    float edge = from_middle * (1 + jagged * 0.9);
+    float hole = smoothstep(0.22, 0.15, edge);
+    float broken = smoothstep(0.62, 0.57, edge);
+    float crack = smoothstep(0.05, 0.01, abs(noise(float3(outward * 2.3, seed)) - 0.5)) * smoothstep(0.95, 0.55, from_middle);
+    float dirt = 0.3 * smoothstep(0.95, 0.45, from_middle);
 
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
-    float3 color = lit(input.world, mark.away, normal, to_eye, surface, input.place.xy, 1 - 0.8 * hole);
-    return float4(hazy(color, -to_eye, far), max(hole, hollow * 0.8));
+    static const float step = 0.03;
+    float height = lumps(input.inside, seed);
+    float2 slope = float2(lumps(input.inside + float2(step, 0), seed), lumps(input.inside + float2(0, step), seed)) - height;
+    float2 lean = (outward * 0.7 + slope * 5) * broken * (1 - hole);
+    float3 normal = normalize(mark.away - input.aside * lean.x - input.above * lean.y);
+
+    float deep = smoothstep(0.6, 0.15, edge);
+    float3 stuff = mark.color * (0.55 + 0.6 * height) * (1 - 0.65 * deep);
+    float3 color = lerp(mark.color * 0.12, lerp(stuff, float3(0.006), hole), broken);
+    float covered = max(max(hole, broken), max(crack * 0.7, dirt));
+    return stainOf(color, normal, 1 - 0.7 * deep, covered);
 }

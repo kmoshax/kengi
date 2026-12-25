@@ -8,20 +8,25 @@ import bpy
 METRES = {"garand": 1.10, "thompson": 0.81, "bar": 1.21, "colt": 0.219, "kar98": 1.11, "mp40": 0.833, "mp44": 0.94, "p38": 0.216}
 
 
+# What can be seen while nobody loads.
+WHOLE = ("body", "bolt", "magazine")
+
+
 # The first material is for steel, and the second one for wood.
-def build(name, gun, materials, segments=3):
+def build(name, gun, materials, segments=3, pieces=WHOLE):
+    triangles = [triangle for triangle in gun["triangles"] if triangle["piece"] in pieces]
     points = gun["points"]
-    along = [point[0] for point in points]
+    along = [points[corner][0] for triangle in gun["triangles"] if triangle["piece"] == "body" for corner in triangle["corners"]]
     size = METRES[name] / (max(along) - min(along))
     middle = (max(along) + min(along)) / 2
 
     # The original lies on its back: up is -z there, and right is +y.
     placed = [((x - middle) * size, -y * size, -z * size) for x, y, z in points]
     mesh = bpy.data.meshes.new(name)
-    mesh.from_pydata(placed, [], [triangle["corners"] for triangle in gun["triangles"]])
+    mesh.from_pydata(placed, [], [triangle["corners"] for triangle in triangles])
     for material in materials:
         mesh.materials.append(material)
-    for face, triangle in zip(mesh.polygons, gun["triangles"]):
+    for face, triangle in zip(mesh.polygons, triangles):
         face.material_index = 1 if triangle["isWood"] else 0
         face.use_smooth = True
 

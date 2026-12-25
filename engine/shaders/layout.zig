@@ -23,6 +23,17 @@ pub fn At(comptime T: type) type {
     };
 }
 
+/// How light behaves on something solid.
+pub const Nature = enum(u32) {
+    plain,
+    /// Grows, and lets light through to its other side.
+    thin,
+    /// The same within a tree, which knows how much of the sky each of its places sees. `open` counts all that is in the way.
+    crown,
+    /// Sends light by itself, and takes none from others.
+    shining,
+};
+
 /// What things are made of. Map files hold these numbers, so an old one never changes.
 pub const Surface = enum(u32) {
     plaster = 0,
@@ -112,8 +123,13 @@ pub const Box = extern struct {
     pitch: f32 = 0,
     /// Leans it to the left.
     roll: f32 = 0,
-    unused: [2]f32 = @splat(0),
+    /// Which thing drew it. It is the same from one picture to the next.
+    painter: u32 = 0,
+    unused: u32 = 0,
 };
+
+/// Where a box was in the last picture.
+pub const BoxBefore = extern struct { center: [3]f32, yaw: f32, pitch: f32, roll: f32 };
 
 pub const Vertex = extern struct {
     position: [3]f32,
@@ -213,8 +229,8 @@ pub const Puff = extern struct {
 };
 pub const PuffKind = enum(u32) { smoke, glow, flame };
 
-/// Where something went into a wall. `away` points out of the wall.
-pub const Mark = extern struct { at: [3]f32, width: f32, away: [3]f32, unused: u32 = 0 };
+/// Where something went into a wall. `away` points out of the wall, and `color` is what comes to light where the surface came off.
+pub const Mark = extern struct { at: [3]f32, width: f32, away: [3]f32, color: [3]f32 };
 
 /// Light arriving at one point. `side` holds how it changes with direction: x, y, z. The w parts hold the usual
 /// distance to a wall the same way. `ahead` and `back` are the exact distances to the level along x, y and z.
@@ -338,10 +354,31 @@ pub const Draw = extern struct {
     first: u32 = 0,
 };
 
+/// So many metres from the eye a picture begins.
+pub const picture_begins = 0.05;
+/// And up to there goes what is drawn in front of everything. See front.slang.
+pub const front_ends = 0.3;
+
+/// The picture before this one.
+pub const Before = extern struct {
+    view: [16]f32 = @splat(0),
+    offset: [2]f32 = @splat(0),
+    time: f32 = 0,
+    /// 0 when nothing in it can be found again, as in the first picture of all.
+    is_known: u32 = 0,
+};
+
 /// All that is the same for a whole picture.
 pub const Frame = extern struct {
     /// From the world to the screen.
     view: [16]f32,
+    /// How far everything on the screen is moved aside. It is less than a pixel, and another one in each picture, so that together they
+    /// know what is between the pixels.
+    offset: [2]f32 = @splat(0),
+    /// Another number from 0 to 1 in each picture, for whatever chance decides.
+    turn: f32 = 0,
+    unused: f32 = 0,
+    before: Before = .{},
     /// From the world to each of the shadow maps.
     suns: [shadow_maps][16]f32 = undefined,
     eye: [3]f32,
@@ -358,6 +395,7 @@ pub const Frame = extern struct {
     /// How much of a shadow map one of its texels is.
     shadow_texel: f32 = 0,
     boxes: At(Box) = .nowhere,
+    boxes_before: At(BoxBefore) = .nowhere,
     probes: At(Probe) = .nowhere,
     /// Probes in each direction, metres between them, and where the first one is.
     grid: [3]i32 = @splat(0),
@@ -373,6 +411,8 @@ pub const Frame = extern struct {
     level: u32 = 0,
     /// How bright the picture is made, and the time that was decided.
     adapted: At(f32) = .nowhere,
+    /// Counts mistakes while somebody looks for them.
+    broken: At(Broken) = .nowhere,
 
     /// The first `lasting_lamps` of them are still there in the next picture. The others only flash.
     lamps: At(Lamp) = .nowhere,
@@ -410,8 +450,6 @@ pub const Frame = extern struct {
     colourfulness: f32,
     /// The part of the picture that is used.
     drawn: [2]u32 = @splat(0),
-    /// How much light takes back of the shade in corners: where it is dark, and where it is bright.
-    corner_light: [2]f32 = .{ 0, 0.8 },
 
     /// Below the horizon, where nothing is built.
     ground: [3]f32 = @splat(0),
@@ -452,14 +490,35 @@ pub const Push = extern struct {
     view: u32 = 0,
 };
 
+/// Points of the picture whose light is not a number, and where one of them is in the world. And how often a lamp found no room in the
+/// list of a cell.
+pub const Broken = extern struct { count: u32 = 0, at: [3]f32 = @splat(0), lost_lamps: u32 = 0 };
+
 /// Pictures the shaders read, by number.
-pub const Read = enum(u32) { hdr, shadow_map, depth, air_read, glow_read, glow_wide_read, glow_widest_read, behind, behind_depth, sky_read };
+pub const Read = enum(u32) {
+    hdr,
+    shadow_map,
+    depth,
+    color_read,
+    nature_read,
+    facing_read,
+    moved_read,
+    air_read,
+    glow_read,
+    glow_wide_read,
+    glow_widest_read,
+    behind,
+    sky_read,
+    /// All pictures so far in one. They take turns: one is read while the other is written.
+    gathered_read,
+    other_gathered_read,
+};
 
 /// Pictures the shaders write.
-pub const Written = enum(u32) { screen, air_written, glow_written, glow_wide_written, glow_widest_written, sky_written };
+pub const Written = enum(u32) { screen, hdr_written, air_written, glow_written, glow_wide_written, glow_widest_written, behind_written, sky_written, gathered_written, other_gathered_written };
 
 /// Places for each of the two. Every one is filled, because a shader may only declare places that hold something.
-pub const picture_places = 10;
+pub const picture_places = 15;
 
 /// The most pieces that the world can be made of.
 pub const piece_places = 8;

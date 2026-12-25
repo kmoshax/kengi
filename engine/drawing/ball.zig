@@ -8,6 +8,11 @@ pub const Ball = struct {
     middle: V3,
     radius: f32,
 
+    /// Around whatever is drawn in front of everything. See front.slang.
+    pub fn inFront(eye: V3) Ball {
+        return .{ .middle = eye, .radius = shaders.front_ends };
+    }
+
     /// Around triangles. `corners` are their places among the vertices.
     pub fn around(vertices: []const shaders.Vertex, corners: []const u32) Ball {
         var low: V3 = @splat(std.math.inf(f32));

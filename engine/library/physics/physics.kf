@@ -9,6 +9,8 @@ pub unit kg
 pub struct Body {
     pub size: vec3<m>
     pub mass: kg
+    /// How much of its speed it keeps when it hits something: 0 for a sack, 0.8 for a rubber ball.
+    pub bounce: float = 0
     /// It stays where it is, whatever hits it, until this is taken away.
     pub var isFixed = false
     /// Of its middle.

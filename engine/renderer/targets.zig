@@ -3,7 +3,6 @@ const drawing = @import("drawing");
 const Bindings = @import("drawing").Bindings;
 const c = vk.c;
 
-const hdr_format = drawing.hdr_format;
 const depth_format = drawing.depth_format;
 
 const drawn = c.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
@@ -17,36 +16,36 @@ pub const Targets = struct {
     width: u32,
     height: u32,
 
-    /// What is drawn to first, with several samples for each pixel.
-    color: vk.Image,
+    /// As in `drawing.solid_formats`. The last one holds all light in the end.
+    solid: [solid_count]vk.Image,
     depth: vk.Image,
-    /// The same with one sample.
-    hdr: vk.Image,
-    far: vk.Image,
-    /// The same before anything was drawn that lets it shine through, if a piece of the world reads it.
-    behind: ?Behind,
-    /// Contact shading and sunlight in the air, at half size.
+    /// The light before anything was drawn that lets it shine through, if a piece of the world reads it.
+    behind: ?vk.Image,
+    /// How open places are to their surroundings, and the sunlight in the air, at half size.
     air: vk.Image,
     /// What shines, each a quarter the size of the last.
     glow: [3]vk.Image,
+    /// All pictures so far in one, and the same without the newest one. They change places after each picture.
+    gathered: [2]vk.Image,
     /// The finished colours.
     screen: vk.Image,
 
-    pub const Behind = struct { hdr: vk.Image, far: vk.Image };
+    const solid_count = drawing.solid_formats.len;
 
-    pub fn init(gpu: *vk.Gpu, width: u32, height: u32, samples: u32, looks_behind: bool) !Targets {
-        const full: vk.Image.Settings = .{ .width = width, .height = height, .format = hdr_format, .usage = 0 };
+    pub fn init(gpu: *vk.Gpu, width: u32, height: u32, looks_behind: bool) !Targets {
+        const full: vk.Image.Settings = .{ .width = width, .height = height, .format = drawing.hdr_format, .usage = 0 };
+        var solid: [solid_count]vk.Image = undefined;
+        for (&solid, drawing.solid_formats, 0..) |*image, format, place| {
+            const is_light = place == solid_count - 1;
+            const usage: u32 = if (is_light) drawn | read | computed else drawn | read;
+            image.* = try .init(gpu, with(full, .{ .format = format, .usage = usage }));
+        }
         return .{
             .width = width,
             .height = height,
-            .color = try .init(gpu, with(full, .{ .usage = drawn, .samples = samples })),
-            .depth = try .init(gpu, with(full, .{ .usage = drawn_depth, .samples = samples, .format = depth_format })),
-            .hdr = try .init(gpu, with(full, .{ .usage = drawn | read })),
-            .far = try .init(gpu, with(full, .{ .usage = drawn_depth | read, .format = depth_format })),
-            .behind = if (looks_behind) .{
-                .hdr = try .init(gpu, with(full, .{ .usage = drawn | read })),
-                .far = try .init(gpu, with(full, .{ .usage = drawn_depth | read, .format = depth_format })),
-            } else null,
+            .solid = solid,
+            .depth = try .init(gpu, with(full, .{ .usage = drawn_depth | read, .format = depth_format })),
+            .behind = if (looks_behind) try .init(gpu, with(full, .{ .usage = computed | read })) else null,
             .air = try .init(gpu, smaller(full, 2)),
             .glow = .{
                 try .init(gpu, smaller(full, 4)),
@@ -54,6 +53,7 @@ pub const Targets = struct {
                 try .init(gpu, smaller(full, 64)),
             },
             .screen = try .init(gpu, with(full, .{ .usage = computed | copied | drawn, .format = drawing.screen_format, .drawn_format = drawing.screen_drawn_format })),
+            .gathered = .{ try .init(gpu, with(full, .{ .usage = computed | read })), try .init(gpu, with(full, .{ .usage = computed | read })) },
         };
     }
 
@@ -72,48 +72,62 @@ pub const Targets = struct {
         });
     }
 
-    fn always(self: *const Targets) [9]vk.Image {
-        return .{ self.color, self.depth, self.hdr, self.far, self.air, self.screen } ++ self.glow;
+    pub fn moved(self: *const Targets) vk.Image {
+        return self.solid[solid_count - 2];
+    }
+
+    /// All light that comes to the eye.
+    pub fn hdr(self: *const Targets) vk.Image {
+        return self.solid[solid_count - 1];
+    }
+
+    fn always(self: *const Targets) [solid_count + 6]vk.Image {
+        return self.solid ++ .{ self.depth, self.air, self.screen } ++ self.glow;
     }
 
     pub fn free(self: *const Targets, gpu: *vk.Gpu) void {
-        for (self.always()) |image| image.free(gpu);
-        if (self.behind) |behind| {
-            behind.hdr.free(gpu);
-            behind.far.free(gpu);
-        }
+        for (self.always() ++ self.gathered) |image| image.free(gpu);
+        if (self.behind) |behind| behind.free(gpu);
     }
 
-    /// All of them are drawn from scratch in every picture.
-    pub fn discard(self: *const Targets, commands: c.VkCommandBuffer) void {
+    /// Before anything can be drawn to them. Only what was gathered goes from one picture to the next.
+    pub fn discard(self: *const Targets, commands: c.VkCommandBuffer, keeps_gathered: bool) void {
         for (self.always()) |image| vk.discard(commands, image);
-        if (self.behind) |behind| {
-            vk.discard(commands, behind.hdr);
-            vk.discard(commands, behind.far);
-        }
+        if (!keeps_gathered) for (self.gathered) |image| vk.discard(commands, image);
+        if (self.behind) |behind| vk.discard(commands, behind);
     }
 
     /// Tells the shaders which number stands for which image.
     pub fn bind(self: *const Targets, bindings: *Bindings, shadow: vk.Image, sky: vk.Image) void {
+        // Every place holds something, even where nobody looks.
+        const behind = self.behind orelse self.hdr();
         bindings.setImages(.init(.{
-            .hdr = self.hdr,
+            .hdr = self.hdr(),
             .shadow_map = shadow,
-            .depth = self.far,
+            .depth = self.depth,
+            .color_read = self.solid[0],
+            .nature_read = self.solid[1],
+            .facing_read = self.solid[2],
+            .moved_read = self.solid[3],
             .air_read = self.air,
             .glow_read = self.glow[0],
             .glow_wide_read = self.glow[1],
             .glow_widest_read = self.glow[2],
-            // Every place holds something, even where nobody looks.
-            .behind = if (self.behind) |behind| behind.hdr else self.hdr,
-            .behind_depth = if (self.behind) |behind| behind.far else self.far,
+            .behind = behind,
             .sky_read = sky,
+            .gathered_read = self.gathered[0],
+            .other_gathered_read = self.gathered[1],
         }), .init(.{
             .screen = self.screen,
+            .hdr_written = self.hdr(),
             .air_written = self.air,
             .glow_written = self.glow[0],
             .glow_wide_written = self.glow[1],
             .glow_widest_written = self.glow[2],
+            .behind_written = behind,
             .sky_written = sky,
+            .gathered_written = self.gathered[0],
+            .other_gathered_written = self.gathered[1],
         }));
     }
 };

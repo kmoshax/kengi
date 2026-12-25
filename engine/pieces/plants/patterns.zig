@@ -18,7 +18,7 @@ pub const Patterns = struct {
         for (&draws, 0..) |*draw, number| {
             const first = indices.items.len;
             switch (@as(Drawn, @fromBackingInt(@as(u32, @intCast(number))))) {
-                .blades_near, .leaves_near => try addStrips(gpa, &indices, layout.bunch, layout.pieces_near),
+                .blades_near, .stalks, .leaves_near => try addStrips(gpa, &indices, layout.bunch, layout.pieces_near),
                 .blades_far => try addStrips(gpa, &indices, layout.bunch, layout.pieces_far),
                 .leaves_middle => try addDiamonds(gpa, &indices, layout.bunch),
                 .leaves_far => try addDiamonds(gpa, &indices, layout.small_bunch),
@@ -26,6 +26,8 @@ pub const Patterns = struct {
                 .sticks_thin => try addTubes(gpa, &indices, layout.thin_sticks, layout.thin_sides),
                 .bodies_coarse => try indices.appendSlice(gpa, @ptrCast(plants.sphere.triangles(0))),
                 .bodies_middle => try indices.appendSlice(gpa, @ptrCast(plants.sphere.triangles(1))),
+                .stones_near => try addGrid(gpa, &indices, layout.stone_pieces_near),
+                .stones_far => try addGrid(gpa, &indices, layout.stone_pieces_far),
                 .bodies_fine => try indices.appendSlice(gpa, @ptrCast(plants.sphere.triangles(2))),
             }
             draw.* = .{ .indices = @intCast(indices.items.len - first), .first_index = @intCast(first) };
@@ -51,6 +53,18 @@ pub const Patterns = struct {
             const corner: u32 = @intCast(strip * (pieces * 2 + 1) + number);
             const is_turned = number % 2 == 1;
             try out.appendSlice(gpa, &if (is_turned) .{ corner + 1, corner, corner + 2 } else .{ corner, corner + 1, corner + 2 });
+        };
+    }
+
+    /// Squares of two triangles each, cut along the folds of an octahedron.
+    fn addGrid(gpa: std.mem.Allocator, out: *std.ArrayList(u32), pieces: u32) !void {
+        for (0..pieces) |row| for (0..pieces) |column| {
+            const first: u32 = @intCast(row * (pieces + 1) + column);
+            const right = first + 1;
+            const below = first + pieces + 1;
+            const last = below + 1;
+            const falls = (row < pieces / 2) == (column < pieces / 2);
+            try out.appendSlice(gpa, &if (falls) .{ first, below, right, right, below, last } else .{ first, below, last, first, last, right });
         };
     }
 

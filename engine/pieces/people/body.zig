@@ -51,15 +51,22 @@ pub const Body = struct {
     sway: Sway,
     examination: Examination = .{},
     last_used: u64 = 0,
+    /// Whether the last picture showed it too.
+    was_there: bool = false,
+    /// As they were written for the last picture.
+    joints: []layout.Bone,
 
     /// Two with different keys never look around in the same way.
     pub fn init(gpa: std.mem.Allocator, model: *const Model, key: u32) !Body {
-        var self: Body = .{ .model = model, .gaze = .init(key), .sway = try .init(gpa, model.link_count) };
+        const joints = try gpa.alloc(layout.Bone, model.parts.joints.len);
+        errdefer gpa.free(joints);
+        var self: Body = .{ .model = model, .gaze = .init(key), .sway = try .init(gpa, model.link_count), .joints = joints };
         @memcpy(self.places[0..model.rest.len], model.rest);
         return self;
     }
 
     pub fn free(self: *Body, gpa: std.mem.Allocator) void {
+        gpa.free(self.joints);
         self.sway.free(gpa);
     }
 

@@ -19,8 +19,8 @@ const Pipelines = drawing.Pipelines("map", .{
     .look = Computing{ .shader = "lookAround" },
     .shadow = Drawing{ .vertex = "meshShadowVertex", .shadow = true },
     .depth = Drawing{ .vertex = "meshVertex" },
-    .solid = Drawing{ .vertex = "meshVertex", .pixel = "meshPixel" },
-    .holes = Drawing{ .vertex = "meshVertex", .pixel = "holePixel" },
+    .solid = Drawing{ .vertex = "meshVertex", .pixel = "meshPixel", .shines = true },
+    .holes = Drawing{ .vertex = "meshVertex", .pixel = "holePixel", .shines = true },
     .clear = Drawing{ .vertex = "meshVertex", .pixel = "clearPixel", .clear = true },
     .shadow_of_holes = Drawing{ .vertex = "holeShadowVertex", .pixel = "holeShadowPixel", .shadow = true },
 });
@@ -28,6 +28,8 @@ const Pipelines = drawing.Pipelines("map", .{
 pub const Piece = struct {
     /// Nothing when the game has no map. It must live as long as this does.
     file: ?scene.Map = null,
+    /// So many scans of shapes and people come before those that the map names.
+    scans_before: usize = 0,
     /// Its files are still being read. What it is drawn with can already be made ready.
     is_expected: bool = false,
     pipelines: Pipelines = .{},
@@ -46,10 +48,10 @@ pub const Piece = struct {
         try self.pipelines.refresh(workshop);
     }
 
-    /// Another map, or the first one.
+    /// Everything else is the same in every world.
     pub fn change(self: *Piece, gpu: *vk.Gpu, new: Piece) void {
         if (self.mesh) |mesh| mesh.free(gpu);
-        self.* = .{ .file = new.file, .pipelines = self.pipelines };
+        self.* = .{ .file = new.file, .scans_before = new.scans_before, .pipelines = self.pipelines };
     }
 
     pub fn free(self: *Piece, gpu: *vk.Gpu) void {
@@ -58,7 +60,7 @@ pub const Piece = struct {
     }
 
     pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
-        if (self.mesh == null) self.mesh = try .init(shot.gpa, shot.gpu, self.file.?, shot.scans);
+        if (self.mesh == null) self.mesh = try .init(shot.gpa, shot.gpu, self.file.?, self.scans_before, shot.scans);
         const mesh = &self.mesh.?;
 
         const strong = shot.gpu.strong;

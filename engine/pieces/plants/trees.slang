@@ -2,15 +2,16 @@
 //
 // The leaves of a tree lie in no order. From afar only a first part of them is drawn, and each is larger for it, so a tree gets lighter with
 // every step away and never changes at once (after Robert Cook and others, "Stochastic Simplification of Aggregate Detail", 2007).
-import light;
+import lit;
 import materials;
 import noise;
-import plants.leaf;
+import moving;
 import plants.wind;
+__exported import plants.small;
 __exported import plants.squares;
 __exported import plants.strips;
 
-/// The tree of a square, if one grows there. Its place and how it is turned are always the same. `placeIn` in plants.zig says where, too.
+/// The tree of a square, if one grows there. Its place and how it is turned are always the same. `placeIn` in places.zig says where, too.
 struct Planted {
     float2 at;
     float2 turn;
@@ -72,11 +73,10 @@ float3 turnedBack(Tree tree, float3 way) {
     return float3(way.x * tree.turn.x + way.z * tree.turn.y, way.y, way.z * tree.turn.x - way.x * tree.turn.y);
 }
 
-/// How much of the sun comes there. Shadow maps know it near the eye. Farther away they are too coarse for a crown, and what
-/// was found out while the tree grew is better.
-float sunOn(Tree tree, float3 world, uint light) {
-    float own = lightFrom(light, turnedBack(tree, frame.sun_direction));
-    return min(sunlit(world, frame.sun_direction, 0), lerp(1, own, smoothstep(15, 90, tree.far)));
+/// How much of the sun its own leaves let through. Shadow maps know it near the eye. Farther away they are too coarse for a crown, and
+/// what was found out while the tree grew is better.
+float sunInCrown(Tree tree, uint light) {
+    return lerp(1, lightFrom(light, turnedBack(tree, frame.sun_direction)), smoothstep(15, 90, tree.far));
 }
 
 /// Every tree is a little different.
@@ -92,27 +92,28 @@ bool isWithered(Kind kind, Model model, float height, float own) {
 }
 
 /// Where the wind carries a place on a tree. The higher and the farther from the stem, the more it moves.
-float3 swayed(Tree tree, Kind kind, float3 at) {
-    float gust = gustAt(tree.at.xz);
+float3 swayed(Tree tree, Kind kind, float3 at, float time) {
+    float gust = gustAt(tree.at.xz, time);
     float high = at.y / kind.height;
     float outward = length(at.xz) / kind.reach;
     float own = dot(tree.at.xz, float2(0.37, 0.71));
 
-    float lean = kind.sways * kind.height * high * high * (0.05 * gust + 0.006 * trembling(own, 1.1));
+    float lean = kind.sways * kind.height * high * high * (0.05 * gust + 0.006 * trembling(own, 1.1, time));
     float3 moved = float3(wind_way.x, 0, wind_way.y) * lean;
     // Each branch swings in its own time.
     float branch = own + floor(at.y / kind.height * 5) * 0.37 + atan2(at.z, at.x) * 0.5;
-    moved.y += kind.sways * kind.reach * outward * outward * 0.05 * trembling(branch, 1.7) * (0.3 + gust);
+    moved.y += kind.sways * kind.reach * outward * outward * 0.05 * trembling(branch, 1.7, time) * (0.3 + gust);
     return at + moved;
 }
 
 struct LeafPoint {
     float4 place : SV_Position;
     float3 world : WORLD;
+    float3 before : BEFORE;
     float3 normal : NORMAL;
     /// Across the leaf, from -1 to 1, and along it, from 0 to 1.
     float2 on_leaf : ON_LEAF;
-    float3 around : AROUND;
+    float open : OPEN;
     float sun : SUN;
     nointerpolation float3 color : COLOR;
     nointerpolation float rough : ROUGH;
@@ -178,23 +179,26 @@ OnTree leafCorner(Tree tree, Kind kind, Model model, uint index, OnStrip on, boo
     return point;
 }
 
+/// Leaves flutter when a gust comes. `own` is a number from 0 to 1 for each of them.
+float3 leafInWind(Tree tree, Kind kind, OnTree point, float along, float own, float time) {
+    float gust = gustAt(tree.at.xz, time);
+    float flutter = trembling(own * 9, 6, time) * (0.10 + 0.5 * gust) * kind.sways;
+    return placeOn(tree, swayed(tree, kind, point.at, time) + point.normal * flutter * along * kind.leaf_length * tree.larger * 0.5);
+}
+
 LeafPoint leafPoint(Tree tree, uint index, OnStrip on, bool is_near) {
     Kind kind = plants.kinds[tree.kind];
     Model model = kind.models[tree.model];
     OnTree point = leafCorner(tree, kind, model, index, on, is_near && isScan(kind.sheet.kind));
     float3 own = uneven(uint3(index, tree.model, 10));
 
-    // Leaves flutter when a gust comes.
-    float gust = gustAt(tree.at.xz);
-    float flutter = trembling(own.x * 9, 6) * (0.10 + 0.5 * gust) * kind.sways;
-    float3 at = swayed(tree, kind, point.at) + point.normal * flutter * on.along * kind.leaf_length * tree.larger * 0.5;
-
     // Large leaves stand for many small ones, which together are lit like a part of a ball.
     float3 outward = normalize((point.at - model.middle) / float3(model.reach, (model.height - model.leaves_from) * 0.5, model.reach) + float3(0, 0.15, 0));
     float together = saturate((tree.larger - 1) * 0.35) * 0.75;
 
     LeafPoint output;
-    output.world = placeOn(tree, at);
+    output.world = leafInWind(tree, kind, point, on.along, own.x, frame.time);
+    output.before = leafInWind(tree, kind, point, on.along, own.x, frame.before.time);
     output.place = mul(frame.view, float4(output.world, 1));
     float3 normal = turnedWith(tree, point.normal);
     outward = turnedWith(tree, outward);
@@ -203,8 +207,8 @@ LeafPoint leafPoint(Tree tree, uint index, OnStrip on, bool is_near) {
     output.kind = tree.kind;
     output.on_sheet = floor(own.xz * 0.999 * kind.on_sheet);
 
-    output.around = lightOfProbe(*frame.open, output.normal) * skyLight(point.light);
-    output.sun = sunOn(tree, output.world, point.light);
+    output.open = skyLight(point.light);
+    output.sun = sunInCrown(tree, point.light);
 
     // Many leaves together shine toward every side.
     output.rough = lerp(kind.leaf_rough, 1, saturate((tree.larger - 1) * 0.7));
@@ -212,50 +216,49 @@ LeafPoint leafPoint(Tree tree, uint index, OnStrip on, bool is_near) {
     return output;
 }
 
-float4 leafColor(LeafPoint input, float3 plain) {
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
+/// `moved` is only known where it is drawn.
+SmallPoint smallLeaf(LeafPoint leaf) {
+    return { leaf.place, leaf.normal, leaf.color, leaf.open, leaf.sun, movedFrom(leaf.before, leaf.world), leaf.rough, crown };
+}
+
+/// A leaf that is large on the screen. If its kind has a sheet, it is cut out of that.
+Seen leafSeen(LeafPoint input) {
+    Kind kind = plants.kinds[input.kind];
+    Seen seen = { input.color, input.rough, normalize(input.normal), crown, 1, saturate(input.open), saturate(input.sun), movedFrom(input.before, input.world) };
+    if (!isScan(kind.sheet.kind)) return withVeins(seen, input);
+
+    float2 in_picture = float2(input.on_leaf.x * 0.5 + 0.5, 1 - input.on_leaf.y);
+    float2 on_sheet = (input.on_sheet + in_picture) / kind.on_sheet;
+    Leaf scanned = leafAt(kind.sheet, on_sheet);
+    if (!isCovered(scanned.cover, on_sheet, frame.turn)) discard;
+
+    // The game says how green it is, and the picture what is lighter and darker on it.
+    seen.color *= clamp(scanned.color / scanOf(kind.sheet).average, 0.3, 2);
+    seen.rough = scanned.rough;
+    return seen;
+}
+
+Seen withVeins(Seen seen, LeafPoint input) {
+    float far = length(frame.eye - input.world);
 
     // Veins, for whoever looks closely.
     float across = abs(input.on_leaf.x);
     float middle = smoothstep(0.10, 0.02, across);
     float veins = smoothstep(0.35, 0.1, abs(frac(input.on_leaf.y * 7 - across * 1.6) - 0.5)) * 0.5;
     float near = saturate(1.5 - far * 0.25);
-    float3 color = plain * (1 + (middle * 0.6 + veins * 0.25) * near);
-
-    Tissue leaf = { color, throughLeaf(color) * (1 - middle * near * 0.6), input.rough };
-    return float4(hazy(lightOn(leaf, normalize(input.normal), to_eye, input.sun, input.around), -to_eye, far), 1);
-}
-
-/// A scanned leaf, cut out of its sheet.
-float4 nearLeafColor(LeafPoint input, out uint samples) {
-    samples = 15;
-    Kind kind = plants.kinds[input.kind];
-    if (!isScan(kind.sheet.kind)) return leafColor(input, input.color);
-
-    float2 in_picture = float2(input.on_leaf.x * 0.5 + 0.5, 1 - input.on_leaf.y);
-    Leaf scanned = leafAt(kind.sheet, (input.on_sheet + in_picture) / kind.on_sheet);
-    samples = (1u << uint(round(scanned.cover * 4))) - 1;
-    if (samples == 0) discard;
-
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
-    // The game says how green it is, and the picture what is lighter and darker on it.
-    float3 color = input.color * clamp(scanned.color / scanOf(kind.sheet).average, 0.3, 2);
-    Tissue leaf = { color, throughLeaf(color), scanned.rough };
-    return float4(hazy(lightOn(leaf, normalize(input.normal), to_eye, saturate(input.sun), max(input.around, 0)), -to_eye, far), 1);
+    seen.color *= 1 + (middle * 0.6 + veins * 0.25) * near;
+    seen.share = 1 - middle * near * 0.6;
+    return seen;
 }
 
 struct StickPoint {
     float4 place : SV_Position;
     float3 world : WORLD;
+    float3 before : BEFORE;
     float3 normal : NORMAL;
     /// Around the stem, from 0 to 1, and along it, in metres.
     float2 on_bark : ON_BARK;
-    float3 around : AROUND;
-    float sun : SUN;
+    float open : OPEN;
     nointerpolation uint kind : KIND;
     nointerpolation float radius : RADIUS;
 };
@@ -285,8 +288,8 @@ StickPoint stickPoint(Tree tree, uint index, uint corner, uint sides) {
     float shown = max(radius * roots, pixel * 0.4 / tree.size);
 
     StickPoint output;
-    float3 place = swayed(tree, kind, at) + normal * shown;
-    output.world = placeOn(tree, place);
+    output.world = placeOn(tree, swayed(tree, kind, at, frame.time) + normal * shown);
+    output.before = placeOn(tree, swayed(tree, kind, at, frame.before.time) + normal * shown);
     output.place = mul(frame.view, float4(output.world, 1));
     output.normal = turnedWith(tree, normal);
     output.on_bark = float2(float(corner % (sides + 1)) / sides, dot(at, normalize(stick.to - stick.from)) * tree.size);
@@ -296,15 +299,13 @@ StickPoint stickPoint(Tree tree, uint index, uint corner, uint sides) {
     // Sticks have no light of their own, so they take that of the body at the same side.
     float high = saturate((at.y - model.leaves_from) / (model.height - model.leaves_from));
     bool is_alone = tree.model < kind.models_each;
-    output.around = lightOfProbe(*frame.open, output.normal) * lerp(is_alone ? 0.55 : 0.12, 0.3, high);
-    output.sun = sunlit(output.world, output.normal, 0);
+    output.open = lerp(is_alone ? 0.55 : 0.12, 0.3, high);
     return output;
 }
 
-float4 barkColor(StickPoint input) {
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
+/// No light goes through a stick.
+Seen barkSeen(StickPoint input) {
+    float far = length(frame.eye - input.world);
     Material bark = plants.kinds[input.kind].bark;
 
     // The pictures go around the stem a whole number of times.
@@ -317,14 +318,13 @@ float4 barkColor(StickPoint input) {
     float moss = smoothstep(0.45, 0.75, softNoise(input.world.xz * 1.3 + input.world.y * 0.4, pixel_size) + 0.25 * saturate(1 - input.on_bark.y * 0.5) - 0.12);
     float3 color = lerp(look.surface.color, float3(0.035, 0.055, 0.014) * (0.6 + look.height), moss * 0.6 * saturate(input.radius * 10));
 
-    float facing = saturate(dot(look.normal, frame.sun_direction));
-    float3 light = frame.sun_light * facing * saturate(input.sun) + input.around * look.shade;
-    return float4(hazy(color * light, -to_eye, far), 1);
+    return { color, look.surface.rough, look.normal, crown, 0, input.open * look.shade, look.sun, movedFrom(input.before, input.world) };
 }
 
 struct BodyPoint {
     float4 place : SV_Position;
     float3 world : WORLD;
+    float3 before : BEFORE;
     float3 normal : NORMAL;
     /// In metres, in the space of the tree.
     float3 on_body : ON_BODY;
@@ -350,18 +350,20 @@ BodyPoint bodyPoint(Tree tree, uint corner) {
 
     BodyPoint output;
     output.on_body = at * tree.size + float3(tree.at.x, 0, tree.at.z);
-    output.world = placeOn(tree, swayed(tree, kind, at));
+    output.world = placeOn(tree, swayed(tree, kind, at, frame.time));
+    output.before = placeOn(tree, swayed(tree, kind, at, frame.before.time));
     output.place = mul(frame.view, float4(output.world, 1));
     output.normal = turnedWith(tree, unpackedWay(on.normal));
     output.rim = saturate(tree.body - 1);
     output.around = lightOfProbe(*frame.open, output.normal) * lerp(skyLight(on.deep_light), skyLight(on.rim_light), output.rim);
-    output.sun = lerp(sunOn(tree, output.world, on.deep_light), sunOn(tree, output.world, on.rim_light), output.rim);
+    float own_sun = lerp(sunInCrown(tree, on.deep_light), sunInCrown(tree, on.rim_light), output.rim);
+    output.sun = min(sunlit(output.world, frame.sun_direction, 0), own_sun);
     output.color = isWithered(kind, model, at.y, 0.5) ? kind.withered : leafColorOf(tree, kind);
     return output;
 }
 
 /// Leaves too small to be seen one by one: clumps with dark gaps between them.
-float4 bodyColor(BodyPoint input) {
+Shining sentByLeaves(BodyPoint input) {
     float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);
     to_eye /= far;
@@ -387,5 +389,6 @@ float4 bodyColor(BodyPoint input) {
     float3 through = throughLeaf(input.color);
     float3 from_sun = input.color * (0.12 + 0.6 * saturate(facing)) + through * (0.08 + 0.1 * saturate(1 - abs(facing)));
     float3 light = from_sun * input.sun * frame.sun_light + (input.color + through * 0.5) * input.around;
-    return float4(hazy(light * gaps * shown, -to_eye, far), 1);
+    // It knows how open it is.
+    return sending(light * gaps * shown, normal, 0, movedFrom(input.before, input.world));
 }

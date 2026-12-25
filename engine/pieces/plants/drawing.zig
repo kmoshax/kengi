@@ -12,7 +12,6 @@ const Drawing = drawing.Drawing;
 const Drawn = layout.Drawn;
 
 const Pipelines = drawing.Pipelines("plants", .{
-    .light_herbs = Computing{ .shader = "lightHerbs" },
     .cover_squares = Computing{ .shader = "coverSquares" },
     .grow_patches = Computing{ .shader = "growPatches" },
     .begin_choosing = Computing{ .shader = "beginChoosing" },
@@ -23,14 +22,17 @@ const Pipelines = drawing.Pipelines("plants", .{
     .choose_trees = Computing{ .shader = "chooseTrees" },
     .end_choosing = Computing{ .shader = "endChoosing" },
 
-    .blades = Drawing{ .vertex = "bladeVertex", .pixel = "bladePixel" },
-    .leaves = Drawing{ .vertex = "leafVertex", .pixel = "leafPixel" },
+    .blades = Drawing{ .vertex = "bladeVertex", .pixel = "smallPixel" },
+    .stalks = Drawing{ .vertex = "stalkVertex", .pixel = "stalkPixel" },
+    .leaves = Drawing{ .vertex = "leafVertex", .pixel = "smallPixel" },
     .near_leaves = Drawing{ .vertex = "nearLeafVertex", .pixel = "nearLeafPixel" },
     .sticks = Drawing{ .vertex = "stickVertex", .pixel = "stickPixel" },
-    .bodies = Drawing{ .vertex = "bodyVertex", .pixel = "bodyPixel" },
+    .bodies = Drawing{ .vertex = "bodyVertex", .pixel = "bodyPixel", .shines = true },
+    .stones = Drawing{ .vertex = "stoneVertex", .pixel = "stonePixel" },
     .leaf_shadows = Drawing{ .vertex = "leafShadowVertex", .shadow = true },
     .stick_shadows = Drawing{ .vertex = "stickShadowVertex", .shadow = true },
     .body_shadows = Drawing{ .vertex = "bodyShadowVertex", .shadow = true },
+    .stone_shadows = Drawing{ .vertex = "stoneShadowVertex", .shadow = true },
 });
 
 pub const Piece = struct {
@@ -75,8 +77,6 @@ pub const Piece = struct {
     }
 
     pub fn compute(self: *Piece, canvas: *const drawing.Canvas) void {
-        const groups = layout.near_squares / 8;
-        vk.compute(canvas.commands, self.pipelines.get(.light_herbs), groups + 1, groups + 1);
         vk.compute(canvas.commands, self.pipelines.get(.grow_patches), layout.near_patches / 8, layout.near_patches / 8);
 
         if (!self.is_covered) {
@@ -113,14 +113,17 @@ pub const Piece = struct {
         vk.device.CmdBindIndexBuffer(canvas.commands, garden.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
         switch (stage) {
             .solid => {
+                self.drawChosen(canvas, .stones, &.{ .stones_near, .stones_far });
                 self.drawChosen(canvas, .bodies, &.{ .bodies_fine, .bodies_middle, .bodies_coarse });
                 self.drawChosen(canvas, .sticks, &.{ .sticks_round, .sticks_thin });
                 self.drawChosen(canvas, .near_leaves, &.{.leaves_near});
                 self.drawChosen(canvas, .leaves, &.{ .leaves_middle, .leaves_far });
                 self.drawChosen(canvas, .blades, &.{ .blades_near, .blades_far });
+                self.drawChosen(canvas, .stalks, &.{.stalks});
             },
             .shadow => {
                 if (canvas.view > layout.shadow_maps_with_trees) return;
+                self.drawChosen(canvas, .stone_shadows, &.{.stones_far});
                 self.drawChosen(canvas, .body_shadows, &.{ .bodies_fine, .bodies_middle, .bodies_coarse });
                 self.drawChosen(canvas, .stick_shadows, &.{.sticks_thin});
                 self.drawChosen(canvas, .leaf_shadows, &.{ .leaves_middle, .leaves_far });

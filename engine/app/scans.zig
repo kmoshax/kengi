@@ -12,17 +12,33 @@ pub fn shelfOf(gpa: std.mem.Allocator, io: std.Io, options: Options) ?Shelf {
     return .{ .gpa = gpa, .io = io, .pictures = options.materials, .made = options.@"packed" };
 }
 
-/// Those that the map names.
-pub fn scansOfMap(options: Options) []const Scan {
-    return if (options.world) |map| map.list(.scans) else &.{};
-}
-
-/// Those of the map, and then those of each shape.
+/// Those of each shape, then those of each character, and at the end those of the map, which are others in every level.
 pub fn scansOfFiles(arena: std.mem.Allocator, options: Options) ![]const Scan {
     var all: std.ArrayList(Scan) = .empty;
-    try all.appendSlice(arena, scansOfMap(options));
     for (options.shape_files) |shape| try all.appendSlice(arena, shape.list(.scans));
+    for (options.models) |model| for (model.parts.scans) |scan| try all.append(arena, try scanOf(scan.name, scan.wide));
+    if (options.world) |map| try all.appendSlice(arena, map.list(.scans));
     return all.items;
+}
+
+pub fn scansBeforePeople(options: Options) usize {
+    var count: usize = 0;
+    for (options.shape_files) |shape| count += shape.list(.scans).len;
+    return count;
+}
+
+pub fn scansBeforeMap(options: Options) usize {
+    var count = scansBeforePeople(options);
+    for (options.models) |model| count += model.parts.scans.len;
+    return count;
+}
+
+/// Whoever is dressed says a colour for the whole cloth, whatever colour the scanned one had.
+fn scanOf(name: []const u8, wide: f32) !Scan {
+    var scan: Scan = .{ .wide = wide, .colors = .matched };
+    if (name.len >= scan.name.len) return error.BrokenFile;
+    @memcpy(scan.name[0..name.len], name);
+    return if (scan.isFine()) scan else error.BrokenFile;
 }
 
 /// Makes what the game and its files have named ready before anybody plays, because the first time takes a while. A wrong name ends here.

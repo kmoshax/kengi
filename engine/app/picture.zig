@@ -4,7 +4,8 @@ const Renderer = @import("renderer").Renderer;
 const World = @import("renderer").World;
 const Options = @import("options.zig").Options;
 const shelfOf = @import("scans.zig").shelfOf;
-const scansOfMap = @import("scans.zig").scansOfMap;
+const scansBeforePeople = @import("scans.zig").scansBeforePeople;
+const scansBeforeMap = @import("scans.zig").scansBeforeMap;
 
 /// Without a window it only draws to images. The world comes later.
 pub fn startRenderer(gpa: std.mem.Allocator, io: std.Io, options: Options, window: ?*vulkan.c.SDL_Window) !Renderer {
@@ -30,9 +31,9 @@ pub fn worldOf(gpa: std.mem.Allocator, io: std.Io, options: Options) World {
         .shelf = shelfOf(gpa, io, options),
         .scans = options.scans,
         .pieces = .{
-            .map = .{ .file = options.world },
-            .people = .{ .models = options.models },
-            .shapes = .{ .files = options.shape_files, .scans_before = scansOfMap(options).len },
+            .map = .{ .file = options.world, .scans_before = scansBeforeMap(options) },
+            .people = .{ .models = options.models, .scans_before = scansBeforePeople(options) },
+            .shapes = .{ .files = options.shape_files },
         },
     };
 }

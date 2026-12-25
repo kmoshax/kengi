@@ -22,6 +22,7 @@ overlay Display {
 
             let below = Pane().faded(to: resultOfRound() == null ? 1 - scores.shown.value : 0)
             if opening.isOver { sight.draw(below, player, dt) }
+            drawDanger(below, player)
             instrument.draw(below, player, landed: opening.landed, dt)
             passing.draw(below, player, dt)
             drawNews(below)

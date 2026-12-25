@@ -20,7 +20,7 @@ pub const Blind = struct {
     }
 
     pub fn look(self: *Blind, camera: Camera, shared: *Shared, watch: *Watch, time: f32) !void {
-        const frame = viewFrom(camera, 1, shared, time);
+        const frame = viewFrom(camera, 1, .{ 0, 0 }, shared, time);
         try self.company.move(shared.pieces.people.shown(), shared.walls(), .{
             .dt = time - self.last,
             .eye = frame.eye,

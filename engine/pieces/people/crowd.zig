@@ -14,6 +14,7 @@ const Portion = @import("doll.zig").Portion;
 const Sides = @import("doll.zig").Sides;
 const Way = @import("doll.zig").Way;
 const Range = drawing.Things.Range;
+const max_scans = @import("bridge").max_scans;
 const Bindings = drawing.Bindings;
 const Room = drawing.Room;
 const DrawBody = @import("people").DrawBody;
@@ -62,7 +63,7 @@ pub const Crowd = struct {
     };
 
     /// The models must live as long as this does.
-    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model) !Crowd {
+    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model, scans_before: usize) !Crowd {
         var company: Company = try .init(gpa, models);
         errdefer company.free();
         var most_soft: usize = 0;
@@ -74,7 +75,12 @@ pub const Crowd = struct {
         var corners: std.ArrayList(u32) = .empty;
         defer corners.deinit(gpa);
         const dolls = try arena.allocator().alloc(Doll, models.len);
-        for (models, dolls) |*model, *doll| doll.* = try .init(arena.allocator(), gpa, gpu, bindings, model, &corners);
+        // The renderer lists the scans of all files after those that a game could name.
+        var first_scan = max_scans + scans_before;
+        for (models, dolls) |*model, *doll| {
+            doll.* = try .init(arena.allocator(), gpa, gpu, bindings, model, @intCast(first_scan), &corners);
+            first_scan += model.parts.scans.len;
+        }
         return .{ .arena = arena, .dolls = dolls, .company = company, .indices = try .with(gpu, corners.items), .sums = sums };
     }
 
@@ -106,7 +112,7 @@ pub const Crowd = struct {
             const pixel = pixelAt(shot.frame, math.length(body.eyes() - eye));
             const shown: Shown = .{
                 .doll = doll,
-                .ball = body.ball(),
+                .ball = if (look.only_arms) .{ .middle = eye, .radius = shaders.front_ends } else body.ball(),
                 .level = doll.model.levelFor(pixel),
                 .is_wet = pixel * wet_pixels < 1,
                 .only_arms = look.only_arms,
@@ -165,17 +171,20 @@ pub const Crowd = struct {
     }
 
     /// Nothing when there is no room left.
-    fn describe(self: *Crowd, room: *Room, shown: Shown, body: *const Body, moves: bool) ?layout.Cast {
+    fn describe(self: *Crowd, room: *Room, shown: Shown, body: *Body, moves: bool) ?layout.Cast {
         const doll = shown.doll;
         const model = doll.model;
         const level = shown.seen();
         const has_face = moves and level.soft_count > 0;
-        const joints = room.take(layout.Bone, model.parts.joints.len) orelse return null;
+        const joints = room.take(layout.Bone, body.joints.len) orelse return null;
+        const before = room.take(layout.Bone, body.joints.len) orelse return null;
         const soft = room.take(layout.Soft, if (has_face) level.soft_count else 0) orelse return null;
         // Up close every character has materials of its own, because expressions may change them.
         const toons = room.take(layout.Toon, if (has_face) model.parts.materials.len else 0) orelse return null;
 
-        body.writeJoints(joints.items);
+        @memcpy(before.items, body.joints);
+        body.writeJoints(body.joints);
+        @memcpy(joints.items, body.joints);
         if (has_face) {
             body.face.writeMaterials(body, toons.items);
             const sums = self.sums[0..level.soft_count];
@@ -187,6 +196,7 @@ pub const Crowd = struct {
             .toons = if (has_face) toons.address else doll.toons.address,
             .parts = doll.parts.address,
             .joints = joints.address,
+            .joints_before = if (body.was_there) before.address else joints.address,
             .soft = soft.address,
             .wet = doll.wet.address,
             .soft_first = model.first_soft,
@@ -194,6 +204,8 @@ pub const Crowd = struct {
             .picture = doll.picture,
             .mouth = body.face.mouthOpen(model.parts.faces),
             .hair_width = level.hair_width,
+            .is_in_front = @intFromBool(shown.only_arms),
+            .first_scan = doll.first_scan,
         };
     }
 

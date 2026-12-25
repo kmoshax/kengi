@@ -50,6 +50,14 @@ struct Instrument {
         let figures = sheet.faded(to: 1 - player.raised * 0.15)
         drawNumber(placeOfBar(figures, -1).turned(by: figuresAt), round(life * 100), at: (0, bend), size: 0.023)
         drawNumber(placeOfBar(figures, 1).turned(by: -figuresAt), player.inHand.rounds, at: (0, bend), size: 0.023)
+        drawGrenades(placeOfBar(figures, 1).turned(by: -figuresAt), player)
+    }
+
+    /// Those that are left stand over the number of the rounds.
+    fn drawGrenades(_ pane: Pane, _ player: Player) {
+        let picture = player.team == .allies ? pictures.pineapple : pictures.stickGrenade
+        let high = player.team == .allies ? 0.027 : 0.044
+        for i in 0..<player.throwing.left { stand(pane, picture, at: ((i - 0.5) * 0.021, bend + 0.019), high, strength: 1) }
     }
 
     /// While the level is loaded it lies larger in the middle, and turns until all is there.

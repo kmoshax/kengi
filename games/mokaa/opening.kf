@@ -86,8 +86,8 @@ struct Opening {
     /// The lamp swings a little, as one that hangs from a wire.
     fn lightUp(_ pane: Pane, _ strength: float) {
         let warm: vec3 = (1.0, 0.72, 0.42) * strength
-        let swing = sin(age / 1s * 0.9rad) * 0.16
-        pane.lamp(at: (swing, -0.02), reach: 0.62, warm * 2.2)
+        let lean = sin(age / 1s * 0.9rad) * 0.16
+        pane.lamp(at: (lean, -0.02), reach: 0.62, warm * 2.2)
         pane.lamp(at: (-0.5, -0.3), reach: 0.5, (0.25, 0.32, 0.45) * strength)
     }
 

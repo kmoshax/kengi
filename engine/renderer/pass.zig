@@ -10,46 +10,39 @@ const nothing_in_view = 0;
 
 /// Only one map, which is a part of the image.
 pub fn beginShadows(commands: c.VkCommandBuffer, shadow: vk.Image, area: c.VkRect2D) void {
-    const depth = c.VkRenderingAttachmentInfo{
-        .sType = c.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-        .imageView = shadow.view,
-        .imageLayout = vk.general,
-        .loadOp = c.VK_ATTACHMENT_LOAD_OP_CLEAR,
-        .storeOp = c.VK_ATTACHMENT_STORE_OP_STORE,
-        .clearValue = .{ .depthStencil = .{ .depth = nothing_in_shadow } },
-    };
-    begin(commands, area, null, &depth);
+    var depth = attached(shadow, c.VK_ATTACHMENT_LOAD_OP_CLEAR, c.VK_ATTACHMENT_STORE_OP_STORE);
+    depth.clearValue = .{ .depthStencil = .{ .depth = nothing_in_shadow } };
+    begin(commands, area, &.{}, &depth);
 }
 
-/// The world is drawn at once, or in two parts, so that what is drawn in the second can read the first.
-pub const Part = union(enum) { whole, first: Targets.Behind, second };
+/// What solid things tell about themselves. Only a part of the images is used, `size` from their corner. Where nothing is drawn, only the
+/// depth can be read.
+pub fn beginSolid(commands: c.VkCommandBuffer, targets: *const Targets, size: [2]u32) void {
+    var told: [targets.solid.len]c.VkRenderingAttachmentInfo = undefined;
+    for (&told, targets.solid) |*one, image| one.* = attached(image, c.VK_ATTACHMENT_LOAD_OP_DONT_CARE, c.VK_ATTACHMENT_STORE_OP_STORE);
+    var depth = attached(targets.depth, c.VK_ATTACHMENT_LOAD_OP_CLEAR, c.VK_ATTACHMENT_STORE_OP_STORE);
+    depth.clearValue = .{ .depthStencil = .{ .depth = nothing_in_view } };
+    begin(commands, .{ .extent = .{ .width = size[0], .height = size[1] } }, &told, &depth);
+}
 
-/// The several samples of a pixel become one at the end. Only a part of the images is used, `size` from their corner.
-pub fn beginWorld(commands: c.VkCommandBuffer, targets: *const Targets, size: [2]u32, part: Part) void {
-    const begins: c.VkAttachmentLoadOp = if (part == .second) c.VK_ATTACHMENT_LOAD_OP_LOAD else c.VK_ATTACHMENT_LOAD_OP_CLEAR;
-    const ends: c.VkAttachmentStoreOp = if (part == .first) c.VK_ATTACHMENT_STORE_OP_STORE else c.VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    const color = c.VkRenderingAttachmentInfo{
-        .sType = c.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-        .imageView = targets.color.view,
-        .imageLayout = vk.general,
-        .resolveMode = c.VK_RESOLVE_MODE_AVERAGE_BIT,
-        .resolveImageView = if (part == .first) part.first.hdr.view else targets.hdr.view,
-        .resolveImageLayout = vk.general,
-        .loadOp = if (part == .second) begins else c.VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-        .storeOp = ends,
+/// What lets the light behind it shine through. It can read how far away everything solid is.
+pub fn beginClear(commands: c.VkCommandBuffer, targets: *const Targets, size: [2]u32) void {
+    const colors = [_]c.VkRenderingAttachmentInfo{
+        attached(targets.hdr(), c.VK_ATTACHMENT_LOAD_OP_LOAD, c.VK_ATTACHMENT_STORE_OP_STORE),
+        attached(targets.moved(), c.VK_ATTACHMENT_LOAD_OP_LOAD, c.VK_ATTACHMENT_STORE_OP_STORE),
     };
-    const depth = c.VkRenderingAttachmentInfo{
+    const depth = attached(targets.depth, c.VK_ATTACHMENT_LOAD_OP_LOAD, c.VK_ATTACHMENT_STORE_OP_NONE);
+    begin(commands, .{ .extent = .{ .width = size[0], .height = size[1] } }, &colors, &depth);
+}
+
+fn attached(image: vk.Image, begins: c.VkAttachmentLoadOp, ends: c.VkAttachmentStoreOp) c.VkRenderingAttachmentInfo {
+    return .{
         .sType = c.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-        .imageView = targets.depth.view,
+        .imageView = image.view,
         .imageLayout = vk.general,
-        .resolveMode = c.VK_RESOLVE_MODE_SAMPLE_ZERO_BIT,
-        .resolveImageView = if (part == .first) part.first.far.view else targets.far.view,
-        .resolveImageLayout = vk.general,
         .loadOp = begins,
         .storeOp = ends,
-        .clearValue = .{ .depthStencil = .{ .depth = nothing_in_view } },
     };
-    begin(commands, .{ .extent = .{ .width = size[0], .height = size[1] } }, &color, &depth);
 }
 
 pub const Over = enum { picture, black };
@@ -64,7 +57,7 @@ pub fn beginFlats(commands: c.VkCommandBuffer, screen: vk.Image, over: Over) voi
         .storeOp = c.VK_ATTACHMENT_STORE_OP_STORE,
         .clearValue = .{ .color = .{ .float32 = .{ 0, 0, 0, 1 } } },
     };
-    begin(commands, .{ .extent = .{ .width = screen.width, .height = screen.height } }, &color, null);
+    begin(commands, .{ .extent = .{ .width = screen.width, .height = screen.height } }, &.{color}, null);
 }
 
 /// What was drawn can be read from now on.
@@ -76,15 +69,15 @@ pub fn end(commands: c.VkCommandBuffer, written: []const vk.Image) void {
 fn begin(
     commands: c.VkCommandBuffer,
     area: c.VkRect2D,
-    color: ?*const c.VkRenderingAttachmentInfo,
+    colors: []const c.VkRenderingAttachmentInfo,
     depth: ?*const c.VkRenderingAttachmentInfo,
 ) void {
     device.CmdBeginRendering(commands, &.{
         .sType = c.VK_STRUCTURE_TYPE_RENDERING_INFO,
         .renderArea = area,
         .layerCount = 1,
-        .colorAttachmentCount = @intFromBool(color != null),
-        .pColorAttachments = color,
+        .colorAttachmentCount = @intCast(colors.len),
+        .pColorAttachments = colors.ptr,
         .pDepthAttachment = depth,
     });
     device.CmdSetViewport(commands, 0, 1, &.{
