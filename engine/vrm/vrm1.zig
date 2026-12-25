@@ -27,7 +27,10 @@ pub const LookAt = struct {
 };
 
 pub const Expression = struct {
-    morphTargetBinds: []const struct { node: u32, index: u32, weight: f32 } = &.{},
+    /// How much of a target of a mesh it takes.
+    pub const Bind = struct { node: u32, index: u32, weight: f32 };
+
+    morphTargetBinds: []const Bind = &.{},
     materialColorBinds: []const struct { material: u32, type: ColorKind, targetValue: [4]f32 } = &.{},
     textureTransformBinds: []const struct {
         material: u32,

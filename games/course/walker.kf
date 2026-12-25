@@ -90,7 +90,7 @@ entity Walker(max: 64) {
 
         let shoulder = eye + look.right * 0.13m - up * 0.24m
         people.Person(
-            model: slot,
+            model: people.Model(slot),
             feet,
             look,
             velocity,

@@ -37,7 +37,7 @@ entity Sitter(max: 1) {
     on view {
         sky(sun: Look(yaw: -1.57rad, pitch: 0.8rad), dust: 0.1)
         for model in 0..<people.count {
-            people.Person(model, feet: (model * 0.8m - 2.5m, 1m, 0m), look: Look(yaw: 2.62rad)).draw()
+            people.Person(model: people.Model(model), feet: (model * 0.8m - 2.5m, 1m, 0m), look: Look(yaw: 2.62rad)).draw()
         }
     }
 }

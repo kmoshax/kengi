@@ -4,6 +4,7 @@ import { readdirSync } from "node:fs";
 import { add, cross, scale, subtract, unit, type Vector2, type Vector3 } from "../../scene/authoring/vectors.ts";
 import { raised, sewn, type Holds, type Naked, type Sewn } from "./body.ts";
 import { Dressing, skinOf, wornBy, type Outfit, type Piece, type Somebody, type Stuff } from "./clothes.ts";
+import { faceMap } from "./face-map.ts";
 import { Glb } from "./glb.ts";
 import { croppedHair, hairiness, grownBrows, grownLashes, shuffled, type Strand } from "./strands.ts";
 import { ball, halfBall, Rays } from "./rays.ts";
@@ -284,13 +285,19 @@ class Body {
         },
       ],
       materials: [
-        ...tissues.map(tissue => ({ name: tissue, doubleSided: tissue === "hair", extensions: { KENGI_tissue: { tissue } } })),
+        ...tissues.map(tissue => ({
+          name: tissue,
+          doubleSided: tissue === "hair",
+          extensions: { KENGI_tissue: { tissue, map: tissue === "skin" ? { index: 0 } : undefined } },
+        })),
         ...this.clothes.map(({ stuff }) => ({
           name: stuff.scan?.name ?? stuff.surface,
           doubleSided: true,
           extensions: { KENGI_tissue: { tissue: "cloth", ...stuff } },
         })),
       ],
+      images: [glb.picture(faceMap(this.marks))],
+      textures: [{ source: 0 }],
       extensionsRequired: ["KHR_mesh_quantization"],
       extensionsUsed: ["KHR_mesh_quantization", "VRMC_vrm", "KENGI_tissue", "KENGI_people"],
       extensions: {

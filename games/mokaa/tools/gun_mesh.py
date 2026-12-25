@@ -5,11 +5,12 @@ import math
 import bpy
 
 # How long each one really is.
-METRES = {"garand": 1.10, "thompson": 0.81, "bar": 1.21, "colt": 0.219, "kar98": 1.11, "mp40": 0.833, "mp44": 0.94, "p38": 0.216}
+METRES = {"garand": 1.10, "thompson": 0.81, "bar": 1.21, "colt": 0.219, "kar98": 1.11, "mp40": 0.833, "mp44": 0.94, "p38": 0.216, "springfield": 1.1, "kar98sniper": 1.11,
+          "shotgun": 1.0}
 
 
 # What can be seen while nobody loads.
-WHOLE = ("body", "bolt", "magazine")
+WHOLE = ("body", "bolt", "pump", "magazine")
 
 
 # The first material is for steel, and the second one for wood.

@@ -51,8 +51,14 @@ float skinGrain(float pixel) {
     return 0.001 * (1 - stillSeen(pores, pixel)) + 0.002 * (1 - stillSeen(lines, pixel));
 }
 
-/// Pores and the net of fine lines between them, in metres.
-float skinHeight(FleshPoint input, float pixel) {
+/// How thick a beard grows here, and how deep age folds the skin. Only a face has a picture of it, and those of other parts begin at 1.
+float2 grownOver(FleshPoint input) {
+    float2 most = sampled(cast.toons[toon_index].base_map, input.uv, float4(0)).rg;
+    return input.uv.x <= 1 ? most * float2(cast.features.beard, cast.features.age) : 0;
+}
+
+/// Pores and the net of fine lines between them, and what age adds, in metres.
+float skinHeight(FleshPoint input, float2 grown, float pixel) {
     float2 at = input.uv;
     float lips = input.look.x;
     float pore_seen = stillSeen(pores, pixel);
@@ -73,12 +79,34 @@ float skinHeight(FleshPoint input, float pixel) {
         float across = softNoise(at * float2(900, 90), pixel * 900) + 0.6 * softNoise(at * float2(2100, 200) + 7, pixel * 2100);
         height += across * 1.3e-4 * lips;
     }
+    height -= grown.y * 7e-4;
     // Skin is nowhere perfectly even.
     return height + softNoise(at * 90, pixel * 90) * 1.5e-4;
 }
 
+/// Hairs cut close: single dark points from near, and from far the shade that all of them have together.
+float3 stubbled(float3 skin, float2 at, float thick, float pixel) {
+    static const float hairs = face_width * 1100;
+    float seen = stillSeen(hairs, pixel);
+    Strewn hair = strewn(at * hairs);
+    float here = lerp(0.42, smoothstep(0.42, 0.2, hair.near) * step(0.15, hair.which), seen);
+    float uneven = 0.75 + 0.5 * softNoise(at * 40 + 5, pixel * 40);
+    // What is seen of a hair under the skin is bluish.
+    float3 under = skin * float3(0.72, 0.80, 0.86);
+    return lerp(lerp(skin, under, thick * 0.6), cast.features.hair * 0.8, saturate(here * thick * uneven));
+}
+
+/// Earth and soot, wiped over the skin in patches.
+float3 dirtied(float3 skin, float2 at, float pixel) {
+    static const float3 earth = float3(0.10, 0.075, 0.05);
+    float wide = softNoise(at * float2(7, 9) + 31, pixel * 9);
+    float fine = softNoise(at * float2(70, 45) + 13, pixel * 70);
+    float amount = smoothstep(0.42, 0.8, wide + (fine - 0.5) * 0.35) * 0.7 + 0.12 * fine;
+    return lerp(skin, earth, saturate(amount * cast.features.dirt));
+}
+
 /// What is in the skin: melanin that makes it brown, and blood that makes it red.
-float3 skinColor(FleshPoint input, float pixel) {
+float3 skinColor(FleshPoint input, float2 grown, float pixel) {
     static const float3 palest = float3(0.70, 0.49, 0.38);
     static const float3 melanin = float3(1.75, 2.05, 2.5);
     static const float3 redness = float3(0.10, 0.62, 0.52);
@@ -95,11 +123,12 @@ float3 skinColor(FleshPoint input, float pixel) {
     float size = 0.16 + 0.22 * frac(freckle.which * 91.7);
     brown += has_one * smoothstep(size, size * 0.35, freckle.near) * 0.30 * (0.4 + 0.6 * frac(freckle.which * 37.1));
 
-    float blood = own.blush * (0.22 + input.look.y * 0.9 + spots * 0.55 + patches * 0.35) + input.look.z * 0.25;
+    float blood = own.blush * (0.22 + input.look.y * 0.9 + spots * 0.55 + patches * 0.35) + input.look.z * 0.25 + grown.y * 0.35;
     float3 color = palest * exp(-melanin * max(brown, 0) - redness * max(blood, 0));
     // Lips are thin skin without melanin over a lot of blood.
     float3 lip = float3(0.52, 0.20, 0.18) * exp(-melanin * own.tone * 0.65) * (1 + spots * 0.3);
-    return lerp(color, lip, lips * 0.85);
+    color = stubbled(color, input.uv, grown.x, pixel);
+    return dirtied(lerp(color, lip, lips * 0.85), input.uv, pixel);
 }
 
 /// Fine down catches light that comes along the skin (Koenderink and Pont, "The Secret of Velvety Skin", 2003).
@@ -114,14 +143,15 @@ float3 down(Flesh flesh, float amount) {
 float3 skinLight(FleshPoint input) {
     Flesh flesh = fleshAt(input);
     float pixel = length(fwidth(input.uv));
-    flesh.fine_normal = bumped(input.world, flesh.smooth_normal, skinHeight(input, pixel));
+    float2 grown = grownOver(input);
+    flesh.fine_normal = bumped(input.world, flesh.smooth_normal, skinHeight(input, grown, pixel));
 
     float lips = input.look.x;
-    float oil = input.look.w * cast.features.oil;
+    float oil = input.look.w * cast.features.oil * (1 - 0.7 * cast.features.dirt) * (1 - 0.6 * grown.x);
     float uneven = softNoise(input.uv * 60 + 11, pixel * 60) - 0.5;
     float rough = lerp(0.58 - oil * 0.14 + uneven * 0.08, 0.365, lips);
 
-    float3 light = insideLight(flesh, skinColor(input, pixel));
+    float3 light = insideLight(flesh, skinColor(input, grown, pixel));
     light += outsideShine(flesh, rough, skinGrain(pixel));
     light += down(flesh, 0.10 * (1 - lips));
     return light;

@@ -22,6 +22,7 @@ pub fn read(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, file: 
     var pictures: Pictures = .{ .document = document };
     const made_of = try materials.read(arena, scratch.allocator(), document, version, &pictures);
     const meshes: Meshes = try .read(arena, scratch.allocator(), document, version, skeleton);
+    const known = try Faces.read(arena, gpa, document, version, meshes, made_of.toons.len);
 
     return .{
         .nodes = skeleton.nodes,
@@ -41,7 +42,8 @@ pub fn read(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, file: 
         .scans = made_of.scans,
         .textures = try pictures.make(arena, gpa, io),
 
-        .faces = try Faces.read(arena, gpa, document, version, meshes, made_of.toons.len),
+        .faces = known.faces,
+        .people = known.people,
         .springs = try springs.read(arena, scratch.allocator(), document, version, skeleton),
     };
 }

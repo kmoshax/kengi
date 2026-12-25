@@ -47,7 +47,7 @@ fn hearShot(_ shot: Shot, _ age: s, ground: vec3<m>, isMine: bool) {
     if isFresh(age) { hearGun(shot, age, speed, isMine) }
 
     let drawn = age - 0.35s
-    if shot.gun == .kar98 && isFresh(drawn) { play(bolt, at: shot.from + shot.way * 0.35m - up * 0.15m, drawn) }
+    if shot.gun.isBolted && isFresh(drawn) { play(bolt, at: shot.from + shot.way * 0.35m - up * 0.15m, drawn) }
 
     let fallen = age - shot.gun.ejects - 0.62s
     if isFresh(fallen) { play(shellOn(stuffUnder(ground)), at: ground + shot.way.cross(up).direction * 1.6m, fallen) }

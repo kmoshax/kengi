@@ -1,7 +1,8 @@
 //! What a character is made of. Whoever fills this in makes sure that every index is inside its list.
 const std = @import("std");
 const gpu = @import("shaders");
-const Toon = @import("layout.zig").Toon;
+const layout = @import("layout.zig");
+const Toon = layout.Toon;
 const Texture = @import("images").Texture;
 
 pub const max_nodes = 512;
@@ -24,6 +25,8 @@ pub const Parts = struct {
     textures: []const Texture,
 
     faces: []const Face,
+    /// Those who can wear this body. With nobody it is always the same one.
+    people: []const Somebody,
     springs: []const Spring,
     followers: []const Follower,
 };
@@ -79,6 +82,13 @@ pub const Face = struct {
     /// What it leaves of the others, because it already closes the eyes or opens the mouth.
     pub const Takes = struct { blinking: Share = .nothing, looking: Share = .nothing, talking: Share = .nothing };
     pub const Share = enum { nothing, everything, as_much_as_it_shows };
+};
+
+/// What makes somebody different from others with the same body and clothes.
+pub const Somebody = struct {
+    /// From where the points are in the file to where theirs are.
+    moves: []const Face.Move,
+    features: layout.Features,
 };
 
 pub const Change = struct {

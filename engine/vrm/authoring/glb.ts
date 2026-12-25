@@ -57,6 +57,11 @@ export class Glb {
     );
   }
 
+  /** Puts a picture into the file and describes it for `images`. */
+  picture(png: Uint8Array): { bufferView: number; mimeType: string } {
+    return { bufferView: this.view(png), mimeType: "image/png" };
+  }
+
   done(description: object): Uint8Array {
     const lists = { buffers: [{ byteLength: this.binary.size }], bufferViews: this.views, accessors: this.accessors };
     const json = new TextEncoder().encode(JSON.stringify({ asset: { version: "2.0", generator: "kengi" }, ...lists, ...description }));

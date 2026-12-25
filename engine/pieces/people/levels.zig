@@ -31,14 +31,18 @@ pub const Level = struct {
 };
 
 pub const Leveled = struct {
-    /// With all triangles of all levels. Its points are in a new order: first those that no face moves, then the rest, and among them
-    /// those first that are left the longest.
+    /// With all triangles of all levels. Its points are in a new order: first those that are the same for everybody, then those that are
+    /// not, and then those that faces move. Among each of them those come first that are left the longest.
     parts: Parts,
     levels: []const Level,
     arms: Level,
     wet: []const layout.Wet,
+    first_own: u32,
     first_soft: u32,
 };
+
+/// What becomes of a point, in the order in which they are kept.
+const Fate = enum(u8) { same, own, soft };
 
 /// `wet` are the corners of its eyes. Everything that it gives back lives in `arena`.
 pub fn leveled(arena: std.mem.Allocator, gpa: std.mem.Allocator, from: Parts, wet: []const layout.Wet) !Leveled {
@@ -60,17 +64,18 @@ const Leveling = struct {
 
     fn run(self: *Leveling) !Leveled {
         const drafts = try self.draftAll();
-        const is_soft = try self.scratch.alloc(bool, self.from.vertices.len);
-        @memset(is_soft, false);
-        for (self.from.faces) |face| for (face.moves) |move| {
-            is_soft[move.vertex] = true;
-        };
+        const fates = try self.fatesOfPoints();
         const lasts = try self.lastLevels(drafts);
-        const new_place = try self.placesInNewOrder(is_soft, lasts);
+        const new_place = try self.placesInNewOrder(fates, lasts);
 
         var out: Parts = self.from;
         out.vertices = try self.moved(new_place);
-        out.faces = try self.renumbered(new_place);
+        const faces = try self.arena.dupe(parts.Face, self.from.faces);
+        for (faces) |*face| face.moves = try self.renumbered(face.moves, new_place);
+        out.faces = faces;
+        const people = try self.arena.dupe(parts.Somebody, self.from.people);
+        for (people) |*somebody| somebody.moves = try self.renumbered(somebody.moves, new_place);
+        out.people = people;
         var indices: std.ArrayList(u32) = .empty;
         var corners: std.ArrayList(layout.Wet) = .empty;
         const levels = try self.arena.alloc(Level, drafts.len);
@@ -79,7 +84,7 @@ const Leveling = struct {
                 .off = draft.off,
                 .pieces = try self.addPieces(draft, new_place, &indices),
                 .wet = try self.addWet(draft, new_place, &corners),
-                .soft_count = softIn(is_soft, lasts, number),
+                .soft_count = softIn(fates, lasts, number),
                 .hair_width = if (draft.hairs > 0) 1 / draft.hairs else 0,
             };
         }
@@ -93,8 +98,21 @@ const Leveling = struct {
         out.pieces = levels[0].pieces;
         out.indices = indices.items;
 
-        const hard: u32 = @intCast(std.mem.countScalar(bool, is_soft, false));
-        return .{ .parts = out, .levels = levels, .arms = arms, .wet = corners.items, .first_soft = hard };
+        const first_own: u32 = @intCast(std.mem.countScalar(Fate, fates, .same));
+        const first_soft = first_own + @as(u32, @intCast(std.mem.countScalar(Fate, fates, .own)));
+        return .{ .parts = out, .levels = levels, .arms = arms, .wet = corners.items, .first_own = first_own, .first_soft = first_soft };
+    }
+
+    fn fatesOfPoints(self: *Leveling) ![]const Fate {
+        const fates = try self.scratch.alloc(Fate, self.from.vertices.len);
+        @memset(fates, .same);
+        for (self.from.people) |somebody| for (somebody.moves) |move| {
+            fates[move.vertex] = .own;
+        };
+        for (self.from.faces) |face| for (face.moves) |move| {
+            fates[move.vertex] = .soft;
+        };
+        return fates;
     }
 
     fn draftAll(self: *Leveling) ![]const Draft {
@@ -205,20 +223,20 @@ const Leveling = struct {
         return lasts;
     }
 
-    fn placesInNewOrder(self: *Leveling, is_soft: []const bool, lasts: []const u8) ![]const u32 {
-        const order = try self.scratch.alloc(u32, is_soft.len);
+    fn placesInNewOrder(self: *Leveling, fates: []const Fate, lasts: []const u8) ![]const u32 {
+        const order = try self.scratch.alloc(u32, fates.len);
         for (order, 0..) |*point, i| point.* = @intCast(i);
         const Order = struct {
-            is_soft: []const bool,
+            fates: []const Fate,
             lasts: []const u8,
 
             fn before(known: @This(), a: u32, b: u32) bool {
-                if (known.is_soft[a] != known.is_soft[b]) return known.is_soft[b];
+                if (known.fates[a] != known.fates[b]) return @backingInt(known.fates[a]) < @backingInt(known.fates[b]);
                 if (known.lasts[a] != known.lasts[b]) return known.lasts[a] > known.lasts[b];
                 return a < b;
             }
         };
-        std.mem.sortUnstable(u32, order, Order{ .is_soft = is_soft, .lasts = lasts }, Order.before);
+        std.mem.sortUnstable(u32, order, Order{ .fates = fates, .lasts = lasts }, Order.before);
 
         const new_place = try self.scratch.alloc(u32, order.len);
         for (order, 0..) |point, place| new_place[point] = @intCast(place);
@@ -231,15 +249,11 @@ const Leveling = struct {
         return out;
     }
 
-    fn renumbered(self: *Leveling, new_place: []const u32) ![]const parts.Face {
-        const out = try self.arena.dupe(parts.Face, self.from.faces);
-        for (out) |*face| {
-            const moves = try self.arena.dupe(parts.Face.Move, face.moves);
-            for (moves) |*move| move.vertex = new_place[move.vertex];
-            std.mem.sortUnstable(parts.Face.Move, moves, {}, comesFirst);
-            face.moves = moves;
-        }
-        return out;
+    fn renumbered(self: *Leveling, from: []const parts.Face.Move, new_place: []const u32) ![]const parts.Face.Move {
+        const moves = try self.arena.dupe(parts.Face.Move, from);
+        for (moves) |*move| move.vertex = new_place[move.vertex];
+        std.mem.sortUnstable(parts.Face.Move, moves, {}, comesFirst);
+        return moves;
     }
 
     fn comesFirst(_: void, a: parts.Face.Move, b: parts.Face.Move) bool {
@@ -279,9 +293,9 @@ const Leveling = struct {
         return .{ .first = first, .count = @as(u32, @intCast(corners.items.len)) - first };
     }
 
-    fn softIn(is_soft: []const bool, lasts: []const u8, level: usize) u32 {
+    fn softIn(fates: []const Fate, lasts: []const u8, level: usize) u32 {
         var count: u32 = 0;
-        for (is_soft, lasts) |soft, last| count += @intFromBool(soft and last >= level);
+        for (fates, lasts) |fate, last| count += @intFromBool(fate == .soft and last >= level);
         return count;
     }
 };

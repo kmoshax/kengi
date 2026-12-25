@@ -192,7 +192,7 @@ pub const Gait = struct {
         self.steps.reach(body, dt);
         if (self.holding <= 0.01) return;
 
-        for ([_]Arm{ right, left }) |arm| self.hold(body, arm, self.graspWithin(body, arm.side), rotation.none);
+        for ([_]Arm{ right, left }) |arm| self.hold(body, arm, self.graspWithin(body, arm.side), elbowOf(arm.side));
     }
 
     /// Both arms hang below the eye and turn with it. Where one is too short, all of it moves.
@@ -215,19 +215,24 @@ pub const Gait = struct {
             const ahead = rotation.turn(self.bar.along, .{ 0, 0, -1 });
             body.arms_moved.set(arm.side, ahead * splat(beyond(body, arm.limb, grasp.wrist(body), ahead)));
             body.placeFrom(body.model.node(arm.limb.upper).?);
-            self.hold(body, arm, grasp, turned);
+            // They hang down out of the way of the eye.
+            self.hold(body, arm, grasp, rotation.turn(turned, .{ -arm.side.sign() * 0.3, -1, 0.1 }));
         }
     }
 
-    fn hold(self: *const Gait, body: *Body, arm: Arm, grasp: Grasp, looks: rotation.Q) void {
-        const elbow: V3 = if (arm.side == .right) .{ 0.75, -1, 0.35 } else .{ -0.45, -1, 0 };
+    fn hold(self: *const Gait, body: *Body, arm: Arm, grasp: Grasp, elbow: V3) void {
         limbs.bend(body, arm.limb, .{
             .place = grasp.wrist(body),
             .turn = grasp.turn(),
-            .bends_toward = rotation.turn(looks, elbow),
+            .bends_toward = elbow,
             .amount = self.holding,
         });
         grasp.close(body, self.holding);
+    }
+
+    /// Where it points to. The right one stays beside whatever ends at the shoulder.
+    fn elbowOf(side: Side) V3 {
+        return if (side == .right) .{ 1.1, -0.75, 0.2 } else .{ -0.45, -1, 0 };
     }
 
     /// Where a hand is that belongs to a whole body. A short arm holds something long further back.
@@ -268,6 +273,17 @@ pub const Gait = struct {
             thumb,
             metre,
         );
+        if (grip.over > 0) grasp = grasp.toward(.init(
+            side,
+            grasp.middle,
+            rotation.turn(turned, .{ 0, 0, 1 }),
+            grasp.radius,
+            rotation.turn(turned, .{ side.sign() * 0.5, -0.866, 0 }),
+            -0.6,
+            across.thumb,
+            metre,
+        ), grip.over);
+        grasp.tips = grip.tips;
         if (grip.points) grasp.points_at = self.placeOn(body, grip.points_at);
         return grasp;
     }

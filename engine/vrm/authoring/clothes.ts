@@ -21,7 +21,17 @@ export interface Somebody {
   /** How far it goes along with each of the kit's people, the strongest first. Most are between -1.5 and 1.5. */
   mix: number[];
   /** Each from 0 to 1, as `Features` in people/layout.zig says. */
-  features: { tone: number; freckles: number; blush: number; oil: number; iris: Vector3; hair: Vector3 };
+  features: {
+    tone: number;
+    freckles: number;
+    blush: number;
+    oil: number;
+    iris: Vector3;
+    hair: Vector3;
+    beard: number;
+    age: number;
+    dirt: number;
+  };
 }
 
 /** What somebody wears. A game has one for each kind of person in it. */
