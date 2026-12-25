@@ -30,6 +30,12 @@ float3 airColor(float3 direction) {
     return color + lerp(float3(0.030, 0.045, 0.080), float3(0.008, 0.014, 0.035), pow(upward, 0.5)) * (1 - light);
 }
 
+/// The light of a probe that arrives from everywhere on a surface.
+float3 lightOfProbe(Probe probe, float3 normal) {
+    float3 by_direction = normal.x * probe.side[0].rgb + normal.y * probe.side[1].rgb + normal.z * probe.side[2].rgb;
+    return max(0, probe.all.rgb + by_direction * (2.0 / 3.0));
+}
+
 /// Metres of air as thick as at height 0 between the eye and something. The air gets thinner by `falls` for each metre up.
 float airOnWay(float3 direction, float far, float falls) {
     float rise = direction.y * far * falls;
