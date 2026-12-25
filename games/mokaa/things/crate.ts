@@ -7,11 +7,12 @@ const BOARD = { wide: 0.15, thick: 0.018 };
 const BATTEN = { wide: 0.085, thick: 0.022 };
 const GAP = 0.005;
 const NAIL = 0.0065;
+const STRAP = { wide: 0.045, thick: 0.0025 };
 
 /** Stands on the ground around zero, with its sizes to the right, up and back. */
-export function crate([width, height, depth]: Vector3, seed: number): Thing {
+export function crate([width, height, depth]: Vector3, seed: number, isStrapped: boolean): Thing {
   const thing = new Thing(seed);
-  const hasBrace = seed % 3 === 1;
+  const hasBrace = seed % 3 === 1 && !isStrapped;
   const up: Vector3 = [0, 1, 0];
   const middle = height / 2;
 
@@ -22,7 +23,24 @@ export function crate([width, height, depth]: Vector3, seed: number): Thing {
     side(thing, lying([(sign * width) / 2, middle, 0], [sign, 0, 0], up), depth - 2 * BATTEN.thick, height, false);
   }
   lid(thing, lying([0, height, 0], up, [0, 0, -1]), width - 2 * BATTEN.thick, depth - 2 * BATTEN.thick);
+  if (isStrapped) for (const share of [-0.25, 0.25]) strap(thing, share * width, height, depth);
   return thing;
+}
+
+/** Iron around the front, the back and the upper side, as far to the right as it is told. */
+function strap(thing: Thing, x: number, height: number, depth: number): void {
+  const ahead: Vector3 = [0, 0, -1];
+  const up: Vector3 = [0, 1, 0];
+  const higher = STRAP.thick / 2;
+  const cut = { bevel: 0.0008, dye: thing.between(0.75, 1) };
+  thing.board({ ...STRAP, long: depth + 2 * STRAP.thick }, lying([x, height + higher, 0], up, ahead), OLD_IRON, cut);
+
+  for (const sign of [-1, 1]) {
+    const face: Vector3 = [0, 0, sign];
+    const z = sign * (depth / 2 + higher);
+    thing.board({ ...STRAP, long: height }, lying([x, height / 2, z], face, up), OLD_IRON, cut);
+    for (const y of [0.06, height / 2, height - 0.06]) nail(thing, lying([x, y, z + sign * higher], face, up));
+  }
 }
 
 /** Dark, for whoever looks through a gap. */
@@ -89,10 +107,14 @@ function brace(thing: Thing, frame: Frame, wide: number, high: number): void {
 function nails(thing: Thing, frame: Frame): void {
   for (const sign of [-1, 1]) {
     const [x, z] = [sign * 0.02 + thing.between(-0.004, 0.004), sign * 0.018 + thing.between(-0.004, 0.004)];
-    const place = moved(frame, x, z);
-    const outline: [number, number][] = [[NAIL, -0.001], [NAIL * 0.8, 0.0012], [0, 0.0016]];
-    thing.turned(outline, { at: place.at, right: place.right, up: turnedBack(place.ahead), ahead: place.up }, OLD_IRON, { around: 7 });
+    nail(thing, moved(frame, x, z));
   }
+}
+
+/** Its head sticks out of the upper side. */
+function nail(thing: Thing, { at, right, up, ahead }: Frame): void {
+  const outline: [number, number][] = [[NAIL, -0.001], [NAIL * 0.8, 0.0012], [0, 0.0016]];
+  thing.turned(outline, { at, right, up: turnedBack(ahead), ahead: up }, OLD_IRON, { around: 7 });
 }
 
 function moved(frame: Frame, x: number, z: number, y = 0): Frame {

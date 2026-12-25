@@ -4,8 +4,8 @@ import type { Vector2, Vector3 } from "../../../engine/scene/authoring/vectors.t
 import { BRASS, OAK, OLD_IRON } from "./looks.ts";
 
 const HALF = 0.5;
-const BELLY = 0.372;
-const END = 0.312;
+const BELLY = 0.398;
+const END = 0.33;
 const STAVES = 20;
 /** How deep a head is set into the ends of the staves, and how thick those are there. */
 const DEEP = 0.035;
@@ -17,7 +17,9 @@ const HOOPS: [number, number][] = [
   [0.36, 0.034],
   [0.17, 0.034],
 ];
-const IRON = 0.003;
+const IRON = 0.004;
+/** Hardly any light gets between two boards. */
+const GROOVE = 0.08;
 
 /** How far staves reach from the axis, that far ahead of the middle. */
 function reachAt(ahead: number): number {
@@ -91,17 +93,18 @@ function head(thing: Thing, frame: Frame, dye: number): void {
     const [left, right] = [board, board + 1].map(edge => far * ((2 * edge) / count - 1)) as Vector2;
     const moved: Vector2 = [thing.between(0, 5), thing.between(0, 5)];
     const flat = outlineBetween(left + groove, right - groove, far);
-    const faceOf = (points: Vector3[]) => ({
+    const own = Math.min(1, dye * (0.85 + 0.06 * (board % 3)));
+    const faceOf = (points: Vector3[], dye: number) => ({
       points: points.map(point => placed(frame, point)),
       uv: points.map(([x, y]): Vector2 => [moved[0] + x, moved[1] + y]),
-      dye: Math.min(1, dye * (0.85 + 0.06 * (board % 3))),
+      dye,
     });
     const edge = (inner: number, outer: number): Vector3[] => {
       const [high, low] = [highAt(inner, far), highAt(outer, far)];
       const points: Vector3[] = [[inner, high, 0], [inner, -high, 0], [outer, -low, -groove], [outer, low, -groove]];
       return outer > inner ? [...points].reverse() : points;
     };
-    thing.add([faceOf(flat), faceOf(edge(left + groove, left)), faceOf(edge(right - groove, right))].map(turnedOver), OAK);
+    thing.add([faceOf(flat, own), faceOf(edge(left + groove, left), GROOVE), faceOf(edge(right - groove, right), GROOVE)].map(turnedOver), OAK);
   }
 }
 
@@ -128,20 +131,20 @@ function tap(thing: Thing, frame: Frame): void {
   thing.board({ wide: 0.014, thick: 0.008, long: 0.075 }, lying(placed(frame, [0, 0.036, 0.055]), frame.up, frame.right), BRASS, { bevel: 0.003 });
 }
 
-/** Two below and one above, on a stand of beams, 1.73 high. The taps are ahead. */
+/** Two below and one above, on a stand of beams, 1.74 high. The taps are ahead. */
 export function casks(seed: number): Thing {
   const thing = new Thing(seed);
   const up: Vector3 = [0, 1, 0];
   const ahead: Vector3 = [0, 0, -1];
-  cask(thing, lying([-0.42, 0.677, 0], up, ahead));
-  cask(thing, lying([0.42, 0.677, 0], up, ahead));
-  cask(thing, lying([0, 1.35, 0.015], up, ahead));
+  cask(thing, lying([-0.42, 0.66, 0], up, ahead));
+  cask(thing, lying([0.42, 0.66, 0], up, ahead));
+  cask(thing, lying([0, 1.341, 0.015], up, ahead));
 
   for (const z of [-0.45, 0.45]) {
     beam(thing, [0, 0.27, z], [1, 0, 0], 1.65);
     for (const x of [-0.79, -0.27, 0.27, 0.79]) beam(thing, [x, 0.118, z], up, 0.236);
     // Wedges keep the casks from rolling away.
-    for (const x of [-0.7, -0.14, 0.14, 0.7]) wedge(thing, [x, 0.345, z], x < -0.42 || (x > 0 && x < 0.42) ? -1 : 1);
+    for (const x of [-0.42, 0.42]) for (const side of [-1, 1]) wedge(thing, [x, 0.66, z], side);
   }
   for (const x of [-0.79, 0.79]) beam(thing, [x, 0.12, 0], ahead, 0.86);
   return thing;
@@ -152,11 +155,13 @@ function beam(thing: Thing, at: Vector3, along: Vector3, long: number): void {
   thing.board({ wide: 0.068, thick: 0.066, long }, lying(at, above, along), OAK, { dye: thing.between(0.35, 0.5), bevel: 0.006 });
 }
 
-/** Leans toward the cask, which is to the left of it for -1. */
-function wedge(thing: Thing, at: Vector3, sign: number): void {
-  const lean = sign * 0.75;
-  const above: Vector3 = [Math.sin(lean), Math.cos(lean), 0];
-  thing.board({ wide: 0.13, thick: 0.045, long: 0.06 }, lying(at, above, [0, 0, -1]), OAK, { dye: thing.between(0.5, 0.7), bevel: 0.004 });
+/** Touches a cask that has its axis at that place, on its left for -1. */
+function wedge(thing: Thing, [x, y, z]: Vector3, side: number): void {
+  const [lean, thick] = [side * 0.62, 0.07];
+  const away = reachAt(z) + thick / 2;
+  const at: Vector3 = [x + away * Math.sin(lean), y - away * Math.cos(lean), z];
+  const inward: Vector3 = [-Math.sin(lean), Math.cos(lean), 0];
+  thing.board({ wide: 0.1, thick, long: 0.06 }, lying(at, inward, [0, 0, -1]), OAK, { dye: thing.between(0.5, 0.7), bevel: 0.004 });
 }
 
 /** Seen from ahead, right and left change places, because ahead comes toward whoever looks. */

@@ -11,8 +11,8 @@ const VARIANTS = 3;
 
 /** By the name of a model. The number says which of the variants. */
 const FOR_MODELS: Record<string, (variant: number) => Thing> = {
-  "models/static/winecasks.tik": casks,
-  "models/static/lightbulb_nowire.tik": bulb,
+  "static/winecasks.tik": casks,
+  "static/lightbulb_nowire.tik": bulb,
 };
 
 const made = new Map<string, Thing>();
@@ -34,12 +34,16 @@ export interface Crate {
 /** A crate of the original is a box with pictures on it. Places are given in metres by `planeOf`. */
 export function crateOf(level: Bsp, brush: Brush, planeOf: (plane: number) => { normal: Vector3; far: number }, count: number): Crate | undefined {
   const sides = level.sides.slice(brush.firstSide, brush.firstSide + brush.sides);
-  if (sides.length !== 6 || !sides.some(side => isCrate(level.shaders[side.shader]!.name))) return undefined;
+  const pictures = sides.map(side => level.shaders[side.shader]!.name).filter(isCrate);
+  if (pictures.length === 0) return undefined;
 
   const planes = sides.map(side => planeOf(side.plane));
   const pairs = planes.flatMap(one => planes.filter(other => dot(one.normal, other.normal) < -0.999).map(other => ({ one, other })));
   const above = pairs.find(({ one }) => one.normal[1] > 0.999);
-  const beside = pairs.filter(({ one }) => Math.abs(one.normal[1]) < 0.001);
+  const upright = pairs.filter(({ one }) => Math.abs(one.normal[1]) < 0.001);
+  // Around a brush that is turned the compiler has put the sides of a box along the axes.
+  const turned = upright.filter(({ one }) => Math.max(...one.normal.map(Math.abs)) < 0.999);
+  const beside = turned.length > 0 ? turned : upright;
   if (!above || beside.length !== 4) return undefined;
 
   // Which side is in front changes from one to the next, so that those in a pile do not look alike.
@@ -57,7 +61,8 @@ export function crateOf(level: Bsp, brush: Brush, planeOf: (plane: number) => { 
     [0, 0, 0],
   );
   const size = half.map(value => Math.round(value * 200) / 100) as Vector3;
-  const thing = once(`crate ${size} ${count % VARIANTS}`, () => crate(size, count % VARIANTS));
+  const isStrapped = pictures.some(name => name.includes("reinforced"));
+  const thing = once(`crate ${size} ${isStrapped} ${count % VARIANTS}`, () => crate(size, count % VARIANTS, isStrapped));
   return { thing, frame: lying(subtract(middle, [0, half[1], 0]), up, ahead), middle, half };
 }
 
