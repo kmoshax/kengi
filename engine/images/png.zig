@@ -2,7 +2,7 @@ const std = @import("std");
 const Picture = @import("picture.zig").Picture;
 
 const signature = "\x89PNG\r\n\x1a\n";
-const largest_side = 8192;
+const largest_side = @import("picture.zig").largest_side;
 
 const Kind = enum(u8) { gray = 0, color = 2, palette = 3, gray_alpha = 4, color_alpha = 6 };
 

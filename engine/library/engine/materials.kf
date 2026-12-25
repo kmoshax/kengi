@@ -1,0 +1,42 @@
+//! What things are made of. Every library that puts something into the world takes these.
+//!
+//! What was scanned from real things comes with `import materials`: a library that is made while building, with a name for every
+//! folder in `materials/` beside the game.
+import math.*
+
+pub struct Material {
+    /// Before any light falls on it. What was scanned is dyed with it.
+    pub color: vec3 = 1
+    pub surface: Surface = .plaster
+    /// How much light it gives.
+    pub glow = 0.0
+
+    /// The same in another colour. White changes nothing.
+    pub fn dyed(_ color: vec3) -> Material => Material(color, surface, glow)
+}
+
+/// All but the last are made from numbers while they are drawn. Eyes and light go through glass and water.
+pub enum Surface {
+    plaster, brick, concrete, planks, metal, gravel, soil, crate, door, barrel
+    fence, tiles, sand, rock, grass, bark, leaves, glass, water
+    scanned(scan: Scan)
+}
+
+/// Leaves, blades or branches side by side, with nothing between them.
+pub struct Sheet {
+    pub scan: Scan
+    pub color: vec3 = 1
+
+    pub fn dyed(_ color: vec3) -> Sheet => Sheet(scan, color)
+}
+
+/// Pictures of something real, in a folder of that name.
+pub struct Scan {
+    pub name: string
+    /// From the left to the right of them. Only a sheet may do without.
+    pub wide: m
+}
+
+pub fn scanned(_ name: string, wide: m) -> Material => Material(surface: .scanned(Scan(name, wide)))
+
+pub fn sheet(_ name: string, wide: m = 0m) -> Sheet => Sheet(Scan(name, wide))

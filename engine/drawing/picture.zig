@@ -100,6 +100,8 @@ pub const Format = enum {
     gray,
     packed_colors,
     packed_numbers,
+    /// Two numbers.
+    packed_pairs,
     /// Of 16 bits each.
     four_numbers,
 
@@ -108,6 +110,7 @@ pub const Format = enum {
             .gray => c.VK_FORMAT_R8_UNORM,
             .packed_colors => c.VK_FORMAT_BC7_SRGB_BLOCK,
             .packed_numbers => c.VK_FORMAT_BC7_UNORM_BLOCK,
+            .packed_pairs => c.VK_FORMAT_BC5_UNORM_BLOCK,
             .four_numbers => c.VK_FORMAT_R16G16B16A16_SFLOAT,
         };
     }
@@ -116,7 +119,7 @@ pub const Format = enum {
     fn size(self: Format, width: u32, height: u32) u64 {
         return switch (self) {
             .gray => @as(u64, width) * height,
-            .packed_colors, .packed_numbers => @as(u64, (width + 3) / 4) * ((height + 3) / 4) * 16,
+            .packed_colors, .packed_numbers, .packed_pairs => @as(u64, (width + 3) / 4) * ((height + 3) / 4) * 16,
             .four_numbers => @as(u64, width) * height * 8,
         };
     }

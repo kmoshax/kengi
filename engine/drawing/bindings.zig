@@ -139,6 +139,15 @@ pub const Bindings = struct {
         return @intCast(number);
     }
 
+    /// From now on this one has that number.
+    pub fn replacePicture(self: *Bindings, gpu: *vk.Gpu, number: usize, picture: Picture) !void {
+        const image = try picture.upload(gpu);
+        gpu.waitUntilIdle();
+        self.pictures.items[number].free(gpu);
+        self.pictures.items[number] = image;
+        self.write(gpu, .pictures, number, image);
+    }
+
     fn write(self: *Bindings, gpu: *vk.Gpu, slot: Slot, place: usize, image: vk.Image) void {
         const info = c.VkDescriptorImageInfo{ .imageView = image.view, .imageLayout = vk.general };
         device.UpdateDescriptorSets(gpu.device, 1, &.{

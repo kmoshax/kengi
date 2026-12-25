@@ -49,6 +49,27 @@ pub const Surface = enum(u32) {
 
 pub const Material = extern struct { tint: [3]f32, kind: Surface };
 
+/// From here on a surface is not made from numbers: it is the scan of a real one, by its place in `Frame.scans`.
+pub const first_scan = 256;
+
+/// Pictures of a real material, by their numbers, and what is known about them.
+pub const Scan = extern struct {
+    /// Colour, and how high it is there. For leaves, whether there is something at all.
+    color: u32,
+    /// Which way it looks, to the right and up.
+    normal: u32,
+    /// How rough it is, and how open to the sky. For leaves, how much light comes through.
+    rest: u32,
+    /// It lies in straight rows, such as planks, so no part of it may be moved.
+    in_rows: u32,
+    /// Of all its colours.
+    average: [3]f32,
+    unused: u32 = 0,
+    /// How many times it fits into a metre, from left to right and from bottom to top.
+    per_metre: [2]f32,
+    unused_too: [2]u32 = @splat(0),
+};
+
 /// One box to draw.
 pub const Box = extern struct {
     center: [3]f32,
@@ -207,6 +228,7 @@ pub const Frame = extern struct {
     puffs: At(Puff) = .nowhere,
     flashes: At(Flash) = .nowhere,
     marks: At(Mark) = .nowhere,
+    scans: At(Scan) = .nowhere,
     flash_count: u32 = 0,
     /// Points along each side of `heights`.
     heights_side: u32 = 0,

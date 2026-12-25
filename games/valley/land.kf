@@ -1,19 +1,19 @@
 //! A green valley: a stream bed that has run dry, meadows above it, and wooded hills all around.
 import engine.*
-import hills.*
+import hills
 import math.*
 
-enum Ground(material: Material): Soil {
-    meadow(Material(rgb(0x6d8a3c), .grass))
-    litter(Material(rgb(0x4d3d28), .soil))
-    trodden(Material(rgb(0x8f7a58), .soil))
-    pebbles(Material(rgb(0x97948a), .gravel))
-    cliff(Material(rgb(0x7f7a6e), .rock))
+enum Ground(material: hills.Material): hills.Soil {
+    meadow(hills.Material(rgb(0x6d8a3c), .grass))
+    litter(hills.Material(rgb(0x4d3d28), .soil))
+    trodden(hills.Material(rgb(0x8f7a58), .soil))
+    pebbles(hills.Material(rgb(0x97948a), .gravel))
+    cliff(hills.Material(rgb(0x7f7a6e), .rock))
 }
 
-const land = hills(size: 8192m, makeGround)
+const land = hills.hills(size: 8192m, makeGround)
 
-fn makeGround(spot: Spot<Ground>) {
+fn makeGround(spot: hills.Spot<Ground>) {
     let x = spot.x
     let z = spot.z
     spot.rise(to: heightOf(x, z))

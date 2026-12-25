@@ -5,6 +5,7 @@ const Host = @import("host").Host;
 const Input = @import("input").Input;
 const Renderer = @import("renderer").Renderer;
 const Options = @import("options.zig").Options;
+const prepareScans = @import("scans.zig").prepareScans;
 
 /// Someone who plays, here or on another computer: its own copy of the game, and its connection.
 pub const Player = struct {
@@ -21,6 +22,7 @@ pub const Player = struct {
         };
         errdefer self.host.deinit();
         self.host.shared.pieces.people.model_count = options.characterCount();
+        try prepareScans(gpa, io, options, self.host.shared);
 
         self.client = try .init(gpa, &self.host, try .parse(options.address, options.port));
         options.makeWorse(&self.client.wire);
