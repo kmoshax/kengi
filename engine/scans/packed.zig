@@ -59,7 +59,7 @@ pub const Head = extern struct {
     over: Name = nobody,
     second: Name = nobody,
 
-    const current = 5;
+    const current = 6;
 
     pub fn isPainted(self: *const Head) bool {
         return self.over[0] != 0;
