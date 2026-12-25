@@ -25,7 +25,6 @@ pub const hdr_format = @import("pipelines.zig").hdr_format;
 pub const Bindings = @import("bindings.zig").Bindings;
 pub const Kept = @import("kept.zig").Kept;
 pub const Painting = @import("picture.zig").Painting;
-pub const Kept = @import("kept.zig").Kept;
 pub const Picture = @import("picture.zig").Picture;
 pub const Grid = @import("grid.zig").Grid;
 pub const max_probes = @import("grid.zig").max_probes;

@@ -91,7 +91,8 @@ pub const Vertex = extern struct {
     joints: [4]u8,
     uv: [2]f32,
     weights: [4]u8,
-    unused: u32,
+    /// Which way the place is open and how much of it, in four bytes. Only people fill this in.
+    open: u32 = 0,
 };
 
 /// A flat rectangle on the screen. The middle is 0, and the screen is 1 high with up as plus.
