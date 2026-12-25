@@ -332,30 +332,37 @@ Look scanOn(Material material, Place place, Laid metres) {
     return scanOf(material).order == no_order ? scanAt(material, place) : scanAlong(material, place, metres);
 }
 
-/// By hand no pane becomes quite flat, so what it mirrors is bent a little. How much it rises to the right and up at a place in metres.
+/// Old glass was drawn upwards, so it has long waves, and what it mirrors is bent by them. How much it rises to the right and up at a
+/// place in metres.
 float2 slopeOfGlass(float2 metres, float pixel_size) {
-    static const float waves = 2.5;
-    static const float deep = 0.012;
-    static const float step = 0.04;
-    float here = softNoise(metres * waves, pixel_size * waves);
-    float right = softNoise((metres + float2(step, 0)) * waves, pixel_size * waves);
-    float up = softNoise((metres + float2(0, step)) * waves, pixel_size * waves);
+    static const float2 waves = float2(3.5, 1.4);
+    static const float deep = 0.03;
+    static const float step = 0.03;
+    float here = softNoise(metres * waves, pixel_size * waves.x);
+    float right = softNoise((metres + float2(step, 0)) * waves, pixel_size * waves.x);
+    float up = softNoise((metres + float2(0, step)) * waves, pixel_size * waves.x);
     return (float2(right, up) - here) / step * deep;
+}
+
+/// From 0 to 1. It has run down with the rain, and `at_frame`, from 0 to 1, more of it stays.
+float dustOnGlass(float2 metres, float pixel_size, float at_frame) {
+    float spots = softNoise(metres * 4, pixel_size * 4);
+    float runs = softNoise(metres * float2(18, 1.6), pixel_size * 18);
+    return saturate(1.1 * spots * runs + at_frame * (0.35 + 0.6 * spots));
 }
 
 /// What the picture shows there is behind the glass. Dust stays where nobody wipes, along the frame.
 Look paneOn(Scan picture, Place place, Laid laid, Laid metres, float3 color) {
-    static const float dusty_edge = 0.12;
+    static const float dusty_edge = 0.16;
     static const float3 dust_color = float3(0.24, 0.22, 0.18);
 
     float pixel_size = max(length(place.to_right), length(place.to_below));
     float around = laid.blurred(dusty_edge * picture.per_metre).read(picture.color).a;
-    float spots = softNoise(metres.uv * 3, pixel_size * 3);
-    float dust = saturate(0.7 * (1 - smoothstep(0.3, 0.8, around)) + 0.35 * spots * spots);
+    float dust = dustOnGlass(metres.uv, pixel_size, 1 - smoothstep(0.3, 0.95, around));
 
-    Surface surface = { lerp(color * 0.6, dust_color, 0.5 * dust), 0.9, 0, 0 };
+    Surface surface = { lerp(color * 0.6, dust_color, 0.6 * dust), 0.9, 0, 0 };
     float3 normal = risen(place.normal, waysOf(place, metres).rise(slopeOfGlass(metres.uv, pixel_size)));
-    return { surface, normal, 1, 0, 1 - 0.7 * dust, color * picture.shining };
+    return { surface, normal, 1, 0, 1 - 0.85 * dust, color * picture.shining };
 }
 
 /// As bright as it is, but not in the colours of its scan.

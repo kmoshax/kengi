@@ -1,7 +1,6 @@
 // Panes of glass, with what they mirror.
 __exported import materials;
 import mirror;
-import noise;
 
 /// Light turns back at both sides of a pane.
 float mirroredByPane(float3 normal, float3 to_eye) {
@@ -38,8 +37,7 @@ float4 clearPane(float3 tint, Place place, float2 metres, float3 to_eye, float2 
     Laid laid = { metres, ddx(metres), ddy(metres) };
     float3 normal = risen(place.normal, waysOf(place, laid).rise(slopeOfGlass(metres, pixel_size)));
     float share = mirroredByPane(normal, to_eye);
-    float spots = softNoise(metres * 3, pixel_size * 3);
-    float dust = 0.05 + 0.15 * spots * spots;
+    float dust = 0.6 * dustOnGlass(metres, pixel_size, 0);
 
     float3 on_it = 0.25 * tint * (bounced(place.world, normal)
         + frame.sun_light * saturate(dot(normal, frame.sun_direction)) * sunlit(place.world, place.normal, pixel));
