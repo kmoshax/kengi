@@ -48,6 +48,8 @@ pub const Body = struct {
     limp: ?Limp = null,
     gaze: Gaze,
     face: Face = .{},
+    /// Nobody in particular when the file has only one.
+    somebody: ?usize = null,
     sway: Sway,
     examination: Examination = .{},
     last_used: u64 = 0,
@@ -74,6 +76,7 @@ pub const Body = struct {
     /// `world` is what the feet stand on, and `pile` has moved already.
     pub fn step(self: *Body, look: DrawBody, around: Around, world: anytype, pile: *Pile, seconds: f32) void {
         const dt = @min(seconds, 0.1);
+        self.somebody = self.model.somebody(look.somebody);
         if (look.only_arms) return self.raiseArms(look, pile, dt);
         const has_a_pose = self.motion.has_places;
         if (!look.limp) self.rise(pile);

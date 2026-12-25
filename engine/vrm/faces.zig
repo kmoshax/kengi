@@ -7,6 +7,7 @@ const vrm1 = @import("vrm1.zig");
 const Meshes = @import("meshes.zig").Meshes;
 const Expression = parts.Expression;
 const Face = parts.Face;
+const Somebody = parts.Somebody;
 
 /// Points that move less than this, in metres, stay where they are.
 const least_move = 1e-6;
@@ -20,6 +21,8 @@ pub const Faces = struct {
     material_count: usize,
     list: std.ArrayList(Face) = .empty,
 
+    pub const Read = struct { faces: []const Face, people: []const Somebody };
+
     pub fn read(
         arena: std.mem.Allocator,
         gpa: std.mem.Allocator,
@@ -27,7 +30,7 @@ pub const Faces = struct {
         version: gltf.Version,
         meshes: Meshes,
         material_count: usize,
-    ) ![]const Face {
+    ) !Faces.Read {
         var self: Faces = .{
             .arena = arena,
             .scratch = .init(gpa),
@@ -44,7 +47,28 @@ pub const Faces = struct {
                 try self.addAll1(person.expressions.custom);
             },
         }
-        return self.list.items;
+        const people = try self.readPeople();
+        return .{ .faces = self.list.items, .people = people };
+    }
+
+    fn readPeople(self: *Faces) ![]const Somebody {
+        const from = self.document.description.extensions.KENGI_people.people;
+        const out = try self.arena.alloc(Somebody, from.len);
+        for (from, out) |known, *somebody| {
+            const moves = try self.movesOf(&.{.{ .node = known.node, .index = known.index, .weight = 1 }});
+            somebody.* = .{ .moves = moves, .features = known.features };
+        }
+        return out;
+    }
+
+    fn movesOf(self: *Faces, binds: []const vrm1.Expression.Bind) ![]const Face.Move {
+        defer _ = self.scratch.reset(.retain_capacity);
+        var moving: Moving = try .init(self);
+        for (binds) |bind| {
+            const node = try gltf.at(self.document.description.nodes, bind.node);
+            try moving.add(node.mesh orelse return error.BrokenFile, bind.index, bind.weight);
+        }
+        return moving.finish();
     }
 
     fn add0(self: *Faces, from: vrm0.Expression) !void {
@@ -82,16 +106,9 @@ pub const Faces = struct {
     }
 
     fn add1(self: *Faces, name: []const u8, from: vrm1.Expression) !void {
-        defer _ = self.scratch.reset(.retain_capacity);
-        var moving: Moving = try .init(self);
-        for (from.morphTargetBinds) |bind| {
-            const node = try gltf.at(self.document.description.nodes, bind.node);
-            try moving.add(node.mesh orelse return error.BrokenFile, bind.index, bind.weight);
-        }
-
         try self.list.append(self.arena, .{
             .expression = std.meta.stringToEnum(Expression, name),
-            .moves = try moving.finish(),
+            .moves = try self.movesOf(from.morphTargetBinds),
             .changes = try self.changes(from),
             .all_or_nothing = from.isBinary,
             .takes = .{

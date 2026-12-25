@@ -19,7 +19,7 @@ entity Hiker(max: 64) {
             camera(eye, look)
             drawSky()
         } else if people.count > 0 {
-            people.Person(model: slot, feet, look, velocity, grounded: isGrounded).draw()
+            people.Person(model: people.Model(slot), feet, look, velocity, grounded: isGrounded).draw()
         } else {
             box(position, size: (0.5, 1.75, 0.3)m, rgb(0x9c4a35), Look(yaw: look.yaw))
         }

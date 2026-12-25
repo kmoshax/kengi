@@ -56,7 +56,7 @@ float3 carried(Bone bone, float3 position) {
 /// Moves one point with the face and the bones.
 Posed posed(uint which, uint first_joint) {
     Posed output;
-    output.from = cast.vertices[which];
+    output.from = which < cast.own_first ? cast.vertices[which] : cast.own[which - cast.own_first];
     float3 position = output.from.position;
     float3 normal = output.from.normal;
     uint soft_index = which - cast.soft_first;
@@ -85,4 +85,9 @@ float4 toScreen(float3 world) {
 /// Four numbers from 0 to 1.
 float4 fromBytes(uint bytes) {
     return float4(bytes & 255, bytes >> 8 & 255, bytes >> 16 & 255, bytes >> 24) / 255.0;
+}
+
+/// Reads one of the character's pictures, or gives `without` if the material has none.
+float4 sampled(int map, float2 uv, float4 without) {
+    return map < 0 ? without : pictures[NonUniformResourceIndex(cast.picture + map)].Sample(tiled, uv);
 }

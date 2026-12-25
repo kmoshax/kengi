@@ -102,7 +102,7 @@ function rounded(corners: Vector2[]): Vector2[] {
 }
 
 /** How far inside of the outline, or how far outside of it as a number below zero. */
-function insideOf([x, y]: Vector2, outline: Vector2[]): number {
+export function insideOf([x, y]: Vector2, outline: Vector2[]): number {
   let nearest = Infinity;
   let isInside = false;
   outline.forEach(([ax, ay], i) => {

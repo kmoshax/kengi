@@ -26,6 +26,7 @@ pub fn read(
         if (material.extensions.KENGI_tissue) |made_of| {
             out.mode.tissue = made_of.tissue;
             out.stuff = .{ .tint = linear(made_of.color), .kind = made_of.surface };
+            if (made_of.map) |map| out.base_map = try pictures.number(scratch, map.index, .numbers);
             if (made_of.scan) |scan| out.stuff.kind = @fromBackingInt(@intCast(shaders.first_scan + try numberOf(arena, &scans, scan)));
         }
         if (material.extensions.VRMC_materials_mtoon) |toon| {

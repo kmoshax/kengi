@@ -44,18 +44,61 @@ const on = (side: "left" | "right", around: number) => (side === "left" ? around
 
 /** Four faces that are nobody's. */
 const people: Somebody[] = [
-  { mix: [], features: { tone: 0.2, freckles: 0.1, blush: 0.6, oil: 0.45, iris: [0.075, 0.095, 0.11], hair: [0.075, 0.04, 0.022] } },
   {
-    mix: [1.3, -0.8, 0.9, -1.2, 0.6, 1.1, -0.7, 0.4],
-    features: { tone: 0.34, freckles: 0, blush: 0.45, oil: 0.6, iris: [0.07, 0.045, 0.02], hair: [0.018, 0.012, 0.009] },
+    mix: [0.6, -1.2, 0.4, 0.8, -1.5, 0.7, 0.9, -0.6, 1.1, -0.4, 0.8, -1.0],
+    features: {
+      tone: 0.24,
+      freckles: 0.1,
+      blush: 0.55,
+      oil: 0.45,
+      iris: [0.075, 0.095, 0.11],
+      hair: [0.075, 0.04, 0.022],
+      beard: 0.45,
+      age: 0.35,
+      dirt: 0.5,
+    },
   },
   {
-    mix: [-1.1, 1.2, -0.6, 0.9, 1.3, -0.8, 0.5, -1.0],
-    features: { tone: 0.12, freckles: 0.7, blush: 0.8, oil: 0.35, iris: [0.06, 0.1, 0.07], hair: [0.17, 0.06, 0.02] },
+    mix: [2.0, -1.3, 1.5, -1.9, 1.0, 1.7, -1.1, 0.6, -1.4, 1.2, 0.5, -0.9],
+    features: {
+      tone: 0.42,
+      freckles: 0,
+      blush: 0.4,
+      oil: 0.65,
+      iris: [0.07, 0.045, 0.02],
+      hair: [0.018, 0.012, 0.009],
+      beard: 0.9,
+      age: 0.7,
+      dirt: 0.4,
+    },
   },
   {
-    mix: [0.5, 0.9, 1.4, 0.7, -1.2, -0.6, 1.2, 0.8],
-    features: { tone: 0.26, freckles: 0.15, blush: 0.55, oil: 0.7, iris: [0.05, 0.06, 0.03], hair: [0.05, 0.03, 0.018] },
+    mix: [-1.8, 1.9, -1.0, 1.4, 1.9, -1.3, 0.8, -1.6, 0.9, -1.1, 1.3, 0.7],
+    features: {
+      tone: 0.13,
+      freckles: 0.8,
+      blush: 0.85,
+      oil: 0.35,
+      iris: [0.06, 0.1, 0.07],
+      hair: [0.17, 0.06, 0.02],
+      beard: 0.1,
+      age: 0,
+      dirt: 0.7,
+    },
+  },
+  {
+    mix: [0.8, 1.5, 2.1, 1.1, -1.9, -1.0, 1.9, 1.3, -1.2, 1.6, -0.7, 1.0],
+    features: {
+      tone: 0.3,
+      freckles: 0.15,
+      blush: 0.6,
+      oil: 0.7,
+      iris: [0.05, 0.06, 0.03],
+      hair: [0.06, 0.05, 0.042],
+      beard: 0.65,
+      age: 1,
+      dirt: 0.45,
+    },
   },
 ];
 
@@ -142,12 +185,12 @@ const allies: Outfit = {
       const arm = body.arm(side);
       const cut = {
         from: -0.055,
-        to: arm.long + 0.012,
+        to: arm.long + 0.004,
         cell: 0.008,
-        gap: 0.011,
+        gap: 0.008,
         around: (along: number) => 1.24 - 0.1 * (along / arm.long),
         along: (along: number) => (along > 0.05 ? 1.1 : 1),
-        tied: (along: number) => (along > arm.long - 0.045 ? 0.013 : undefined),
+        tied: (along: number) => (along > arm.long - 0.05 ? 0.005 : undefined),
         sewn: (along: number) => along < 0.02,
         stiff: 0.7,
       };

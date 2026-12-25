@@ -5,13 +5,20 @@ import math.*
 /// How many different ones there are. With none, the game has to draw something simpler.
 pub native count: int
 
+/// A body that somebody made. A game that imports `characters` knows each file in its folder of that name by its own name.
+pub struct Model {
+    /// Its place among all of them. After the last one comes the first again.
+    pub number: int
+}
+
 pub struct Person {
-    /// Which one it is. After the last one comes the first again.
-    pub model: int
+    pub model: Model
     pub feet: vec3<m>
     pub look: Look
     pub velocity: vec3<m/s> = 0
     pub grounded = true
+    /// Which of the faces that its file has. After the last one comes the first again.
+    pub face = 0
     /// How far the knees are bent, from 0 to 1.
     pub bent = 0.0
     /// Nothing holds it up any more: it falls, and lies wherever that ends.
@@ -28,10 +35,11 @@ pub struct Person {
 
 /// What somebody sees of themself: two arms that hold something, and nothing of the rest. They reach however far it is away.
 pub struct Arms {
-    pub model: int
+    pub model: Model
     pub eye: vec3<m>
     pub look: Look
     pub holds: Bar
+    pub face = 0
 
     /// Anywhere else than in `on view` it does nothing.
     pub fn draw() {
@@ -54,6 +62,10 @@ pub struct Grip {
     pub thick: m
     /// Nothing for a part that goes along the bar, and a quarter turn for a handle that stands upright below it.
     pub stands: rad = 0
+    /// From 0, where the palm lies below or beside it, to 1, where the hand comes from above with the thumb toward its owner.
+    pub over: float = 0
+    /// From 0, where the whole hand closes around it, to 1 for something small between the thumb and the tips of two fingers.
+    pub tips: float = 0
     /// Where the first finger points, if it does not close with the others.
     pub pointsAt: vec3<m>? = null
 }

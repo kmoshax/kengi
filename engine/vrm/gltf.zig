@@ -2,6 +2,7 @@
 const std = @import("std");
 const vrm0 = @import("vrm0.zig");
 const vrm1 = @import("vrm1.zig");
+const Features = @import("people").layout.Features;
 const Scan = @import("people").parts.Scan;
 const Surface = @import("shaders").Surface;
 const Tissue = @import("people").layout.Toon.Tissue;
@@ -19,6 +20,7 @@ pub const Description = struct {
         VRM: ?vrm0.Person = null,
         VRMC_vrm: ?vrm1.Person = null,
         VRMC_springBone: vrm1.Springs = .{},
+        KENGI_people: struct { people: []const Somebody = &.{} } = .{},
     } = .{},
 };
 
@@ -53,6 +55,8 @@ pub const Attributes = struct {
     _LOOK: ?u32 = null,
     _OPEN: ?u32 = null,
 };
+/// Whoever else can wear this body: the target that moves its face to theirs.
+pub const Somebody = struct { node: u32, index: u32, features: Features };
 pub const Target = struct { POSITION: ?u32 = null, NORMAL: ?u32 = null };
 pub const Skin = struct { joints: []const u32, inverseBindMatrices: ?u32 = null };
 
@@ -80,6 +84,8 @@ pub const MadeOf = struct {
     scan: ?Scan = null,
     surface: Surface = .plaster,
     color: [3]f32 = .{ 1, 1, 1 },
+    /// Where a beard grows (red), and where age folds the skin (green).
+    map: ?TextureUse = null,
 };
 pub const TextureUse = struct {
     index: u32,

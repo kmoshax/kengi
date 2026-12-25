@@ -1,3 +1,4 @@
+import characters
 import engine.*
 import math.*
 import people
@@ -12,6 +13,11 @@ enum Team(name: string, coat: vec3) {
     guns: [Gun] => match self {
         allies => [.garand, .thompson, .bar, .springfield, .colt]
         axis => [.kar98, .mp40, .mp44, .kar98sniper, .p38]
+    }
+
+    uniform: people.Model => match self {
+        allies => characters.allies
+        axis => characters.axis
     }
 }
 
@@ -236,7 +242,7 @@ entity Player(max: 64) {
         let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below)
         drawGun(at: place, isInFront: true)
         drawInHand(eye, sight(), isInFront: true)
-        if people.count > 0 { people.Arms(model: slot, eye, look: sight(), holds: holdsAt(place)).draw() }
+        if people.count > 0 { people.Arms(model: team.uniform, eye, look: sight(), holds: holdsAt(place), face: slot / 2).draw() }
     }
 
     /// Whoever has died sees from above how they fall. The bullet pushes them that way.
@@ -258,11 +264,12 @@ entity Player(max: 64) {
         let shoulder = eye + look.right * (make.isPistol ? 0.03m : 0.13m) - up * (make.isPistol ? 0.12m : 0.24m)
         let isDead = alive == null
         people.Person(
-            model: slot,
+            model: team.uniform,
             feet,
             look,
             velocity,
             grounded: isGrounded,
+            face: slot / 2,
             bent: isCrouching ? 1 : 0,
             limp: isDead,
             pushed: push,
