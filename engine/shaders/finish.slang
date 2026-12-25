@@ -266,33 +266,6 @@ float3 forScreen(float3 color) {
     return select(color <= 0.0031308, color * 12.92, 1.055 * pow(color, 1 / 2.4) - 0.055);
 }
 
-/// Aim marks: four short lines around an open middle.
-float3 withAimMarks(float3 color, uint2 pixel, uint width, uint height) {
-    static const float half_thickness = 1.1;
-    static const float begin = 5;
-    static const float end = 13;
-
-    float2 from_middle = abs(float2(pixel) + 0.5 - float2(width, height) * 0.5);
-    float unit = height / 1080.0;
-    bool upright = from_middle.x < half_thickness * unit && from_middle.y > begin * unit && from_middle.y < end * unit;
-    bool level = from_middle.y < half_thickness * unit && from_middle.x > begin * unit && from_middle.x < end * unit;
-    if (upright || level) color = lerp(color, 1, 0.75);
-    return color;
-}
-
-/// Flat shapes from the game, such as a list of things to choose from.
-float3 withPanels(float3 color, uint2 pixel, uint width, uint height) {
-    bool above_all = height * 0.5 - pixel.y > (frame.panel_top + 0.01) * height;
-    uint panel_count = above_all ? 0 : frame.panel_count;
-    for (uint i = 0; i < panel_count; i++) {
-        Panel panel = frame.panels[i];
-        float2 position = (float2(pixel.x + 0.5 - width * 0.5, height * 0.5 - pixel.y - 0.5)) / height;
-        float2 outside = abs(position - panel.center) - panel.size * 0.5;
-        color = lerp(color, panel.color, saturate(-max(outside.x, outside.y) * height + 0.5));
-    }
-    return color;
-}
-
 [shader("compute")] [numthreads(8, 8, 1)]
 void finish(uint3 id : SV_DispatchThreadID) {
     uint width, height;
@@ -311,8 +284,6 @@ void finish(uint3 id : SV_DispatchThreadID) {
     float2 from_middle = uv - 0.5;
     color = film(color * frame.adapted[0] * (1 - 0.7 * dot(from_middle, from_middle)));
     color = forScreen(color);
-    color = withAimMarks(color, id.xy, width, height);
-    color = withPanels(color, id.xy, width, height);
 
     // One step of noise, so slow gradients do not show bands.
     color += (hash(float3(id.xy, frac(frame.time) * 61)) - 0.5) / 255;

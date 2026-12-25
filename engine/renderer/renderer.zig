@@ -7,11 +7,13 @@ const bridge = @import("bridge");
 const Watch = @import("watch").Watch;
 const vk = @import("vulkan");
 const drawing = @import("drawing");
+const Font = @import("outlines").Font;
 const noise = @import("noise.zig");
 const pass = @import("pass.zig");
 const targets = @import("targets.zig");
 const view = @import("view.zig");
 const Clock = @import("clock.zig").Clock;
+const Flats = @import("flats.zig").Flats;
 const Light = @import("light.zig").Light;
 const Resolution = @import("resolution.zig").Resolution;
 const Scans = @import("scans.zig").Scans;
@@ -70,7 +72,7 @@ const Finish = drawing.Pipelines("finish", .{
 });
 
 /// How many there are in this picture of what the game draws itself.
-const Counts = struct { boxes: u32, marks: u32, puffs: u32 };
+const Counts = struct { boxes: u32, marks: u32, puffs: u32, flats: u32 };
 
 pub const Settings = struct {
     window: ?*c.SDL_Window = null,
@@ -84,6 +86,7 @@ pub const Settings = struct {
     pieces: Pieces,
     /// The scanned materials that the game may name.
     shelf: ?Shelf = null,
+    fonts: []const Font = &.{},
 };
 
 /// Smooth edges and sharp shadows cost most, so a GPU inside the CPU gets less of both.
@@ -125,6 +128,7 @@ pub const Renderer = struct {
     pieces: Pieces,
     scans: Scans,
     light: Light,
+    flats: Flats,
 
     resolution: Resolution = .{},
     drawn: [2]u32 = .{ 0, 0 },
@@ -161,6 +165,7 @@ pub const Renderer = struct {
             .pieces = settings.pieces,
             .scans = .{ .shelf = settings.shelf },
             .light = try .init(&gpu),
+            .flats = try .init(gpa, &gpu, settings.fonts),
             .bindings = bindings,
             .kept = try .read(gpa, io, &gpu, settings.shaders),
             .gpu = gpu,
@@ -174,6 +179,7 @@ pub const Renderer = struct {
         inline for (piece_names) |name| @field(self.pieces, name).free(gpu);
         self.scans.free(self.gpa);
         self.light.free(gpu);
+        self.flats.free(gpu);
         self.adapted.free(gpu);
         self.targets.free(gpu);
         self.shadows.free(gpu);
@@ -211,6 +217,7 @@ pub const Renderer = struct {
         try self.marks.refresh(&workshop);
         try self.puffs.refresh(&workshop);
         try self.finish.refresh(&workshop);
+        try self.flats.pipelines.refresh(&workshop);
         inline for (piece_names) |name| {
             const piece = &@field(self.pieces, name);
             if (piece.isUsed(shared)) try piece.refresh(&workshop);
@@ -257,9 +264,9 @@ pub const Renderer = struct {
         self.drawn_at = time;
 
         const commands = try turn.list.begin(gpu);
-        self.record(commands, turn, &frame, .{ .boxes = @intCast(boxes.len), .marks = @intCast(shared.leftMarks().len), .puffs = @min(shared.puff_count, bridge.max_puffs) });
+        self.record(commands, turn, &frame, .{ .boxes = @intCast(boxes.len), .marks = @intCast(shared.leftMarks().len), .puffs = @min(shared.puff_count, bridge.max_puffs), .flats = @min(shared.overlay.flat_count, bridge.max_flats) });
         if (self.window) |*window| window.copy(commands, self.targets.screen, target);
-        turn.clock.finish(commands, .finish);
+        turn.clock.finish(commands, .flat);
         try turn.list.end();
 
         const window = if (self.window) |*window| window else return gpu.submit(commands, .{ .done = turn.done });
@@ -286,7 +293,8 @@ pub const Renderer = struct {
         frame.drawn = self.drawn;
         frame.adapted = self.adapted.address;
         frame.boxes = turn.boxes.address;
-        describePanels(&frame, turn, shared.panels[0..@min(shared.panel_count, bridge.max_panels)]);
+        frame.picture = .{ @floatFromInt(self.targets.width), @floatFromInt(self.targets.height) };
+        try self.flats.describe(&frame, room, shared);
         try describePuffs(&frame, room, shared.puffs[0..@min(shared.puff_count, bridge.max_puffs)]);
         frame.marks = try copied(shaders.Mark, room, shared.leftMarks());
         try describeFlashes(&frame, room, shared.flashes[0..@min(shared.flash_count, bridge.max_flashes)]);
@@ -314,13 +322,6 @@ pub const Renderer = struct {
         }
         self.light.describe(&self.gpu, &frame, plan);
         return frame;
-    }
-
-    fn describePanels(frame: *shaders.Frame, turn: *Turn, panels: []const shaders.Panel) void {
-        @memcpy(turn.panels.items[0..panels.len], panels);
-        frame.panels = turn.panels.address;
-        frame.panel_count = @intCast(panels.len);
-        for (panels) |panel| frame.panel_top = @max(frame.panel_top, panel.center[1] + panel.size[1] * 0.5);
     }
 
     /// The farthest is drawn first, because the others let it shine through.
@@ -375,6 +376,9 @@ pub const Renderer = struct {
         clock.finish(commands, .world);
 
         self.finishPicture(commands, turn);
+        clock.finish(commands, .finish);
+
+        self.flats.draw(commands, self.targets.screen, counts.flats);
     }
 
     /// Whoever draws into a shadow map gets a frame of its own, so nobody needs to know how many maps there are.

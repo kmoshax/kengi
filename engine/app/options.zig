@@ -5,6 +5,7 @@ const scene = @import("scene");
 const Camera = @import("bridge").Camera;
 const Model = @import("people").Model;
 const Film = @import("film.zig").Film;
+const Lettering = @import("lettering.zig").Lettering;
 
 pub const help =
     \\kengi play              start a match and join it
@@ -16,6 +17,7 @@ pub const help =
     \\  --map <file>                       a .kengi map to play in
     \\  --characters <files>               .vrm files with commas between
     \\  --materials <folder>               scanned materials, and --packed <folder> for what is made of them
+    \\  --fonts <folder>                   .ttf files
     \\  --port <n>     --bots <n>          the match
     \\  --gpu <name>   --size <w>x<h>      the picture, and --fast to not wait for the screen
     \\  --delay <ms>   --loss <percent>    pretend to have a bad connection (delay counts both ways)
@@ -29,7 +31,7 @@ pub const help =
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "materials", "packed", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "picture", "problems", "pose" };
+const simple = .{ "game", "shaders", "map", "characters", "materials", "packed", "fonts", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "picture", "problems", "pose" };
 
 pub const Options = struct {
     mode: Mode,
@@ -48,6 +50,10 @@ pub const Options = struct {
     /// Where the scanned materials are, and where what is made of them is kept.
     materials: []const u8 = "",
     @"packed": []const u8 = "",
+
+    fonts: []const u8 = "",
+    /// What is in that folder, by name.
+    lettering: Lettering = .{},
 
     gpu: []const u8 = "",
     width: u32 = 1920,

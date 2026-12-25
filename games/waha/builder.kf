@@ -2,6 +2,7 @@ import blocks.*
 import engine.*
 import math.*
 import people
+import screen.*
 
 const dig: [Key] = [.leftMouse]
 const build: [Key] = [.rightMouse]
@@ -67,6 +68,7 @@ entity Builder(max: 64) {
             camera(eye, look)
             drawSky()
             drawHand()
+            drawAim()
             drawChoices()
             if let hit = aim { drawFrame(hit.place) }
         } else if people.count > 0 {
@@ -83,13 +85,18 @@ entity Builder(max: 64) {
         box(eye + look * (0.4, -0.32, 0.55)m, size: (0.16, 0.16, 0.16)m, colorOf(choices[chosen]), facing)
     }
 
+    fn drawAim() {
+        Pane().box((0, 0), size: (0.018, 0.002), 1, strength: 0.75)
+        Pane().box((0, 0), size: (0.002, 0.018), 1, strength: 0.75)
+    }
+
     /// A row at the bottom, with the chosen one raised.
     fn drawChoices() {
         for i in 0..<choices.count {
             let isChosen = i == chosen
             let place: vec2 = ((i - 4) * 0.062, isChosen ? -0.425 : -0.435)
-            panel(place, size: (0.056, 0.056), isChosen ? rgb(0xffffff) : rgb(0x14120f))
-            panel(place, size: (0.046, 0.046), colorOf(choices[i]))
+            Pane().box(place, size: (0.056, 0.056), isChosen ? rgb(0xffffff) : rgb(0x14120f))
+            Pane().box(place, size: (0.046, 0.046), colorOf(choices[i]))
         }
     }
 }

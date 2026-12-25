@@ -21,7 +21,9 @@ pub const max_message = 64 * 1024;
 pub const max_solids = 131_072;
 /// Things in one picture that move and that nobody walks through.
 pub const max_things = 1024;
-pub const max_panels = 64;
+pub const max_flats = 4096;
+/// Font files that one game can use.
+pub const max_fonts = 8;
 pub const max_puffs = 512;
 pub const max_flashes = 16;
 /// So many stay on the walls. A new one takes the place of the oldest.
@@ -43,6 +45,28 @@ pub const Scan = extern struct {
     name: [48]u8 = @splat(0),
     /// How many metres its pictures show from left to right.
     wide: f32 = 0,
+};
+
+/// Where a font file is, with zeros after it.
+pub const FontFile = extern struct { path: [256]u8 = @splat(0) };
+
+/// Flat things over the picture, in the order in which they are drawn, and the outlines that the game has drawn for them itself.
+pub const Overlay = extern struct {
+    flat_count: u32,
+    shape_count: u32,
+    band_count: u32,
+    curve_count: u32,
+    flats: [max_flats]gpu.Flat,
+    shapes: [256]gpu.Outline,
+    bands: [4096]gpu.Band,
+    curves: [16384]gpu.Curve,
+
+    pub fn clear(self: *Overlay) void {
+        self.flat_count = 0;
+        self.shape_count = 0;
+        self.band_count = 0;
+        self.curve_count = 0;
+    }
 };
 
 pub const Command = enum(u32) {
@@ -119,8 +143,13 @@ pub const Shared = extern struct {
     sky: [3]f32,
     /// The colour below the horizon, where nothing is built.
     ground: [3]f32,
-    panel_count: u32,
-    panels: [max_panels]gpu.Panel,
+    /// Seconds since the last picture, and how many pixels this one has.
+    picture_dt: f32,
+    picture_size: [2]f32,
+    overlay: Overlay,
+    /// The engine fills these before the game starts.
+    font_count: u32,
+    fonts: [max_fonts]FontFile,
     puff_count: u32,
     puffs: [max_puffs]gpu.Puff,
     flash_count: u32,
@@ -167,6 +196,10 @@ pub const Shared = extern struct {
 
     pub fn namedScans(self: *const Shared) []const Scan {
         return self.scans[0..@min(self.scan_count, max_scans)];
+    }
+
+    pub fn fontFiles(self: *const Shared) []const FontFile {
+        return self.fonts[0..@min(self.font_count, max_fonts)];
     }
 
     /// Before the game says what is in the next picture.

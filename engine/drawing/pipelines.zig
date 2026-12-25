@@ -9,6 +9,10 @@ const device = vk.device;
 /// The images that are drawn to.
 pub const hdr_format = c.VK_FORMAT_R16G16B16A16_SFLOAT;
 pub const depth_format = c.VK_FORMAT_D32_SFLOAT;
+/// The finished picture. Shaders compute the numbers of a screen into it. What is drawn onto it is mixed as light, so then it is seen in
+/// another way.
+pub const screen_format = c.VK_FORMAT_R8G8B8A8_UNORM;
+pub const screen_drawn_format = c.VK_FORMAT_R8G8B8A8_SRGB;
 
 const MakeError = @typeInfo(@typeInfo(@TypeOf(vk.check)).@"fn".return_type.?).error_union.error_set;
 
@@ -127,6 +131,8 @@ pub const Drawing = struct {
     /// Lets through what is behind it.
     clear: bool = false,
     writes_depth: bool = true,
+    /// Lies on the finished picture, over everything. Its colours are already multiplied by how much they hide.
+    flat: bool = false,
     /// Which sides of a triangle are drawn is chosen while drawing.
     picks_sides: bool = false,
 };
@@ -200,7 +206,7 @@ pub const Workshop = struct {
         };
         const samples = c.VkPipelineMultisampleStateCreateInfo{
             .sType = c.VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-            .rasterizationSamples = if (wanted.shadow) 1 else self.samples,
+            .rasterizationSamples = if (wanted.shadow or wanted.flat) 1 else self.samples,
         };
         const rasterization = rasterizationOf(wanted);
         const depth = depthOf(wanted);
@@ -210,12 +216,12 @@ pub const Workshop = struct {
             .attachmentCount = if (wanted.shadow) 0 else 1,
             .pAttachments = &mixing,
         };
-        const color_format: c.VkFormat = hdr_format;
+        const color_format: c.VkFormat = if (wanted.flat) screen_drawn_format else hdr_format;
         const targets = c.VkPipelineRenderingCreateInfo{
             .sType = c.VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
             .colorAttachmentCount = if (wanted.shadow) 0 else 1,
             .pColorAttachmentFormats = &color_format,
-            .depthAttachmentFormat = depth_format,
+            .depthAttachmentFormat = if (wanted.flat) c.VK_FORMAT_UNDEFINED else depth_format,
         };
 
         var pipeline: c.VkPipeline = null;
@@ -264,7 +270,7 @@ fn rasterizationOf(wanted: Drawing) c.VkPipelineRasterizationStateCreateInfo {
 fn depthOf(wanted: Drawing) c.VkPipelineDepthStencilStateCreateInfo {
     return .{
         .sType = c.VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-        .depthTestEnable = 1,
+        .depthTestEnable = @intFromBool(!wanted.flat),
         .depthWriteEnable = @intFromBool(wanted.writes_depth and !wanted.clear),
         .depthCompareOp = if (wanted.shadow) c.VK_COMPARE_OP_LESS_OR_EQUAL else c.VK_COMPARE_OP_GREATER_OR_EQUAL,
     };
@@ -274,8 +280,8 @@ fn mixingOf(wanted: Drawing) c.VkPipelineColorBlendAttachmentState {
     const all_colors = c.VK_COLOR_COMPONENT_R_BIT | c.VK_COLOR_COMPONENT_G_BIT | c.VK_COLOR_COMPONENT_B_BIT | c.VK_COLOR_COMPONENT_A_BIT;
     return .{
         .colorWriteMask = if (wanted.pixel == null) 0 else all_colors,
-        .blendEnable = @intFromBool(wanted.clear),
-        .srcColorBlendFactor = c.VK_BLEND_FACTOR_SRC_ALPHA,
+        .blendEnable = @intFromBool(wanted.clear or wanted.flat),
+        .srcColorBlendFactor = if (wanted.flat) c.VK_BLEND_FACTOR_ONE else c.VK_BLEND_FACTOR_SRC_ALPHA,
         .dstColorBlendFactor = c.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
         .srcAlphaBlendFactor = c.VK_BLEND_FACTOR_ZERO,
         .dstAlphaBlendFactor = c.VK_BLEND_FACTOR_ONE,

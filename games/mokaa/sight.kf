@@ -1,0 +1,44 @@
+import engine.*
+import math.*
+import screen.*
+
+const chalk = rgb(0xf4efe2)
+const soot = rgb(0x0d0c0a)
+
+/// How large something is in the picture that is seen under an angle of 1, near the middle. The camera sees 1.2 from top to bottom.
+const perAngle = 0.731 / 1rad
+
+/// Four short lines around the middle. A bullet lands somewhere between them.
+struct Sight {
+    gap = Spring()
+
+    fn draw(pane: Pane, _ player: Player, _ dt: s) {
+        if player.alive == null { return }
+
+        let held = player.inHand
+        let miss = held.gun.spread.angle(player.flat.length / run, held.heat)
+        gap.follow(0.0045 + miss * perAngle, half: 0.03s, dt: dt)
+        drawLines(pane)
+
+        let shot = player.shot ?? return
+        if shot.what.victim != null { drawHit(pane, shot.age) }
+    }
+
+    fn drawLines(_ pane: Pane) {
+        for i in 0..<4 {
+            let arm = pane.turned(by: i * 90deg)
+            arm.box((gap.value + 0.004, 0), size: (0.0105, 0.0042), soot, strength: 0.35, soft: 0.002)
+            arm.box((gap.value + 0.004, 0), size: (0.008, 0.0019), chalk, strength: 0.85)
+        }
+    }
+
+    /// Somebody was hit, and no wall.
+    fn drawHit(_ pane: Pane, _ age: s) {
+        let left = 1 - ramp(age, from: 0.08s, to: 0.22s)
+        for i in 0..<4 {
+            let arm = pane.turned(by: 45deg + i * 90deg).faded(to: left)
+            arm.box((0.019, 0), size: (0.014, 0.0045), soot, strength: 0.35, soft: 0.002)
+            arm.box((0.019, 0), size: (0.0115, 0.0022), chalk)
+        }
+    }
+}

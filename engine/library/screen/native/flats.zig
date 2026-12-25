@@ -1,0 +1,114 @@
+//! Writes down flat things for the engine.
+const std = @import("std");
+const engine = @import("engine");
+const gpu = @import("shaders");
+const outlines = @import("outlines");
+
+/// The game calculates with twice as many digits.
+const Place = @Vector(2, f64);
+
+pub fn halfWidth() f64 {
+    const size = engine.shared.*.picture_size;
+    return size[0] / @max(1, size[1]) / 2;
+}
+
+pub fn pixel() f64 {
+    return 1 / @max(1, engine.shared.*.picture_size[1]);
+}
+
+/// Nothing when no picture is being made, when it is full, or when nobody could see it.
+pub fn add(flat: anytype, shape: gpu.FlatShape) ?*gpu.Flat {
+    const overlay = &(engine.canvas() orelse return null).shared.overlay;
+    const is_seen = flat.lowStrength > 0.002 or flat.highStrength > 0.002;
+    if (!is_seen or overlay.flat_count == overlay.flats.len) return null;
+
+    const new = &overlay.flats[overlay.flat_count];
+    overlay.flat_count += 1;
+    new.* = .{
+        .at = near(flat.at),
+        .along = .{ @floatCast(@cos(flat.turn)), @floatCast(@sin(flat.turn)) },
+        .half = near(flat.half),
+        .corner = @floatCast(flat.corner),
+        .soft = @floatCast(flat.soft),
+        .border = @floatCast(flat.border),
+        .shape = shape,
+        .low_color = colorOf(flat.low, flat.lowStrength),
+        .high_color = colorOf(flat.high, flat.highStrength),
+    };
+    if (flat.window) |window| {
+        new.window = near(window.middle) ++ near(window.half);
+        new.window_soft = near(window.soft);
+    }
+    return new;
+}
+
+fn near(place: Place) [2]f32 {
+    return @as(@Vector(2, f32), @floatCast(place));
+}
+
+/// As 0xAABBGGRR.
+fn colorOf(color: @Vector(3, f64), strength: f64) u32 {
+    var out: u32 = 0;
+    for ([4]f64{ color[0], color[1], color[2], strength }, 0..) |part, i| {
+        const byte: u32 = @intFromFloat(@round(std.math.clamp(part, 0, 1) * 255));
+        out |= byte << @intCast(i * 8);
+    }
+    return out;
+}
+
+pub fn putBox(flat: anytype) void {
+    _ = add(flat, .box);
+}
+
+pub fn putArc(flat: anytype, open: f64) void {
+    const new = add(flat, .arc) orelse return;
+    new.open = @floatCast(@min(open / 2, std.math.pi));
+}
+
+/// So many steps are 1 in an outline. The farthest place that can be written is 16.
+const steps = 2048;
+
+pub fn putShape(flat: anytype, strokes: anytype) void {
+    const new = add(flat, .drawn) orelse return;
+    new.half[0] /= steps;
+    new.number = shapeOf(strokes) orelse return {
+        engine.shared.*.overlay.flat_count -= 1;
+    };
+}
+
+/// Those that lie in this picture already, by what they were made of.
+var known: [256]u64 = undefined;
+
+/// An outline that is drawn several times in one picture lies there once.
+fn shapeOf(strokes: anytype) ?u32 {
+    const overlay = &engine.shared.*.overlay;
+    var room: [outlines.max_curves]outlines.Curve = undefined;
+    var pen: outlines.Pen = .{ .room = &room };
+    for (strokes.items) |stroke| switch (stroke) {
+        .move => |given| pen.move(near(given.to)),
+        .line => |given| pen.line(near(given.to)),
+        .curve => |given| pen.curve(near(given.via), near(given.to)),
+    };
+    pen.close();
+
+    const hash = std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(pen.curves()));
+    for (known[0..overlay.shape_count], 0..) |other, number| if (other == hash) return @intCast(number);
+
+    var shelf: outlines.Shelf = .{
+        .shapes = &overlay.shapes,
+        .bands = &overlay.bands,
+        .curves = &overlay.curves,
+        .shape_count = overlay.shape_count,
+        .band_count = overlay.band_count,
+        .curve_count = overlay.curve_count,
+    };
+    shelf.add(pen.curves(), steps);
+    if (shelf.is_full) return null;
+
+    const number = overlay.shape_count;
+    known[number] = hash;
+    overlay.shape_count = @intCast(shelf.shape_count);
+    overlay.band_count = @intCast(shelf.band_count);
+    overlay.curve_count = @intCast(shelf.curve_count);
+    return number;
+}

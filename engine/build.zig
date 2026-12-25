@@ -11,6 +11,7 @@ const packages = .{
     .input = .{ "input/input.zig", .{} },
     .shaders = .{ "shaders/layout.zig", .{} },
     .images = .{ "images/images.zig", .{} },
+    .outlines = .{ "outlines/outlines.zig", .{.shaders} },
     .scans = .{ "scans/scans.zig", .{.images} },
     .scene = .{ "scene/scene.zig", .{ .math, .shaders, .physics } },
     .blocks = .{ "pieces/blocks/blocks.zig", .{ .math, .shaders, .physics } },
@@ -31,8 +32,8 @@ const packages = .{
     .hills_drawing = .{ "pieces/hills/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .hills } },
     .plants_drawing = .{ "pieces/plants/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .plants } },
     .water_drawing = .{ "pieces/water/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .water } },
-    .renderer = .{ "renderer/renderer.zig", .{ .math, .watch, .images, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces } },
-    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .images, .scans, .scene, .bridge, .host, .network, .people, .vrm, .vulkan, .renderer } },
+    .renderer = .{ "renderer/renderer.zig", .{ .math, .watch, .images, .outlines, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces } },
+    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .images, .outlines, .scans, .scene, .bridge, .host, .network, .people, .vrm, .vulkan, .renderer } },
 };
 const Package = std.meta.FieldEnum(@TypeOf(packages));
 
@@ -40,6 +41,7 @@ const Package = std.meta.FieldEnum(@TypeOf(packages));
 /// the libraries before it.
 const libraries = .{
     .engine = .{ .math, .input, .physics, .scene, .shaders, .bridge },
+    .screen = .{ .shaders, .bridge, .outlines },
     .people = .{.math},
     .blocks = .{ .math, .shaders, .blocks },
     .hills = .{ .math, .shaders, .hills },
@@ -181,7 +183,7 @@ fn buildGame(settings: Maker, code: []const u8, kaflang: []const u8) void {
 
 /// The core's own shaders. Each file is compiled by itself, so a mistake in one holds up no other, and only what changed is
 /// made again.
-const shader_files = [_][]const u8{ "probes", "boxes", "marks", "puffs", "background", "finish" };
+const shader_files = [_][]const u8{ "probes", "boxes", "marks", "puffs", "background", "finish", "flat" };
 
 fn buildShaders(b: *std.Build) void {
     const step = b.step("shaders", "Compile the shaders");

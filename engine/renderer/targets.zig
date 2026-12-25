@@ -5,7 +5,6 @@ const c = vk.c;
 
 const hdr_format = drawing.hdr_format;
 const depth_format = drawing.depth_format;
-const screen_format = c.VK_FORMAT_R8G8B8A8_UNORM;
 
 const drawn = c.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 const drawn_depth = c.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
@@ -54,7 +53,7 @@ pub const Targets = struct {
                 try .init(gpu, smaller(full, 16)),
                 try .init(gpu, smaller(full, 64)),
             },
-            .screen = try .init(gpu, with(full, .{ .usage = computed | copied, .format = screen_format })),
+            .screen = try .init(gpu, with(full, .{ .usage = computed | copied | drawn, .format = drawing.screen_format, .drawn_format = drawing.screen_drawn_format })),
         };
     }
 

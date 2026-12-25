@@ -4,7 +4,6 @@ import math.*
 const flame: vec3 = (16, 6.5, 1.5)
 const dust = rgb(0x8f7d66)
 const blood = rgb(0x4a0d0a)
-const corners: [vec2] = [(1, 1), (1, -1), (-1, 1), (-1, -1)]
 
 /// Where a bullet ended.
 struct Impact {
@@ -97,16 +96,6 @@ fn drawDust(at: vec3<m>, away: vec3, age: s) {
 fn drawSmoke(from: vec3<m>, age: s) {
     let left = 1 - ramp(age, from: 0s, to: 0.5s)
     smoke(from + up * age * 0.3m/s, width: 0.1m + age * 0.7m/s, rgb(0xb8b4ac), thickness: left * 0.16)
-}
-
-/// Four short lines around the middle of the picture tell whoever shot that it was no wall.
-fn drawHitMarks(age: s) {
-    if age > 0.18s { return }
-
-    for i in 0..<4 {
-        let far = 0.012 + i * 0.0022
-        for corner in corners { panel(at: corner * far, size: 0.0026, (1, 0.93, 0.85)) }
-    }
 }
 
 /// How hard a shot still pushes back: at once, and then less and less.
