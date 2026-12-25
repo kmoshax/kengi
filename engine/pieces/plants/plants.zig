@@ -1,4 +1,6 @@
 //! Plants on the hills: grass, herbs, bushes and trees. A game describes them, and says what grows in every square of 4 metres.
+const std = @import("std");
+
 pub const layout = @import("layout.zig");
 pub const Grown = @import("growth.zig").Grown;
 pub const grow = @import("growth.zig").grow;
@@ -121,6 +123,12 @@ pub const Share = extern struct {
 
     /// Plants stay from one picture to the next.
     pub fn clear(_: *Share) void {}
+
+    /// What the same game would only make again.
+    pub fn lasting(self: *Share) [2][]u8 {
+        const before_squares = std.mem.asBytes(self)[0..@offsetOf(Share, "squares")];
+        return .{ before_squares, std.mem.sliceAsBytes(self.squares[0 .. @as(usize, self.side) * self.side]) };
+    }
 
     /// Squares are counted from the middle of the world. Nothing grows outside of it.
     pub fn at(self: *const Share, x: i32, z: i32) Square {
