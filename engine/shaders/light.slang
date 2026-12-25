@@ -53,22 +53,26 @@ float beyondProbes(float3 in_grid) {
     return smoothstep(0, 1, (past + frame.border) / steps);
 }
 
-/// Bounced light from the eight probes around. Probes behind a wall count for almost nothing, and `side` is the side of the wall where
-/// the place is, or nothing where there is no wall.
-float3 bouncedBeside(float3 position, float3 normal, float3 side) {
+void add(inout Probe sum, Probe probe, float share) {
+    sum.all += probe.all * share;
+    for (int axis = 0; axis < 3; axis++) sum.side[axis] += probe.side[axis] * share;
+}
+
+/// What a probe at this place would know, from the eight around it. Probes behind a wall count for almost nothing, and `side` is the side
+/// of the wall where the place is, or nothing where there is no wall.
+Probe probeBeside(float3 position, float3 side) {
     static const float least_weight = 1e-7;
     // Where no probe could look around, not much of the sky is seen.
     static const float seen_from_inside = 0.25;
 
     float3 in_grid = (position + side * frame.spacing * 0.25 - frame.corner) / frame.spacing;
-    float3 on_open_land = lightOfProbe(*frame.open, normal);
     float beyond = beyondProbes(in_grid);
-    if (beyond == 1) return on_open_land;
+    if (beyond == 1) return *frame.open;
 
     int3 base = int3(floor(in_grid));
     float3 inside = in_grid - base;
 
-    float3 sum = 0;
+    Probe sum = {};
     float total = 0;
     for (int i = 0; i < 8; i++) {
         int3 offset = int3(i & 1, i >> 1 & 1, i >> 2);
@@ -79,22 +83,25 @@ float3 bouncedBeside(float3 position, float3 normal, float3 side) {
         float weight = probeWeight(probe, from_probe, side, lerp(1 - inside, inside, offset));
         if (probe.count == 0 || probe.tag != probeTag(cell)) weight = 0;
 
-        sum += weight * lightOfProbe(probe, normal);
+        add(sum, probe, weight);
         total += weight;
     }
 
-    float3 measured = total > least_weight ? sum / total : on_open_land * seen_from_inside;
-    return lerp(measured, on_open_land, beyond);
+    Probe here = {};
+    if (total > least_weight) add(here, sum, (1 - beyond) / total);
+    else add(here, *frame.open, (1 - beyond) * seen_from_inside);
+    add(here, *frame.open, beyond);
+    return here;
 }
 
 /// Bounced light on a surface of the world.
 float3 bounced(float3 position, float3 normal) {
-    return bouncedBeside(position, normal, normal);
+    return lightOfProbe(probeBeside(position, normal), normal);
 }
 
 /// Bounced light on something small that stands free. All probes around it count the same for each side of it.
 float3 bouncedAround(float3 position, float3 normal) {
-    return bouncedBeside(position, normal, float3(0));
+    return lightOfProbe(probeBeside(position, float3(0)), normal);
 }
 
 /// Small lamps on walls and ceilings. They reach only a few metres.

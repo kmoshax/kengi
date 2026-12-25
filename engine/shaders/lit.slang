@@ -53,11 +53,12 @@ float3 lit(float3 world, float3 flat_normal, float3 normal, float3 to_eye, Surfa
     color += body * (lamplight(world, normal) + flashlight(world, normal));
 
     // Around corners and inside joints less light arrives.
-    float3 arriving = bounced(world, normal);
+    Probe around = probeBeside(world, normal);
+    float3 arriving = lightOfProbe(around, normal);
     color += body * arriving * open;
 
     float3 mirror = reflect(-to_eye, normal);
     float3 mirror_share = straight + (1 - straight) * grazing(normal, to_eye) * (1 - surface.rough);
-    color += mirror_share * lerp(bounced(world, mirror), arriving, surface.rough) * (1 - 0.6 * surface.rough) * open;
+    color += mirror_share * lerp(lightOfProbe(around, mirror), arriving, surface.rough) * (1 - 0.6 * surface.rough) * open;
     return color;
 }
