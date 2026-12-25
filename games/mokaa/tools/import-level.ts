@@ -245,7 +245,9 @@ function importSun({ sundirection, suncolor }: Entity): void {
   const [pitch, yaw] = parseVector(sundirection).map(radians) as Vector3;
   const toLight = turn([Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), -Math.sin(pitch)]);
   const isNight = Math.max(...parseVector(suncolor ?? "70 70 70")) < DAY;
-  const [x, y, z] = scale(toLight, isNight ? -1 : 1);
+  // Some levels put a dark one under the ground themselves.
+  const isAbove = toLight[1] > 0;
+  const [x, y, z] = scale(toLight, isNight === isAbove ? -1 : 1);
   pack.add("places", { position: [0, 0, 0], yaw: Math.atan2(-x, -z), pitch: Math.asin(y), name: "sun" });
 }
 
