@@ -59,6 +59,10 @@ fn table(w: *Writer, interface: *const Interface, answer: Interface.Answer, inde
                 try w.field(answer.type.is.structure.fields[field].name);
                 try w.print(")", .{});
             },
+            .case_field => |field| {
+                try calls.caseFieldName(w, answer.type.is.enumeration, field);
+                try w.print("(self.*)", .{});
+            },
             .function => |function| {
                 try calls.begin(w, function);
                 try w.print("self.*, ", .{});

@@ -21,11 +21,20 @@ pub fn write(arena: std.mem.Allocator, program: *const Program) Error![]const u8
     const w = &writer;
 
     try w.print("// Made by kaf. Changes in here are lost.\nconst std = @import(\"std\");\n", .{});
-    for (try libraries(arena, program)) |module| {
+    const used = try libraries(arena, program);
+    for (used) |module| {
         try w.print("const ", .{});
         try w.library(module);
         try w.print(" = @import(\"{f}\");\n", .{std.zig.fmtString(module.name)});
     }
+    // A library can look here for what others offer it.
+    try w.print("pub const libraries = [_]type{{", .{});
+    for (used) |module| {
+        try w.print(" ", .{});
+        try w.library(module);
+        try w.print(",", .{});
+    }
+    try w.print(" }};\n", .{});
     try w.print("pub const panic = core.Panic;\npub const debug = struct {{\npub const handleSegfault = core.fellOver;\n}};\n", .{});
 
     for (program.structs.items) |structure| try structure_(w, structure);

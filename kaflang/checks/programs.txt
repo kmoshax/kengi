@@ -1156,3 +1156,12 @@ fn mixed() {
 }
 -- 2:20 wanted vec2<int>, found vec3<int>
 -- 6:11 (int, string) has no *
+
+== all cases of an enum, and ranges that are handed on
+enum Pay { cash, card(number: int) }
+fn a() -> [Pay] => Pay.all
+fn b(x: Range) {}
+fn c(x: Range<string>) {}
+-- 2:20 Pay.all cannot know what .card carries
+-- 3:9 Range takes the type of its ends, as in Range<int>
+-- 4:15 a range goes from one number or letter to another, not over string

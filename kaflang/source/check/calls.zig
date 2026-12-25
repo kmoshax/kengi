@@ -270,10 +270,22 @@ pub fn caseOf(body: *Body, type_: *const Type, name: []const u8, given: Argument
     if (type_.is != .enumeration) return body.fail(span, "{f} has no .{s}", .{ type_, name });
     const enumeration = type_.is.enumeration;
     try declarations.readyEnum(body.checker, enumeration);
-    const index = enumeration.caseIndex(name) orelse
+    const index = enumeration.caseIndex(name) orelse {
+        if (std.mem.eql(u8, name, "all") and given.len == 0) return everyCase(body, enumeration, span);
         return body.fail(span, "{f} has no .{s}{f}", .{ type_, name, close.among(name, enumeration.cases) });
+    };
     const filled = try fields(body, enumeration.cases[index].carries, given, span);
     return body.expr(type_, .{ .case = .{ .index = index, .carries = filled.values } });
+}
+
+/// `Weekday.all`, in the order in which they are written.
+fn everyCase(body: *Body, enumeration: *const program.Enum, span: Span) Error!*const Expr {
+    const cases = try body.checker.arena.alloc(*const Expr, enumeration.cases.len);
+    for (enumeration.cases, cases, 0..) |case, *to, index| {
+        if (case.carries.len > 0) return body.fail(span, "{s}.all cannot know what .{s} carries", .{ enumeration.name, case.name });
+        to.* = try body.expr(enumeration.type, .{ .case = .{ .index = index, .carries = &.{} } });
+    }
+    return body.expr(try body.checker.types.list(enumeration.type), .{ .list = cases });
 }
 
 /// What no library can say in kaflang.

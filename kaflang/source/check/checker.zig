@@ -55,8 +55,26 @@ pub const Checker = struct {
             try goOn(self.findMain(module));
             try self.checkWaiting();
         }
+        try self.checkMentioned();
         try changes.checkAll(self);
         try states.checkAll(self);
+    }
+
+    /// Types that are only named somewhere still have to be complete, because native code may look inside.
+    fn checkMentioned(self: *Checker) error{OutOfMemory}!void {
+        // More may be found on the way.
+        var structs: usize = 0;
+        var enums: usize = 0;
+        while (true) {
+            if (structs < self.program.structs.items.len) {
+                try goOn(declarations.readyStruct(self, self.program.structs.items[structs]));
+                structs += 1;
+            } else if (enums < self.program.enums.items.len) {
+                try goOn(declarations.readyEnum(self, self.program.enums.items[enums]));
+                enums += 1;
+            } else return;
+            try self.checkWaiting();
+        }
     }
 
     /// A library may know how such programs begin.

@@ -11,6 +11,13 @@ pub native struct List<T> {
     pub fn take(_ wanted: int) -> [T] => self[0..<min(wanted, count)]
     pub native fn contains(_ item: T) -> bool
 
+    pub fn any(_ fits: fn(T) -> bool) -> bool {
+        for item in self {
+            if fits(item) { return true }
+        }
+        return false
+    }
+
     /// Those of the same place keep their order.
     pub native fn sorted<By>(_ order: Order, by: fn(T) -> By) -> [T]
 

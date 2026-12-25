@@ -78,7 +78,7 @@ functions inside functions, and `wait` for something slow. So far it only waits 
 - `T*T` is what comes out of a `T` times a `T`, so a function for any unit can say what it gives. `sqrt(9m*m)` is `3m`.
 - `import math` has angles, `sin()`, `mix()` and `ramp()`.
 - **Ranges** say where they end: `0..<10` stops before, `1..=9` reaches it. A bare `..` is a mistake. With sums in it, it has spaces:
-  `top - 3 ..< top`.
+  `top - 3 ..< top`. Something that receives one says `Range<int>`.
 - **Texts** hold code in `{ }`, and `\{` is a brace. `"""` begins a long one. A text has no `[0]` and no length of its own: `text.letters`
   or `text.bytes` says which is meant. `'a'` is one letter, and goes into a text by itself.
 
@@ -96,7 +96,7 @@ functions inside functions, and `wait` for something slow. So far it only waits 
   missing: `open?.visitors`. A state may carry values, `state closed(reason: string)`, and the first one is where it begins.
   `state = .closed(reason)` changes it at once, and nothing of the old state can be used after that. A handler of the state wins over one
   of the same name outside of it, which is for all other states.
-- `payment == .card` asks which case it is, whatever it carries.
+- `payment == .card` asks which case it is, whatever it carries. `Weekday.all` is every case, when none of them carries something.
 - **`kind`** lets a library add a word of its own, such as `actor` or `service`, and says what its handlers are given. With
   `using page: Page` the functions of what is given are called directly. Only the handler that is given one can call them, so nothing else
   needs a rule against it. `Actor` is any thing of the kind `actor`, `Actor.all` are all of them, and `actor as? Printer` asks for one sort.

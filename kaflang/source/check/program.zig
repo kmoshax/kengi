@@ -120,7 +120,7 @@ pub const Interface = struct {
 
     /// One part for each promise.
     pub const Answer = struct { type: *const Type, parts: []const Part };
-    pub const Part = union(enum) { function: *Function, field: usize };
+    pub const Part = union(enum) { function: *Function, field: usize, case_field: usize };
 };
 
 /// A word that a library adds, and everything that was made with it.

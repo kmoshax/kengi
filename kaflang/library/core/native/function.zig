@@ -4,6 +4,7 @@ pub fn Function(comptime Given: type, comptime Result: type) type {
         uses: *const anyopaque,
         call: *const fn (*const anyopaque, Given) Result,
 
+        pub const Takes = Given;
         pub const Gives = Result;
 
         pub fn run(self: @This(), given: Given) Result {

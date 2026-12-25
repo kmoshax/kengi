@@ -110,6 +110,10 @@ fn keep(checker: *Checker, promise: Interface.Promise, interface: *Interface, ty
             const field = type_.is.structure.fields[index];
             if (promise.is_value and field.type == promise.gives) return .{ .field = index };
         },
+        .case_field => |index| {
+            const field = type_.is.enumeration.has[index];
+            if (promise.is_value and field.type == promise.gives) return .{ .case_field = index };
+        },
         .member => |member| {
             const function = try functions.functionOf(checker, member.declared, member.scope, type_);
             if (keeps(function, promise)) return .{ .function = function };

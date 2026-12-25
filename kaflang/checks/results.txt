@@ -1138,3 +1138,50 @@ fn main() {
 -- (1.5, 3)
 -- (1, 0.5019607843137255, 0)
 -- (0, 2, 0)
+
+== all cases of an enum, and ranges that are handed on
+interface Priced {
+    price: int
+}
+
+enum Drink(price: int): Priced {
+    tea(5), coffee(12)
+    juice(20)
+}
+
+fn total<T: Priced>(things: [T]) -> int {
+    var sum = 0
+    for thing in things { sum += thing.price }
+    return sum
+}
+
+fn dearest(things: [Priced]) -> int {
+    var most = 0
+    for thing in things { most = max(most, thing.price) }
+    return most
+}
+
+fn within(prices: Range<int>) -> [int] {
+    var found: [int] = []
+    for price in prices { found.append(price) }
+    return found
+}
+
+fn letters(some: Range<char>) -> string {
+    var text = ""
+    for letter in some { text += "{letter}" }
+    return text
+}
+
+fn main() {
+    print(letters('a'..='e'))
+    print(Drink.all)
+    print(total(Drink.all))
+    print(dearest([Drink.tea, Drink.juice]))
+    print(within(10..<20))
+}
+-- abcde
+-- [tea, coffee, juice]
+-- 37
+-- 20
+-- [10, 11, 12, 13, 14, 15, 16, 17, 18, 19]

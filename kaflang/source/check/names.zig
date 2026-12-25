@@ -115,6 +115,15 @@ pub fn vectorWidth(name: []const u8) ?u8 {
     return if (is_vector) name[3] - '0' else null;
 }
 
+/// `Range<int>`
+fn rangeOf(checker: *Checker, scope: Scope, of: []const tree.Type.Of, span: Span) Error!*const Type {
+    if (of.len != 1 or of[0] != .type) return checker.fail(scope, span, "Range takes the type of its ends, as in Range<int>", .{});
+    const end = try typeOf(checker, scope, of[0].type);
+    const has_order = end.is == .letter or (end.is == .number and end.number().?.wide == 1);
+    if (!has_order) return checker.fail(scope, of[0].type.span, "a range goes from one number or letter to another, not over {f}", .{end});
+    return checker.types.of(.{ .range = end });
+}
+
 /// `vec3<m>`, `vec3<int>`
 fn vectorOf(checker: *Checker, scope: Scope, wide: u8, of: []const tree.Type.Of, span: Span) Error!*const Type {
     if (of.len != 1 or of[0] != .type) return checker.fail(scope, span, "vec{d} takes the type of its parts, and nothing else", .{wide});
@@ -133,6 +142,8 @@ fn namedType(checker: *Checker, scope: Scope, name: []const u8, of: []const tree
         const unit = try units.called(checker, scope, of[0].type.is.name.text, of[0].type.span);
         return checker.types.number(is.number.with(unit.unit));
     }
+
+    if (std.mem.eql(u8, name, "Range")) return rangeOf(checker, scope, of, span);
 
     const is_unit = std.mem.indexOfAny(u8, name, "/*") != null;
     if (!is_unit) if (try findDotted(checker, scope, name, span)) |found| switch (found) {
