@@ -15,7 +15,8 @@ Source: `/home/kmosha/dev/moqaf/engine` (Rust, Bevy 0.20, avian 0.8), read 2026-
 - Network: the server decides, own movement is predicted, others are shown in the past, rewinding for fair hits, delay and loss tests.
 - Work: live game code and shaders, crashes that do not end the match, pictures without a window with times per pass.
 
-Everything else below is still missing, most of all sound, menus and text, ragdolls, physics objects, streaming and Windows.
+People fall as ragdolls, boxes move by physics and bullets leave holes, each simpler than its line below. Everything else is still missing, most
+of all sound, menus and text, streaming and Windows.
 A box is ticked only when kengi does all that its line says.
 
 ## Checklist

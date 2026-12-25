@@ -10,8 +10,8 @@ float brightness(float3 color) {
 }
 
 /// What a film is chosen for.
-static const float contrast = 1.12;
-static const float colourfulness = 1.18;
+static const float contrast = 1.18;
+static const float colourfulness = 1.28;
 
 /// How much of the large picture is used, in each direction.
 float2 usedPart() {
@@ -91,7 +91,7 @@ void adapt() {
     }
 
     // Nights stay dark, but not so dark that nobody can play.
-    float wanted = clamp(lerp(0.085, 0.38, smoothstep(-0.15, 0.10, frame.day)) / exp2(sum / sample_count), 0.45, 7);
+    float wanted = clamp(lerp(0.085, 0.30, smoothstep(-0.15, 0.10, frame.day)) / exp2(sum / sample_count), 0.45, 7);
     float before = frame.adapted[0];
     float seconds = clamp(frame.time - frame.adapted[1], 0, 0.1);
     float speed = wanted < before ? 5 : 2;
