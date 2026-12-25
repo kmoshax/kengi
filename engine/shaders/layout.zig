@@ -73,7 +73,7 @@ pub const Order = enum(u32) {
 /// scans that say everything small.
 pub const Scan = extern struct {
     /// Colour, and how high it is there. Where there can be holes, whether there is something at all. For a painted picture, whether
-    /// its second scan is there.
+    /// its second scan is there, or its glass.
     color: u32,
     /// Which way it looks, to the right and up. A painted picture may have none, and then it is `no_picture`.
     normal: u32,
@@ -82,7 +82,8 @@ pub const Scan = extern struct {
     order: Order,
     /// Of all its colours, after they were dyed.
     average: [3]f32,
-    /// By their places in `Frame.scans`: what lies under a painted picture, or `no_scan`, and under its second thing.
+    /// By their places in `Frame.scans`: what lies under a painted picture, or `no_scan`, and under its second thing, which can
+    /// also be `old_glass`.
     over: u32 = no_scan,
     /// What each colour of its pictures is multiplied with.
     dye: [3]f32,
@@ -91,9 +92,11 @@ pub const Scan = extern struct {
     per_metre: [2]f32,
     /// Whether there is nothing in some places.
     has_holes: u32 = 0,
-    unused: u32 = 0,
+    /// How many times as bright as its picture its glass is, because there is light behind it.
+    shining: f32 = 0,
 };
 pub const no_scan = 0xffffffff;
+pub const old_glass = 0xfffffffe;
 pub const no_picture = 0xffffffff;
 
 /// One box to draw.

@@ -25,6 +25,10 @@ struct Look {
     float shade;
     /// From 0, the lowest of this material, to 1, the highest.
     float height;
+    /// How much of it is a clean pane. See `litBehindGlass` in glass.slang.
+    float glass = 0;
+    /// What comes from a lamp behind it.
+    float3 shining = 0;
 };
 
 /// Only while drawing pixels.
@@ -63,6 +67,11 @@ struct Laid {
     /// By a cosine and a sine.
     Laid turned(float2 by) {
         return { turn(uv, by), turn(to_right, by), turn(to_below, by) };
+    }
+
+    /// The same place, seen through a pixel that is at least so many pictures wide.
+    Laid blurred(float2 wide) {
+        return { uv, max(abs(to_right), float2(wide.x, 0)), max(abs(to_below), float2(0, wide.y)) };
     }
 
     /// How many pictures one pixel sees, where it is narrow.
@@ -323,6 +332,39 @@ Look scanOn(Material material, Place place, Laid metres) {
     return scanOf(material).order == no_order ? scanAt(material, place) : scanAlong(material, place, metres);
 }
 
+/// By hand no pane becomes quite flat, so what it mirrors is bent a little. How much it rises to the right and up at a place in metres.
+float2 slopeOfGlass(float2 metres, float pixel_size) {
+    static const float waves = 2.5;
+    static const float deep = 0.012;
+    static const float step = 0.04;
+    float here = softNoise(metres * waves, pixel_size * waves);
+    float right = softNoise((metres + float2(step, 0)) * waves, pixel_size * waves);
+    float up = softNoise((metres + float2(0, step)) * waves, pixel_size * waves);
+    return (float2(right, up) - here) / step * deep;
+}
+
+/// What the picture shows there is behind the glass. Dust stays where nobody wipes, along the frame.
+Look paneOn(Scan picture, Place place, Laid laid, Laid metres, float3 color) {
+    static const float dusty_edge = 0.12;
+    static const float3 dust_color = float3(0.24, 0.22, 0.18);
+
+    float pixel_size = max(length(place.to_right), length(place.to_below));
+    float around = laid.blurred(dusty_edge * picture.per_metre).read(picture.color).a;
+    float spots = softNoise(metres.uv * 3, pixel_size * 3);
+    float dust = saturate(0.7 * (1 - smoothstep(0.3, 0.8, around)) + 0.35 * spots * spots);
+
+    Surface surface = { lerp(color * 0.6, dust_color, 0.5 * dust), 0.9, 0, 0 };
+    float3 normal = risen(place.normal, waysOf(place, metres).rise(slopeOfGlass(metres.uv, pixel_size)));
+    return { surface, normal, 1, 0, 1 - 0.7 * dust, color * picture.shining };
+}
+
+/// As bright as it is, but not in the colours of its scan.
+Look coloredAs(float3 color, Look look) {
+    static const float3 seen = float3(0.21, 0.72, 0.07);
+    look.surface.color = min(color * dot(look.surface.color, seen) / max(dot(color, seen), 1e-4), 0.95);
+    return look;
+}
+
 /// The picture says which colour is where, and the scans under it what everything looks like from near: their colours only vary it.
 /// `laid` goes down as the picture does.
 Look paintedOn(Material material, Place place, Laid laid) {
@@ -335,8 +377,9 @@ Look paintedOn(Material material, Place place, Laid laid) {
     float share = picture.second == no_scan ? 0 : saturate((shown.a - 0.05) / 0.9);
     Look first = {};
     Look second = {};
-    if (share < 1) first = scanOn({ color, first_scan + picture.over }, place, metres);
-    if (share > 0) second = scanOn({ color, first_scan + picture.second }, place, metres);
+    if (share < 1) first = coloredAs(color, scanOn({ color, first_scan + picture.over }, place, metres));
+    if (share > 0) second = picture.second == old_glass ? paneOn(picture, place, laid, metres, color)
+        : coloredAs(color, scanOn({ color, first_scan + picture.second }, place, metres));
     Look look = share <= 0 ? first : share >= 1 ? second : over(first, second, share);
 
     if (picture.normal != no_picture) {
@@ -389,7 +432,8 @@ Look over(Look below, Look above, float share) {
         lerp(below.surface.metal, above.surface.metal, won), 0
     };
     return {
-        surface, normalize(lerp(below.normal, above.normal, won)), lerp(below.shade, above.shade, won), lerp(below.height, above.height, won)
+        surface, normalize(lerp(below.normal, above.normal, won)), lerp(below.shade, above.shade, won), lerp(below.height, above.height, won),
+        lerp(below.glass, above.glass, won), lerp(below.shining, above.shining, won)
     };
 }
 
