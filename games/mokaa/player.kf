@@ -47,9 +47,10 @@ entity Player(max: 64) {
     /// How far the gun is up at the eye, from 0 to 1. Whoever aims shoots more exactly and walks more slowly.
     raised = 0.0
     loose: float => 1 - raised * 0.85
-    /// It is held down in front of a wall.
+    /// Others see how it is held back in front of a wall. Before one's own eyes it has room anywhere.
+    back: m => isLocal ? 0m : tight
     aim: Look => sway.late(sight().tilted(rise).leaning(lowered * 0.4rad - inHand.knock * 0.05rad), loose)
-    rise: rad => kick * loose * 0.03rad - tight / make.long * 0.6rad - lowered * 0.3rad - hidden * 0.4rad - raised * make.slope + inHand.knock * 0.035rad
+    rise: rad => kick * loose * 0.03rad - back / make.long * 0.6rad - lowered * 0.3rad - hidden * 0.4rad - raised * make.slope + inHand.knock * 0.035rad
 
     /// Another one comes with the next life.
     main = full(.garand)
@@ -241,7 +242,7 @@ entity Player(max: 64) {
 
     /// Where the gun begins when it has room at that place.
     fn stock(_ place: vec3<m>) -> vec3<m> {
-        return place - aim.forward * (kick * loose * 0.06m + tight * 0.45)
+        return place - aim.forward * (kick * loose * 0.06m + back * 0.45)
     }
 
     fn drawGun(at: vec3<m>, isInFront: bool = false) {
