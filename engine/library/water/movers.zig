@@ -27,6 +27,7 @@ const Mover = struct {
     clock: f64 = 0,
     pushed_clock: f64 = 0,
     is_wet: bool = false,
+    trail: piece.Trail = .none,
 };
 
 const most: usize = total: {
@@ -75,7 +76,8 @@ fn move(share: *piece.Share, mover: *Mover, life: u16, center: V3, size: V3, clo
 
     const wide = @sqrt(size[0] * size[2]) / 2;
     if (!was_wet) {
-        if (is_same) splash(share, center, wide, fell, clock);
+        mover.trail = .none;
+        if (is_same) splash(share, mover, center, wide, fell, clock);
         return begin(mover, center, clock);
     }
 
@@ -92,7 +94,7 @@ fn move(share: *piece.Share, mover: *Mover, life: u16, center: V3, size: V3, clo
     const below = @max(0, surface.height - bottom - size[1]);
     const deep = wide * (1 - @exp(-(surface.height - bottom - below) / wide)) * @exp(-below / wide);
     const pace = @sqrt(gravity / wide);
-    share.pushes.add(.{
+    mover.trail = share.pushes.add(mover.trail, .{
         .place = onMap(center),
         .size = wide,
         .depth = deep * filled * pause * pace,
@@ -116,10 +118,10 @@ fn isWet(share: *const piece.Share, center: V3, bottom: f32, clock: f64) bool {
 }
 
 /// Whatever falls into water throws it aside at once.
-fn splash(share: *piece.Share, center: V3, wide: f32, speed: f32, clock: f64) void {
+fn splash(share: *piece.Share, mover: *Mover, center: V3, wide: f32, speed: f32, clock: f64) void {
     if (speed < 1) return;
     const depth = speed * @sqrt(wide / gravity) * filled * 0.5;
-    share.pushes.add(.{ .place = onMap(center), .size = wide, .depth = depth, .air = airAt(speed) }, piece.inPeriod(clock));
+    mover.trail = share.pushes.add(mover.trail, .{ .place = onMap(center), .size = wide, .depth = depth, .air = airAt(speed) }, piece.inPeriod(clock));
 }
 
 /// Slow things slip through water without a bubble.

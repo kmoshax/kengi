@@ -21,7 +21,7 @@ pub const Wakes = struct {
         var self: Wakes = .{ .maps = undefined, .numbers = undefined, .rings = try .with(shot.gpu, &rings.down) };
         for (&self.maps, &self.numbers) |*map, *number| {
             map.* = try .init(shot.gpu, layout.wake_side, 1);
-            number.* = try shot.bindings.add(shot.gpa, shot.gpu, map.image);
+            number.* = try shot.bindings.add(shot.gpa, map.image);
         }
         return self;
     }

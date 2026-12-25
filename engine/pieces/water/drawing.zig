@@ -176,7 +176,7 @@ const Calm = struct {
 
     fn init(shot: *const drawing.Shot) !Calm {
         const painting: drawing.Painting = try .init(shot.gpu, layout.calm_side, 1);
-        return .{ .painting = painting, .number = try shot.bindings.add(shot.gpa, shot.gpu, painting.image) };
+        return .{ .painting = painting, .number = try shot.bindings.add(shot.gpa, painting.image) };
     }
 
     fn work(self: *const Calm, commands: vk.c.VkCommandBuffer, pipeline: vk.c.VkPipeline) void {
