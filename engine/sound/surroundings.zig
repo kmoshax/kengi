@@ -20,7 +20,7 @@ const reach = 250;
 /// A place that is nearer than this would seem to answer without an end.
 const nearest = 1;
 /// The land beyond a level: from how far to how far it answers, how far a sound flies there until it meets something, all in metres. It
-/// throws back some seventeen decibels more than real land would, because recordings of shots are pressed, and people know them like that.
+/// throws back some seventeen decibels more than real land would, because recordings of bangs are pressed, and people know them like that.
 const land = [2]f32{ 8, 330 };
 const land_free = 120;
 const land_throws_back = Bands{ 10, 6, 3 };

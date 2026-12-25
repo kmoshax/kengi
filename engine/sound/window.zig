@@ -1,4 +1,4 @@
-//! What of all the loudness in the world reaches a loudspeaker. A shot has ten million times the pressure of a breath, and speakers
+//! What of all the loudness in the world reaches a loudspeaker. A bang has ten million times the pressure of a breath, and speakers
 //! have room for a few hundred. So there is a window, as in Battlefield (Frostbite's HDR audio): something loud moves it up at once,
 //! and everything else is quieter then. Afterwards it comes down slowly, and the quiet things return.
 const std = @import("std");
@@ -17,7 +17,7 @@ const pressed_from = 72.0;
 const pressed = 3.0;
 /// Decibels in a second.
 const falls = 110.0;
-/// If the window came down as fast while a place still answers a shot, it would bring the answer up again, and every room would seem to
+/// If the window came down as fast while a place still answers a bang, it would bring the answer up again, and every room would seem to
 /// ring three times as long as it does.
 const falls_while_answering = 10.0;
 const still_heard = units.fromDecibels(-70);

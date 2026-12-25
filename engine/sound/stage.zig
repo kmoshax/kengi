@@ -34,7 +34,7 @@ const same_moment = 0.045;
 const longest = 15;
 /// So many voices are kept free for what the next picture may bring. The quietest have to end for that.
 const spare = 64;
-/// Nobody hears what arrives with less pressure than this while others shout and shoot: 30 dB.
+/// Nobody hears what arrives with less pressure than this in the middle of noise: 30 dB.
 const unnoticed = units.pressureOf(30);
 /// So much of the difference is taken over each time that a sound is looked at again.
 const follows = 0.15;

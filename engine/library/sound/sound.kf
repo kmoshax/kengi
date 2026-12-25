@@ -3,7 +3,7 @@
 import engine.*
 import math.*
 
-/// How loud something is one metre away, as a meter on "fast" shows it: a breath 20dB, a step 55dB, a voice 65dB, a hammer 100dB, a rifle
+/// How loud something is one metre away, as a meter on "fast" shows it: a breath 20dB, a step 55dB, a voice 65dB, a hammer 100dB, a banger
 /// 140dB. As a difference, 6dB more is twice the pressure, and 10dB more sounds twice as loud.
 pub unit dB
 /// Times in a second.
@@ -39,7 +39,7 @@ pub struct Layer {
 
 enum Kind { blast, crack, ring, hiss, grains, recording }
 
-/// Gas that is let go at once. It pushes for so long, and then pulls: 0.5ms for a gun, 5ms for a cannon.
+/// Gas that is let go at once. It pushes for so long, and then pulls: 0.5ms for a banger, 5ms for a blast in a quarry.
 pub fn blast(_ push: s, louder: dB = 0dB, after: s = 0s) -> Layer => Layer(.blast, louder, after: after, fades: push)
 
 /// What something faster than sound drags behind it.
