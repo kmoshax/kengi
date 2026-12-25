@@ -122,7 +122,8 @@ struct Beach {
 Beach beachAt(Sea sea, CoastPoint point, float ground) {
     static const int remembered = 5;
     static const float sink = breakers_sink_percent / 100.0;
-    static const float shines = 5;
+    static const float shines_above = 4;
+    static const float shines_below = 16;
     static const float rim_width = 0.012;
 
     Beach beach = { 0, 0, 1, 0 };
@@ -144,8 +145,11 @@ Beach beachAt(Sea sea, CoastPoint point, float ground) {
 
         float since = max(breaker.late - leaves, 0) * sea.breaker_pause;
         float left = saturate(1 - since / (remembered * sea.breaker_pause));
-        beach.wet = max(beach.wet, smoothstep(0, 1, left * 1.4));
-        beach.shiny = max(beach.shiny, exp(-since / shines) * left);
+        // The end of a tongue is too thin to soak the sand, and what is low stays full of water for longer.
+        float soaked = smoothstep(0, 0.035, 1 - level);
+        float shines = lerp(shines_below, shines_above, saturate(level));
+        beach.wet = max(beach.wet, smoothstep(0, 1, left * 1.4) * soaked);
+        beach.shiny = max(beach.shiny, exp(-since / shines) * left * soaked);
         if (since == 0) beach.dry = 0;
     }
     return beach;
