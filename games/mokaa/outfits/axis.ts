@@ -1,11 +1,13 @@
-// Whoever fights for the axis, in the winter of 1944: a tunic of grey wool with four pockets, trousers that end in high boots, a leather
-// belt with six pouches on straps, and a steel helmet that covers the ears and the neck. It bears no signs.
+// Whoever fights for the axis, in the summer of 1944. From far away one knows them by a long dark tunic, high black boots, a helmet that
+// covers the ears and the neck, and a round tin across the back. The belt has six pouches on straps. Nothing bears a sign.
+import { add, cross, scale } from "../../../engine/scene/authoring/vectors.ts";
 import {
   band,
   both,
   boot,
   box,
   button,
+  chinStrap,
   cloth,
   collar,
   Dressing,
@@ -14,17 +16,21 @@ import {
   standOn,
   turned,
   type Outfit,
+  type Somebody,
   type Spot,
+  type Stand,
   type Stuff,
 } from "../../../engine/vrm/authoring/clothes.ts";
 import { smooth } from "../../../engine/vrm/authoring/regions.ts";
 
-const wool: Stuff = { scan: { name: "poly_wool_herringbone", wide: 0.3 }, color: [0.33, 0.36, 0.32] };
-const facing: Stuff = { scan: { name: "poly_wool_herringbone", wide: 0.2 }, color: [0.2, 0.25, 0.22] };
-const trouserWool: Stuff = { scan: { name: "poly_wool_herringbone", wide: 0.3 }, color: [0.35, 0.36, 0.35] };
+const wool: Stuff = { scan: { name: "poly_wool_herringbone", wide: 0.3 }, color: [0.3, 0.32, 0.27] };
+const facing: Stuff = { scan: { name: "poly_wool_herringbone", wide: 0.2 }, color: [0.15, 0.18, 0.15] };
+const trouserWool: Stuff = { scan: { name: "poly_wool_herringbone", wide: 0.3 }, color: [0.28, 0.28, 0.27] };
 const black: Stuff = { scan: { name: "brown_leather", wide: 0.3 }, color: [0.11, 0.1, 0.095] };
 const rubber: Stuff = { surface: "plaster", color: [0.1, 0.09, 0.08] };
-const steel: Stuff = { surface: "plaster", color: [0.26, 0.29, 0.26] };
+const steel: Stuff = { surface: "plaster", color: [0.22, 0.235, 0.205] };
+const canvas: Stuff = { scan: { name: "rough_linen", wide: 0.2 }, color: [0.36, 0.35, 0.29] };
+const felt: Stuff = { scan: { name: "poly_wool_herringbone", wide: 0.2 }, color: [0.3, 0.26, 0.2] };
 const zinc: Stuff = { surface: "metal", color: [0.4, 0.41, 0.39] };
 
 const sole = 0.028;
@@ -33,7 +39,28 @@ const sides = ["left", "right"] as const;
 /** The part of a ring where something is that lies on this side. */
 const on = (side: "left" | "right", around: number) => (side === "left" ? around : 1 - around);
 
+/** Four faces that are nobody's. */
+const people: Somebody[] = [
+  {
+    mix: [0.9, 0.5, -1.3, 0.8, -0.7, 1.0, 0.6, -0.9],
+    features: { tone: 0.16, freckles: 0.1, blush: 0.7, oil: 0.4, iris: [0.08, 0.11, 0.14], hair: [0.16, 0.11, 0.055] },
+  },
+  {
+    mix: [-1.4, -0.6, 0.8, -0.9, 0.7, 0.5, -1.1, 1.2],
+    features: { tone: 0.24, freckles: 0, blush: 0.5, oil: 0.55, iris: [0.06, 0.045, 0.025], hair: [0.03, 0.02, 0.013] },
+  },
+  {
+    mix: [0.3, -1.3, -0.5, 1.3, 1.0, -1.1, 0.9, 0.4],
+    features: { tone: 0.1, freckles: 0.45, blush: 0.85, oil: 0.3, iris: [0.075, 0.095, 0.11], hair: [0.22, 0.15, 0.07] },
+  },
+  {
+    mix: [-0.7, 1.0, 1.1, -0.4, -1.0, 1.3, -0.5, -1.2],
+    features: { tone: 0.3, freckles: 0, blush: 0.4, oil: 0.65, iris: [0.07, 0.08, 0.05], hair: [0.06, 0.045, 0.03] },
+  },
+];
+
 const axis: Outfit = {
+  people,
   raised: sole,
   dress(body: Dressing) {
     // One for each leg, so that a boot feels only its own.
@@ -56,7 +83,7 @@ const axis: Outfit = {
     for (const side of sides) boot(body, side, black, rubber, bootTop, sole, both(body.skin(`${side}Leg`), body.worn(trousers[side])));
 
     const tunic = body.start(wool);
-    const trunk = body.trunk(0.78, { wide: 0.068, tilt: 0.4 });
+    const trunk = body.trunk(0.7, { wide: 0.068, tilt: 0.4 });
     const waist = Dressing.alongTo(trunk, 1.03);
     const coat = cloth(tunic, trunk, both(body.skin("trunk"), body.worn(trousers.left, trousers.right)), {
       from: 0,
@@ -82,7 +109,7 @@ const axis: Outfit = {
         sewn: (along: number) => along < 0.02,
         stiff: 0.74,
       };
-      const sleeve = cloth(tunic, arm, body.skin(`${side}Arm`), cut, 0.025, sewnOn);
+      const sleeve = cloth(tunic, arm, body.limb(`${side}Arm`), cut, 0.025, sewnOn);
       patch(tunic, sleeve, [arm.long - 0.05, 0.5], [0.2, 0.1], 0.003);
     }
     collar(body.start(facing), coat, { stand: 0.034, fall: 0.05, points: 0.022, open: 0.022 });
@@ -133,54 +160,103 @@ const axis: Outfit = {
     }
     box(knobs, moved(standOn(gear, [waist, 0], true), 0.004), [0.062, 0.046, 0.006], 0.0025);
 
+    // Across the back a ribbed tin, and at the right a bag of canvas with a flask on it.
+    const back = moved(standOn(gear, [waist - 0.05, 0.5], true), 0.062, 0.02);
+    const aslant = 0.42;
+    const long = add(scale(back.right, Math.cos(aslant)), scale(back.up, Math.sin(aslant)));
+    const tin = body.start(steel);
+    turned(tin, { ...back, right: back.out, up: cross(long, back.out), out: long }, ribbed, 24);
+    const bag = standOn(gear, [waist + 0.11, on("right", 0.36)]);
+    box(body.start(canvas), moved(bag, 0.004), [0.19, 0.2, 0.05], 0.02, 0.01);
+    const flask = moved(bag, 0.085, 0.01);
+    turned(body.start(felt), { ...flask, right: flask.right, up: scale(flask.out, -1), out: flask.up }, bottle, 20, [1, 0.6]);
+
     const eyes = body.naked.eyes;
-    turned(
-      body.start(steel),
-      {
-        at: [0, (eyes.left[1] + eyes.right[1]) / 2 + 0.03, eyes.left[2] - 0.086],
-        right: [-1, 0, 0],
-        up: [0, 0.05, 0.99875],
-        out: [0, 0.99875, -0.05],
-        holds: { head: 1 },
-      },
-      shell,
-      72,
-      [1, 1.16],
-    );
+    const stand: Stand = {
+      at: [0, (eyes.left[1] + eyes.right[1]) / 2 + 0.03, eyes.left[2] - 0.088],
+      right: [-1, 0, 0],
+      up: [0, 0.05, 0.99875],
+      out: [0, 0.99875, -0.05],
+      holds: { head: 1 },
+    };
+    turned(body.start(steel), stand, shell, 72, [1, 1.18]);
+    const liner = body.start(black);
+    turned(liner, stand, lining, 40, [1, 1.18]);
+    chinStrap(liner, body, 0.016);
   },
 };
 
 export default axis;
+
+/** A tin with ribs, from the middle of its lid to that of its bottom. */
+const ribbed: [number, number][] = [
+  [0, 0.14],
+  [0.05, 0.14],
+  [0.056, 0.136],
+  [0.0565, 0.1],
+  [0.053, 0.097],
+  ...[0.07, 0.04, 0.01, -0.02, -0.05, -0.08].flatMap((high): [number, number][] => [
+    [0.0525, high + 0.012],
+    [0.0555, high + 0.006],
+    [0.0555, high - 0.006],
+    [0.0525, high - 0.012],
+  ]),
+  [0.053, -0.128],
+  [0.047, -0.134],
+  [0, -0.134],
+];
+
+const bottle: [number, number][] = [
+  [0, 0.135],
+  [0.018, 0.134],
+  [0.02, 0.112],
+  [0.03, 0.105],
+  [0.055, 0.085],
+  [0.064, 0.05],
+  [0.064, -0.04],
+  [0.055, -0.07],
+  [0, -0.078],
+];
 
 /** The helmet from its top over the rim and back inside. In front it has a small brim, and from the temples on it reaches down and out. */
 function shell(angle: number): [number, number][] {
   const fromFront = Math.abs(angle - Math.PI) / Math.PI;
   const skirt = smooth(0.24, 0.42, fromFront);
   const back = smooth(0.5, 0.95, fromFront);
-  const rim = -0.004 - 0.044 * skirt - 0.008 * back;
-  const far = 0.138 + 0.002 * skirt + 0.014 * back;
-  const step = 0.022 - 0.004 * skirt;
+  const rim = -0.006 - 0.05 * skirt - 0.008 * back;
+  const far = 0.12 + 0.006 * skirt + 0.012 * back;
+  const step = 0.016 - 0.004 * skirt;
   return [
-    [0, 0.146],
-    [0.024, 0.1445],
-    [0.047, 0.139],
-    [0.068, 0.13],
-    [0.086, 0.117],
-    [0.1, 0.1],
-    [0.11, 0.08],
-    [0.1165, 0.058],
-    [0.12, 0.038],
-    [0.1215, step],
-    [0.1235 + (far - 0.1235) * 0.2, step + (rim - step) * 0.3],
-    [0.1235 + (far - 0.1235) * 0.55, step + (rim - step) * 0.68],
+    [0, 0.121],
+    [0.024, 0.1195],
+    [0.046, 0.114],
+    [0.065, 0.105],
+    [0.081, 0.092],
+    [0.093, 0.076],
+    [0.101, 0.058],
+    [0.1055, 0.04],
+    [0.1075, 0.026],
+    [0.1085, step],
+    [0.1105 + (far - 0.1105) * 0.2, step + (rim - step) * 0.3],
+    [0.1105 + (far - 0.1105) * 0.55, step + (rim - step) * 0.68],
     [far - 0.002, rim + 0.002],
     [far, rim],
     [far - 0.0015, rim - 0.002],
     [far - 0.006, rim + 0.002],
-    [0.119, step + (rim - step) * 0.4],
-    [0.115, step + 0.01],
-    [0.108, 0.07],
-    [0.09, 0.1],
-    [0.055, 0.13],
+    [0.1065, step + (rim - step) * 0.4],
+    [0.103, step + 0.01],
+    [0.098, 0.055],
+    [0.082, 0.083],
+    [0.05, 0.104],
   ];
 }
+
+/** The band inside of it that rests on the head. */
+const lining: [number, number][] = [
+  [0.099, 0.045],
+  [0.094, 0.03],
+  [0.089, 0.012],
+  [0.0885, 0.001],
+  [0.0905, 0],
+  [0.099, 0.012],
+];
