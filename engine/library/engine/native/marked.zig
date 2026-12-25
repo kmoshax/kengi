@@ -10,14 +10,14 @@ pub fn countOnMap(name: anytype) i64 {
     return count;
 }
 
-pub fn markedOnMap(name: anytype, number: i64) ?struct { @Vector(3, f64), f64 } {
+pub fn markedOnMap(name: anytype, number: i64) ?struct { @Vector(3, f64), f64, f64 } {
     const count = countOnMap(name);
     if (count == 0) return null;
 
     var spots: Spots = .{ .name = name.slice() };
     for (0..@intCast(@mod(number, count))) |_| _ = spots.next();
     const spot = spots.next().?;
-    return .{ @as(@Vector(3, f32), spot.position), spot.yaw };
+    return .{ @as(@Vector(3, f32), spot.position), spot.yaw, spot.pitch };
 }
 
 /// Goes through all with this name.

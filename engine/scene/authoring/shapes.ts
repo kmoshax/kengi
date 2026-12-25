@@ -139,7 +139,7 @@ export class Level {
 
   /** Somewhere the game can find again by its name. */
   place(name: string, position: Vector3, yaw: number): void {
-    this.pack.add("places", { position, yaw, name });
+    this.pack.add("places", { position, yaw, pitch: 0, name });
   }
 
   lamp(position: Vector3, reach: number): void {

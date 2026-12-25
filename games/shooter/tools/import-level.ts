@@ -6,8 +6,8 @@
 import { Bytes } from "../../../engine/scene/authoring/bytes.ts";
 import { corner, repeatingUv } from "../../../engine/scene/authoring/corner.ts";
 import { Pack } from "../../../engine/scene/authoring/pack.ts";
-import { add, cross, dot, subtract, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
-import { readBsp, type Brush, type Model, type Surface } from "./bsp.ts";
+import { add, cross, dot, scale, subtract, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
+import { readBsp, type Brush, type Entity, type Model, type Surface } from "./bsp.ts";
 import { trianglesOf, type Net, type Point } from "./cells.ts";
 import { addCrust } from "./crust.ts";
 import type { Colours } from "./colours.ts";
@@ -31,6 +31,9 @@ const CURVED_SURFACE = 2;
 
 const SOLID = 0x1;
 const STOPS_PLAYERS = 0x10000;
+
+/** The light of the sun has at least this brightness on a map by day. */
+const DAY = 40;
 
 /** Who starts there. */
 const STARTS: Record<string, string> = { info_player_deathmatch: "anybody", info_player_allied: "allies", info_player_axis: "axis" };
@@ -164,16 +167,29 @@ function writeParts(): void {
 }
 
 function importEntities(): void {
-  for (const { classname = "", origin, angle, light } of level.entities) {
+  for (const entity of level.entities) {
+    const { classname = "", origin, angle, light } = entity;
     const name = STARTS[classname];
     if (name) {
       // Yaw 0 looks along x there and along -z here.
       const yaw = radians(Number(angle ?? 0) - 90);
-      pack.add("places", { position: toMetres(add(parseVector(origin), FEET_TO_MIDDLE)), yaw, name });
+      pack.add("places", { position: toMetres(add(parseVector(origin), FEET_TO_MIDDLE)), yaw, pitch: 0, name });
     }
+    if (classname === "worldspawn") importSun(entity);
     if (classname === "light" && Number(light) < 1000)
       pack.add("lamps", { position: toMetres(parseVector(origin)), reach: Number(light) * METRES * 5 });
   }
+}
+
+/** The game looks for it by its name. A dark one shines on a map at night: it is our moon, which is always across from the sun. */
+function importSun({ sundirection, suncolor }: Entity): void {
+  if (!sundirection) return;
+
+  const [pitch, yaw] = parseVector(sundirection).map(radians) as Vector3;
+  const toLight = turn([Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), -Math.sin(pitch)]);
+  const isNight = Math.max(...parseVector(suncolor ?? "70 70 70")) < DAY;
+  const [x, y, z] = scale(toLight, isNight ? -1 : 1);
+  pack.add("places", { position: [0, 0, 0], yaw: Math.atan2(-x, -z), pitch: Math.asin(y), name: "sun" });
 }
 
 /** Smaller things that stand around. The engine does not draw them yet. */
