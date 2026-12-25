@@ -34,6 +34,9 @@ const CURVED_SURFACE = 2;
 const SOLID = 0x1;
 const STOPS_PLAYERS = 0x10000;
 
+/** They only say where something happens: where it rains, where somebody can open a door. Everybody walks and shoots through them. */
+const ONLY_REGIONS = /^(trigger_|func_(rain|ladder)$)/;
+
 /** Round things are smooth, so their corners look a little past their sides. More than this is a mistake. */
 const SLANTED = 0.2;
 
@@ -71,13 +74,14 @@ const size = await pack.write(output);
 report(output, size);
 
 function importModels(): void {
-  /** Barrels and other parts that stand apart from the level are stored around zero. */
-  const origins = new Map(
-    level.entities
-      .filter(entity => entity.model?.startsWith("*"))
-      .map(entity => [Number(entity.model!.slice(1)), parseVector(entity.origin)]),
+  /** What owns a part of the level that stands apart from the rest, like a barrel. Those parts are stored around zero. */
+  const owners = new Map(
+    level.entities.filter(entity => entity.model?.startsWith("*")).map(entity => [Number(entity.model!.slice(1)), entity]),
   );
-  level.models.forEach((model, i) => importModel(model, origins.get(i) ?? [0, 0, 0]));
+  level.models.forEach((model, i) => {
+    const { classname = "", origin } = owners.get(i) ?? {};
+    if (!ONLY_REGIONS.test(classname)) importModel(model, parseVector(origin));
+  });
 }
 
 function importModel(model: Model, origin: Vector3): void {
