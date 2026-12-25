@@ -11,7 +11,10 @@ entity Crate(max: 32) {
     using body = Body(size: (side, side, side), mass: 25kg)
 
     on start {
-        if slot >= countOnMap("crate") { return remove() }
+        if slot >= countOnMap("crate") {
+            remove()
+            return
+        }
 
         let spot = spotOnMap("crate", slot) ?? Spot()
         position = spot.position
