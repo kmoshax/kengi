@@ -3,7 +3,7 @@ const c = vk.c;
 
 /// How pictures are read.
 pub const Samplers = struct {
-    /// Between pixels, and not past the edge.
+    /// Between pixels and between smaller copies, and not past the edge.
     smooth: c.VkSampler = null,
     /// The share of pixels that are further away, for soft shadows.
     compare: c.VkSampler = null,
@@ -15,6 +15,8 @@ pub const Samplers = struct {
             .sType = c.VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
             .magFilter = c.VK_FILTER_LINEAR,
             .minFilter = c.VK_FILTER_LINEAR,
+            .mipmapMode = c.VK_SAMPLER_MIPMAP_MODE_LINEAR,
+            .maxLod = c.VK_LOD_CLAMP_NONE,
             .addressModeU = c.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
             .addressModeV = c.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
             .addressModeW = c.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
@@ -27,8 +29,6 @@ pub const Samplers = struct {
         var tiled = smooth;
         tiled.addressModeU = c.VK_SAMPLER_ADDRESS_MODE_REPEAT;
         tiled.addressModeV = c.VK_SAMPLER_ADDRESS_MODE_REPEAT;
-        tiled.mipmapMode = c.VK_SAMPLER_MIPMAP_MODE_LINEAR;
-        tiled.maxLod = c.VK_LOD_CLAMP_NONE;
         tiled.anisotropyEnable = 1;
         tiled.maxAnisotropy = if (gpu.strong) 8 else 2;
 

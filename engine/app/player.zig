@@ -26,6 +26,7 @@ pub const Player = struct {
         errdefer self.host.deinit();
         self.host.shared.pieces.people.model_count = options.characterCount();
         options.lettering.tell(self.host.shared);
+        options.album.tell(self.host.shared);
         try prepareScans(gpa, io, options, self.host.shared);
 
         self.client = try .init(gpa, &self.host, try .parse(options.address, options.port));

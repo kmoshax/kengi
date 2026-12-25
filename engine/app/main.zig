@@ -19,6 +19,7 @@ pub fn main(init: std.process.Init) !u8 {
     };
     if (options.map.len > 0) options.world = try scene.readMap(arena, init.io, options.map);
     options.lettering = try .read(arena, init.io, options.fonts);
+    options.album = try .read(arena, init.io, options.pictures);
     if (options.mode != .serve) options.models = readCharacters(arena, init.gpa, init.io, options) catch return mistake;
 
     switch (options.mode) {

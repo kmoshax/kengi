@@ -2,33 +2,20 @@
 const std = @import("std");
 const bridge = @import("bridge");
 const Font = @import("outlines").Font;
+const filesIn = @import("beside.zig").filesIn;
 const Dir = std.Io.Dir;
 
 pub const Lettering = struct {
     /// Sorted by name. The game counts them in the same order.
-    files: []const bridge.FontFile = &.{},
+    files: []const bridge.File = &.{},
     fonts: []const Font = &.{},
 
     /// Nothing when no folder was given.
     pub fn read(arena: std.mem.Allocator, io: std.Io, path: []const u8) !Lettering {
-        if (path.len == 0) return .{};
-        var folder = try Dir.cwd().openDir(io, path, .{ .iterate = true });
-        defer folder.close(io);
-
-        var files: std.ArrayList(bridge.FontFile) = .empty;
-        var entries = folder.iterate();
-        while (try entries.next(io)) |entry| {
-            if (!std.mem.endsWith(u8, entry.name, ".ttf")) continue;
-            const file = try files.addOne(arena);
-            file.* = .{};
-            _ = std.fmt.bufPrint(file.path[0 .. file.path.len - 1], "{s}/{s}", .{ path, entry.name }) catch return error.NameTooLong;
-        }
-        if (files.items.len > bridge.max_fonts) return error.TooManyFonts;
-        std.mem.sort(bridge.FontFile, files.items, {}, comesFirst);
-
-        const fonts = try arena.alloc(Font, files.items.len);
-        for (fonts, files.items) |*font, *file| font.* = try readFont(arena, io, std.mem.sliceTo(&file.path, 0));
-        return .{ .files = files.items, .fonts = fonts };
+        const files = try filesIn(arena, io, path, ".ttf", bridge.max_fonts);
+        const fonts = try arena.alloc(Font, files.len);
+        for (fonts, files) |*font, *file| font.* = try readFont(arena, io, file.whole());
+        return .{ .files = files, .fonts = fonts };
     }
 
     fn readFont(arena: std.mem.Allocator, io: std.Io, path: []const u8) !Font {
@@ -37,10 +24,6 @@ pub const Lettering = struct {
             std.log.err("cannot use the font {s}: {t}", .{ path, reason });
             return reason;
         };
-    }
-
-    fn comesFirst(_: void, a: bridge.FontFile, b: bridge.FontFile) bool {
-        return std.mem.lessThan(u8, &a.path, &b.path);
     }
 
     /// The game reads the same files itself, to know how wide a text is.

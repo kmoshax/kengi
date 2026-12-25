@@ -7,6 +7,7 @@ const bridge = @import("bridge");
 const Watch = @import("watch").Watch;
 const vk = @import("vulkan");
 const drawing = @import("drawing");
+const Picture = @import("images").Picture;
 const Font = @import("outlines").Font;
 const noise = @import("noise.zig");
 const pass = @import("pass.zig");
@@ -88,6 +89,7 @@ pub const Settings = struct {
     /// The scanned materials that the game may name.
     shelf: ?Shelf = null,
     fonts: []const Font = &.{},
+    pictures: []const Picture = &.{},
     /// Those that the world itself names. They stay in memory as long as the renderer.
     scans: []const bridge.Scan = &.{},
 };
@@ -154,6 +156,7 @@ pub const Renderer = struct {
         const air: Air = try .init(&gpu);
         const images: Targets = try .init(&gpu, settings.width, settings.height, quality.samples, false);
         images.bind(&gpu, &bindings, shadows.image, air.sky);
+        const flats: Flats = try .init(gpa, &gpu, &bindings, settings.fonts, settings.pictures);
         const adapted: vk.Buffer(f32) = try .init(&gpu, 2, .gpu);
         @memset(adapted.items, 0);
 
@@ -171,7 +174,7 @@ pub const Renderer = struct {
             .scans = .{ .shelf = settings.shelf, .of_world = settings.scans },
             .air = air,
             .light = try .init(&gpu),
-            .flats = try .init(gpa, &gpu, settings.fonts),
+            .flats = flats,
             .bindings = bindings,
             .kept = try .read(gpa, io, &gpu, settings.shaders),
             .gpu = gpu,

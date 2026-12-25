@@ -1,4 +1,4 @@
-// Flat things over the finished picture: boxes, arcs, letters and outlines. All of them are one draw call: a rectangle for each, in the
+// Flat things over the finished picture: boxes, arcs, letters, outlines and pictures. All of them are one draw call: a rectangle for each, in the
 // order in which the game said them, and the pixel asks what it is.
 import frame;
 import noise;
@@ -29,7 +29,7 @@ FlatPoint flatVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID
 
     float2 inside;
     float2 away;
-    if (thing.shape == box) {
+    if (thing.shape == box || thing.shape == picture) {
         away = corner * (thing.half + around);
         inside = away;
     } else if (thing.shape == arc) {
@@ -144,6 +144,20 @@ float inOutline(Flat thing, float2 at, float2 pixel) {
     return saturate(max(both, min(abs(level.x), abs(upright.x))));
 }
 
+/// The colours of a picture are multiplied by how much is there already, so its edges mix rightly. A soft one is read from a smaller copy.
+float4 inPicture(Flat thing, float2 at) {
+    float2 uv = at / thing.half * float2(0.5, -0.5) + 0.5;
+    Texture2D<float4> shown = pictures[NonUniformResourceIndex(thing.number)];
+    uint width, height;
+    shown.GetDimensions(width, height);
+    float level = shown.CalculateLevelOfDetail(smooth, uv);
+    float softest = log2(max(thing.soft / thing.half.y * 0.5 * height, 1));
+    float4 color = shown.SampleLevel(smooth, uv, max(level, softest));
+
+    float2 outside = abs(at) - thing.half;
+    return color * covered(max(outside.x, outside.y), 0);
+}
+
 /// Its colour at a height from 0 to 1, as an amount of light.
 float4 colorOf(Flat thing, float height) {
     float4 low = float4(uint4(thing.low_color, thing.low_color >> 8, thing.low_color >> 16, thing.low_color >> 24) & 255) / 255;
@@ -160,7 +174,13 @@ float4 flatPixel(FlatPoint input) : SV_Target {
 
     float seen;
     float height;
-    if (thing.shape == box) {
+    // What is not a plain colour is multiplied by the one that the thing has.
+    float4 own = 1;
+    if (thing.shape == picture) {
+        own = inPicture(thing, input.inside);
+        seen = 1;
+        height = input.inside.y / thing.half.y * 0.5 + 0.5;
+    } else if (thing.shape == box) {
         seen = inBox(thing, input.inside);
         height = input.inside.y / thing.half.y * 0.5 + 0.5;
     } else if (thing.shape == arc) {
@@ -179,5 +199,5 @@ float4 flatPixel(FlatPoint input) : SV_Target {
     seen *= color.a;
     // One step of noise, so that what fades slowly does not show bands.
     if (seen < 1) seen = saturate(seen + (hash(float3(input.place.xy, 7)) - 0.5) / 255 * step(1.0 / 255, seen));
-    return float4(color.rgb * seen, seen);
+    return float4(color.rgb * seen, seen) * own;
 }

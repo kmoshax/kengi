@@ -1,0 +1,122 @@
+#!/usr/bin/env bun
+// Writes the guns of the original game as plain triangles for gun-pictures.py, each triangle marked as wood or steel:
+//   bun games/mokaa/tools/gun-shapes.ts <game folder> <out.json>
+// Which one it is says the colour of the original picture there. Nothing else of that picture is kept.
+import { $ } from "bun";
+import type { Point } from "./cells.ts";
+import { Packs } from "./packs.ts";
+import { shapeOf, type Shape } from "./shape.ts";
+
+interface Picture {
+  width: number;
+  height: number;
+  pixels: Uint8Array;
+}
+
+interface Gun {
+  points: number[][];
+  /** Three points each, and whether they are wood. */
+  triangles: { corners: number[]; isWood: boolean }[];
+}
+
+/** By their names in games/mokaa/gun.kf. */
+const GUNS: Record<string, { model: string; picture: string }> = {
+  garand: { model: "m1_garand", picture: "m1garand/garand" },
+  thompson: { model: "thompsonsmg", picture: "thompsonsmg/thompsonsmg" },
+  bar: { model: "bar", picture: "bar/bar" },
+  colt: { model: "colt45", picture: "colt45/colt45" },
+  kar98: { model: "kar98", picture: "kar98/kar98" },
+  mp40: { model: "mp40", picture: "mp40/mp40" },
+  mp44: { model: "mp44", picture: "mp44/mp44" },
+  p38: { model: "p38", picture: "p38/p38" },
+};
+
+/** Rounds that are only seen while somebody loads. */
+const LOOSE = "m1clip";
+/** Wood has this much more red than blue. */
+const WOODEN = 1.3;
+/** How often every triangle asks those beside it. */
+const ROUNDS = 6;
+
+const [game, output] = process.argv.slice(2);
+if (!game || !output) {
+  console.error("bun games/mokaa/tools/gun-shapes.ts <game folder> <out.json>");
+  process.exit(2);
+}
+
+const packs = await Packs.open(game);
+const guns: Record<string, Gun> = {};
+for (const [name, { model, picture }] of Object.entries(GUNS)) {
+  const shape = await shapeOf(packs, `models/weapons/${model}.tik`);
+  if (!shape) throw new Error(`the original game has no ${model}`);
+
+  guns[name] = gunOf(shape, await readPicture(`textures/models/weapons/${picture}.tga`));
+  const wooden = guns[name].triangles.filter(triangle => triangle.isWood).length;
+  console.log(`${name}: ${guns[name].triangles.length} triangles, ${wooden} of them wood`);
+}
+await Bun.write(output, JSON.stringify(guns));
+
+function gunOf(shape: Shape, picture: Picture): Gun {
+  const gun: Gun = { points: [], triangles: [] };
+  for (const { shader, points, indices } of shape.surfaces) {
+    if (shader === LOOSE) continue;
+
+    const first = gun.points.length;
+    gun.points.push(...points.map(point => [...point.position]));
+    for (let i = 0; i < indices.length; i += 3) {
+      const corners = indices.slice(i, i + 3);
+      gun.triangles.push({ corners: corners.map(corner => first + corner), isWood: isWood(corners.map(corner => points[corner]!), picture) });
+    }
+  }
+  for (let round = 0; round < ROUNDS; round++) agree(gun);
+  return gun;
+}
+
+/** One triangle of steel in the middle of wood is a scratch in the picture and no steel. */
+function agree(gun: Gun): void {
+  const sides = new Map<string, number[]>();
+  const sidesOf = ({ corners }: Gun["triangles"][number]) => {
+    const places = corners.map(corner => gun.points[corner]!.map(part => part.toFixed(2)).join());
+    return places.map((place, i) => [place, places[(i + 1) % 3]!].sort().join(" "));
+  };
+  gun.triangles.forEach((triangle, i) => sidesOf(triangle).forEach(side => sides.set(side, [...(sides.get(side) ?? []), i])));
+
+  const others = gun.triangles.map((triangle, i) => {
+    const beside = new Set(sidesOf(triangle).flatMap(side => sides.get(side)!));
+    beside.delete(i);
+    const wooden = [...beside].filter(other => gun.triangles[other]!.isWood).length;
+    return { wooden, all: beside.size };
+  });
+  others.forEach(({ wooden, all }, i) => {
+    if (wooden * 2 !== all) gun.triangles[i]!.isWood = wooden * 2 > all;
+  });
+}
+
+/** Asks in the middle of the triangle and near its corners. */
+function isWood(corners: Point[], picture: Picture): boolean {
+  const asked = [
+    [1, 1, 1],
+    [4, 1, 1],
+    [1, 4, 1],
+    [1, 1, 4],
+  ];
+  let [red, blue] = [1, 1];
+  for (const weights of asked) {
+    const whole = weights.reduce((sum, weight) => sum + weight);
+    const [u, v] = [0, 1].map(axis => weights.reduce((sum, weight, i) => sum + corners[i]!.uv[axis]! * weight, 0) / whole);
+    const at = (wrapped(v!, picture.height) * picture.width + wrapped(u!, picture.width)) * 3;
+    red += picture.pixels[at]!;
+    blue += picture.pixels[at + 2]!;
+  }
+  return red / blue > WOODEN;
+}
+
+function wrapped(place: number, size: number): number {
+  return Math.min(size - 1, Math.floor((place - Math.floor(place)) * size));
+}
+
+async function readPicture(name: string): Promise<Picture> {
+  const bytes = Buffer.from(await packs.bytes(name));
+  const [width, height] = (await $`magick tga:- -format "%w %h" info: < ${bytes}`.text()).split(" ").map(Number) as [number, number];
+  return { width, height, pixels: new Uint8Array(await $`magick tga:- -auto-orient -depth 8 rgb:- < ${bytes}`.arrayBuffer()) };
+}

@@ -1,7 +1,8 @@
-//! Flat things over the finished picture, and the letters of all fonts, which lie on the GPU from the beginning.
+//! Flat things over the finished picture. The letters of all fonts and the pictures of the game lie on the GPU from the beginning.
 const std = @import("std");
 const bridge = @import("bridge");
 const drawing = @import("drawing");
+const images = @import("images");
 const outlines = @import("outlines");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
@@ -16,9 +17,31 @@ const Pipelines = drawing.Pipelines("flat", .{
 pub const Flats = struct {
     pipelines: Pipelines = .{},
     letters: Letters,
+    /// Where the shaders find each picture of the game.
+    picture_numbers: [bridge.max_pictures]u32 = @splat(0),
 
-    pub fn init(gpa: std.mem.Allocator, gpu: *const vk.Gpu, fonts: []const outlines.Font) !Flats {
-        return .{ .letters = try .init(gpa, gpu, fonts) };
+    pub fn init(
+        gpa: std.mem.Allocator,
+        gpu: *vk.Gpu,
+        bindings: *drawing.Bindings,
+        fonts: []const outlines.Font,
+        pictures: []const images.Picture,
+    ) !Flats {
+        var self: Flats = .{ .letters = try .init(gpa, gpu, fonts) };
+        for (self.picture_numbers[0..pictures.len], pictures) |*number, picture| {
+            const levels = std.math.log2_int(u32, @max(picture.width, picture.height)) + 1;
+            const pixels = try asLight(gpa, picture, levels);
+            defer gpa.free(pixels);
+            const light: drawing.Picture = .{
+                .width = picture.width,
+                .height = picture.height,
+                .levels = levels,
+                .format = .four_numbers,
+                .bytes = std.mem.sliceAsBytes(pixels),
+            };
+            number.* = try bindings.add(gpa, gpu, try light.upload(gpu));
+        }
+        return self;
     }
 
     pub fn free(self: *const Flats, gpu: *const vk.Gpu) void {
@@ -30,7 +53,12 @@ pub const Flats = struct {
     pub fn describe(self: *const Flats, frame: *shaders.Frame, room: *drawing.Room, shared: *const Shared) !void {
         const overlay = &shared.overlay;
         frame.letters = self.letters.places();
-        frame.flats = try copied(shaders.Flat, room, overlay.flats[0..@min(overlay.flat_count, overlay.flats.len)]);
+        const flats = room.take(shaders.Flat, @min(overlay.flat_count, overlay.flats.len)) orelse return error.NoRoom;
+        frame.flats = flats.address;
+        for (flats.items, overlay.flats[0..flats.items.len]) |*flat, said| {
+            flat.* = said;
+            if (said.shape == .picture) flat.number = self.picture_numbers[said.number];
+        }
         frame.drawn_shapes = .{
             .shapes = try copied(shaders.Outline, room, overlay.shapes[0..@min(overlay.shape_count, overlay.shapes.len)]),
             .bands = try copied(shaders.Band, room, overlay.bands[0..@min(overlay.band_count, overlay.bands.len)]),
@@ -51,6 +79,53 @@ fn copied(comptime Item: type, room: *drawing.Room, items: []const Item) !shader
     const places = room.take(Item, items.len) orelse return error.NoRoom;
     @memcpy(places.items, items);
     return places.address;
+}
+
+const Light = @Vector(4, f32);
+
+/// As amounts of light, each multiplied by how much is there, so that every pixel may be mixed with those beside it. Every level is there,
+/// the largest first.
+fn asLight(gpa: std.mem.Allocator, picture: images.Picture, levels: u32) ![]const [4]f16 {
+    var amounts: [256]f32 = undefined;
+    for (&amounts, 0..) |*amount, i| {
+        const said = @as(f32, @floatFromInt(i)) / 255;
+        amount.* = if (said <= 0.04045) said / 12.92 else std.math.pow(f32, (said + 0.055) / 1.055, 2.4);
+    }
+
+    var size: usize = 0;
+    for (0..levels) |level| size += sideOf(picture.width, level) * sideOf(picture.height, level);
+    const pixels = try gpa.alloc([4]f16, size);
+
+    for (pixels[0..picture.pixels.len], picture.pixels) |*to, from| {
+        const cover = @as(f32, @floatFromInt(from[3])) / 255;
+        const light: Light = .{ amounts[from[0]] * cover, amounts[from[1]] * cover, amounts[from[2]] * cover, cover };
+        to.* = @as(@Vector(4, f16), @floatCast(light));
+    }
+
+    var larger = pixels[0..picture.pixels.len];
+    for (1..levels) |level| {
+        const smaller = (larger.ptr + larger.len)[0 .. sideOf(picture.width, level) * sideOf(picture.height, level)];
+        halve(larger, .{ sideOf(picture.width, level - 1), sideOf(picture.height, level - 1) }, smaller, sideOf(picture.width, level));
+        larger = smaller;
+    }
+    return pixels;
+}
+
+fn sideOf(whole: u32, level: usize) usize {
+    return @max(1, whole >> @intCast(level));
+}
+
+fn halve(from: []const [4]f16, size: [2]usize, to: [][4]f16, width: usize) void {
+    for (to, 0..) |*pixel, i| {
+        const x = i % width * 2;
+        const y = i / width * 2;
+        var sum: Light = @splat(0);
+        for ([_][2]usize{ .{ x, y }, .{ x + 1, y }, .{ x, y + 1 }, .{ x + 1, y + 1 } }) |place| {
+            const near = from[@min(place[1], size[1] - 1) * size[0] + @min(place[0], size[0] - 1)];
+            sum += @as(Light, @floatCast(@as(@Vector(4, f16), near)));
+        }
+        pixel.* = @as(@Vector(4, f16), @floatCast(sum / @as(Light, @splat(4))));
+    }
 }
 
 /// Every letter of every font, one font after the other.

@@ -24,6 +24,7 @@ pub const max_things = 1024;
 pub const max_flats = 4096;
 /// Font files that one game can use.
 pub const max_fonts = 8;
+pub const max_pictures = 64;
 pub const max_puffs = 512;
 pub const max_flashes = 16;
 /// So many stay on the walls. A new one takes the place of the oldest.
@@ -40,8 +41,27 @@ pub const Camera = extern struct {
     view: f32 = 1.2,
 };
 
-/// Where a font file is, with zeros after it.
-pub const FontFile = extern struct { path: [256]u8 = @splat(0) };
+/// Where a file is that lies beside the game.
+pub const File = extern struct {
+    /// With zeros after it.
+    path: [256]u8 = @splat(0),
+
+    pub fn of(path: []const u8) !File {
+        var file: File = .{};
+        if (path.len >= file.path.len) return error.NameTooLong;
+        @memcpy(file.path[0..path.len], path);
+        return file;
+    }
+
+    /// Without its folder and its ending.
+    pub fn name(self: *const File) []const u8 {
+        return std.fs.path.stem(self.whole());
+    }
+
+    pub fn whole(self: *const File) []const u8 {
+        return std.mem.sliceTo(&self.path, 0);
+    }
+};
 
 /// Flat things over the picture, in the order in which they are drawn, and the outlines that the game has drawn for them itself.
 pub const Overlay = extern struct {
@@ -147,7 +167,9 @@ pub const Shared = extern struct {
     lens: gpu.Lens,
     /// The engine fills these before the game starts.
     font_count: u32,
-    fonts: [max_fonts]FontFile,
+    fonts: [max_fonts]File,
+    picture_count: u32,
+    pictures: [max_pictures]File,
     puff_count: u32,
     puffs: [max_puffs]gpu.Puff,
     flash_count: u32,
@@ -196,8 +218,12 @@ pub const Shared = extern struct {
         return self.scans[0..@min(self.scan_count, max_scans)];
     }
 
-    pub fn fontFiles(self: *const Shared) []const FontFile {
+    pub fn fontFiles(self: *const Shared) []const File {
         return self.fonts[0..@min(self.font_count, max_fonts)];
+    }
+
+    pub fn pictureFiles(self: *const Shared) []const File {
+        return self.pictures[0..@min(self.picture_count, max_pictures)];
     }
 
     /// Before the game says what is in the next picture.

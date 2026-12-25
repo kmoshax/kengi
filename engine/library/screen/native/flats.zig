@@ -1,5 +1,6 @@
 //! Writes down flat things for the engine.
 const std = @import("std");
+const core = @import("core");
 const engine = @import("engine");
 const gpu = @import("shaders");
 const outlines = @import("outlines");
@@ -79,9 +80,21 @@ const steps = 2048;
 pub fn putShape(flat: anytype, strokes: anytype) void {
     const new = add(flat, .drawn) orelse return;
     new.half[0] /= steps;
-    new.number = shapeOf(strokes) orelse return {
+    if (shapeOf(strokes)) |number| {
+        new.number = number;
+    } else {
         engine.shared.*.overlay.flat_count -= 1;
-    };
+    }
+}
+
+pub fn putPicture(flat: anytype, name: core.Text) void {
+    const new = add(flat, .picture) orelse return;
+    for (engine.shared.*.pictureFiles(), 0..) |*file, number| {
+        if (!std.mem.eql(u8, file.name(), name.slice())) continue;
+        new.number = @intCast(number);
+        return;
+    }
+    std.debug.panic("there is no picture {s} beside the game", .{name.slice()});
 }
 
 /// Those that lie in this picture already, by what they were made of.

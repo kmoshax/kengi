@@ -110,8 +110,8 @@ pub const Lens = extern struct {
     edges: f32 = 1,
 };
 
-/// What a flat thing is: a box or an arc, a letter of a font, or an outline that the game has drawn itself.
-pub const FlatShape = enum(u32) { box, arc, letter, drawn };
+/// What a flat thing is: a box or an arc, a letter of a font, an outline that the game has drawn itself, or a picture.
+pub const FlatShape = enum(u32) { box, arc, letter, drawn, picture };
 
 /// Something flat on the picture, whose middle is 0. The picture is 1 high, and up is plus.
 pub const Flat = extern struct {
@@ -131,7 +131,7 @@ pub const Flat = extern struct {
     /// Half of the angle of an arc. A whole ring has pi.
     open: f32 = 0,
     shape: FlatShape,
-    /// Which letter or outline it is.
+    /// Which letter, outline or picture it is.
     number: u32 = 0,
     /// Its colours at the lower and at the upper end, as 0xAABBGGRR. AA is how much of what is behind it cannot be seen.
     low_color: u32,

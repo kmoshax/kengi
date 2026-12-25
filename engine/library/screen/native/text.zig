@@ -25,7 +25,7 @@ const Fonts = struct {
         self.is_read = true;
         var letter_count: u32 = 0;
         for (engine.shared.*.fontFiles()) |*file| {
-            const path = std.mem.sliceTo(&file.path, 0);
+            const path = file.whole();
             const bytes = std.Io.Dir.cwd().readFileAlloc(core.io.*, path, std.heap.page_allocator, .unlimited) catch |reason| failed(path, reason);
             self.room[self.count] = Font.read(bytes) catch |reason| failed(path, reason);
             self.first_letters[self.count] = letter_count;
@@ -41,7 +41,7 @@ const Fonts = struct {
     fn numberOf(self: *Fonts, wanted: []const u8) u8 {
         _ = self.all();
         for (engine.shared.*.fontFiles(), 0..) |*file, number| {
-            if (std.mem.eql(u8, std.fs.path.stem(std.mem.sliceTo(&file.path, 0)), wanted)) return @intCast(number);
+            if (std.mem.eql(u8, file.name(), wanted)) return @intCast(number);
         }
         std.debug.panic("there is no font {s} beside the game", .{wanted});
     }

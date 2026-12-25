@@ -32,6 +32,7 @@ const code = resolve(made, "game.zig");
 const madeLibrary = resolve(made, "library");
 const buildLanguage = ["zig", "build", "--build-file", `${kaflang}/build.zig`];
 const fonts = `${folder}/fonts`;
+const pictures = `${folder}/pictures`;
 const libraries = ["--library", `${engine}/library`, ...madeLibraries()];
 const writeCode = [`${kaflang}/zig-out/bin/kaf`, "write", ...libraries, "--to", code];
 
@@ -65,7 +66,7 @@ if (mode === "check") {
   engineOptions.unshift("--problems", problems);
 }
 
-const files = ["--game", `${made}/bin/game`, "--shaders", `${engine}/zig-out/shaders`, ...foundMap(), ...foundCharacters(), ...foundMaterials(), ...foundFonts()];
+const files = ["--game", `${made}/bin/game`, "--shaders", `${engine}/zig-out/shaders`, ...foundMap(), ...foundCharacters(), ...foundMaterials(), ...foundFonts(), ...foundPictures()];
 const match = spawn([`${engine}/zig-out/bin/kengi`, mode, ...files, ...engineOptions], { ...inherit, stdin: "inherit" });
 running.push(match);
 process.exit(await match.exited);
@@ -135,7 +136,7 @@ function foundCharacters(): string[] {
 
 /** Libraries with a name for everything that lies beside the game, for those that it imports. */
 function madeLibraries(): string[] {
-  const made = [...libraryOfMaterials(), ...libraryOfFonts()];
+  const made = [...libraryOfMaterials(), ...libraryOfFonts(), ...libraryOfPictures()];
   return made.length > 0 ? ["--library", madeLibrary] : [];
 }
 
@@ -156,12 +157,38 @@ function libraryOfFonts(): string[] {
   if (!existsSync(fonts)) stop(`the fonts of this game are missing: there is no folder ${fonts}`);
 
   const files = readdirSync(fonts).filter(file => file.endsWith(".ttf")).map(file => file.slice(0, -".ttf".length));
-  const nameOf = (file: string) => file[0]!.toLowerCase() + file.slice(1).replace(/[^A-Za-z0-9]/g, "");
   return [writeLibrary("fonts", "Made from the folder `fonts` of the game.", "screen", files.sort().map(file => `pub const ${nameOf(file)} = Font("${file}")`))];
 }
 
 function foundFonts(): string[] {
   return existsSync(fonts) ? ["--fonts", fonts] : [];
+}
+
+/** `pictures.map` for `pictures/map.png`, and for `pictures/walls/map.png` too. */
+function libraryOfPictures(): string[] {
+  if (!imports("pictures")) return [];
+  if (!existsSync(pictures)) stop(`the pictures of this game are missing: there is no folder ${pictures}`);
+
+  const files = [...new Bun.Glob("**/*.png").scanSync({ cwd: pictures, followSymlinks: true })];
+  const lines = files.sort().map(file => {
+    const name = file.slice(file.lastIndexOf("/") + 1, -".png".length);
+    return `pub const ${nameOf(name)} = Picture("${name}", wide: ${wideOf(`${pictures}/${file}`)})`;
+  });
+  return [writeLibrary("pictures", "Made from the folder `pictures` of the game.", "screen", lines)];
+}
+
+function foundPictures(): string[] {
+  return existsSync(pictures) ? ["--pictures", pictures] : [];
+}
+
+/** How wide a PNG is when it is 1 high. */
+function wideOf(file: string): number {
+  const head = readFileSync(file).subarray(0, 24);
+  return head.readUInt32BE(16) / head.readUInt32BE(20);
+}
+
+function nameOf(file: string): string {
+  return file[0]!.toLowerCase() + file.slice(1).replace(/[^A-Za-z0-9]/g, "");
 }
 
 /**

@@ -1,4 +1,4 @@
-//! What lies flat over the picture: boxes, arcs, letters and outlines, and springs that move them.
+//! What lies flat over the picture: boxes, arcs, letters, outlines and pictures, and springs that move them.
 //!
 //! The picture is 1 high, whatever its size, and (0, 0) is its middle. Up is plus, and the right edge is at `halfWidth`.
 import engine.*
@@ -104,6 +104,14 @@ pub struct Pane {
         putShape(flat, outline.strokes)
     }
 
+    /// A picture whose middle is at `at`. `size` is how wide it is. `color` is what light falls on it: 0 makes a shadow of it, and `soft`
+    /// one without a clear edge.
+    pub fn picture(_ picture: Picture, at: vec2, size: float, _ color: vec3 = 1, strength: float = 1, soft: float = 0) {
+        var flat = flatAt(at, color, strength, soft)
+        flat.half = (size, size / picture.wide) * scale / 2
+        putPicture(flat, picture.name)
+    }
+
     /// One line in any language. `size` is how high its capital letters are, and `at` is the middle of that height. All figures are as wide as
     /// each other, so a number does not move while it changes. `apart` puts that much between two letters, where they are not joined.
     pub fn text(
@@ -139,6 +147,12 @@ pub enum Side { left, middle, right }
 
 /// A font file beside the game. `import fonts` has one for each, so nobody has to write its name.
 pub struct Font { pub name: string }
+
+/// A picture beside the game. `import pictures` has one for each. It is so wide when it is 1 high.
+pub struct Picture {
+    pub name: string
+    pub wide: float
+}
 
 /// How wide a text is with capital letters of height 1.
 pub native fn widthOf(_ text: string, font: Font) -> float
@@ -219,4 +233,5 @@ struct Flat {
 native fn putBox(_ flat: Flat)
 native fn putArc(_ flat: Flat, open: rad)
 native fn putShape(_ flat: Flat, _ strokes: [Stroke])
+native fn putPicture(_ flat: Flat, _ name: string)
 native fn putText(_ flat: Flat, _ text: string, font: Font, side: Side, apart: float)

@@ -13,6 +13,7 @@ pub const lens = flats.lens;
 pub const putBox = flats.putBox;
 pub const putArc = flats.putArc;
 pub const putShape = flats.putShape;
+pub const putPicture = flats.putPicture;
 pub const putText = text.putText;
 pub const widthOf = text.widthOf;
 
