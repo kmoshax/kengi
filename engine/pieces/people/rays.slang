@@ -2,3 +2,8 @@
 __exported import hit;
 
 void tracePeople(Ray ray, inout Hit hit) {}
+
+/// Water closes around people.
+bool isDryInPeople(float3 place) {
+    return false;
+}

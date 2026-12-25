@@ -14,7 +14,7 @@ struct Swimmer {
     size: vec3<m> => (0.6, 1.75, 0.6)m
     feet: vec3<m> => position - up * size.y / 2
     eye: vec3<m> => position + up * 0.72m
-    isSwimming: bool => land.at(position) == .water
+    isSwimming: bool => waves.depth(position) > 0m
 
     fn move(input: Input, dt: s) {
         look = input.look
@@ -31,16 +31,16 @@ struct Swimmer {
         return isGrounded && input.holds(rise) ? 7.6m/s : velocity.y - 22m/s/s * dt
     }
 
-    /// Water carries, and without a key one sinks slowly.
+    /// Water carries everybody up until the eyes are just above it, and then lifts them with every wave.
     fn swim(input: Input, dt: s) -> m/s {
+        let depth = waves.depth(position)
         // A push at the surface, enough to climb out.
-        let isAtSurface = land.at(position + up * 0.9m) != .water
-        if isAtSurface && input.holds(rise) { return 6.08m/s }
+        if depth < 0.9m && input.holds(rise) { return 6.08m/s }
 
         let wanted = match {
             input.holds(rise) => 3m/s
             input.holds(sink) => -3m/s
-            else => -0.6m/s
+            else => clamp((depth - 0.6m) / 0.3s, -1m/s, 1m/s) + waves.flow(position).y
         }
         return approach(velocity.y, to: wanted, by: 30m/s/s * dt)
     }

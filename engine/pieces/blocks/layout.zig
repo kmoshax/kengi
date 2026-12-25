@@ -11,10 +11,8 @@ pub const Land = extern struct {
     parts: At(Part),
     /// Which part is drawn where: a square of `places_wide` by `places_wide` numbers for each level, which goes on at its other side.
     places: At(u32),
-    /// Water of parts is drawn in a square around the eye, and the sea outside of it. Where that is, how large, and how high the
-    /// world is.
-    middle: [2]f32,
-    size: [3]i32,
+    /// In blocks.
+    height: u32,
     level_count: u32,
 };
 
@@ -81,11 +79,6 @@ pub const Face = extern struct {
         round: u4,
         /// How many blocks high it is without the first, or how many columns deep when it is flat.
         more_high: u8,
-        /// The top of water, which is a little lower than a block.
-        is_low: bool = false,
-        unused: u3 = 0,
+        unused: u4 = 0,
     };
-
-    /// Instead of one of the six sides: a large piece of the water around the land.
-    pub const sea = 7;
 };

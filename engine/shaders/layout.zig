@@ -111,14 +111,19 @@ pub const Lamp = extern struct { position: [3]f32, reach: f32 };
 /// A lamp remembers so many directions along each side of a square.
 pub const sight_size = 128;
 
-/// What the eye is in, when it is not clear air. With `thickness` 0 it is.
+/// Something less clear than air, such as water, with a surface that is nearly flat around the eye. The eye may be in it, above it,
+/// or see both at once.
 pub const Murk = extern struct {
+    /// How much of each colour of light comes back from deep inside of it.
     color: [3]f32 = @splat(0),
-    /// For each metre.
-    thickness: f32 = 0,
-    /// What it leaves of the colours behind it.
-    leaves: [3]f32 = @splat(1),
+    /// How high the eye is above the surface, and less than 0 when it is below.
+    above: f32 = 1,
+    /// The share of each colour that is lost on every metre.
+    thickness: [3]f32 = @splat(0),
     unused: u32 = 0,
+    /// Straight out of the surface. As long as the way from the eye to where a picture begins.
+    away: [3]f32 = @splat(0),
+    also_unused: u32 = 0,
 };
 
 /// So many shadow maps follow the eye. The finest reaches so many metres, and each other one so many times as far as the one before.

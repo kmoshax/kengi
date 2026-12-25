@@ -91,7 +91,8 @@ pub const Shape = struct {
         for (runs, 0..) |run, number| {
             const high = @as(i32, run.last) + 1;
             defer low = high;
-            if (run.kind == 0) continue;
+            // Water only says where it can be. How it looks is not known here.
+            if (run.kind == 0 or self.kinds[run.kind].surface == .water) continue;
 
             const above = if (number + 1 < runs.len) runs[number + 1].kind else 0;
             const below = if (number > 0) runs[number - 1].kind else 0;
@@ -131,10 +132,8 @@ pub const Shape = struct {
     }
 
     fn addShaded(self: *Shape, place: Place, side: Side, kind: u8) !void {
-        const is_top_of_water = self.kinds[kind].surface == .water and self.kindAt(place + units[1]) != kind;
-        const look: Rectangle.Look = if (self.isClear(kind))
-            .{ .kind = kind, .is_low = is_top_of_water }
-        else if (self.key.level == 0) self.shadedLook(place, side, kind) else .{ .kind = kind };
+        const is_shaded = self.key.level == 0 and !self.isClear(kind);
+        const look: Rectangle.Look = if (is_shaded) self.shadedLook(place, side, kind) else .{ .kind = kind };
         try self.add(rectangleAt(place, side, look));
     }
 
@@ -203,13 +202,5 @@ fn rectangleAt(place: Place, side: Side, look: Rectangle.Look) Rectangle {
         0 => .{ .side = side, .look = look, .plane = x, .wide = @intCast(z), .high = y },
         1 => .{ .side = side, .look = look, .plane = y, .wide = @intCast(z), .high = x },
         else => .{ .side = side, .look = look, .plane = z, .wide = @intCast(x), .high = y },
-    };
-}
-
-/// One of the four large pieces of water around the land, which begins at height `y`.
-pub fn seaFace(piece: usize, y: i32, kind: u8) Face {
-    return .{
-        .place = .{ .x = @intCast(piece), .y = @intCast(y), .z = 0, .side = Face.sea, .more_wide = 0 },
-        .look = .{ .kind = kind, .corners = Rectangle.all_open, .round = 0, .more_high = 0 },
     };
 }

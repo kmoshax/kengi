@@ -59,14 +59,9 @@ uint runWith(Land land, Column column, int y) {
     return run;
 }
 
-/// The kind of block at a place. Far away it is that of a wide column.
-uint cellAt(Land land, int3 cell) {
-    int level = 0;
-    uint number = cell.y < 0 ? no_part : partAt(land, cell.xz, level);
-    if (number == no_part) return 0;
-
-    Part part = land.parts[number];
-    Column column = columnOf(land, part, (cell.xz - part.corner) >> level);
+/// The kind of block at a place in a part. Far away it is that of a wide column.
+uint cellIn(Land land, Part part, int3 cell) {
+    Column column = columnOf(land, part, (cell.xz - part.corner) >> part.level);
     uint run = runWith(land, column, cell.y);
     return run == column.end ? 0 : runAt(land, column, run) & 255;
 }
@@ -110,7 +105,7 @@ void traceBlocks(Ray ray, inout Hit hit) {
 
     // Start where the ray comes down into the world.
     float to_floor = -ray.from.y * inverse.y;
-    float to_ceiling = (land.size.y - ray.from.y) * inverse.y;
+    float to_ceiling = (land.height - ray.from.y) * inverse.y;
     float far = max(min(to_floor, to_ceiling), 0);
     float leave = min(max(to_floor, to_ceiling), hit.far);
     float3 normal = far > 0 ? float3(0, -sign(direction.y), 0) : float3(-sign(direction.x), 0, 0);
@@ -158,4 +153,13 @@ void traceBlocks(Ray ray, inout Hit hit) {
         block = clamp(beside, low, low + (1 << cell_level) - 1);
         block[axis] = goes_up[axis] ? border[axis] : border[axis] - 1;
     }
+}
+
+/// Below the water there are caves, and holes that somebody dug. Only whole blocks tell where water is.
+bool isDryInBlocks(float3 place) {
+    Land land = readLand();
+    int3 cell = int3(floor(place));
+    int level = 0;
+    uint number = partAt(land, cell.xz, level);
+    return number != no_part && level == 0 && cellIn(land, land.parts[number], cell) == 0;
 }

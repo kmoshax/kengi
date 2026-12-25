@@ -14,8 +14,6 @@ const Nodes = @import("choice.zig").Nodes;
 const Places = @import("places.zig").Places;
 const Shape = @import("shape.zig").Shape;
 const Wish = @import("choice.zig").Wish;
-const seaFace = @import("shape.zig").seaFace;
-const Cells = blocks.Cells;
 const Key = blocks.Key;
 const V3 = math.V3;
 const c = vk.c;
@@ -44,8 +42,6 @@ pub const Land = struct {
     /// Also those that are about to disappear.
     shown: std.ArrayList(*Node) = .empty,
     wishes: std.ArrayList(Wish) = .empty,
-    /// The water beyond the parts that bring their own.
-    sea: ?Range = null,
     places: Places = undefined,
 
     /// Of the game's land, and how many of the changes were followed.
@@ -93,7 +89,6 @@ pub const Land = struct {
         const count = shot.count;
         try self.heap.collect(self.gpa, count);
         if (self.version != share.version) self.beginAgain(share);
-        if (self.sea == null) try self.makeSea(share.walls(), count);
         self.followChanges(&shot.shared.ledger);
         try self.fetch(count);
 
@@ -111,7 +106,7 @@ pub const Land = struct {
         try choice.make();
         self.fulfil(share);
         try self.dissolve(shot.dt, count);
-        self.places = .around(shot.frame.eye, self.chosen.items);
+        self.places = .{ .eye = shot.frame.eye };
     }
 
     /// The game has new code, or the match is another one. What is there stays until everything is made anew.
@@ -240,21 +235,6 @@ pub const Land = struct {
         }
     }
 
-    /// If there is water at the corner of the world, it goes on forever.
-    fn makeSea(self: *Land, world: Cells, count: u64) !void {
-        if (self.sea) |old| try self.heap.giveBack(self.gpa, old, count);
-        self.sea = null;
-
-        var y = world.height - 1;
-        while (y >= 0 and world.get(0, y, 0) == 0) y -= 1;
-        const kind = world.get(0, y, 0);
-        if (kind == 0 or world.kinds[kind].surface != .water) return;
-
-        var pieces: [4]layout.Face = undefined;
-        for (&pieces, 0..) |*piece, number| piece.* = seaFace(number, y, kind);
-        self.sea = self.upload(@as([]const layout.Face, &pieces));
-    }
-
     /// Writes down for the shaders what is drawn where. Nothing when there is no room.
     pub fn describe(self: *Land, room: *drawing.Room, height: u32) ?layout.Land {
         const parts = room.take(layout.Part, @max(1, self.shown.items.len)) orelse return null;
@@ -275,8 +255,7 @@ pub const Land = struct {
             .columns = memory.as(u32),
             .parts = parts.address,
             .places = self.places.write(room, self.shown.items) orelse return null,
-            .middle = self.places.water.middle,
-            .size = .{ self.places.water.size, @intCast(height), self.places.water.size },
+            .height = height,
             .level_count = blocks.levels,
         };
     }
@@ -286,7 +265,6 @@ pub const Land = struct {
     /// Near parts come first, but what is see-through goes from far to near.
     pub fn draw(self: *const Land, canvas: *const drawing.Canvas, stage: drawing.Stage, which: Which) void {
         const clear = stage == .clear;
-        if (clear) if (self.sea) |sea| drawFaces(canvas.commands, sea.first, 4, 0);
 
         var order: [max_seen]Seen = undefined;
         const view: drawing.View = .{ .frame = canvas.frame, .shadow = stage == .shadow };
@@ -314,7 +292,7 @@ pub const Land = struct {
             const is_wanted = switch (stage) {
                 .shadow => node.is_chosen,
                 .solid => (node.amount < 1) == (which == .dissolving),
-                .clear => node.made.?.clear_count > 0 and self.places.water.holds(node.key),
+                .clear => node.made.?.clear_count > 0 and node.is_chosen,
             };
             if (!is_wanted or count == out.len) continue;
             const distance = view.sees(node.middle(), node.radius()) orelse continue;

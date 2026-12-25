@@ -16,10 +16,9 @@ pub const Rectangle = packed struct(u64) {
     /// Which layer of blocks it is on.
     plane: u8,
     side: Side,
-    unused: u6 = 0,
+    unused: u7 = 0,
 
-    pub const Look = packed struct(u21) {
-        is_low: bool = false,
+    pub const Look = packed struct(u20) {
         round: u4 = 0,
         corners: u8 = all_open,
         kind: u8,
@@ -36,7 +35,7 @@ pub const Rectangle = packed struct(u64) {
         const look = self.look;
         return .{
             .place = .{ .x = x, .y = y, .z = z, .side = self.side, .more_wide = self.more_wide },
-            .look = .{ .kind = look.kind, .corners = look.corners, .round = look.round, .more_high = self.more_high, .is_low = look.is_low },
+            .look = .{ .kind = look.kind, .corners = look.corners, .round = look.round, .more_high = self.more_high },
         };
     }
 
@@ -67,7 +66,7 @@ const Upright = packed struct(u64) {
     look: Rectangle.Look,
     plane: u8,
     side: Side,
-    unused: u6 = 0,
+    unused: u7 = 0,
 
     fn from(flat: Rectangle) Upright {
         return .{ .more_high = flat.more_high, .high = flat.high, .more_wide = flat.more_wide, .wide = flat.wide, .look = flat.look, .plane = flat.plane, .side = flat.side };

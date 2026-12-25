@@ -83,6 +83,14 @@ pub const Cells = struct {
         return hit.far;
     }
 
+    /// Below the water there are caves, and holes that somebody dug.
+    pub fn isDry(self: Cells, point: V3) bool {
+        const x, const y, const z = self.place(point);
+        if (!self.holds(x, y, z)) return false;
+        const runs = self.column(x, z);
+        return runs.len > 0 and parts.kindAt(runs, y) == 0;
+    }
+
     pub const Hit = struct {
         far: f32,
         at: [3]i32,

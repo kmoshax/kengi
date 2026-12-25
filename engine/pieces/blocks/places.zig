@@ -10,42 +10,8 @@ const V3 = math.V3;
 
 const wide = layout.places_wide;
 
-/// A square of parts around the eye. In it parts bring their own water, and outside of it there is the sea.
-const Water = struct {
-    middle: [2]f32 = .{ 0, 0 },
-    size: i32 = 0,
-    eye: Key = .none,
-
-    /// Parts from the one that holds the eye to the edge. From everywhere in that part, blocks are whole up to there.
-    const parts = 3;
-
-    pub fn holds(self: Water, key: Key) bool {
-        return self.size > 0 and key.level == 0 and @abs(key.x - self.eye.x) <= parts and @abs(key.z - self.eye.z) <= parts;
-    }
-
-    fn around(eye: V3, chosen: []const *Node) Water {
-        const middle = middleKey(eye, 0);
-        const x, const z = middle.corner();
-        const half = blocks.wide / 2;
-        const all: Water = .{
-            .middle = .{ @floatFromInt(x + half), @floatFromInt(z + half) },
-            .size = blocks.wide * (2 * parts + 1),
-            .eye = middle,
-        };
-        var count: usize = 0;
-        for (chosen) |node| count += @intFromBool(all.holds(node.key));
-        const is_complete = count == (2 * parts + 1) * (2 * parts + 1);
-        return if (is_complete) all else .{};
-    }
-};
-
 pub const Places = struct {
     eye: V3,
-    water: Water,
-
-    pub fn around(eye: V3, chosen: []const *Node) Places {
-        return .{ .eye = eye, .water = .around(eye, chosen) };
-    }
 
     /// `Land.places` in layout.zig says what it means.
     pub fn write(self: Places, room: *drawing.Room, shown: []const *Node) ?shaders.At(u32) {

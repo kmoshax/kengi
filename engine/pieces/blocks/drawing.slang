@@ -1,20 +1,13 @@
-// A world of blocks, its water and glass.
+// A world of blocks. Its water is drawn by whoever knows the waves.
 import noise;
 import blocks.rays;
 import lit;
-import waves;
+import mirror;
 import world;
 
 static Land land = readLand();
 
-/// Instead of a side: a large piece of the water around the world. See Face in layout.zig.
-static const uint sea_side = 7;
 /// Sides go by twos along x, y and z: first the one that looks ahead, then the one that looks back.
-static const uint top_side = 2;
-
-/// Water is not quite as high as a block.
-static const float water_height = 0.87;
-
 uint sideOf(Face face) {
     return side(face);
 }
@@ -33,28 +26,6 @@ static const float2 land_quad[6] = {
     float2(0, 0), float2(1, 0), float2(1, 1),
     float2(0, 0), float2(1, 1), float2(0, 1),
 };
-
-/// The sea around the world: before and behind it, then at its sides.
-float3 seaPoint(Face face, uint vertex, out float3 normal) {
-    static const float far = 1500;
-
-    uint which = face.place & 255;
-    float2 half_size = float2(land.size.xz) / 2;
-    float2 low = -far;
-    float2 high = far;
-    if (which == 0) high.y = -half_size.y;
-    if (which == 1) low.y = half_size.y;
-    if (which >= 2) {
-        low.y = -half_size.y;
-        high.y = half_size.y;
-    }
-    if (which == 2) high.x = -half_size.x;
-    if (which == 3) low.x = half_size.x;
-
-    float2 position = lerp(low, high, land_quad[vertex % 6]);
-    normal = float3(0, 1, 0);
-    return float3(position.x, (face.place >> 8 & 255) + water_height, position.y);
-}
 
 /// The columns or blocks that a face covers, along the two axes of its side.
 struct Cover {
@@ -94,8 +65,6 @@ static const float larger = 0.0003;
 
 float3 landPoint(uint vertex, uint number, out float3 normal) {
     Face face = land.faces[vertex / 6];
-    if (sideOf(face) == sea_side) return seaPoint(face, vertex, normal) + float3(land.middle.x, 0, land.middle.y);
-
     Part part = land.parts[number];
     Cover cover = coverOf(face, part);
     uint axis = sideOf(face) / 2;
@@ -105,13 +74,10 @@ float3 landPoint(uint vertex, uint number, out float3 normal) {
     normal = sideNormal(sideOf(face));
 
     float3 position = cornerOf(face, part);
-    float bottom = position.y;
     position[axis] += looks_ahead ? thick : 0;
     float2 on_side = cover.low + corner * cover.count * cover.unit;
     position[cover.across] = on_side.x;
     position[cover.along] = on_side.y;
-    bool at_top = position.y > bottom;
-    if (at_top && is_low(face) != 0) position.y -= 1 - water_height;
 
     float2 outward = (corner * 2 - 1) * larger * length(frame.eye - position);
     float3 grown = position;
@@ -239,10 +205,8 @@ float4 glassColor(LandPoint input, Kind kind, float3 normal, float2 uv, float3 t
 float4 landClearPixel(LandPoint input) : SV_Target {
     Face face = land.faces[input.which];
     Kind kind = kindOf(face);
-    uint side = sideOf(face) == sea_side ? top_side : sideOf(face);
-    uint axis = side / 2;
-    float3 normal = sideNormal(side);
-    if (kind.surface == water) return waterColor(input.world, normal, kind.color, input.place.xy);
+    uint axis = sideOf(face) / 2;
+    float3 normal = sideNormal(sideOf(face));
 
     float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);
