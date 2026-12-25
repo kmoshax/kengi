@@ -91,10 +91,10 @@ enum Green(plant: Plant): Kind {
         stem: Stem(reaches: 1, wander: 0.04),
         crown: .flame,
         branches: [
-            Branch(count: 34, from: 0.3, angle: 1.6rad, topAngle: 0.9rad, length: 0.13, wander: 0.3),
+            Branch(count: 28, from: 0.45, angle: 1.6rad, topAngle: 0.9rad, length: 0.13, wander: 0.3),
             Branch(count: 9, from: 0.2, angle: 0.8rad, length: 0.4),
         ],
-        leaf: Leaf(form: .needle, color: rgb(0x2b3c2b), length: 7cm, width: 7mm, apart: 3cm, together: 3, withers: 0.45, withered: rgb(0x5a4a38)),
+        leaf: Leaf(form: .needle, color: rgb(0x2b3c2b), length: 7cm, width: 7mm, apart: 3cm, together: 3, withers: 0.2, withered: rgb(0x5a4a38)),
         bark: bark_brown_02,
         sways: 0.2,
     ))

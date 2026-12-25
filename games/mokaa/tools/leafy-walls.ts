@@ -49,7 +49,10 @@ function joined(walls: LeafyWall[]): LeafyWall[] {
   for (const { kind, posts } of walls) {
     for (const { foot, back } of posts) backs.set(placeOf(kind, foot), add(backs.get(placeOf(kind, foot)) ?? [0, 0, 0], back));
   }
-  return walls.map(({ kind, posts }) => ({ kind, posts: posts.map(post => ({ ...post, back: level(backs.get(placeOf(kind, post.foot))!) })) }));
+  return walls.map(({ kind, posts }) => ({
+    kind,
+    posts: posts.map(post => ({ ...post, back: level(backs.get(placeOf(kind, post.foot))!) })),
+  }));
 }
 
 /** Some walls are painted on both sides. The one that counts looks at where people start, and most at those who start near. */

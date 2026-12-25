@@ -6,11 +6,25 @@ import { apartOf, between, unevenAt, type LeafyWall, type Post } from "./leafy-w
 /** How high the earth is so many metres behind the foot of the wall. In between it goes straight. */
 type Slope = [behind: number, high: number][];
 
-const WOODLAND: Slope = [[-1.5, -0.2], [1, 0.1], [4, 0.3], [9, 0.2], [18, 0]];
+const WOODLAND: Slope = [
+  [-1.5, -0.2],
+  [1, 0.1],
+  [4, 0.3],
+  [9, 0.2],
+  [18, 0],
+];
 
 /** An old hedge stands on a bank, which people made when they dug the ditch beside it. */
 const SLOPES: Record<LeafyWall["kind"], Slope> = {
-  hedge: [[-0.2, -0.15], [0.2, 0.45], [0.8, 0.85], [2, 0.9], [3.5, 0.4], [7, 0.1], [14, -0.4]],
+  hedge: [
+    [-0.2, -0.15],
+    [0.2, 0.45],
+    [0.8, 0.85],
+    [2, 0.9],
+    [3.5, 0.4],
+    [7, 0.1],
+    [14, -0.4],
+  ],
   wood: WOODLAND,
   "snowy wood": WOODLAND,
 };
