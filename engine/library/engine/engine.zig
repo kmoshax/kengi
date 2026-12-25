@@ -17,6 +17,7 @@ pub const goToNextLevel = work.goToNextLevel;
 pub const isDown = @import("native/keys.zig").isDown;
 
 pub const slide = walls.slide;
+pub const hasRoom = walls.hasRoom;
 pub const distanceToWall = walls.distanceToWall;
 pub const wallOnWay = walls.wallOnWay;
 pub const distanceToBox = walls.distanceToBox;
