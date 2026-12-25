@@ -14,6 +14,8 @@ export const ictFaceKit: Kit = {
   folder: "FaceXModel",
   rest: "generic_neutral_mesh.obj",
   shapeName,
+  // The upper lid then hangs 3.7 mm above the middle of the pupil, and the lower one 5.3 below, as in most people (3.5 and 5.2).
+  relaxed: { eyeBlink: 0.04, eyeSquint: 0.45 },
   /** It holds a hundred, but the first ones are where people differ most. */
   people: Array.from({ length: 24 }, (_, i) => `identity${String(i).padStart(3, "0")}.obj`),
   metre: 100,

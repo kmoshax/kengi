@@ -80,22 +80,44 @@ float3 openFor(float3 color, float open) {
     return max(float3(open), ((open * a + b) * open + c) * open);
 }
 
+/// What a place does not see of the world it sees of its own face. Cheeks and nose beside it look about where the place is open to, and
+/// throw the sun into its shade.
+float3 fromFace(Flesh flesh, float3 color) {
+    // Only what stands far away from the head takes the sun from all of the face at once.
+    static const float past_head = 0.4;
+    // So much of what is seen lies in the light itself.
+    static const float in_light = 0.6;
+
+    float facing = saturate(dot(flesh.open.xyz, frame.sun_direction));
+    if (facing == 0) return 0;
+    float sun = facing * sunlit(flesh.world + frame.sun_direction * past_head, frame.sun_direction, flesh.pixel);
+    return frame.sun_light * sun * color * (1 - flesh.open.w) * in_light;
+}
+
 /// Everything that comes out of the inside again.
 float3 insideLight(Flesh flesh, float3 color) {
     float sun = sunlit(flesh.world, flesh.smooth_normal, flesh.pixel) * pastFace(flesh, frame.sun_direction);
-    // At the edge of a shadow it is red light that gets furthest in.
-    float3 sun_inside = pow(float3(sun), float3(0.7, 1, 1.15));
-    float3 light = frame.sun_light * sun_inside * wandered(flesh, frame.sun_direction);
+    float3 light = frame.sun_light * sun * wandered(flesh, frame.sun_direction) + fromFace(flesh, color);
 
     float3 toward_open = normalize(flesh.smooth_normal + flesh.open.xyz * (1 - flesh.open.w));
-    light += bounced(flesh.world, toward_open) * openFor(color, flesh.open.w);
+    light += bouncedAround(flesh.world, toward_open) * openFor(color, flesh.open.w);
     light += (lamplight(flesh.world, flesh.smooth_normal) + flashlight(flesh.world, flesh.smooth_normal)) * lerp(0.4, 1, flesh.open.w);
     return light * color;
 }
 
-/// What mirrors on top: the rougher skin, and over a part of it a thin film of oil or water.
-float3 outsideShine(Flesh flesh, float rough, float film) {
+/// Bumps that are smaller than a pixel make it rougher (Toksvig, "Mipmapping Normal Maps", 2005). `grain` is how much they tilt, squared.
+float withGrain(float rough, float grain) {
+    float alpha = rough * rough;
+    return sqrt(sqrt(min(alpha * alpha + grain, 1)));
+}
+
+/// What mirrors on top, in two layers. The upper one is thin and much smoother, and its numbers follow from the lower one (Jimenez and von
+/// der Pahlen, "Next-Generation Character Rendering", 2013).
+float3 outsideShine(Flesh flesh, float lower_rough, float grain) {
     static const float3 straight = float3(0.028);
+    static const float upper_share = 0.15;
+    float rough = withGrain(lower_rough, grain);
+    float upper_rough = withGrain(0.84 * lower_rough * lower_rough, grain);
     float3 normal = flesh.fine_normal;
     float3 to_eye = flesh.to_eye;
 
@@ -104,15 +126,17 @@ float3 outsideShine(Flesh flesh, float rough, float film) {
     if (light > 0) {
         float sun = sunlit(flesh.world, flesh.smooth_normal, flesh.pixel) * pastFace(flesh, frame.sun_direction);
         float3 shining = lerp(shine(normal, to_eye, frame.sun_direction, rough, straight),
-                              shine(normal, to_eye, frame.sun_direction, rough * 0.55, straight), film);
+                              shine(normal, to_eye, frame.sun_direction, upper_rough, straight), upper_share);
         sum += 3.14159 * shining * frame.sun_light * light * sun;
     }
 
-    // The mirror picture of everything around. Folds and nostrils mirror nothing but themselves (Lagarde, 2014).
+    // The mirror picture of everything around. Seen from the side, folds and jaws mirror only what hides the world from them (Jimenez and
+    // von der Pahlen, 2013).
     float3 mirror = reflect(-to_eye, normal);
     float3 share = straight + (1 - straight) * grazing(normal, to_eye) * (1 - rough) * 0.7;
-    float seen = saturate(pow(saturate(dot(normal, to_eye)) + flesh.open.w, 2) - 1 + flesh.open.w);
-    return sum + share * bounced(flesh.world, normalize(lerp(mirror, normal, rough * rough))) * seen;
+    float facing = saturate(dot(normal, to_eye));
+    float seen = lerp(pow(flesh.open.w, 8), flesh.open.w, saturate(facing * facing - 0.3));
+    return sum + share * bouncedAround(flesh.world, normalize(lerp(mirror, normal, rough * rough))) * seen;
 }
 
 float4 seenFlesh(Flesh flesh, float3 color) {

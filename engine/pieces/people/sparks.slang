@@ -35,7 +35,7 @@ float3 sparks(float3 world, float3 normal, float3 mirror, float2 at) {
 
 /// Light that comes in on one side of an eye is gathered by it, and shines on the coloured ring at the other side.
 float3 gathered(float3 world, float3 normal, float2 on_eye, float2 at) {
-    float3 from_above = bounced(world, float3(0, 1, 0));
+    float3 from_above = bouncedAround(world, float3(0, 1, 0));
     float3 sum = from_above * smoothstep(0.1, 0.9, -on_eye.y);
 
     float sun = saturate(dot(normal, frame.sun_direction));

@@ -26,12 +26,12 @@ pub const Cast = extern struct {
 pub const Features = extern struct {
     /// From the palest skin to the darkest.
     tone: f32 = 0.2,
-    freckles: f32 = 0.35,
+    freckles: f32 = 0,
     /// How much blood shows in cheeks, nose, ears and lips.
     blush: f32 = 0.6,
     /// From dry skin to skin that shines.
     oil: f32 = 0.5,
-    iris: [3]f32 = .{ 0.16, 0.12, 0.06 },
+    iris: [3]f32 = .{ 0.075, 0.095, 0.11 },
     unused0: f32 = 0,
     hair: [3]f32 = .{ 0.075, 0.04, 0.022 },
     unused1: f32 = 0,

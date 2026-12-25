@@ -18,6 +18,8 @@ export interface Kit {
   rest: string;
   /** Nothing for a file that is no shape of a face. */
   shapeName(file: string): string | undefined;
+  /** How much of some shapes a face has already while nothing happens in it. Heads are scanned with their eyes wide open. */
+  relaxed: Record<string, number>;
   /** What makes one person's head different from another's, the strongest first. */
   people: string[];
   /** How many of its units one metre has. */
@@ -44,19 +46,33 @@ export function personOf(folder: string, kit: Kit): Uint8Array {
   const from = `${folder}/${kit.folder}`;
   const head = readShape(`${from}/${kit.rest}`);
   const inMetres = (moves: Float32Array) => moves.map(value => value / kit.metre);
-  const file = inMetres(head.points).map((value, i) => value + kit.origin[i % 3]!);
-  const body = new Body(kit, head, file);
 
   const names = readdirSync(from)
     .sort()
     .flatMap(file => (kit.shapeName(file) ? [{ file, name: kit.shapeName(file)! }] : []));
   const files = [...names.map(({ file }) => file), ...kit.people];
   const moves = files.map(file => inMetres(readMoves(`${from}/${file}`, head.points)));
+
+  const rest = inMetres(head.points).map((value, i) => value + kit.origin[i % 3]!);
+  names.forEach(({ name }, shape) => {
+    const share = kit.relaxed[name.replace(/(Left|Right)$/, "")] ?? 0;
+    if (share > 0) relax(rest, moves[shape]!, share);
+  });
+
+  const body = new Body(kit, head, rest);
   body.watchSky(moves[names.findIndex(({ name }) => name === "jawOpen")]!);
   return body.write(
     names.map(({ name }) => name),
     moves,
   );
+}
+
+/** From now on the face rests a little way along this move, and only the rest of the way is left. */
+function relax(rest: Float32Array, move: Float32Array, share: number): void {
+  for (let i = 0; i < rest.length; i++) {
+    rest[i] += move[i]! * share;
+    move[i] *= 1 - share;
+  }
 }
 
 class Body {

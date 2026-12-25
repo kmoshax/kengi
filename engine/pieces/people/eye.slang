@@ -15,12 +15,13 @@ struct EyePoint {
 };
 
 /// Everything here is counted in radiuses of the eyeball.
-static const float iris_size = 0.46;
+/// The coloured part is 11.7 mm wide (Ruefer and others, 2005).
+static const float iris_size = 0.373;
 /// The iris is flat and lies so far in front of the middle.
 static const float iris_at = 0.89;
 /// The cornea stands out by so much, and is rounder than the ball.
 static const float cornea_rises = 0.14;
-static const float cornea_rounder = 1.55;
+static const float cornea_rounder = 2.0;
 
 EyePoint eyePoint(uint which) {
     Posed point = posed(which, own_joint);
@@ -59,29 +60,43 @@ float3 irisColor(float2 at, float pupil, float pixel) {
 
 /// The white of an eye is not white: warm, redder at the corners, with fine veins.
 float3 whiteColor(float2 on_eye, float pixel) {
-    float corner = smoothstep(0.45, 1.0, abs(on_eye.x));
+    float corner = smoothstep(0.38, 0.85, abs(on_eye.x));
     float2 bent = on_eye * float2(3, 9) + softNoise(on_eye * 7, pixel * 7) * 1.4;
     float vein = 1 - smoothstep(0, 0.045 + pixel * 4, abs(softNoise(bent, pixel * 9) - 0.5));
-    float3 color = lerp(float3(0.66, 0.59, 0.54), float3(0.60, 0.38, 0.33), corner * 0.75);
+    float3 color = lerp(float3(0.58, 0.50, 0.47), float3(0.50, 0.29, 0.26), corner * 0.75);
     return color * lerp(float3(1), float3(0.9, 0.55, 0.5), vein * (0.12 + 0.45 * corner));
 }
 
 /// All light that arrives there. It comes round the edge a little, because an eye is not solid.
 float3 eyeLight(EyePoint input, float3 normal) {
-    float3 light = bounced(input.world, normal) + lamplight(input.world, normal) + flashlight(input.world, normal);
+    float3 light = bouncedAround(input.world, normal) + lamplight(input.world, normal) + flashlight(input.world, normal);
     float facing = (dot(normal, frame.sun_direction) + 0.25) / 1.25;
     if (facing > 0) light += frame.sun_light * facing * sunlit(input.world, input.ahead, input.place.xy);
     return light;
 }
 
+/// Water stands in waves on the white, while the cornea stays a still mirror (Jimenez and von der Pahlen, 2013).
+float2 waves(float2 on_eye, float pixel) {
+    float2 across = float2(softNoise(on_eye * 7, pixel * 7), softNoise(on_eye * 7 + 31, pixel * 7));
+    return (across - 0.5) * 0.12;
+}
+
+/// How much of the world is not hidden from the mirror by lids, lashes and brows. `mirror` is seen from the eye itself.
+float pastLids(float2 on_eye, float3 mirror) {
+    float above = smoothstep(0.85, 0.35, mirror.y + max(on_eye.y, 0) * 1.6);
+    float below = smoothstep(0.90, 0.45, -mirror.y - min(on_eye.y, 0) * 1.2);
+    return above * below;
+}
+
 float4 eyeSeen(EyePoint input) {
     float2 on_eye = input.on_eye;
     float aside = length(on_eye);
-    float on_cornea = smoothstep(0.58, 0.40, aside);
+    float on_cornea = smoothstep(0.47, 0.33, aside);
+    float pixel = length(fwidth(on_eye));
     float3x3 axes = float3x3(input.across, input.up, input.ahead);
 
     // The normal is counted out and not taken from the triangles, because a mirror shows every corner.
-    float2 tilt = on_eye * lerp(1, cornea_rounder, on_cornea);
+    float2 tilt = on_eye * lerp(1, cornea_rounder, on_cornea) + waves(on_eye, pixel) * (1 - on_cornea);
     float3 normal_inside = normalize(float3(tilt, sqrt(max(1 - dot(tilt, tilt), 0.02))));
     float3 normal = mul(normal_inside, axes);
 
@@ -93,10 +108,11 @@ float4 eyeSeen(EyePoint input) {
     float height = sqrt(max(1 - aside * aside, 0)) * (1 + cornea_rises * on_cornea);
     float3 bent = refract(-mul(axes, to_eye), normal_inside, 1 / 1.336);
     float2 on_iris = (on_eye + bent.xy * max(height - iris_at, 0) / max(-bent.z, 0.2)) / iris_size;
-    float pixel = length(fwidth(on_eye));
 
+    // Lid and lashes shade the upper half.
+    float shade = lerp(1, 0.35, smoothstep(-0.1, 1.0, on_iris.y));
     float3 iris = irisColor(on_iris, cast.pupil, pixel / iris_size)
-        * (eyeLight(input, input.ahead) + gathered(input.world, input.ahead, on_iris, input.place.xy));
+        * (eyeLight(input, input.ahead) * shade + gathered(input.world, input.ahead, on_iris, input.place.xy) * 0.4);
     float3 round = float3(on_eye * 0.8, sqrt(max(1 - aside * aside, 0.05)));
     float3 white = whiteColor(on_eye, pixel) * eyeLight(input, normalize(mul(round, axes)));
     // The edge between both is soft, as if one lay a little over the other.
@@ -104,7 +120,11 @@ float4 eyeSeen(EyePoint input) {
 
     float3 mirror = reflect(-to_eye, normal);
     float share = 0.025 + 0.5 * grazing(normal, to_eye);
-    color += mirrored(input.world + input.ahead * 0.012, mirror) * share + sparks(input.world, input.ahead, mirror, input.place.xy);
+    float free = pastLids(on_eye, mul(axes, mirror));
+    // What hides the world is skin, and it lies in the shade.
+    float3 lids = bouncedAround(input.world, input.ahead) * float3(0.20, 0.10, 0.08);
+    float3 world = free > 0 ? mirrored(input.world + input.ahead * 0.012, mirror) + sparks(input.world, input.ahead, mirror, input.place.xy) / share : 0;
+    color += lerp(lids, world, free) * share;
     return float4(hazy(color, -to_eye, far), 1);
 }
 
@@ -113,7 +133,7 @@ float4 tearsSeen(FleshPoint input) {
     Flesh flesh = fleshAt(input);
     float3 mirror = reflect(-flesh.to_eye, flesh.smooth_normal);
     float share = 0.03 + 0.4 * grazing(flesh.smooth_normal, flesh.to_eye);
-    float3 light = bounced(input.world, mirror) + sparks(input.world, flesh.smooth_normal, mirror, input.place.xy) / share;
+    float3 light = bouncedAround(input.world, mirror) + sparks(input.world, flesh.smooth_normal, mirror, input.place.xy) / share;
     return float4(light * flesh.open.w, share);
 }
 
@@ -124,5 +144,5 @@ float4 lidShadeSeen(FleshPoint input) {
     float corners = smoothstep(0.16, 0.0, min(input.uv.x, 1 - input.uv.x));
     float shade = 1 - (1 - 0.82 * upper) * (1 - 0.45 * lower) * (1 - 0.6 * corners);
     // What is left there comes through the lids, and is red.
-    return float4(float3(0.035, 0.012, 0.009) * bounced(input.world, normalize(input.normal)), shade);
+    return float4(float3(0.035, 0.012, 0.009) * bouncedAround(input.world, normalize(input.normal)), shade);
 }

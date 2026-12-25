@@ -71,7 +71,7 @@ float4 hairSeen(HairPoint input) {
 
     float3 light = strandLight(input, along, to_eye, frame.sun_direction, color)
         * frame.sun_light * sunlit(input.world, facing, input.place.xy);
-    light += strandLight(input, along, to_eye, normalize(facing + float3(0, 0.8, 0)), color) * bounced(input.world, facing);
+    light += strandLight(input, along, to_eye, normalize(facing + float3(0, 0.8, 0)), color) * bouncedAround(input.world, facing);
     light += color * (lamplight(input.world, facing) + flashlight(input.world, facing));
     // Tips end softly.
     return float4(hazy(light * shade, -to_eye, far), input.cover * smoothstep(1.0, 0.75, input.part));

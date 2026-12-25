@@ -37,16 +37,26 @@ Strewn strewn(float2 at) {
 /// So wide is the picture of the face, in metres.
 static const float face_width = 0.26;
 
-/// Pores and the net of fine lines between them, in metres. `pixel` is how much of the picture one pixel is.
-float skinHeight(FleshPoint input, float pixel) {
-    // Seven pores on one centimetre, and lines twice as close.
-    static const float pores = face_width * 700;
-    static const float lines = face_width * 1300;
+/// Seven pores on one centimetre, and lines twice as close.
+static const float pores = face_width * 700;
+static const float lines = face_width * 1300;
 
+/// How much is still to be seen of something so close together, from 0 to 1. `pixel` is how much of the picture one pixel is.
+float stillSeen(float close, float pixel) {
+    return 1 - smoothstep(0.25, 0.8, pixel * close);
+}
+
+/// How much those tilt the skin that are too small to be seen, squared.
+float skinGrain(float pixel) {
+    return 0.001 * (1 - stillSeen(pores, pixel)) + 0.002 * (1 - stillSeen(lines, pixel));
+}
+
+/// Pores and the net of fine lines between them, in metres.
+float skinHeight(FleshPoint input, float pixel) {
     float2 at = input.uv;
     float lips = input.look.x;
-    float pore_seen = 1 - smoothstep(0.25, 0.8, pixel * pores);
-    float line_seen = 1 - smoothstep(0.25, 0.8, pixel * lines);
+    float pore_seen = stillSeen(pores, pixel);
+    float line_seen = stillSeen(lines, pixel);
 
     float height = 0;
     if (pore_seen > 0) {
@@ -98,7 +108,7 @@ float3 down(Flesh flesh, float amount) {
     float behind = pow(saturate(dot(-flesh.to_eye, frame.sun_direction) * 0.5 + 0.5), 2);
     float3 sun = frame.sun_light * sunlit(flesh.world, flesh.smooth_normal, flesh.pixel) * pastFace(flesh, frame.sun_direction)
         * saturate(dot(flesh.smooth_normal, frame.sun_direction) + 0.35) * (0.4 + 1.6 * behind);
-    return (sun + bounced(flesh.world, flesh.smooth_normal) * flesh.open.w) * along * amount;
+    return (sun + bouncedAround(flesh.world, flesh.smooth_normal) * flesh.open.w) * along * amount;
 }
 
 float4 skinSeen(FleshPoint input) {
@@ -109,10 +119,10 @@ float4 skinSeen(FleshPoint input) {
     float lips = input.look.x;
     float oil = input.look.w * cast.features.oil;
     float uneven = softNoise(input.uv * 60 + 11, pixel * 60) - 0.5;
-    float rough = lerp(0.58 - oil * 0.20 + uneven * 0.10, 0.36, lips);
+    float rough = lerp(0.58 - oil * 0.14 + uneven * 0.08, 0.365, lips);
 
     float3 light = insideLight(flesh, skinColor(input, pixel));
-    light += outsideShine(flesh, rough, 0.12 + 0.25 * oil + 0.2 * lips);
+    light += outsideShine(flesh, rough, skinGrain(pixel));
     light += down(flesh, 0.10 * (1 - lips));
     return seenFlesh(flesh, light);
 }
