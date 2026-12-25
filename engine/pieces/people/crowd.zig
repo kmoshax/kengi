@@ -231,11 +231,11 @@ pub const Crowd = struct {
 
     fn drawPieces(self: *const Crowd, canvas: *const drawing.Canvas, what: What, tissue: Tissue) void {
         const commands = canvas.commands;
-        const view: drawing.View = .{ .frame = canvas.frame, .shadow = what == .shadow };
+        const view = canvas.sight();
         for (self.shown[0..self.shown_count], 0..) |shown, who| {
             if (view.sees(shown.middle, ball) == null) continue;
             const model = shown.doll.model;
-            const level = if (view.shadow) @max(shown.level, model.levelFor(texelsInMetre(canvas.frame))) else shown.level;
+            const level = if (what == .shadow) @max(shown.level, model.levelFor(texelsInMetre(view))) else shown.level;
             device.CmdBindIndexBuffer(commands, shown.doll.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
             for (model.levels[level].pieces) |piece| {
                 const toon = model.parts.materials[piece.material];
@@ -255,10 +255,11 @@ fn pixelsInMetre(frame: *const shaders.Frame, far: f32) f32 {
     return high / (2 * frame.tan_y * @max(far, 0.01));
 }
 
-/// The same in the shadow map that is drawn now.
-fn texelsInMetre(frame: *const shaders.Frame) f32 {
-    const across: V3 = .{ frame.sun[0], frame.sun[4], frame.sun[8] };
-    return math.length(across) / (2 * frame.shadow_texel);
+/// The same in a shadow map.
+fn texelsInMetre(view: drawing.View) f32 {
+    const sun = view.frame.suns[view.number - 1];
+    const across: V3 = .{ sun[0], sun[4], sun[8] };
+    return math.length(across) / (2 * view.frame.shadow_texel);
 }
 
 fn belongs(toon: layout.Toon, what: What, tissue: Tissue) bool {
