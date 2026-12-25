@@ -7,6 +7,7 @@ const Mode = std.lang.OptimizeMode;
 const packages = .{
     .math = .{ "math/math.zig", .{} },
     .physics = .{ "physics/physics.zig", .{.math} },
+    .meshes = .{ "meshes/meshes.zig", .{.math} },
     .watch = .{ "watch/watch.zig", .{.math} },
     .input = .{ "input/input.zig", .{} },
     .sound = .{ "sound/sound.zig", .{.math} },
@@ -14,6 +15,7 @@ const packages = .{
     .images = .{ "images/images.zig", .{} },
     .scans = .{ "scans/scans.zig", .{.images} },
     .scene = .{ "scene/scene.zig", .{ .math, .shaders, .physics } },
+    .crew = .{ "crew/crew.zig", .{} },
     .blocks = .{ "pieces/blocks/blocks.zig", .{ .math, .shaders, .physics } },
     .hills = .{ "pieces/hills/hills.zig", .{ .math, .shaders, .physics } },
     .map = .{ "pieces/map/map.zig", .{.shaders} },
@@ -23,13 +25,13 @@ const packages = .{
     .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .physics, .scene, .sound, .shares } },
     .host = .{ "host/host.zig", .{ .bridge, .scene } },
     .network = .{ "network/network.zig", .{ .math, .input, .bridge, .host } },
-    .people = .{ "pieces/people/people.zig", .{ .math, .physics, .watch, .images, .shaders } },
+    .people = .{ "pieces/people/people.zig", .{ .math, .meshes, .physics, .watch, .images, .shaders } },
     .vrm = .{ "vrm/vrm.zig", .{ .images, .shaders, .people } },
     .vulkan = .{ "vulkan/vulkan.zig", .{ .shaders, .c } },
     .drawing = .{ "drawing/drawing.zig", .{ .math, .watch, .shaders, .bridge, .vulkan } },
     .map_drawing = .{ "pieces/map/drawing.zig", .{ .math, .shaders, .scene, .bridge, .vulkan, .drawing, .map } },
     .people_drawing = .{ "pieces/people/drawing.zig", .{ .math, .images, .shaders, .bridge, .vulkan, .drawing, .people } },
-    .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .blocks } },
+    .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .math, .crew, .watch, .shaders, .bridge, .vulkan, .drawing, .blocks } },
     .hills_drawing = .{ "pieces/hills/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .hills } },
     .shapes_drawing = .{ "pieces/shapes/drawing.zig", .{ .math, .shaders, .scene, .bridge, .vulkan, .drawing, .shapes } },
     .plants_drawing = .{ "pieces/plants/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .plants } },
@@ -44,7 +46,7 @@ const Package = std.meta.FieldEnum(@TypeOf(packages));
 const libraries = .{
     .engine = .{ .math, .input, .physics, .scene, .shaders, .bridge },
     .people = .{.math},
-    .blocks = .{ .math, .shaders, .blocks },
+    .blocks = .{ .math, .crew, .shaders, .blocks },
     .hills = .{ .math, .shaders, .hills },
     .plants = .{ .math, .shaders, .plants },
     .water = .{ .math, .water },
@@ -179,13 +181,22 @@ fn buildGame(settings: Maker, code: []const u8, kaflang: []const u8) void {
         earlier[number] = library;
     }
 
+    game.addObject(quickPart(maker));
     const program = b.addExecutable(.{ .name = "game", .root_module = game });
     b.step("game", "Compile the game").dependOn(&b.addInstallArtifact(program, .{}).step);
 }
 
+/// The same in every game, however that is compiled.
+fn quickPart(settings: Maker) *std.Build.Step.Compile {
+    var maker: Maker = .{ .b = settings.b, .target = settings.target, .mode = .safe };
+    const quick = maker.file(maker.b.path("library/quick.zig"));
+    quick.addImport("math", maker.module(.math));
+    return maker.b.addObject(.{ .name = "quick", .root_module = quick });
+}
+
 /// The core's own shaders. Each file is compiled by itself, so a mistake in one holds up no other, and only what changed is
 /// made again.
-const shader_files = [_][]const u8{ "atmosphere", "things", "probes", "boxes", "marks", "puffs", "background", "finish" };
+const shader_files = [_][]const u8{ "atmosphere", "things", "lamps", "probes", "boxes", "marks", "puffs", "background", "finish" };
 
 fn buildShaders(b: *std.Build) void {
     const step = b.step("shaders", "Compile the shaders");

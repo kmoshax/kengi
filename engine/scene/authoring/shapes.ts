@@ -182,7 +182,7 @@ export class Level {
 
   /** `color` is the light that falls on a wall one metre away. */
   lamp(position: Vector3, reach: number, color: Vector3 = [6, 4.32, 2.52]): void {
-    this.pack.add("lamps", { position, reach, color });
+    this.pack.add("lamps", { position, reach, color, ahead: [0, -1, 0], narrow: -1 });
   }
 
   async write(path: string): Promise<void> {

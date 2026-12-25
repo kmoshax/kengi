@@ -119,8 +119,8 @@ pub const Coast = extern struct {
         return gravity / pace * @sqrt(std.math.tanh(pace * pace * @max(depth, on_beach) / gravity));
     }
 
-    /// Every point is reached by the wave that is there first (Zhao, "A Fast Sweeping Method for Eikonal Equations"). Gives whether an
-    /// earlier one was found anywhere.
+    /// Every point is reached by the wave that is there first (Zhang, Zhao and Qian, "High order fast sweeping methods for static
+    /// Hamilton-Jacobi equations", 2004, equation 2.3). Gives whether an earlier one was found anywhere.
     fn sweep(self: *Coast, swell: Swell) bool {
         var has_changed = false;
         for ([_]bool{ false, true }) |upward| for ([_]bool{ false, true }) |leftward| {
@@ -208,7 +208,16 @@ pub const Coast = extern struct {
             sum += Four{ point.depth, point.arrival, point.share, point.chance } * @as(Four, @splat(across.height[column] * along.height[row]));
             onward += @as(V2, @splat(point.arrival)) * V2{ across.slope[column] * along.height[row], across.height[column] * along.slope[row] };
         };
-        return .{ .point = .{ .depth = sum[0], .arrival = sum[1], .share = sum[2], .chance = sum[3] }, .onward = onward / @as(V2, @splat(self.spacing)) };
+        const beyond = self.beyondEdge(place);
+        const depth = std.math.lerp(sum[0], layout.open_sea_depth, beyond);
+        const share = std.math.lerp(sum[2], 1, beyond);
+        return .{ .point = .{ .depth = depth, .arrival = sum[1], .share = share, .chance = sum[3] }, .onward = onward / @as(V2, @splat(self.spacing)) };
+    }
+
+    /// How much of the open sea is at a place, from 0 on the grid to 1 beyond it.
+    fn beyondEdge(self: *const Coast, place: V2) f32 {
+        const to_edge = @as(V2, @splat(self.spacing * (half - 1))) - @abs(place);
+        return 1 - math.clamp(@reduce(.Min, to_edge) / (layout.coast_fades * self.spacing), 0, 1);
     }
 
     fn clampedStep(first: f32, step: usize) usize {

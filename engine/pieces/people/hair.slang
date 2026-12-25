@@ -23,7 +23,7 @@ HairPoint hairPoint(uint which) {
     float3 aside = normalize(cross(point.normal, to_eye / far));
 
     // It gets thinner toward its tip. One that is thinner than a pixel is drawn as wide as one, and lets as much more through.
-    float half_width = abs(point.from.uv.x) * lerp(1, 0.25, part * part);
+    float half_width = abs(point.from.uv.x) * cast.hair_width * lerp(1, 0.25, part * part);
     float half_pixel = far * frame.tan_y / frame.drawn.y * 1.2;
     float seen = max(half_width, half_pixel);
 

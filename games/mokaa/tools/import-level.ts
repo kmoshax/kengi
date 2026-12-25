@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 // Turns a compiled level (.bsp) into a .kengi map:
-//   bun games/mokaa/tools/import-level.ts <game folder> <level.bsp> <colours.json> <out.kengi>
-// Only shapes, solid parts, lamps and starting places are taken. Surfaces get our own materials, chosen by what they are made of, and
-// their average colour, which colours.ts has measured.
+//   bun games/mokaa/tools/import-level.ts <game folder> <level.bsp> <colours.json> <painted.json> <out.kengi>
+// Only shapes, solid parts, lamps and starting places are taken. Surfaces get what paint.ts has painted for them, or our own materials,
+// chosen by what they are made of, and their average colour, which colours.ts has measured.
 import { corner, repeatingUv } from "../../../engine/scene/authoring/corner.ts";
 import { Pack } from "../../../engine/scene/authoring/pack.ts";
 import { add, cross, dot, scale, subtract, unit, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
@@ -14,11 +14,12 @@ import { flatten } from "./curve.ts";
 import { netsOf } from "./ground.ts";
 import { materialOf, type Material } from "./materials.ts";
 import { Packs, plain } from "./packs.ts";
+import type { Paintings } from "./paint.ts";
 import { shapeOf, type Shape } from "./shape.ts";
 
-const [game, input, measured, output] = process.argv.slice(2);
-if (!game || !input || !measured || !output) {
-  console.error("bun games/mokaa/tools/import-level.ts <game folder> <level.bsp> <colours.json> <out.kengi>");
+const [game, input, measured, painted, output] = process.argv.slice(2);
+if (!game || !input || !measured || !painted || !output) {
+  console.error("bun games/mokaa/tools/import-level.ts <game folder> <level.bsp> <colours.json> <painted.json> <out.kengi>");
   process.exit(2);
 }
 
@@ -33,11 +34,21 @@ const CURVED_SURFACE = 2;
 const SOLID = 0x1;
 const STOPS_PLAYERS = 0x10000;
 
+/** They only say where something happens: where it rains, where somebody can open a door. Everybody walks and shoots through them. */
+const ONLY_REGIONS = /^(trigger_|func_(rain|ladder)$)/;
+
 /** Round things are smooth, so their corners look a little past their sides. More than this is a mistake. */
 const SLANTED = 0.2;
 
+const PANE: Material = { kind: "glass", tint: [1, 1, 1], fitted: false, stuff: "glass", hasPane: false };
+
 /** The light of the sun has at least this brightness on a map by day. */
 const DAY = 40;
+
+/** The light one metre in front of a lamp, for each step of its strength there. */
+const LAMP = 0.02;
+/** Nobody sees less light than this, so a lamp reaches no farther. */
+const DARK = 0.03;
 
 /** Who starts there. */
 const STARTS: Record<string, string> = { info_player_deathmatch: "anybody", info_player_allied: "allies", info_player_axis: "axis" };
@@ -46,6 +57,7 @@ const FEET_TO_MIDDLE: Vector3 = [0, 0, 47];
 
 const level = readBsp(await Bun.file(input).arrayBuffer());
 const colours: Colours = await Bun.file(measured).json();
+const paintings: Paintings = await Bun.file(painted).json();
 const pack = new Pack();
 /** The corners of the triangles for each material, so that each is drawn in one go. */
 const groups = new Map<string, { material: Material; indices: number[] }>();
@@ -62,13 +74,14 @@ const size = await pack.write(output);
 report(output, size);
 
 function importModels(): void {
-  /** Barrels and other parts that stand apart from the level are stored around zero. */
-  const origins = new Map(
-    level.entities
-      .filter(entity => entity.model?.startsWith("*"))
-      .map(entity => [Number(entity.model!.slice(1)), parseVector(entity.origin)]),
+  /** What owns a part of the level that stands apart from the rest, like a barrel. Those parts are stored around zero. */
+  const owners = new Map(
+    level.entities.filter(entity => entity.model?.startsWith("*")).map(entity => [Number(entity.model!.slice(1)), entity]),
   );
-  level.models.forEach((model, i) => importModel(model, origins.get(i) ?? [0, 0, 0]));
+  level.models.forEach((model, i) => {
+    const { classname = "", origin } = owners.get(i) ?? {};
+    if (!ONLY_REGIONS.test(classname)) importModel(model, parseVector(origin));
+  });
 }
 
 function importModel(model: Model, origin: Vector3): void {
@@ -86,7 +99,7 @@ function importGrounds(): void {
 
 function isDrawn(shader: number): boolean {
   const { name, flags } = level.shaders[shader]!;
-  return !(flags & (SKY | NOT_DRAWN)) && !/treeline/.test(name) && !colours[plain(name)]?.onlyShines;
+  return !(flags & (SKY | NOT_DRAWN)) && !/treeline|window\w*broken/.test(name) && !colours[plain(name)]?.onlyShines;
 }
 
 /** Things only bullets hit are left out. */
@@ -121,6 +134,7 @@ function importSurfaces(points: Point[], indices: number[], shaderNumber: number
 }
 
 function importTriangles(points: Point[], indices: number[], material: Material): void {
+  if (material.hasPane) importTriangles(points.map(setBack), indices, PANE);
   const group = indicesOf(material);
   const start = pack.count("vertices");
   const addCorner = ({ position, normal, uv }: Point) =>
@@ -143,6 +157,11 @@ function importTriangles(points: Point[], indices: number[], material: Material)
     if (isBack) group.push(first!, third!, second!);
     else group.push(first!, second!, third!);
   }
+}
+
+/** Panes are a little behind their frames. */
+function setBack({ position, normal, uv }: Point): Point {
+  return { position: subtract(position, scale(normal, 0.015)), normal, uv };
 }
 
 /** Which way a triangle looks, when it has any size. */
@@ -191,7 +210,7 @@ function stuffOf(sides: Side[]): string {
 
 function madeOf(shader: number): Material {
   const { name, flags } = level.shaders[shader]!;
-  return materialOf(name, colours, flags);
+  return materialOf(name, colours, paintings, flags);
 }
 
 function writeParts(): void {
@@ -199,14 +218,14 @@ function writeParts(): void {
     const first = pack.count("indices");
     for (const index of indices) pack.add("indices", index);
     const { kind, tint } = material;
-    const known = typeof kind === "string" ? kind : pack.scan(kind.name, kind.wide, "matched");
+    const known = typeof kind === "string" ? kind : pack.scan(kind.name, kind.wide, material.fitted ? "dyed" : "matched");
     pack.add("parts", { first, count: indices.length, material: pack.add("material", { tint, kind: known }) });
   }
 }
 
 function importEntities(): void {
   for (const entity of level.entities) {
-    const { classname = "", origin, angle, light } = entity;
+    const { classname = "", origin, angle } = entity;
     const name = STARTS[classname];
     if (name) {
       // Yaw 0 looks along x there and along -z here.
@@ -214,9 +233,23 @@ function importEntities(): void {
       pack.add("places", { position: toMetres(add(parseVector(origin), FEET_TO_MIDDLE)), yaw, pitch: 0, name });
     }
     if (classname === "worldspawn") importSun(entity);
-    if (classname === "light" && Number(light) < 1000)
-      pack.add("lamps", { position: toMetres(parseVector(origin)), reach: Number(light) * METRES * 5, color: [6, 4.32, 2.52] });
+    if (classname === "light") importLamp(entity);
   }
+}
+
+/** Where a lamp has a target, it shines into a cone that is `radius` wide when it gets there. */
+function importLamp({ origin, light, _color, radius, target }: Entity): void {
+  const color = scale(parseVector(_color ?? "1 1 1").map(value => Math.max(value, 0) ** 2.2) as Vector3, Number(light ?? 300) * LAMP);
+  const strongest = Math.max(...color);
+  if (!(strongest > 0)) return;
+
+  const position = toMetres(parseVector(origin));
+  const lamp = { position, reach: Math.sqrt(strongest / DARK), color };
+  const aim = level.entities.find(entity => target !== undefined && entity.targetname === target);
+  const way = aim ? subtract(toMetres(parseVector(aim.origin)), position) : ([0, 0, 0] as Vector3);
+  const far = Math.hypot(...way);
+  if (far === 0) return void pack.add("lamps", { ...lamp, ahead: [0, -1, 0], narrow: -1 });
+  pack.add("lamps", { ...lamp, ahead: unit(way), narrow: Math.cos(Math.atan((Number(radius ?? 64) * METRES) / far)) });
 }
 
 /** The game looks for it by its name. A dark one shines on a map at night: it is our moon, which is always across from the sun. */
@@ -226,7 +259,9 @@ function importSun({ sundirection, suncolor }: Entity): void {
   const [pitch, yaw] = parseVector(sundirection).map(radians) as Vector3;
   const toLight = turn([Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), -Math.sin(pitch)]);
   const isNight = Math.max(...parseVector(suncolor ?? "70 70 70")) < DAY;
-  const [x, y, z] = scale(toLight, isNight ? -1 : 1);
+  // Some levels put a dark one under the ground themselves.
+  const isAbove = toLight[1] > 0;
+  const [x, y, z] = scale(toLight, isNight === isAbove ? -1 : 1);
   pack.add("places", { position: [0, 0, 0], yaw: Math.atan2(-x, -z), pitch: Math.asin(y), name: "sun" });
 }
 
@@ -242,7 +277,7 @@ async function importProps(packs: Packs): Promise<void> {
     if (!shape) skippedProps.add(model);
     for (const { shader, points, indices } of shape?.surfaces ?? []) {
       if (colours[shader]?.onlyShines) continue;
-      importTriangles(stood(points, prop), indices, materialOf(shader, colours));
+      importTriangles(stood(points, prop), indices, materialOf(shader, colours, paintings));
     }
   }
 }

@@ -4,6 +4,8 @@ const math = @import("math");
 const shaders = @import("shaders");
 const scene = @import("scene");
 const Ball = @import("drawing").Ball;
+const Range = @import("drawing").Things.Range;
+const Way = @import("mesh.zig").Way;
 const V3 = math.V3;
 const Thing = shaders.Thing;
 
@@ -17,29 +19,32 @@ pub const Clusters = struct {
     indices: []const u32,
     /// The number of each is its material.
     things: []const Thing,
-    /// The first of them have no holes.
-    closed: u32,
+    /// Those that are drawn in the same way follow each other.
+    ranges: std.EnumArray(Way, Range),
 
-    /// `has_holes` says it for each material. The result lives in `arena`.
-    pub fn cut(arena: std.mem.Allocator, map: scene.Map, has_holes: []const bool) !Clusters {
-        var cutter: Cutter = .{ .arena = arena, .vertices = map.list(.vertices), .has_holes = has_holes };
-        try cutter.cutParts(map, .closed);
-        const closed = cutter.things.items.len;
-        try cutter.cutParts(map, .with_holes);
-        return .{ .indices = cutter.indices.items, .things = cutter.things.items, .closed = @intCast(closed) };
+    /// `ways` says it for each material. The result lives in `arena`.
+    pub fn cut(arena: std.mem.Allocator, map: scene.Map, ways: []const Way) !Clusters {
+        var cutter: Cutter = .{ .arena = arena, .vertices = map.list(.vertices), .ways = ways };
+        var ranges: std.EnumArray(Way, Range) = .initFill(.{});
+        for (std.enums.values(Way)) |way| {
+            const first = cutter.things.items.len;
+            try cutter.cutParts(map, way);
+            ranges.set(way, .{ .first = @intCast(first), .count = @intCast(cutter.things.items.len - first) });
+        }
+        return .{ .indices = cutter.indices.items, .things = cutter.things.items, .ranges = ranges };
     }
 };
 
 const Cutter = struct {
     arena: std.mem.Allocator,
     vertices: []const shaders.Vertex,
-    has_holes: []const bool,
+    ways: []const Way,
     indices: std.ArrayList(u32) = .empty,
     things: std.ArrayList(Thing) = .empty,
 
-    fn cutParts(self: *Cutter, map: scene.Map, which: enum { closed, with_holes }) !void {
+    fn cutParts(self: *Cutter, map: scene.Map, way: Way) !void {
         for (map.list(.parts)) |part| {
-            if (self.has_holes[part.material] != (which == .with_holes)) continue;
+            if (self.ways[part.material] != way) continue;
             try self.divide(try self.trianglesOf(map.list(.indices)[part.first..][0 .. part.count / 3 * 3]), part.material);
         }
     }

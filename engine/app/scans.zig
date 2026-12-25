@@ -27,6 +27,8 @@ pub fn scansOfFiles(arena: std.mem.Allocator, options: Options) ![]const Scan {
 
 /// Makes what the game and its files have named ready before anybody plays, because the first time takes a while. A wrong name ends here.
 pub fn prepareScans(gpa: std.mem.Allocator, io: std.Io, options: Options, shared: *const Shared) !void {
+    if (options.blind) return;
+
     var names: std.ArrayList([]const u8) = .empty;
     defer names.deinit(gpa);
     for ([_][]const Scan{ shared.namedScans(), options.scans }) |named| for (named) |*scan| {

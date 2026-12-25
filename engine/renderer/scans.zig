@@ -62,6 +62,7 @@ const Loaded = struct {
             .dye = dye,
             .per_metre = if (wide > 0) .{ 1 / wide, 1 / high } else .{ 1, 1 },
             .has_holes = self.head.has_holes,
+            .shining = self.head.shining,
         };
     }
 };
@@ -153,7 +154,7 @@ pub const Scans = struct {
         const known = self.loaded.items[self.find(scan.name).?];
         var entry = known.describe(scan);
         entry.over = self.placeUnder(known.head.over) orelse shaders.no_scan;
-        entry.second = self.placeUnder(known.head.second) orelse shaders.no_scan;
+        entry.second = if (known.head.has_glass != 0) shaders.old_glass else self.placeUnder(known.head.second) orelse shaders.no_scan;
         return entry;
     }
 

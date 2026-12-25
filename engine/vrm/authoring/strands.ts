@@ -128,6 +128,17 @@ function onLine(line: Vector3[], part: number): Vector3 {
   return sum(scaled(line[first]!, 1 - (at - first)), scaled(line[first + 1]!, at - first));
 }
 
+/** From far away only the first of them are drawn, so the first ones have to be from everywhere. */
+export function shuffled(strands: Strand[]): Strand[] {
+  const random = dice(3);
+  const out = [...strands];
+  for (let last = out.length - 1; last > 0; last--) {
+    const other = Math.floor(random() * (last + 1));
+    [out[last], out[other]] = [out[other]!, out[last]!];
+  }
+  return out;
+}
+
 /** Numbers from 0 to 1 that come out the same every time (mulberry32, Tommy Ettinger, public domain). */
 export function dice(seed: number): () => number {
   let state = seed;

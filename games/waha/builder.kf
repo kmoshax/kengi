@@ -25,14 +25,12 @@ entity Builder(max: 64) {
         let angle = slot * 2.4rad
         let sky = (cos(angle) * 27, 62, sin(angle) * 27)m
         let ground = ray(sky, -up, reach: 62m)?.place ?? sky
-        position = ground + up * 0.9m
+        position = ground + up * (0.5m + size.y / 2)
         velocity = 0
     }
 
     on update(input, dt) {
         move(input, dt)
-        let hasLeftTheWorld = position.y < -8m
-        if hasLeftTheWorld { arrive() }
 
         chosen = input.pick
         if !pause.isOver { return }

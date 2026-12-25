@@ -20,10 +20,10 @@ const V3 = math.V3;
 const c = vk.c;
 const device = vk.device;
 
-/// Faces only move this near, in metres. Further away nobody can tell.
-const face_reach = 14;
-/// What eyes mirror is seen this near, where the picture is as high as it is far away. A closer look sees it from further.
-const wet_reach = 3.6;
+/// Faces move where a metre is at least so many pixels long. If it is shorter, nobody can tell.
+const face_pixels = 55;
+/// The same for what eyes mirror.
+const wet_pixels = 150;
 
 /// Everyone in the picture: the models on the GPU, and where each body is right now.
 pub const Crowd = struct {
@@ -41,14 +41,21 @@ pub const Crowd = struct {
     /// What there is of them to draw.
     ranges: std.EnumArray(Way, std.EnumArray(Sides, Range)) = .initFill(.initFill(.{})),
 
-    const Shown = struct { doll: *const Doll, ball: Ball };
+    const Shown = struct {
+        doll: *const Doll,
+        ball: Ball,
+        /// Where the eye sees them. Shadows may be rougher, but never need more.
+        level: usize,
+        /// Whether what their eyes mirror can be seen.
+        is_wet: bool,
+    };
 
     /// The models must live as long as this does.
     pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model) !Crowd {
         var company: Company = try .init(gpa, models);
         errdefer company.free();
         var most_soft: usize = 0;
-        for (models) |model| most_soft = @max(most_soft, model.soft_count);
+        for (models) |model| most_soft = @max(most_soft, model.levels[0].soft_count);
         var arena: std.heap.ArenaAllocator = .init(gpa);
         errdefer arena.deinit();
         const sums = try arena.allocator().alloc(layout.Soft, most_soft);
@@ -84,47 +91,67 @@ pub const Crowd = struct {
             const body = self.company.bodyOf(look) orelse continue;
             const doll = &self.dolls[look.model];
 
-            const is_near = math.length(@as(V3, look.feet) - eye) < face_reach;
-            casts.items[self.shown_count] = self.describe(shot.room, doll, body, is_near) orelse break;
-            self.shown[self.shown_count] = .{ .doll = doll, .ball = body.ball() };
+            const pixel = pixelAt(shot.frame, math.length(body.eyes() - eye));
+            const shown: Shown = .{
+                .doll = doll,
+                .ball = body.ball(),
+                .level = doll.model.levelFor(pixel),
+                .is_wet = pixel * wet_pixels < 1,
+            };
+            casts.items[self.shown_count] = self.describe(shot.room, shown, body, pixel * face_pixels < 1) orelse break;
+            self.shown[self.shown_count] = shown;
             self.shown_count += 1;
         }
-        try self.addThings(shot);
+        try self.addThings(shot.things);
         return casts.address;
     }
 
     /// Whatever is drawn in the same way follows each other, so that it can be drawn at once.
-    fn addThings(self: *Crowd, shot: *const drawing.Shot) !void {
-        const pixel_of_wet_reach = 2 * wet_reach / @as(f32, @floatFromInt(shot.frame.drawn[1]));
+    fn addThings(self: *Crowd, things: *drawing.Things) !void {
         for (std.enums.values(Way)) |way| for (std.enums.values(Sides)) |sides| {
-            const first = shot.things.count();
-            for (self.shown[0..self.shown_count], 0..) |shown, who| for (shown.doll.portions.get(way).get(sides)) |portion| {
-                _ = try shot.things.add(&.{.{
-                    .middle = shown.ball.middle,
-                    .radius = shown.ball.radius,
-                    .coarsest = if (way == .wet) pixel_of_wet_reach else portion.size,
-                    .first = portion.first,
-                    .count = portion.count,
-                    .number = @intCast(who << layout.part_bits | portion.part),
-                }});
-            };
-            self.ranges.getPtr(way).set(sides, shot.things.since(first));
+            const first = things.count();
+            for (self.shown[0..self.shown_count], 0..) |shown, who| {
+                if (way == .wet and !shown.is_wet) continue;
+                try addLevels(things, shown, way, sides, @intCast(who));
+            }
+            self.ranges.getPtr(way).set(sides, things.since(first));
         };
     }
 
+    /// The level that the eye sees, and for shadow maps all rougher ones. The shader takes one of them.
+    fn addLevels(things: *drawing.Things, shown: Shown, way: Way, sides: Sides, who: u32) !void {
+        const levels = shown.doll.levels;
+        const last = if (way.throwsShadow()) levels.len - 1 else shown.level;
+        for (shown.level..last + 1) |level| {
+            const finest = if (level == shown.level) 0 else shown.doll.model.pixelFor(level);
+            const coarsest = if (level == last) std.math.inf(f32) else shown.doll.model.pixelFor(level + 1);
+            for (levels[level].get(way).get(sides)) |portion| _ = try things.add(&.{.{
+                .middle = shown.ball.middle,
+                .radius = shown.ball.radius,
+                .finest = finest,
+                .coarsest = @min(coarsest, portion.size),
+                .first = portion.first,
+                .count = portion.count,
+                .number = who << layout.part_bits | portion.part,
+            }});
+        }
+    }
+
     /// Nothing when there is no room left.
-    fn describe(self: *Crowd, room: *Room, doll: *const Doll, body: *const Body, is_near: bool) ?layout.Cast {
+    fn describe(self: *Crowd, room: *Room, shown: Shown, body: *const Body, moves: bool) ?layout.Cast {
+        const doll = shown.doll;
         const model = doll.model;
-        const has_face = is_near and model.soft_count > 0;
+        const level = model.levels[shown.level];
+        const has_face = moves and level.soft_count > 0;
         const joints = room.take(layout.Bone, model.parts.joints.len) orelse return null;
-        const soft = room.take(layout.Soft, if (has_face) model.soft_count else 0) orelse return null;
+        const soft = room.take(layout.Soft, if (has_face) level.soft_count else 0) orelse return null;
         // Up close every character has materials of its own, because expressions may change them.
         const toons = room.take(layout.Toon, if (has_face) model.parts.materials.len else 0) orelse return null;
 
         body.writeJoints(joints.items);
         if (has_face) {
             body.face.writeMaterials(body, toons.items);
-            const sums = self.sums[0..model.soft_count];
+            const sums = self.sums[0..level.soft_count];
             body.face.addPoints(body, sums);
             @memcpy(soft.items, sums);
         }
@@ -139,6 +166,7 @@ pub const Crowd = struct {
             .soft_count = @intCast(soft.items.len),
             .picture = doll.picture,
             .mouth = body.face.mouthOpen(model.parts.faces),
+            .hair_width = level.hair_width,
         };
     }
 
@@ -158,6 +186,11 @@ pub const Crowd = struct {
         canvas.draw(.{ .first = first, .count = after - first });
     }
 };
+
+/// Metres that a pixel shows so far away.
+fn pixelAt(frame: *const shaders.Frame, far: f32) f32 {
+    return 2 * frame.tan_y * @max(far, 0.01) / @as(f32, @floatFromInt(frame.drawn[1]));
+}
 
 /// An outline is the inside of a slightly larger body.
 fn hiddenSide(way: Way, sides: Sides) u32 {

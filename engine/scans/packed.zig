@@ -5,7 +5,7 @@ const images = @import("images");
 /// The pictures that the GPU gets. A painted one has only the first, and the second when a part of it stands out.
 pub const Part = enum {
     /// Red, green and blue, and how high it is there. Where there can be holes, whether there is something at all. For a painted one,
-    /// whether its second scan is there.
+    /// whether its second scan or its glass is there.
     color,
     /// Which way it looks: to the right and up.
     normal,
@@ -54,12 +54,15 @@ pub const Head = extern struct {
     /// How many metres it is from left to right. 0 when nobody has said it.
     wide: f32,
     part_count: u32,
+    /// A painted picture has panes of glass somewhere, and there is so much light behind them.
+    has_glass: u32 = 0,
+    shining: f32 = 0,
     unused: u32 = 0,
     /// The scan under a painted picture, and the one under its second thing.
     over: Name = nobody,
     second: Name = nobody,
 
-    const current = 6;
+    const current = 7;
 
     pub fn isPainted(self: *const Head) bool {
         return self.over[0] != 0;

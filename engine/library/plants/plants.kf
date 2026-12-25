@@ -18,14 +18,17 @@ pub struct Herb {
     pub headColor: vec3 = 0
     /// How many there are, compared with the others of its sward.
     pub parts = 1.0
-    /// 0 stands everywhere alike, and 1 only in patches, with the first herb of the sward around them.
+    /// 0 stands everywhere alike, and 1 gathers in patches of 2 to 15 metres and pushes the others out of them.
     pub patchy = 0.0
+    /// 0 shines like holly, and 1 is dull.
+    pub rough = 0.6
 }
 
-/// A blade that narrows to its end, one with seeds on top, a stem with leaves, or one with petals.
-pub enum Form { bare, seeded, leafy, flowering }
+/// A blade that narrows to its end, a leaf that is broadest in its middle, a blade with seeds on top, and stems with leaves, with petals or
+/// with many small flowers.
+pub enum Form { bare, broad, seeded, leafy, flowering, umbel }
 
-/// Herbs that grow together, such as a meadow. A game lists its swards in an enum of up to eight.
+/// Up to eight herbs that grow together, such as a meadow. A game lists its swards in an enum of up to eight.
 pub interface Sward {
     herbs: [Herb]
 }
@@ -43,7 +46,7 @@ pub struct Plant {
     pub branches: [Branch]
     /// Leaves grow on the last branches.
     pub leaf: Leaf
-    pub bark: Bark
+    pub bark: Material
     /// How easily the wind moves it, from 0 to 1.
     pub sways = 0.4
 }
@@ -94,18 +97,16 @@ pub struct Leaf {
     pub limp = 0.2
     /// 0 shines like holly, and 1 is dull.
     pub rough = 0.45
+    /// Leaves that were scanned, each with its tip up, in `across` columns and `down` rows. They are seen from close by, in `color`.
+    pub sheet: Sheet? = null
+    pub across = 1
+    pub down = 1
 }
 
 pub enum LeafForm { oval, pointed, lobed, long, needle }
 
 /// Which branches are the longest. A flame is narrow at both ends, and even is for a stem with leaves only on top.
 pub enum Crown { round, dome, cone, flame, flat, even }
-
-pub struct Bark {
-    pub color: vec3
-    /// How deep its furrows are.
-    pub furrow: m = 1cm
-}
 
 /// A game lists its plants with stems in an enum of up to 16.
 pub interface Kind {
@@ -130,8 +131,9 @@ pub native struct Bed<Field, Tree> {
     /// How thick is from 0 to 1. The last one that is sown counts.
     pub native fn sow(_ field: Field, thick: float)
 
-    /// Lets one plant grow here, or none: `chance` goes from 0 to 1. Its size is compared with a grown one. The last one that grows counts.
-    pub native fn grow(_ tree: Tree, chance: float = 1, size: float = 1)
+    /// Lets one plant grow here, or none: `chance` goes from 0 to 1. Its size is compared with a grown one, and no two are the same: each
+    /// is smaller or larger by up to `varies`. The last one that grows counts.
+    pub native fn grow(_ tree: Tree, chance: float = 1, size: float = 1, varies: float = 0.25)
 }
 
 pub native struct Plants {}

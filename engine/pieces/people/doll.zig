@@ -4,7 +4,7 @@ const shaders = @import("shaders");
 const layout = @import("people").layout;
 const vk = @import("vulkan");
 const Model = @import("people").Model;
-const Parts = @import("people").Parts;
+const Level = @import("people").Level;
 const Texture = @import("images").Texture;
 const Bindings = @import("drawing").Bindings;
 const Picture = @import("drawing").Picture;
@@ -25,6 +25,11 @@ pub const Way = enum {
     tears,
     hair,
 
+    /// Everything solid does, but not a line around it.
+    pub fn throwsShadow(self: Way) bool {
+        return !self.isClear() and self != .line;
+    }
+
     pub fn isClear(self: Way) bool {
         return switch (self) {
             .solid, .skin, .gums, .teeth, .eye, .line => false,
@@ -41,7 +46,7 @@ pub const Portion = struct {
     /// Among the corners of all dolls.
     first: u32,
     count: u32,
-    /// Its number among the parts of the doll.
+    /// Its number among the parts of all levels of the doll.
     part: u32,
     /// From one end to the other, in metres.
     size: f32,
@@ -55,7 +60,8 @@ pub const Doll = struct {
     parts: vk.Buffer(layout.Part),
     wet: vk.Buffer(layout.Wet),
     picture: u32,
-    portions: Portions,
+    /// What there is to draw of each level.
+    levels: []const Portions,
 
     pub const Portions = std.EnumArray(Way, std.EnumArray(Sides, []const Portion));
 
@@ -67,10 +73,10 @@ pub const Doll = struct {
             .model = model,
             .vertices = try .with(gpu, model.parts.vertices),
             .toons = try .with(gpu, model.parts.materials),
-            .parts = try .with(gpu, try partsOf(arena, model.parts)),
-            .wet = try .with(gpu, model.eyes.wet),
+            .parts = try .with(gpu, try partsOf(arena, model.levels)),
+            .wet = try .with(gpu, model.wet),
             .picture = @intCast(first_picture),
-            .portions = try portionsOf(arena, gpa, model, corners),
+            .levels = try levelsOf(arena, gpa, model, corners),
         };
     }
 
@@ -79,47 +85,66 @@ pub const Doll = struct {
     }
 };
 
-fn partsOf(arena: std.mem.Allocator, from: Parts) ![]const layout.Part {
-    const out = try arena.alloc(layout.Part, from.pieces.len);
-    for (from.pieces, out) |piece, *part| part.* = .{ .first_joint = piece.first_joint, .toon = piece.material };
-    return out;
+fn partsOf(arena: std.mem.Allocator, levels: []const Level) ![]const layout.Part {
+    var out: std.ArrayList(layout.Part) = .empty;
+    for (levels) |level| for (level.pieces) |piece| {
+        try out.append(arena, .{ .first_joint = piece.first_joint, .toon = piece.material });
+    };
+    return out.items;
 }
 
-fn portionsOf(arena: std.mem.Allocator, gpa: std.mem.Allocator, model: *const Model, corners: *std.ArrayList(u32)) !Doll.Portions {
-    const first: u32 = @intCast(corners.items.len);
+fn levelsOf(arena: std.mem.Allocator, gpa: std.mem.Allocator, model: *const Model, corners: *std.ArrayList(u32)) ![]const Doll.Portions {
+    var sorting: Sorting = .{ .arena = arena, .model = model, .first = @intCast(corners.items.len), .first_wet = undefined };
     try corners.appendSlice(gpa, model.parts.indices);
+    // What is wet has its corners in a list of its own, and they are only counted here.
+    sorting.first_wet = @intCast(corners.items.len);
+    for (0..model.wet.len) |corner| try corners.append(gpa, @intCast(corner));
 
-    var lists: std.EnumArray(Way, std.EnumArray(Sides, std.ArrayList(Portion))) = .initFill(.initFill(.empty));
-    for (model.parts.pieces, 0..) |piece, part| {
-        const only_for_own_eyes = piece.seen_by == .self;
-        if (only_for_own_eyes) continue;
-
-        const portion: Portion = .{ .first = first + piece.first, .count = piece.count, .part = @intCast(part), .size = sizeOf(model, piece) };
-        const toon = model.parts.materials[piece.material];
-        const way = wayOf(toon);
-        const sides: Sides = if (toon.mode.both_sides or way.isClear()) .both else .front;
-        try lists.getPtr(way).getPtr(sides).append(arena, portion);
-        if (toon.outlined() and way == .solid) try lists.getPtr(.line).getPtr(.front).append(arena, portion);
-    }
-    try lists.getPtr(.wet).getPtr(.both).append(arena, try wetPortion(gpa, model, corners));
-
-    var out: Doll.Portions = undefined;
-    for (std.enums.values(Way)) |way| for (std.enums.values(Sides)) |sides| out.getPtr(way).set(sides, lists.getPtr(way).getPtr(sides).items);
-    return out;
+    const levels = try arena.alloc(Doll.Portions, model.levels.len);
+    for (model.levels, levels) |level, *portions| portions.* = try sorting.sort(level);
+    return levels;
 }
+
+/// Puts the pieces of each level where they are drawn.
+const Sorting = struct {
+    arena: std.mem.Allocator,
+    model: *const Model,
+    /// Where its corners begin among those of all dolls.
+    first: u32,
+    first_wet: u32,
+    /// Pieces of the levels before.
+    parts_before: u32 = 0,
+
+    fn sort(self: *Sorting, level: Level) !Doll.Portions {
+        var lists: std.EnumArray(Way, std.EnumArray(Sides, std.ArrayList(Portion))) = .initFill(.initFill(.empty));
+        for (level.pieces, self.parts_before..) |piece, part| {
+            if (piece.count == 0) continue;
+
+            const portion: Portion = .{ .first = self.first + piece.first, .count = piece.count, .part = @intCast(part), .size = sizeOf(self.model, piece) };
+            const toon = self.model.parts.materials[piece.material];
+            const way = wayOf(toon);
+            const sides: Sides = if (toon.mode.both_sides or way.isClear()) .both else .front;
+            try lists.getPtr(way).getPtr(sides).append(self.arena, portion);
+            if (toon.outlined() and way == .solid) try lists.getPtr(.line).getPtr(.front).append(self.arena, portion);
+        }
+        self.parts_before += @intCast(level.pieces.len);
+        if (level.wet.count > 0) try lists.getPtr(.wet).getPtr(.both).append(self.arena, self.wetPortion(level.wet));
+
+        var out: Doll.Portions = undefined;
+        for (std.enums.values(Way)) |way| for (std.enums.values(Sides)) |sides| out.getPtr(way).set(sides, lists.getPtr(way).getPtr(sides).items);
+        return out;
+    }
+
+    fn wetPortion(self: *const Sorting, wet: Level.Span) Portion {
+        return .{ .first = self.first_wet + wet.first, .count = wet.count, .part = 0, .size = std.math.inf(f32) };
+    }
+};
 
 fn wayOf(toon: layout.Toon) Way {
     return switch (toon.mode.tissue) {
         .none => if (toon.clear()) .clear else .solid,
         inline else => |tissue| @field(Way, @tagName(tissue)),
     };
-}
-
-/// Its corners are in a list of their own, and are only counted here.
-fn wetPortion(gpa: std.mem.Allocator, model: *const Model, corners: *std.ArrayList(u32)) !Portion {
-    const first = corners.items.len;
-    for (0..model.eyes.wet.len) |corner| try corners.append(gpa, @intCast(corner));
-    return .{ .first = @intCast(first), .count = @intCast(model.eyes.wet.len), .part = 0, .size = 0 };
 }
 
 fn sizeOf(model: *const Model, piece: @import("people").parts.Piece) f32 {
@@ -130,7 +155,7 @@ fn sizeOf(model: *const Model, piece: @import("people").parts.Piece) f32 {
         low = @min(low, at);
         high = @max(high, at);
     }
-    return if (piece.count == 0) 0 else math.length(high - low) * model.scale;
+    return math.length(high - low) * model.scale;
 }
 
 fn pictureOf(texture: Texture) Picture {

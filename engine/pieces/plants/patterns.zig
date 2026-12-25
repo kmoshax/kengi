@@ -1,7 +1,8 @@
 //! The triangles of everything that plants are made of. Each pattern has many blades, leaves or sticks at once.
 const std = @import("std");
 const Draw = @import("shaders").Draw;
-const layout = @import("plants").layout;
+const plants = @import("plants");
+const layout = plants.layout;
 const Drawn = layout.Drawn;
 
 /// One after the other, in the order of `Drawn`.
@@ -18,10 +19,14 @@ pub const Patterns = struct {
             const first = indices.items.len;
             switch (@as(Drawn, @fromBackingInt(@as(u32, @intCast(number))))) {
                 .blades_near, .leaves_near => try addStrips(gpa, &indices, layout.bunch, layout.pieces_near),
-                .blades_far, .leaves_middle => try addStrips(gpa, &indices, layout.bunch, layout.pieces_far),
-                .leaves_far => try addStrips(gpa, &indices, layout.small_bunch, layout.pieces_far),
+                .blades_far => try addStrips(gpa, &indices, layout.bunch, layout.pieces_far),
+                .leaves_middle => try addDiamonds(gpa, &indices, layout.bunch),
+                .leaves_far => try addDiamonds(gpa, &indices, layout.small_bunch),
                 .sticks_round => try addTubes(gpa, &indices, layout.round_sticks, layout.round_sides),
                 .sticks_thin => try addTubes(gpa, &indices, layout.thin_sticks, layout.thin_sides),
+                .bodies_coarse => try indices.appendSlice(gpa, @ptrCast(plants.sphere.triangles(0))),
+                .bodies_middle => try indices.appendSlice(gpa, @ptrCast(plants.sphere.triangles(1))),
+                .bodies_fine => try indices.appendSlice(gpa, @ptrCast(plants.sphere.triangles(2))),
             }
             draw.* = .{ .indices = @intCast(indices.items.len - first), .first_index = @intCast(first) };
         }
@@ -30,6 +35,14 @@ pub const Patterns = struct {
 
     pub fn free(self: Patterns, gpa: std.mem.Allocator) void {
         gpa.free(self.indices);
+    }
+
+    /// From one end of a leaf over its two sides to the other end.
+    fn addDiamonds(gpa: std.mem.Allocator, out: *std.ArrayList(u32), count: u32) !void {
+        for (0..count) |diamond| {
+            const first: u32 = @intCast(diamond * 4);
+            try out.appendSlice(gpa, &.{ first, first + 1, first + 2, first + 2, first + 1, first + 3 });
+        }
     }
 
     /// Corners go left and right up the strip, and end with the point.

@@ -15,6 +15,8 @@ pub const Plants = extern struct {
 
     /// What the GPU chooses for the picture, and after it for each shadow map.
     chosen: At(Chosen),
+    /// The crowns over each square, as rays see them. rays.slang says how they are packed.
+    roofs: At(u32),
     kinds: At(Kind),
     /// Of all kinds.
     highest: f32,
@@ -23,7 +25,49 @@ pub const Plants = extern struct {
     lights: At(Around),
     /// The first of the squares around the eye.
     corner: [2]i32,
+    patches: At(Patch),
+    /// Bunches of blades that may be seen. Before them are the groups to run for them, and how many blades came out of them near the eye
+    /// and farther away.
+    sown: At(u32),
+    /// Those near the eye come from the front, and those farther away from the back.
+    blades: At(Blade),
 };
+
+/// A blade in the picture, as it stands in the wind. Two numbers share each `u32`.
+pub const Blade = extern struct {
+    root: [3]f32,
+    length_and_turn: u32,
+    lean_and_bend: u32,
+    /// How much wider it is drawn, and how high the grass is around it.
+    wider_and_around: u32,
+    leaf_turn_and_herb: u32,
+    color_and_sun: [2]u32,
+    light: [2]u32,
+    unused: u32 = 0,
+};
+
+/// The first bunch in `Plants.sown`.
+pub const first_sown = 8;
+pub const near_blades = 4;
+pub const far_blades = 5;
+/// See `shareOfBlades`.
+pub const blades_share = 6;
+/// No more groups of a compute shader can run at once.
+pub const most_sown = (1 << 16) - 1;
+pub const most_near_blades = 3 << 16;
+pub const most_blades = 5 << 17;
+
+/// What grows on one square metre around the eye.
+pub const Patch = extern struct {
+    /// How often each herb of its sward stands there, counted together with those before it, with 8 bits for each.
+    chances: [2]u32,
+    /// With 8 bits for each: the sward, how thick it is, how high it grows, and how far wind and rain have pressed it down.
+    growth: u32,
+    /// What its green is multiplied with, up to `most_tint`, with 8 bits for each colour.
+    tint: u32,
+};
+
+pub const most_tint = 2;
 
 /// What is to be drawn in the picture or in a shadow map.
 pub const Chosen = extern struct {
@@ -58,19 +102,19 @@ pub const Tree = extern struct {
     /// How many of its leaves are drawn, and how much larger they are for it.
     leaves: f32,
     larger: f32,
-    /// How crowded it stands, from 0 to 1, and where there is more room.
-    crowded: f32,
-    room: [2]f32,
+    /// How large its body is: up to 1 it grows within the crown, and up to 2 from there to its rim.
+    body: f32,
     /// How wide it is, compared with one that stands alone.
-    narrow: f32,
+    wide: f32,
     far: f32,
-    unused: [3]u32,
+    unused: u32 = 0,
 };
 
 /// One kind of tree or bush, or whatever else has branches.
 pub const Kind = extern struct {
+    /// So many for each way to stand, one after the other: alone, at an edge and inside a forest.
     models: At(Model),
-    model_count: u32,
+    models_each: u32,
     leaf_form: LeafForm,
     leaf_length: f32,
     leaf_width: f32,
@@ -80,18 +124,26 @@ pub const Kind = extern struct {
     limp: f32,
     leaf_color: [3]f32,
     leaf_rough: f32,
-    bark_color: [3]f32,
-    /// How deep the furrows of the bark are, and how many go around.
-    furrow: f32,
+    bark: gpu.Material,
+    /// Scanned leaves in rows, for whoever stands close. Its kind is `plaster` when there are none.
+    sheet: gpu.Material,
+    /// How many leaves the sheet has from left to right and from top to bottom.
+    on_sheet: [2]u32,
     /// How easily the wind moves it, from 0 to 1.
     sways: f32,
     /// Of the largest model.
     height: f32,
     reach: f32,
-    unused: u32 = 0,
+    /// How much light a metre of its crown takes away, as a power of e, and how high up that begins.
+    dense: f32,
+    leaves_from: f32,
+    unused: [2]u32 = @splat(0),
 };
 
 pub const LeafForm = enum(u32) { oval, pointed, lobed, long, needle };
+
+/// Which way to stand a model grew for. One at an edge has its open side toward +x.
+pub const ways_to_stand = 3;
 
 /// One plant of a kind. Every kind has a few, and they stand turned and in several sizes.
 pub const Model = extern struct {
@@ -103,7 +155,24 @@ pub const Model = extern struct {
     reach: f32,
     leaves_from: f32,
     unused: u32 = 0,
+    middle: [3]f32,
+    unused_too: u32 = 0,
+    body: At(BodyCorner),
 };
+
+/// A corner of the form inside which hardly any light arrives. From afar it grows to the rim of the crown and stands for its leaves.
+pub const BodyCorner = extern struct {
+    deep: [3]f32,
+    deep_light: u32,
+    rim: [3]f32,
+    rim_light: u32,
+    normal: u32,
+};
+
+pub const body_corners = 162;
+
+/// Of the length times the width of a leaf.
+pub const leaf_fills = 0.6;
 
 /// A piece of a stem or a branch.
 pub const Stick = extern struct {
@@ -120,8 +189,8 @@ pub const Stick = extern struct {
 pub const Spray = extern struct {
     at: [3]f32,
     way: u32,
-    /// How much of the sky it sees, from 0 to 1.
-    open: f32,
+    /// How much light reaches it from +x, -x, +y, -y, +z and -z, as the root of a share, in 5 bits each.
+    light: u32,
 };
 
 /// Something small that grows in great numbers and is made of a thin strip.
@@ -145,13 +214,15 @@ pub const Herb = extern struct {
     unused: u32 = 0,
 };
 
-pub const Form = enum(u32) { bare, seeded, leafy, flowering };
+/// From `leafy` on, a family of them stands on one stem.
+pub const Form = enum(u32) { bare, broad, seeded, leafy, flowering, umbel };
 
 /// Herbs that grow together.
 pub const Sward = extern struct { first: u32, count: u32 };
 
 pub const most_herbs = 32;
 pub const most_swards = 8;
+pub const herbs_each = 8;
 
 /// The light that comes from everywhere but the sun.
 pub const Around = extern struct { color: [3]f32 = @splat(0), unused: u32 = 0 };
@@ -161,6 +232,10 @@ pub const square = 4;
 
 /// So many squares around the eye have blades, along each side.
 pub const near_squares = 72;
+
+/// Along each side of a square, and of all squares around the eye.
+pub const patches_in_square = 4;
+pub const near_patches = near_squares * patches_in_square;
 
 /// Blades or leaves that are drawn together, and leaves of trees far away. They are scattered over the whole square or the whole tree.
 pub const bunch = 64;
@@ -177,8 +252,8 @@ pub const round_sticks = 8;
 pub const thin_sticks = 32;
 
 /// The place of each in `Chosen.draws`.
-pub const Drawn = enum(u32) { blades_near, blades_far, leaves_near, leaves_middle, leaves_far, sticks_round, sticks_thin };
-pub const drawn_count = 7;
+pub const Drawn = enum(u32) { blades_near, blades_far, leaves_near, leaves_middle, leaves_far, sticks_round, sticks_thin, bodies_fine, bodies_middle, bodies_coarse };
+pub const drawn_count = 10;
 
-/// Trees are in so many of the shadow maps, beginning with the finest. In the others one texel is as large as a tree.
-pub const shadow_maps_with_trees = 4;
+/// Trees are in so many of the shadow maps, beginning with the finest. In the last one a texel is as large as a tree.
+pub const shadow_maps_with_trees = 5;

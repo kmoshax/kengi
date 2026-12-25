@@ -15,6 +15,7 @@ const Reader = packet.Reader;
 
 /// Silent for so long is gone.
 const patience = 5 * std.time.ns_per_s;
+pub const changes_in_packet = (packet.size - 32) / @sizeOf(bridge.Change);
 /// Nobody is in this place of the world.
 const nobody = bridge.max_players;
 
@@ -201,26 +202,23 @@ pub const Server = struct {
         }
     }
 
-    /// Changes of the ledger that the player does not have yet, again and again until they say they do.
-    fn sendChanges(self: *Server, player: *const Player) void {
+    /// The next changes of the ledger that the player does not have yet, round and round until they say that they do. So nobody has to
+    /// find out what was lost on the way.
+    fn sendChanges(self: *Server, player: *Player) void {
+        const packets_at_once = 8;
         const ledger = &self.host.shared.ledger;
-        const most_in_packet = (packet.size - 32) / 5;
-        const packets_at_once = 4;
+        const end = @min(ledger.change_count, player.changes + net.changes_ahead);
+        if (player.next_change < player.changes or player.next_change >= end) player.next_change = player.changes;
 
-        var next = player.changes;
         for (0..packets_at_once) |_| {
-            if (next >= ledger.change_count) return;
-            const amount = @min(most_in_packet, ledger.change_count - next);
+            const amount = @min(changes_in_packet, end - player.next_change);
+            if (amount == 0) return;
 
             var writer: Writer = .start(.changes);
-            writer.put(u32, next);
-            writer.put(u16, @intCast(amount));
-            for (ledger.changes[next..][0..amount]) |change| {
-                writer.put(u32, change.at);
-                writer.put(u8, change.now);
-            }
+            writer.put(u32, player.next_change);
+            for (ledger.changes[player.next_change..][0..amount]) |change| writer.put(u64, @bitCast(change));
             self.wire.send(player.address, writer.done());
-            next += amount;
+            player.next_change += amount;
         }
     }
 
@@ -255,8 +253,9 @@ const Player = struct {
     heard: i96 = 0,
     /// The newest snapshot this player confirmed.
     confirmed: u32 = 0,
-    /// How many block changes this player has.
+    /// How many changes of the ledger this player has, and which one is sent next.
     changes: u32 = 0,
+    next_change: u32 = 0,
 
     inputs: [net.kept]Input = @splat(.{}),
     /// Which input is in each place.

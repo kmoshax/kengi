@@ -193,7 +193,7 @@ pub const Shared = extern struct {
         var all: Walls = undefined;
         all[0] = self.map();
         all[1] = .{ .list = self.movingThings() };
-        inline for (names_with_walls, 2..) |name, place| all[place] = @field(self.pieces, name).walls(&self.ledger.bytes);
+        inline for (names_with_walls, 2..) |name, place| all[place] = @field(self.pieces, name).walls();
         return all;
     }
 
@@ -207,15 +207,15 @@ pub const Shared = extern struct {
     /// Whether something keeps water out of a place that is lower than the water around it.
     pub fn isDry(self: *Shared, place: V3) bool {
         inline for (names_with_walls) |name| {
-            const walls_of = @field(self.pieces, name).walls(&self.ledger.bytes);
+            const walls_of = @field(self.pieces, name).walls();
             if (@hasDecl(@TypeOf(walls_of), "isDry") and walls_of.isDry(place)) return true;
         }
         return false;
     }
 
-    /// Changes one byte of the ledger, in a way that others can follow.
-    pub fn change(self: *Shared, at: u32, now: u8) void {
-        self.ledger.set(at, now) catch {
+    /// Writes a change into the ledger, where others can follow it.
+    pub fn change(self: *Shared, new: Change) void {
+        self.ledger.add(new) catch {
             self.dropped += 1;
         };
     }
