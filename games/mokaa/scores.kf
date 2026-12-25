@@ -15,7 +15,9 @@ struct Scores {
         let part = clamp(shown.value, 0, 1)
         if part < 0.01 { return }
 
-        lens(exposure: 1 - part * 0.72, blur: part * 0.7, color: 1 - part * 0.45)
+        lens(exposure: 1 - part * 0.5, blur: part * 0.7, color: 1 - part * 0.45)
+        // A white sky stays white with less light, so it needs a tone over it as well.
+        pane.box(0, size: (halfWidth * 2, 1), soot, strength: part * 0.8)
         let sheet = pane.moved(by: (0, (1 - part) * -0.012)).faded(to: part)
         drawTeam(sheet.moved(by: (-half - 0.05, 0.33)), .allies, "Allies")
         drawTeam(sheet.moved(by: (0.05, 0.33)), .axis, "Axis")
@@ -39,7 +41,10 @@ struct Scores {
         // Thirty-two still have room below each other.
         let step = min(0.036, 0.72 / max(1, count))
         for player in Player.all {
-            if player.team == team { drawRow(pane.moved(by: (0, -0.032 - (rankOf(player) + 0.75) * step)), player, size: min(0.0145, step * 0.5)) }
+            if player.team != team { continue }
+
+            let row = pane.moved(by: (0, -0.032 - (rankOf(player) + 0.75) * step))
+            drawRow(row, player, size: min(0.0145, step * 0.5))
         }
     }
 
