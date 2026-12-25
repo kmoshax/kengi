@@ -3,10 +3,8 @@ __exported import frame;
 
 /// How far away a pixel is along the view. Beyond the part that was drawn there is nothing near.
 float distanceAt(int2 pixel) {
-    // Where the view begins, as in renderer/view.zig.
-    static const float near = 0.05;
     bool is_drawn = all(pixel >= 0) && all(pixel < int2(frame.drawn));
-    return near / max(is_drawn ? textures[depth].Load(int3(pixel, 0)).r : 0, 1e-6);
+    return picture_begins / max(is_drawn ? textures[depth].Load(int3(pixel, 0)).r : 0, 1e-6);
 }
 
 /// The way from the eye through a place in the picture that is drawn now, 1 long along the view.

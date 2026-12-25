@@ -201,7 +201,7 @@ entity Player(max: 64) {
         let below = up * (ramp(hidden, from: 0, to: 1) * 0.35m + lowered * 0.05m + inHand.knock * 0.012m)
         camera(eye, sight(), view: mix(1.2rad, to: 0.86rad, part))
         let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below)
-        drawGun(at: place)
+        drawGun(at: place, isInFront: true)
         if people.count > 0 { people.Arms(model: slot, eye, look: sight(), holds: holdsAt(place)).draw() }
     }
 
@@ -244,9 +244,9 @@ entity Player(max: 64) {
         return place - aim.forward * (kick * loose * 0.06m + tight * 0.45)
     }
 
-    fn drawGun(at: vec3<m>) {
+    fn drawGun(at: vec3<m>, isInFront: bool = false) {
         let begin = stock(at)
-        make.shape.draw(at: begin, facing: aim)
+        make.shape.draw(at: begin, facing: aim, isInFront)
         let end = inFrontOfWalls(begin + aim.forward * make.muzzle)
         for shot in shots.all() { drawShot(shot.what, shot.age, from: end) }
     }

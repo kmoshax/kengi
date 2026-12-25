@@ -352,6 +352,11 @@ pub const Draw = extern struct {
     first: u32 = 0,
 };
 
+/// So many metres from the eye a picture begins.
+pub const picture_begins = 0.05;
+/// And up to there goes what is drawn in front of everything. See front.slang.
+pub const front_ends = 0.3;
+
 /// The picture before this one.
 pub const Before = extern struct {
     view: [16]f32 = @splat(0),

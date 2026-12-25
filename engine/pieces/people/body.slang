@@ -1,6 +1,7 @@
 // The body that everything on somebody sits on: its points, moved by the face and the bones.
 __exported import frame;
 __exported import people.layout;
+import front;
 import moving;
 import seeing;
 
@@ -71,8 +72,14 @@ Posed posed(uint which, uint first_joint) {
     return output;
 }
 
+/// Where light falls on a place, and where it is drawn.
+float3 placeInLight(float3 world) {
+    return cast.is_in_front != 0 ? placeInFront(world) : world;
+}
+
 float4 toScreen(float3 world) {
-    return mul(frame.view, float4(world, 1));
+    float4 place = mul(frame.view, float4(world, 1));
+    return cast.is_in_front != 0 ? broughtToFront(place) : place;
 }
 
 /// Four numbers from 0 to 1.

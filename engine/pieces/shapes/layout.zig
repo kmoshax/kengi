@@ -13,8 +13,13 @@ pub const Shapes = extern struct {
 
 pub const material_bits = 16;
 
-/// Where a shape is, and where it was in the last picture.
-pub const Placed = extern struct { now: Pose, before: Pose };
+pub const Placed = extern struct {
+    now: Pose,
+    /// Where it was in the last picture.
+    before: Pose,
+    is_in_front: u32,
+    unused: [3]u32 = @splat(0),
+};
 
 pub const Pose = extern struct {
     at: [3]f32,

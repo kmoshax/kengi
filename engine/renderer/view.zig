@@ -17,7 +17,7 @@ pub fn look(camera: Camera, shape: f32, offset: [2]f32, shared: *const Shared, t
     const tan_y = @tan(camera.view * 0.5);
     const tan_x = tan_y * shape;
     // Depth is 1 at the near plane and falls toward 0 far away, which keeps precision where it is needed.
-    const near = 0.05;
+    const near = shaders.picture_begins;
 
     const sun_yaw, const sun_height, const dust = shared.sky;
     const around = air.with(dust);

@@ -91,7 +91,8 @@ void air(uint3 id : SV_DispatchThreadID) {
     float turn = frac(((id.x & 3) * 4 + (id.y & 3) * 7) / 16.0 + 0.03);
 
     float open = 1;
-    if (far < 80) {
+    // What is in front of everything is pressed together, so nothing can be known about the space in it.
+    if (far > front_ends && far < 80) {
         float3 normal = seenAt(pixel).normal;
         if (dot(normal, position) > 0) normal = -normal;
         open = openToSurroundings(pixel, pixel_size, position, normal, far, turn);

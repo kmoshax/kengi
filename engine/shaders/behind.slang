@@ -8,9 +8,6 @@ struct Behind {
     float3 position;
 };
 
-/// Metres from the eye to where a picture begins.
-static float near = mul(frame.view, float4(0, 0, 0, 1)).z;
-
 /// `pixel` is a place in the picture, counted in pixels.
 Behind behindPixel(float2 pixel) {
     float2 size;
@@ -46,7 +43,7 @@ struct Found {
 
 /// How deep the picture is there. Like all depths it falls toward 0 far away, along straight lines.
 float depthAt(float2 pixel) {
-    return near / textures[behind].Load(int3(int2(pixel), 0)).a;
+    return picture_begins / textures[behind].Load(int3(int2(pixel), 0)).a;
 }
 
 /// Follows a ray through the picture (McGuire and Mara, "Efficient GPU Screen-Space Ray Tracing", 2014). It sees whatever is drawn, also
@@ -79,8 +76,8 @@ Found seenInPicture(float3 from, float3 way, float start) {
             back *= 0.5;
         }
         Behind there = behindPixel(here.xy);
-        float found_far = near / max(depthAt(here.xy), 1e-6);
-        float ray_far = near / max(here.z, 1e-6);
+        float found_far = picture_begins / max(depthAt(here.xy), 1e-6);
+        float ray_far = picture_begins / max(here.z, 1e-6);
         static const float thickness = 0.04;
         bool is_there = abs(ray_far - found_far) < 0.3 + found_far * thickness;
         return is_there ? Found(Met.something, there.color) : unknown;

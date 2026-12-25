@@ -133,6 +133,7 @@ float3 toonRim(Toon toon, float3 normal, float3 to_eye) {
 
 /// `light` of a body that was at `before` in the last picture.
 Shining sentByBody(float3 light, float3 world, float3 before, float3 normal, float2 pixel) {
+    world = placeInLight(world);
     float facing = saturate(dot(normal, frame.sun_direction));
     float sun = facing > 0 ? facing * brightness(frame.sun_light) * sunlit(world, normal, pixel) : 0;
     float around = brightness(bounced(world, normal));
@@ -152,19 +153,20 @@ float4 toonColor(DollPoint input, bool front) {
         normal = bentNormal(flat_normal, input.world, uv, float3(from_map.xy * toon.bump, max(from_map.z, 0.05)));
     }
     float3 to_eye = normalize(frame.eye - input.world);
+    float3 place = placeInLight(input.world);
     float3 shade = toon.shade * sampled(toon.shade_map, uv, float4(1)).rgb;
 
     float light = toonLight(toon, normal, uv);
-    if (light > 0) light *= sunlit(input.world, flat_normal, input.place.xy);
+    if (light > 0) light *= sunlit(place, flat_normal, input.place.xy);
     // Whoever stands in the sun has the painted shade where it does not reach. In the shade of something else there is none of it.
     float3 sun = frame.sun_light * toon_sun;
-    float in_sun = light < 1 ? sunlit(besideBody(input.world), frame.sun_direction, input.place.xy) : 1;
+    float in_sun = light < 1 ? sunlit(besideBody(place), frame.sun_direction, input.place.xy) : 1;
     float3 color = sun * lerp(shade * shaded_sun * in_sun, base.rgb, light);
 
     // What is left comes from the room, evened out so faces stay smooth.
-    float3 even_light = (bounced(input.world, float3(0, 1, 0)) + bounced(input.world, float3(0, -1, 0))) * 0.5;
-    float3 room_light = lerp(bounced(input.world, normal), even_light, toon.even);
-    room_light += lamplight(input.world, flat_normal);
+    float3 even_light = (bounced(place, float3(0, 1, 0)) + bounced(place, float3(0, -1, 0))) * 0.5;
+    float3 room_light = lerp(bounced(place, normal), even_light, toon.even);
+    room_light += lamplight(place, flat_normal);
     color += lerp(shade, base.rgb, 0.35 + 0.65 * light) * room_light;
 
     float3 all_light = sun * light + room_light;
@@ -204,8 +206,9 @@ Shining dollLinePixel(DollPoint input) {
     if (see(toon) == cut_out && toon.base.a * sampled(toon.base_map, animated(toon, input.uv), float4(1)).a < toon.cutoff) discard;
 
     float3 normal = normalize(input.normal);
-    float3 light = bounced(input.world, normal)
-        + frame.sun_light * toon_sun * saturate(dot(normal, frame.sun_direction)) * sunlit(input.world, normal, input.place.xy);
+    float3 place = placeInLight(input.world);
+    float3 light = bounced(place, normal)
+        + frame.sun_light * toon_sun * saturate(dot(normal, frame.sun_direction)) * sunlit(place, normal, input.place.xy);
     return sentByBody(toon.outline * lerp(float3(1), light, toon.outline_mix), input.world, input.before, normal, input.place.xy);
 }
 

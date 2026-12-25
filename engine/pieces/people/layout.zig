@@ -23,7 +23,9 @@ pub const Cast = extern struct {
     pupil: f32 = 0.35,
     /// How many times as wide as in the file each hair is, because it stands for others that are left out.
     hair_width: f32 = 1,
-    unused: [2]f32 = @splat(0),
+    /// 1 for arms that somebody sees as their own.
+    is_in_front: u32 = 0,
+    unused: f32 = 0,
     features: Features = .{},
 };
 

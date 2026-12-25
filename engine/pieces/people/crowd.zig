@@ -105,7 +105,7 @@ pub const Crowd = struct {
             const pixel = pixelAt(shot.frame, math.length(body.eyes() - eye));
             const shown: Shown = .{
                 .doll = doll,
-                .ball = body.ball(),
+                .ball = if (look.only_arms) .{ .middle = eye, .radius = shaders.front_ends } else body.ball(),
                 .level = doll.model.levelFor(pixel),
                 .is_wet = pixel * wet_pixels < 1,
                 .only_arms = look.only_arms,
@@ -197,6 +197,7 @@ pub const Crowd = struct {
             .picture = doll.picture,
             .mouth = body.face.mouthOpen(model.parts.faces),
             .hair_width = level.hair_width,
+            .is_in_front = @intFromBool(shown.only_arms),
         };
     }
 

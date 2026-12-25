@@ -1,4 +1,5 @@
 // Things from files that a game puts somewhere.
+import front;
 import materials;
 import moving;
 import seeing;
@@ -25,6 +26,7 @@ struct ShapePoint {
     /// Where it is on the shape itself.
     float3 own : OWN;
     nointerpolation uint material : MATERIAL;
+    nointerpolation uint is_in_front : IS_IN_FRONT;
 };
 
 [shader("vertex")]
@@ -37,6 +39,8 @@ ShapePoint shapeVertex(uint vertex : SV_VertexID, uint number : SV_VulkanInstanc
     output.world = inWorld(pose, corner.position);
     output.before = inWorld(placed.before, corner.position);
     output.place = mul(frame.view, float4(output.world, 1));
+    if (placed.is_in_front != 0) output.place = broughtToFront(output.place);
+    output.is_in_front = placed.is_in_front;
     output.normal = turned(pose.turned, corner.normal);
     output.uv = corner.uv;
     output.own = corner.position;
@@ -65,6 +69,6 @@ Told shapePixel(ShapePoint input) {
     if (dot(normal, frame.eye - input.world) < 0) normal = -normal;
     Look look = lookAt(shapes.materials[input.material], input, normal);
     Seen seen = seenOf(look.surface, look.normal, look.shade);
-    seen.moved = movedFrom(input.before, input.world);
+    seen.moved = movedFrom(input.before, input.is_in_front != 0 ? placeInFront(input.world) : input.world);
     return told(seen);
 }

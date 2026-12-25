@@ -46,7 +46,7 @@ struct Flesh {
 
 Flesh fleshAt(FleshPoint input) {
     Flesh flesh;
-    flesh.world = input.world;
+    flesh.world = placeInLight(input.world);
     flesh.to_eye = normalize(frame.eye - input.world);
     flesh.smooth_normal = normalize(input.normal);
     flesh.fine_normal = flesh.smooth_normal;
