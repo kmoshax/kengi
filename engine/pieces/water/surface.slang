@@ -23,7 +23,7 @@ float4 movedBy(Sea sea, float2 place, float detail) {
 struct Shape {
     /// How much it rises for each metre along x and z.
     float2 slope;
-    /// How much the normal strays from that inside of the pixel, as a variance.
+    /// How much it strays from that inside of the pixel, along any one direction, as a variance.
     float strays;
 };
 
@@ -41,7 +41,7 @@ Shape shapeAt(Sea sea, float2 place, float reach) {
         float share = group < lifting_groups ? reach : lerp(always, 1, reach);
         slope += found.xy * share;
         squeeze += found.z * share;
-        strays += found.w * share * share;
+        strays += max(found.w - dot(found.xy, found.xy), 0) * share * share * 0.5;
     }
 
     // Crests are sharper than troughs, because the water there is pushed together.
