@@ -1,4 +1,5 @@
 // Characters, drawn the way the MToon description says.
+import light;
 
 /// How much of the sun's light a character takes.
 static const float toon_sun = 0.62;

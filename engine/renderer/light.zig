@@ -2,22 +2,27 @@ const std = @import("std");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
 const grids = @import("grid.zig");
+const pipelines = @import("pipelines.zig");
 const Grid = grids.Grid;
 
 /// Bounced light. Probes stand all over the level, and in each picture some of them measure it again.
 pub const Light = struct {
+    pipelines: Pipelines,
     probes: vk.Buffer(shaders.Probe),
     grid: Grid = .{},
     /// How many were measured since the level began.
     measured: u32 = 0,
 
+    const Pipelines = pipelines.Pipelines("probes", .{ .measure = pipelines.Computing{ .shader = "updateProbes" } });
+
     pub const World = enum { boxes, map, blocks };
 
-    pub fn init(gpu: *vk.Gpu) !Light {
-        return .{ .probes = try .init(gpu, grids.max_probes, .gpu) };
+    pub fn init(workshop: *const pipelines.Workshop) !Light {
+        return .{ .pipelines = try .init(workshop), .probes = try .init(workshop.gpu, grids.max_probes, .gpu) };
     }
 
     pub fn free(self: Light, gpu: *vk.Gpu) void {
+        self.pipelines.free(gpu);
         self.probes.free(gpu);
     }
 

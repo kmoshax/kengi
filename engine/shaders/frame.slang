@@ -1,5 +1,5 @@
 // What every shader can reach. gpu.slang holds the structs and numbers, and is made from layout.zig while building.
-#include "gpu.slang"
+__exported import gpu;
 
 // Numbered as in renderer/bindings.zig.
 [[vk::binding(0, 0)]] Texture2D<float4> textures[picture_places];

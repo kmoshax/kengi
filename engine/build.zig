@@ -114,19 +114,28 @@ fn buildGame(settings: Maker, code: []const u8) void {
     b.step("inspect", "Look at every function of the game, also those that nothing calls").dependOn(&everything.step);
 }
 
-/// All shaders in one file. slangc reports which files it read, so a change in any of them is noticed.
+/// Each of them is compiled by itself, so a mistake in one holds up no other, and only what changed is made again.
+const shader_files = [_][]const u8{ "probes", "boxes", "map", "blocks", "characters", "background", "finish" };
+
 fn buildShaders(b: *std.Build) void {
     const generated = b.addWriteFiles();
     _ = generated.add("gpu.slang", shaders.text);
 
+    const step = b.step("shaders", "Compile the shaders");
+    for (shader_files) |name| {
+        const spirv = compileShader(b, b.fmt("shaders/{s}.slang", .{name}), generated.getDirectory());
+        step.dependOn(&b.addInstallFile(spirv, b.fmt("shaders/{s}.spv", .{name})).step);
+    }
+}
+
+/// slangc reports which files it read, so a change in any of them is noticed.
+fn compileShader(b: *std.Build, path: []const u8, generated: std.Build.LazyPath) std.Build.LazyPath {
     const compile = b.addSystemCommand(&.{ "slangc", "-Wno-41012", "-target", "spirv", "-profile", "spirv_1_6" });
     compile.addArgs(&.{ "-fvk-use-entrypoint-name", "-matrix-layout-column-major", "-O2" });
-    compile.addPrefixedDirectoryArg("-I", generated.getDirectory());
-    compile.addFileArg(b.path("shaders/all.slang"));
+    compile.addPrefixedDirectoryArg("-I", generated);
+    compile.addFileArg(b.path(path));
     compile.addArg("-depfile");
-    _ = compile.addDepFileOutputArg("shaders.d");
+    _ = compile.addDepFileOutputArg("shader.d");
     compile.addArg("-o");
-    const spirv = compile.addOutputFileArg("shaders.spv");
-
-    b.step("shaders", "Compile the shaders").dependOn(&b.addInstallFile(spirv, "shaders.spv").step);
+    return compile.addOutputFileArg("shader.spv");
 }

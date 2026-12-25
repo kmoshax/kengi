@@ -1,4 +1,6 @@
 // From light to the colours of the screen: air, glow, brightness, film colours and panels.
+import frame;
+import noise;
 
 float brightness(float3 color) {
     return dot(color, float3(0.2126, 0.7152, 0.0722));

@@ -1,24 +1,7 @@
 // Plain boxes, for a level without a map and for things the game draws.
-
-float3 turn(float3 vector, float yaw) {
-    float sine = sin(yaw);
-    float cosine = cos(yaw);
-    return float3(cosine * vector.x + sine * vector.z, vector.y, -sine * vector.x + cosine * vector.z);
-}
-
-float3 tilt(float3 vector, float pitch) {
-    float sine = sin(pitch);
-    float cosine = cos(pitch);
-    return float3(vector.x, cosine * vector.y - sine * vector.z, sine * vector.y + cosine * vector.z);
-}
-
-float3 fromBoxToWorld(Box box, float3 vector) {
-    return turn(tilt(vector, box.pitch), box.yaw);
-}
-
-float3 fromWorldToBox(Box box, float3 vector) {
-    return tilt(turn(vector, -box.yaw), -box.pitch);
-}
+import noise;
+import box_rays;
+import light;
 
 struct Corner {
     float3 position;

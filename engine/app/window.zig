@@ -6,7 +6,6 @@ const c = @import("vulkan").c;
 const Hands = @import("hands.zig").Hands;
 const Options = @import("options.zig").Options;
 const Player = @import("player.zig").Player;
-const Shaders = @import("picture.zig").Shaders;
 const startRenderer = @import("picture.zig").startRenderer;
 const seconds = @import("time.zig").seconds;
 
@@ -16,8 +15,7 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
     const window = try openWindow(options);
     defer c.SDL_DestroyWindow(window);
 
-    var shaders: Shaders = .{ .path = options.shaders };
-    var renderer = try startRenderer(gpa, io, options, &shaders, window);
+    var renderer = try startRenderer(gpa, io, options, window);
     defer renderer.deinit();
     var player: Player = undefined;
     try player.start(gpa, io, options);
@@ -39,7 +37,7 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
             },
             .leave => return,
         }
-        takeNewShaders(gpa, io, &shaders, &renderer);
+        renderer.refreshShaders();
 
         const time = net.now(io);
         player.advance(hands.input, seconds(time - last));
@@ -53,12 +51,6 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
 fn openWindow(options: Options) !*c.SDL_Window {
     const flags = c.SDL_WINDOW_VULKAN | c.SDL_WINDOW_RESIZABLE | c.SDL_WINDOW_HIGH_PIXEL_DENSITY;
     return c.SDL_CreateWindow("kengi", @intCast(options.width), @intCast(options.height), flags) orelse error.NoWindow;
-}
-
-fn takeNewShaders(gpa: std.mem.Allocator, io: std.Io, shaders: *Shaders, renderer: *Renderer) void {
-    const code = (shaders.read(gpa, io) catch return) orelse return;
-    defer gpa.free(code);
-    renderer.setShaders(code) catch |reason| std.log.err("the new shaders do not work ({t}), keeping the old ones", .{reason});
 }
 
 /// Shows in the title how fast it runs, once a second.

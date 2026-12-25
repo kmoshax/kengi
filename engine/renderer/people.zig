@@ -8,7 +8,8 @@ const Body = @import("characters").Body;
 const Model = @import("characters").Model;
 const Bindings = @import("bindings.zig").Bindings;
 const Doll = @import("doll.zig").Doll;
-const Pipelines = @import("pipelines.zig").Pipelines;
+const Drawing = @import("pipelines.zig").Drawing;
+const Workshop = @import("pipelines.zig").Workshop;
 const DrawBody = bridge.DrawBody;
 const V3 = math.V3;
 const c = vk.c;
@@ -21,10 +22,17 @@ const face_reach = 14;
 /// A body that was not drawn for so many pictures is forgotten.
 const patience = 600;
 
-const What = enum { shadow, solid, line, clear };
+const Pipelines = @import("pipelines.zig").Pipelines("characters", .{
+    .shadow = Drawing{ .vertex = "dollShadowVertex", .picks_sides = true, .shadow = true },
+    .solid = Drawing{ .vertex = "dollVertex", .pixel = "dollPixel", .picks_sides = true },
+    .line = Drawing{ .vertex = "dollLineVertex", .pixel = "dollLinePixel", .picks_sides = true },
+    .clear = Drawing{ .vertex = "dollVertex", .pixel = "dollClearPixel", .picks_sides = true, .clear = true },
+});
+const What = Pipelines.Way;
 
 pub const People = struct {
     gpa: std.mem.Allocator,
+    pipelines: Pipelines,
     dolls: []Doll,
     /// Everyone who was drawn lately.
     bodies: std.AutoHashMapUnmanaged(Key, *Body) = .empty,
@@ -36,13 +44,15 @@ pub const People = struct {
     const Shown = struct { doll: *const Doll, cast: shaders.At(shaders.Cast) };
 
     /// The models must live as long as this does.
-    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model) !People {
+    pub fn init(workshop: *const Workshop, bindings: *Bindings, models: []const Model) !People {
+        const gpa = workshop.gpa;
         const dolls = try gpa.alloc(Doll, models.len);
-        for (models, dolls) |*model, *doll| doll.* = try .init(gpa, gpu, bindings, model);
-        return .{ .gpa = gpa, .dolls = dolls };
+        for (models, dolls) |*model, *doll| doll.* = try .init(gpa, workshop.gpu, bindings, model);
+        return .{ .gpa = gpa, .pipelines = try .init(workshop), .dolls = dolls };
     }
 
     pub fn free(self: *People, gpu: *vk.Gpu) void {
+        self.pipelines.free(gpu);
         for (self.dolls) |doll| doll.free(gpu);
         self.gpa.free(self.dolls);
         var each = self.bodies.valueIterator();
@@ -128,17 +138,11 @@ pub const People = struct {
         self: *const People,
         commands: c.VkCommandBuffer,
         bindings: *const Bindings,
-        pipelines: *const Pipelines,
         frame: shaders.At(shaders.Frame),
         what: What,
     ) void {
         if (self.shown_count == 0) return;
-        vk.use(commands, switch (what) {
-            .shadow => pipelines.doll_shadow,
-            .solid => pipelines.doll,
-            .line => pipelines.doll_line,
-            .clear => pipelines.doll_clear,
-        });
+        vk.use(commands, self.pipelines.get(what));
 
         for (self.shown[0..self.shown_count]) |shown| {
             const parts = shown.doll.model.parts;

@@ -39,7 +39,7 @@ if (live) {
   running.push(spawn([...zigBuild, "shaders", ...watching], { ...inherit, detached: true }));
 }
 
-const files = ["--game", `${made}/bin/game`, "--shaders", `${engine}/zig-out/shaders.spv`, ...foundMap(), ...foundCharacters()];
+const files = ["--game", `${made}/bin/game`, "--shaders", `${engine}/zig-out/shaders`, ...foundMap(), ...foundCharacters()];
 const match = spawn([`${engine}/zig-out/bin/kengi`, mode, ...files, ...engineOptions], { ...inherit, stdin: "inherit" });
 running.push(match);
 process.exit(await match.exited);

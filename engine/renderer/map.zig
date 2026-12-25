@@ -2,10 +2,18 @@ const std = @import("std");
 const shaders = @import("shaders");
 const scene = @import("scene");
 const vk = @import("vulkan");
+const Drawing = @import("pipelines.zig").Drawing;
 const Grid = @import("grid.zig").Grid;
 const Tree = @import("tree.zig").Tree;
+const Workshop = @import("pipelines.zig").Workshop;
 const c = vk.c;
 const device = vk.device;
+
+const Pipelines = @import("pipelines.zig").Pipelines("map", .{
+    .solid = Drawing{ .vertex = "meshVertex", .pixel = "meshPixel" },
+    .depth = Drawing{ .vertex = "meshVertex" },
+    .shadow = Drawing{ .vertex = "meshShadowVertex", .shadow = true },
+});
 
 /// A map on the GPU: its triangles to draw, and the tree over them that light travels through.
 pub const Map = struct {
@@ -15,6 +23,7 @@ pub const Map = struct {
     /// Where light is measured.
     grid: Grid,
 
+    pipelines: Pipelines,
     vertices: vk.Buffer(shaders.Vertex),
     indices: vk.Buffer(u32),
     materials: vk.Buffer(shaders.Material),
@@ -23,7 +32,9 @@ pub const Map = struct {
     lamps: vk.Buffer(shaders.Lamp),
     lamp_count: u32,
 
-    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map) !Map {
+    pub fn init(workshop: *const Workshop, file: scene.Map) !Map {
+        const gpa = workshop.gpa;
+        const gpu = workshop.gpu;
         const tree: Tree = try .build(gpa, file);
         defer tree.free(gpa);
         const root = tree.nodes[0];
@@ -31,6 +42,7 @@ pub const Map = struct {
             .parts = file.list(.parts),
             .looks = file.list(.material),
             .grid = .between(root.low, root.high, Grid.map_level),
+            .pipelines = try .init(workshop),
             .vertices = try .with(gpu, file.list(.vertices)),
             .indices = try .with(gpu, file.list(.indices)),
             .materials = try .with(gpu, file.list(.material)),
@@ -42,6 +54,7 @@ pub const Map = struct {
     }
 
     pub fn free(self: Map, gpu: *vk.Gpu) void {
+        self.pipelines.free(gpu);
         inline for (.{ self.vertices, self.indices, self.materials, self.nodes, self.triangles, self.lamps }) |buffer| buffer.free(gpu);
     }
 
@@ -55,9 +68,20 @@ pub const Map = struct {
         frame.lamp_count = self.lamp_count;
     }
 
+    pub fn draw(self: *const Map, commands: c.VkCommandBuffer, what: enum { shadow, solid }) void {
+        switch (what) {
+            .shadow => self.drawParts(commands, .shadow, .without_fences),
+            .solid => {
+                // Depth first, so the costly part runs only for what can be seen.
+                self.drawParts(commands, .depth, .without_fences);
+                self.drawParts(commands, .solid, .with_fences);
+            },
+        }
+    }
+
     /// Wire fences have holes, so they are left out when only depth is drawn, and cast no shadow yet.
-    pub fn draw(self: *const Map, commands: c.VkCommandBuffer, pipeline: c.VkPipeline, fences: enum { with_fences, without_fences }) void {
-        vk.use(commands, pipeline);
+    fn drawParts(self: *const Map, commands: c.VkCommandBuffer, way: Pipelines.Way, fences: enum { with_fences, without_fences }) void {
+        vk.use(commands, self.pipelines.get(way));
         device.CmdBindIndexBuffer(commands, self.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
         for (self.parts) |part| {
             const is_fence = self.looks[part.material].kind == .fence;

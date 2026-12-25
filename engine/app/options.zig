@@ -11,7 +11,7 @@ pub const help =
     \\kengi join <address>    join a match on another computer
     \\kengi check             play by itself without a window, then report
     \\
-    \\  --game <file>  --shaders <file>    what to run
+    \\  --game <file>  --shaders <folder>  what to run
     \\  --map <file>                       a .kengi map to play in
     \\  --characters <files>               .vrm files with commas between
     \\  --port <n>     --bots <n>          the match

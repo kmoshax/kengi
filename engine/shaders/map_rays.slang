@@ -1,0 +1,69 @@
+// The triangles of a map, as rays see them. They are found through boxes in boxes.
+__exported import rays;
+
+static const float out_of_reach = 1e30;
+/// A little less, to compare with.
+static const float nearly_out_of_reach = 1e29;
+
+/// How far along a ray a node begins, or `out_of_reach`. `inverse` is 1 / direction.
+float distanceToNode(Node node, float3 from, float3 inverse, float far) {
+    float3 to_low = (node.low - from) * inverse;
+    float3 to_high = (node.high - from) * inverse;
+    float3 enters = min(to_low, to_high);
+    float3 leaves = max(to_low, to_high);
+
+    float enter = max(max(max(enters.x, enters.y), enters.z), 0);
+    float leave = min(min(min(leaves.x, leaves.y), leaves.z), far);
+    return enter <= leave ? enter : out_of_reach;
+}
+
+/// The nearest triangle of the map, if it is nearer than what was hit before.
+void traceMap(float3 from, float3 direction, inout Hit hit) {
+    static const int most_waiting = 24;
+
+    float3 inverse = 1 / select(abs(direction) < 1e-7, 1e-7, direction);
+    uint waiting[most_waiting] = {};
+    int waiting_count = 0;
+    uint current = 0;
+    if (distanceToNode(frame.nodes[0], from, inverse, hit.far) > nearly_out_of_reach) return;
+
+    while (true) {
+        Node node = frame.nodes[current];
+        if (node.count > 0) {
+            for (uint i = node.first; i < node.first + node.count; i++) {
+                // Möller and Trumbore's way to hit a triangle.
+                Triangle triangle = frame.triangles[i];
+                float3 across_v = cross(direction, triangle.v);
+                float3 from_corner = from - triangle.corner;
+                float3 across_u = cross(from_corner, triangle.u);
+                float determinant = dot(triangle.u, across_v);
+                if (abs(determinant) < 1e-9) continue;
+
+                float along_u = dot(from_corner, across_v) / determinant;
+                float along_v = dot(direction, across_u) / determinant;
+                float far = dot(triangle.v, across_u) / determinant;
+                if (along_u < 0 || along_v < 0 || along_u + along_v > 1 || far < 1e-4 || far >= hit.far) continue;
+
+                hit.far = far;
+                hit.normal = normalize(cross(triangle.u, triangle.v));
+                hit.color = dot(hit.normal, direction) > 0 ? back_side : map_mark | triangle.material;
+            }
+        } else {
+            uint left = node.first;
+            uint right = node.first + 1;
+            float to_left = distanceToNode(frame.nodes[left], from, inverse, hit.far);
+            float to_right = distanceToNode(frame.nodes[right], from, inverse, hit.far);
+            uint nearer = to_left <= to_right ? left : right;
+            uint other = to_left <= to_right ? right : left;
+
+            if (max(to_left, to_right) < nearly_out_of_reach && waiting_count < most_waiting) waiting[waiting_count++] = other;
+            if (min(to_left, to_right) < nearly_out_of_reach) {
+                current = nearer;
+                continue;
+            }
+        }
+
+        if (waiting_count == 0) return;
+        current = waiting[--waiting_count];
+    }
+}

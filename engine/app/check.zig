@@ -8,7 +8,6 @@ const draw = @import("renderer");
 const Match = @import("match.zig").Match;
 const Options = @import("options.zig").Options;
 const Player = @import("player.zig").Player;
-const Shaders = @import("picture.zig").Shaders;
 const startRenderer = @import("picture.zig").startRenderer;
 const lineUp = @import("poses.zig").lineUp;
 const seconds = @import("time.zig").seconds;
@@ -27,8 +26,7 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: Options) !u8 {
     }
     defer for (&players) |*player| player.end();
 
-    var shaders: Shaders = .{ .path = options.shaders };
-    var renderer = try startRenderer(gpa, io, options, &shaders, null);
+    var renderer = try startRenderer(gpa, io, options, null);
     defer renderer.deinit();
     // Measurements on a strong GPU are compared with each other. A weak one is checked the way it will be played on.
     renderer.resolution.steady = renderer.gpu.strong;

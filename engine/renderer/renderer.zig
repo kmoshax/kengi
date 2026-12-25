@@ -7,21 +7,24 @@ const bridge = @import("bridge");
 const vk = @import("vulkan");
 const Model = @import("characters").Model;
 const noise = @import("noise.zig");
+const pipelines = @import("pipelines.zig");
 const pass = @import("pass.zig");
 const targets = @import("targets.zig");
 const view = @import("view.zig");
 const Bindings = @import("bindings.zig").Bindings;
 const Clock = @import("clock.zig").Clock;
+const Computing = pipelines.Computing;
+const Drawing = pipelines.Drawing;
 const Grid = @import("grid.zig").Grid;
 const Land = @import("land.zig").Land;
 const Light = @import("light.zig").Light;
 const Map = @import("map.zig").Map;
 const People = @import("people.zig").People;
-const Pipelines = @import("pipelines.zig").Pipelines;
 const Resolution = @import("resolution.zig").Resolution;
 const Targets = targets.Targets;
 const Times = @import("clock.zig").Times;
 const Turn = @import("turn.zig").Turn;
+const Workshop = pipelines.Workshop;
 const Camera = bridge.Camera;
 const Shared = bridge.Shared;
 const c = vk.c;
@@ -37,6 +40,22 @@ const max_traced_in_map = 64;
 /// For this many pictures after a block changed, light is measured faster.
 const recent = 90;
 
+const Boxes = pipelines.Pipelines("boxes", .{
+    .solid = Drawing{ .vertex = "boxVertex", .pixel = "boxPixel" },
+    .shadow = Drawing{ .vertex = "boxShadowVertex", .shadow = true },
+});
+
+const Background = pipelines.Pipelines("background", .{
+    .sky = Drawing{ .vertex = "skyVertex", .pixel = "skyPixel", .writes_depth = false },
+});
+
+const Finish = pipelines.Pipelines("finish", .{
+    .air = Computing{ .shader = "air" },
+    .glow = Computing{ .shader = "glow" },
+    .adapt = Computing{ .shader = "adapt" },
+    .finish = Computing{ .shader = "finish" },
+});
+
 pub const Settings = struct {
     window: ?*c.SDL_Window = null,
     /// Part of a GPU's name, or empty for the strongest one.
@@ -44,6 +63,8 @@ pub const Settings = struct {
     width: u32,
     height: u32,
     vsync: bool = false,
+    /// The folder with compiled shaders.
+    shaders: []const u8,
     /// Characters and the map must live as long as the renderer.
     models: []const Model,
     map: ?scene.Map,
@@ -61,7 +82,10 @@ const Quality = struct {
 
 pub const Renderer = struct {
     gpa: std.mem.Allocator,
+    io: std.Io,
     gpu: vk.Gpu,
+    /// The folder with compiled shaders.
+    shaders: []const u8,
     window: ?vk.Window,
     quality: Quality,
     turns: [ahead]Turn,
@@ -70,7 +94,9 @@ pub const Renderer = struct {
     drawn_at: f32 = 0,
 
     bindings: Bindings,
-    pipelines: Pipelines,
+    boxes: Boxes,
+    background: Background,
+    finish: Finish,
     shadow: vk.Image,
     targets: Targets,
     /// How bright the picture is made, and since when.
@@ -86,7 +112,7 @@ pub const Renderer = struct {
     /// Of the newest finished picture.
     times: Times = .{},
 
-    pub fn init(gpa: std.mem.Allocator, settings: Settings, code: []align(4) const u8) !Renderer {
+    pub fn init(gpa: std.mem.Allocator, io: std.Io, settings: Settings) !Renderer {
         var gpu: vk.Gpu = try .init(settings.window, settings.gpu);
         const quality: Quality = .of(gpu);
         var turns: [ahead]Turn = undefined;
@@ -101,18 +127,31 @@ pub const Renderer = struct {
         const adapted: vk.Buffer(f32) = try .init(&gpu, 2, .gpu);
         @memset(adapted.items, 0);
 
+        const shop: Workshop = .{
+            .gpa = gpa,
+            .io = io,
+            .folder = settings.shaders,
+            .gpu = &gpu,
+            .layout = bindings.layout,
+            .samples = quality.samples,
+        };
+
         return .{
             .gpa = gpa,
+            .io = io,
+            .shaders = settings.shaders,
             .window = if (settings.window) |sdl| .{ .sdl = sdl, .vsync = settings.vsync } else null,
             .quality = quality,
             .turns = turns,
-            .pipelines = try .init(gpu.device, bindings.layout, quality.samples, code),
+            .boxes = try .init(&shop),
+            .background = try .init(&shop),
+            .finish = try .init(&shop),
             .shadow = shadow,
             .targets = images,
             .adapted = adapted,
-            .map = if (settings.map) |map| try .init(gpa, &gpu, map) else null,
-            .people = try .init(gpa, &gpu, &bindings, settings.models),
-            .light = try .init(&gpu),
+            .map = if (settings.map) |map| try .init(&shop, map) else null,
+            .people = try .init(&shop, &bindings, settings.models),
+            .light = try .init(&shop),
             .bindings = bindings,
             .gpu = gpu,
         };
@@ -129,18 +168,35 @@ pub const Renderer = struct {
         self.adapted.free(gpu);
         self.targets.free(gpu);
         self.shadow.free(gpu);
-        self.pipelines.free(gpu.device);
+        self.boxes.free(gpu);
+        self.background.free(gpu);
+        self.finish.free(gpu);
         self.bindings.free(self.gpa, gpu);
         for (self.turns) |turn| turn.free(gpu);
         gpu.deinit();
     }
 
-    /// Used whenever a shader file changes. On failure the old shaders stay in use.
-    pub fn setShaders(self: *Renderer, code: []align(4) const u8) !void {
-        const new: Pipelines = try .init(self.gpu.device, self.bindings.layout, self.quality.samples, code);
-        self.gpu.waitUntilIdle();
-        self.pipelines.free(self.gpu.device);
-        self.pipelines = new;
+    fn workshop(self: *Renderer) Workshop {
+        return .{
+            .gpa = self.gpa,
+            .io = self.io,
+            .folder = self.shaders,
+            .gpu = &self.gpu,
+            .layout = self.bindings.layout,
+            .samples = self.quality.samples,
+        };
+    }
+
+    /// Takes over the shaders that were compiled since the last picture.
+    pub fn refreshShaders(self: *Renderer) void {
+        const shop = self.workshop();
+        self.boxes.refresh(&shop);
+        self.background.refresh(&shop);
+        self.finish.refresh(&shop);
+        self.light.pipelines.refresh(&shop);
+        self.people.pipelines.refresh(&shop);
+        if (self.map) |*map| map.pipelines.refresh(&shop);
+        if (self.land) |*land| land.pipelines.refresh(&shop);
     }
 
     fn resize(self: *Renderer, width: u32, height: u32) !void {
@@ -198,7 +254,7 @@ pub const Renderer = struct {
         const strong = self.gpu.strong;
         const level = boxes[0..@min(shared.level_count, boxes.len)];
         const has_blocks = shared.grid[0] > 0;
-        if (self.land == null and has_blocks) self.land = try .init(self.gpa, &self.gpu, shared);
+        if (self.land == null and has_blocks) self.land = try .init(&self.workshop(), shared);
         if (self.land) |*land| try land.update(shared, self.count);
         self.light.moveTo(&self.gpu, self.gridFor(shared, level));
 
@@ -250,7 +306,7 @@ pub const Renderer = struct {
         self.bindings.bind(commands);
         self.bindings.push(commands, .{ .frame = turn.frame.address });
 
-        vk.compute(commands, self.pipelines.probes, groups(frame.updates, 16), 1);
+        vk.compute(commands, self.light.pipelines.get(.measure), groups(frame.updates, 16), 1);
         clock.finish(commands, .light);
 
         vk.discard(commands, self.shadow);
@@ -265,34 +321,29 @@ pub const Renderer = struct {
         pass.end(commands, &.{ self.targets.hdr, self.targets.far });
         clock.finish(commands, .world);
 
-        self.finish(commands, turn);
+        self.finishPicture(commands, turn);
     }
 
     fn drawShadows(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, box_count: u32) void {
-        drawBoxes(commands, self.pipelines.box_shadow, box_count);
-        if (self.map) |*map| map.draw(commands, self.pipelines.map_shadow, .without_fences);
-        if (self.land) |*land| land.draw(commands, &self.pipelines, frame, .shadow);
-        self.people.draw(commands, &self.bindings, &self.pipelines, turn.frame.address, .shadow);
+        drawBoxes(commands, self.boxes.get(.shadow), box_count);
+        if (self.map) |*map| map.draw(commands, .shadow);
+        if (self.land) |*land| land.draw(commands, frame, .shadow);
+        self.people.draw(commands, &self.bindings, turn.frame.address, .shadow);
     }
 
     fn drawWorld(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, box_count: u32) void {
-        const pipelines = &self.pipelines;
         const at = turn.frame.address;
-        drawBoxes(commands, pipelines.box, box_count);
-        if (self.map) |*map| {
-            // Depth first, so the costly part runs only for what can be seen.
-            map.draw(commands, pipelines.map_depth, .without_fences);
-            map.draw(commands, pipelines.map, .with_fences);
-        }
-        if (self.land) |*land| land.draw(commands, pipelines, frame, .solid);
-        self.people.draw(commands, &self.bindings, pipelines, at, .solid);
-        self.people.draw(commands, &self.bindings, pipelines, at, .line);
+        drawBoxes(commands, self.boxes.get(.solid), box_count);
+        if (self.map) |*map| map.draw(commands, .solid);
+        if (self.land) |*land| land.draw(commands, frame, .solid);
+        self.people.draw(commands, &self.bindings, at, .solid);
+        self.people.draw(commands, &self.bindings, at, .line);
 
-        vk.use(commands, pipelines.sky);
+        vk.use(commands, self.background.get(.sky));
         device.CmdDraw(commands, 3, 1, 0, 0);
 
-        self.people.draw(commands, &self.bindings, pipelines, at, .clear);
-        if (self.land) |*land| land.draw(commands, pipelines, frame, .clear);
+        self.people.draw(commands, &self.bindings, at, .clear);
+        if (self.land) |*land| land.draw(commands, frame, .clear);
     }
 
     /// The shader makes the three sides of each box that the eye can see.
@@ -303,16 +354,16 @@ pub const Renderer = struct {
     }
 
     /// From light to the colours of the screen.
-    fn finish(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn) void {
+    fn finishPicture(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn) void {
         const at = turn.frame.address;
         self.bindings.push(commands, .{ .frame = at });
-        if (self.gpu.strong) vk.compute(commands, self.pipelines.air, self.drawn[0] / 16 + 1, self.drawn[1] / 16 + 1);
+        if (self.gpu.strong) vk.compute(commands, self.finish.get(.air), self.drawn[0] / 16 + 1, self.drawn[1] / 16 + 1);
         for (self.targets.glow, 0..) |image, level| {
             self.bindings.push(commands, .{ .frame = at, .glow_level = @intCast(level) });
-            vk.compute(commands, self.pipelines.glow, groups(image.width, 8), groups(image.height, 8));
+            vk.compute(commands, self.finish.get(.glow), groups(image.width, 8), groups(image.height, 8));
         }
-        vk.compute(commands, self.pipelines.adapt, 1, 1);
-        vk.compute(commands, self.pipelines.finish, groups(self.targets.width, 8), groups(self.targets.height, 8));
+        vk.compute(commands, self.finish.get(.adapt), 1, 1);
+        vk.compute(commands, self.finish.get(.finish), groups(self.targets.width, 8), groups(self.targets.height, 8));
         vk.finishWriting(commands, self.targets.screen);
     }
 

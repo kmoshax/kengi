@@ -1,4 +1,7 @@
 // A world of blocks, its water and glass.
+import noise;
+import block_rays;
+import lit;
 
 /// Instead of a side: a large piece of the water around the world. See Face in layout.zig.
 static const uint sea_side = 7;

@@ -8,8 +8,9 @@ const faces = @import("faces.zig");
 const NearestLamps = @import("lamps.zig").NearestLamps;
 const Page = @import("pages.zig").Page;
 const Pages = @import("pages.zig").Pages;
-const Pipelines = @import("pipelines.zig").Pipelines;
+const Drawing = @import("pipelines.zig").Drawing;
 const View = @import("view.zig").View;
+const Workshop = @import("pipelines.zig").Workshop;
 const Place = faces.Place;
 const Shared = bridge.Shared;
 const V3 = math.V3;
@@ -19,6 +20,12 @@ const c = vk.c;
 const side = 32;
 /// Parts that can be drawn in one picture.
 const max_seen = 512;
+
+const Pipelines = @import("pipelines.zig").Pipelines("blocks", .{
+    .shadow = Drawing{ .vertex = "landShadowVertex", .shadow = true },
+    .solid = Drawing{ .vertex = "landVertex", .pixel = "landPixel" },
+    .clear = Drawing{ .vertex = "landVertex", .pixel = "landClearPixel", .clear = true },
+});
 
 const Part = struct {
     solid: std.ArrayList(Page) = .empty,
@@ -30,6 +37,7 @@ const Part = struct {
 /// A world of blocks on the GPU, as the faces that can be seen. Only the part around a change is made again.
 pub const Land = struct {
     gpa: std.mem.Allocator,
+    pipelines: Pipelines,
     pages: Pages,
     /// Every block, for light to travel through. The GPU reads it while single bytes change, which is harmless.
     cells: vk.Buffer(u8),
@@ -47,13 +55,16 @@ pub const Land = struct {
     /// The picture in which something last changed.
     changed: u64 = 0,
 
-    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, shared: *Shared) !Land {
+    pub fn init(workshop: *const Workshop, shared: *Shared) !Land {
+        const gpa = workshop.gpa;
+        const gpu = workshop.gpu;
         const world = shared.blocks();
         const counts = [3]usize{ shared.grid[0] / side, shared.grid[1] / side, shared.grid[2] / side };
         const parts = try gpa.alloc(Part, counts[0] * counts[1] * counts[2]);
         @memset(parts, .{});
         return .{
             .gpa = gpa,
+            .pipelines = try .init(workshop),
             .pages = try .init(gpa, gpu),
             .cells = try .init(gpu, world.total(), .gpu),
             .kinds = try .init(gpu, bridge.max_kinds, .gpu),
@@ -64,6 +75,7 @@ pub const Land = struct {
     }
 
     pub fn free(self: *Land, gpu: *vk.Gpu) void {
+        self.pipelines.free(gpu);
         self.pages.free(self.gpa, gpu);
         self.cells.free(gpu);
         self.kinds.free(gpu);
@@ -184,19 +196,9 @@ pub const Land = struct {
     }
 
     /// Draws every page that can be seen: near ones first, but what is see-through from far to near.
-    pub fn draw(
-        self: *const Land,
-        commands: c.VkCommandBuffer,
-        pipelines: *const Pipelines,
-        frame: *const shaders.Frame,
-        what: enum { shadow, solid, clear },
-    ) void {
+    pub fn draw(self: *const Land, commands: c.VkCommandBuffer, frame: *const shaders.Frame, what: Pipelines.Way) void {
         const clear = what == .clear;
-        vk.use(commands, switch (what) {
-            .shadow => pipelines.land_shadow,
-            .solid => pipelines.land,
-            .clear => pipelines.land_clear,
-        });
+        vk.use(commands, self.pipelines.get(what));
         if (clear) if (self.sea) |page| Pages.draw(commands, page);
 
         var order: [max_seen]Seen = undefined;

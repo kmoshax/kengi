@@ -1,4 +1,5 @@
 // Uneven numbers that are the same every time.
+import frame;
 
 float hash(float3 position) {
     position = frac(position * 0.3183099 + 0.1);
