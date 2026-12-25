@@ -1107,3 +1107,28 @@ fn main() {
 -- Ball 1 is at (1, 2, 3)
 -- Ball 1 is at (1.5, 2.5, 3.5)
 -- []
+
+== calculating with numbers in brackets
+unit m
+
+struct Look {
+    side: vec3
+    pub fn *(place: vec3<m>) -> vec3<m> => side * place.x
+}
+
+fn rgb(_ code: int) -> vec3 => (code >> 16 & 255, code >> 8 & 255, code & 255) / 255.0
+
+fn main() {
+    let half = (1, 2, 3) / 2.0
+    print(half)
+    let far = (1m, 2.5m) * 2
+    print(far.length)
+    print((1, 2) + (0.5, 1))
+    print(rgb(0xff8000))
+    print(Look(side: (0, 1, 0)) * (2, 0, 0)m)
+}
+-- (0.5, 1, 1.5)
+-- 5.385164807134504
+-- (1.5, 3)
+-- (1, 0.5019607843137255, 0)
+-- (0, 2, 0)

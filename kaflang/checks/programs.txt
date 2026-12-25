@@ -1145,3 +1145,14 @@ actor Slow {
     }
 }
 -- 13:38 part is a part of this, so it cannot change now
+
+== numbers in brackets that do not go together
+fn main() {
+    print((1, 2) + (1, 2, 3))
+}
+
+fn mixed() {
+    print((1, "a") * 2)
+}
+-- 2:20 wanted vec2<int>, found vec3<int>
+-- 6:11 (int, string) has no *

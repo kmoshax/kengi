@@ -132,10 +132,12 @@ fn alike(body: *Body, left: *const Expr, right: *const Expr, right_span: Span, s
     return body.fail(right_span, "wanted {f}, found {f}", .{ left.type, right.type });
 }
 
-fn calculated(body: *Body, operator: Operator, left: *const Expr, right: *const Expr, right_span: Span, span: Span) Error!*const Expr {
-    const joins = operator == .@"+" and (left.type.is == .text or right.type.is == .text) and isWritten(left) and isWritten(right);
-    if (joins) return body.expr(try body.plain(.text), .{ .join = try body.checker.arena.dupe(*const Expr, &.{ left, right }) });
+fn calculated(body: *Body, operator: Operator, of: *const Expr, with: *const Expr, right_span: Span, span: Span) Error!*const Expr {
+    const joins = operator == .@"+" and (of.type.is == .text or with.type.is == .text) and isWritten(of) and isWritten(with);
+    if (joins) return body.expr(try body.plain(.text), .{ .join = try body.checker.arena.dupe(*const Expr, &.{ of, with }) });
 
+    const left = try sideBySide(body, of, span);
+    const right = try sideBySide(body, with, right_span);
     const first = left.type.number() orelse return body.fail(span, "{f} has no {t}", .{ left.type, operator });
     const second = right.type.number() orelse return body.fail(right_span, "wanted a number, found {f}", .{right.type});
     const wide = @max(first.wide, second.wide);
@@ -175,6 +177,22 @@ fn calculated(body: *Body, operator: Operator, left: *const Expr, right: *const 
         .left = try asKind(body, left, first, kind),
         .right = try asKind(body, right, second, kind),
     } });
+}
+
+/// `(1, 2, 3) * 2` calculates with all three.
+fn sideBySide(body: *Body, value: *const Expr, span: Span) Error!*const Expr {
+    if (value.type.is != .tuple) return value;
+    const parts = value.type.is.tuple;
+    if (parts.len < 2 or parts.len > 4) return value;
+
+    var widest = parts[0].type.number() orelse return value;
+    for (parts[1..]) |part| {
+        const number = part.type.number() orelse return value;
+        if (!widest.takes(number)) widest = number;
+    }
+    if (widest.wide > 1) return value;
+    const vector = try body.checker.types.number(widest.sideBySide(@intCast(parts.len)));
+    return try fit.tryFit(body, value, vector, span) orelse value;
 }
 
 /// Of two numbers that are written out.
