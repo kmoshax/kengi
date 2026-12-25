@@ -385,9 +385,17 @@ fn entryOf(body: *Body, of: *const Expr, given: []const tree.Argument, span: Spa
     return body.expr(type_, .{ .entry = .{ .of = of, .key = key, .default = default } });
 }
 
-/// `shape as? Circle`
+/// `shape as? Circle`. What is missing is no circle either.
 fn asked(body: *Body, written: *const tree.Expr, type_: *const tree.Type, span: Span) Error!*const Expr {
-    const of = try settled(body, written, null);
+    const value = try settled(body, written, null);
+    if (value.type.is != .maybe) return askedOf(body, value, type_, span);
+
+    const local = try hidden(body, value.type.is.maybe, span);
+    local.part_of = value;
+    return whenThere(body, value, local, try askedOf(body, try body.expr(local.type, .{ .local = local }), type_, span));
+}
+
+fn askedOf(body: *Body, of: *const Expr, type_: *const tree.Type, span: Span) Error!*const Expr {
     const to = try names.typeOf(body.checker, body.scope, type_);
     const may_be_others = of.type.is == .interface or of.type.is == .kind;
     if (!may_be_others) return body.fail(span, "{f} is always the same type", .{of.type});

@@ -33,7 +33,7 @@ pub fn import(reader: *Reader) Error!tree.Import {
 pub fn item(reader: *Reader) Error!tree.Item {
     const public = reader.eat(.@"pub");
     return .{ .public = public, .is = switch (reader.now().tag) {
-        .@"const" => .{ .constant = try fieldAfterWord(reader, public) },
+        .@"const" => .{ .constant = try constant(reader, public) },
         .@"fn" => .{ .function = try members.function(reader, public, .must) },
         .@"struct" => .{ .structure = try structure(reader) },
         .@"enum" => .{ .enumeration = try enumeration(reader) },
@@ -50,7 +50,7 @@ pub fn item(reader: *Reader) Error!tree.Item {
         else if (atNativeKind(reader))
             .{ .kind = try nativeKind(reader) }
         else if (reader.atWord("native", &.{.name}))
-            .{ .native = try fieldAfterWord(reader, public) }
+            .{ .native = try members.nativeField(reader, public) }
         else
             .{ .thing = try thing(reader) },
         .let, .@"var" => return reader.fail("only a const can stand outside, because nothing is shared by everybody"),
@@ -58,8 +58,7 @@ pub fn item(reader: *Reader) Error!tree.Item {
     } };
 }
 
-/// What follows `const` and `native`.
-fn fieldAfterWord(reader: *Reader, public: bool) Error!tree.Field {
+fn constant(reader: *Reader, public: bool) Error!tree.Field {
     _ = reader.take();
     var field = try members.field(reader);
     field.public = public;
@@ -129,26 +128,42 @@ fn enumeration(reader: *Reader) Error!tree.Enum {
     var cases: std.ArrayList(tree.Enum.Case) = .empty;
     var others: std.ArrayList(tree.Member) = .empty;
     for (lines) |line| switch (line) {
-        .case => |case| try cases.append(reader.arena, case),
+        .cases => |some| try cases.appendSlice(reader.arena, some),
         .member => |member| try others.append(reader.arena, member),
     };
     return .{ .name = name, .generics = generics, .has = has, .follows = follows, .cases = cases.items, .members = others.items };
 }
 
-/// A case, or something that every case can answer.
-const EnumLine = union(enum) { case: tree.Enum.Case, member: tree.Member };
+/// Cases, or something that every case can answer.
+const EnumLine = union(enum) { cases: []const tree.Enum.Case, member: tree.Member };
 
 /// The enum says what each case has, so a case gives the values.
 fn enumLineWithValues(reader: *Reader) Error!EnumLine {
     if (atEnumMember(reader)) return .{ .member = try members.member(reader) };
+    return .{ .cases = try casesOnLine(reader, caseWithValues) };
+}
+
+fn caseWithValues(reader: *Reader) Error!tree.Enum.Case {
     const name = try reader.smallName();
-    if (!reader.eat(.@"(")) return .{ .case = .{ .name = name } };
-    return .{ .case = .{ .name = name, .values = try reader.list(tree.Argument, .@")", expressions.argument) } };
+    if (!reader.eat(.@"(")) return .{ .name = name };
+    return .{ .name = name, .values = try reader.list(tree.Argument, .@")", expressions.argument) };
 }
 
 fn enumLineWithFields(reader: *Reader) Error!EnumLine {
     if (atEnumMember(reader)) return .{ .member = try members.member(reader) };
-    return .{ .case = .{ .name = try reader.smallName(), .carries = try members.fieldsInBrackets(reader) } };
+    return .{ .cases = try casesOnLine(reader, caseWithFields) };
+}
+
+fn caseWithFields(reader: *Reader) Error!tree.Enum.Case {
+    return .{ .name = try reader.smallName(), .carries = try members.fieldsInBrackets(reader) };
+}
+
+/// Short ones may share a line.
+fn casesOnLine(reader: *Reader, comptime case: fn (*Reader) Error!tree.Enum.Case) Error![]const tree.Enum.Case {
+    var cases: std.ArrayList(tree.Enum.Case) = .empty;
+    try cases.append(reader.arena, try case(reader));
+    while (reader.eat(.@",")) try cases.append(reader.arena, try case(reader));
+    return cases.items;
 }
 
 fn atEnumMember(reader: *const Reader) bool {

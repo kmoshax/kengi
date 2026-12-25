@@ -9,3 +9,6 @@ pub native kind guest(max: int = 2) {
 }
 
 pub native fn main()
+
+/// How many are there now.
+pub native taken: int

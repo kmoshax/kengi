@@ -47,7 +47,7 @@ pub fn nativeFunction(reader: *Reader, public: bool) Error!tree.Function {
     return found;
 }
 
-fn nativeField(reader: *Reader, public: bool) Error!tree.Field {
+pub fn nativeField(reader: *Reader, public: bool) Error!tree.Field {
     _ = reader.take();
     var found = try field(reader);
     found.native = true;

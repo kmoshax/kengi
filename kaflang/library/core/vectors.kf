@@ -4,6 +4,12 @@ pub native struct Vec2<T> {
     pub direction: vec2 => length == 0 ? 0 : self / length
 
     pub fn dot<U>(_ other: vec2<U>) -> T*U => x * other.x + y * other.y
+
+    /// One step nearer to the goal, and never beyond it.
+    pub fn approach(_ goal: vec2<T>, by: T) -> vec2<T> {
+        let way = goal - self
+        return way.length <= by ? goal : self + way.direction * by
+    }
 }
 
 pub native struct Vec3<T> {
@@ -12,6 +18,12 @@ pub native struct Vec3<T> {
     pub direction: vec3 => length == 0 ? 0 : self / length
 
     pub fn dot<U>(_ other: vec3<U>) -> T*U => x * other.x + y * other.y + z * other.z
+
+    /// One step nearer to the goal, and never beyond it.
+    pub fn approach(_ goal: vec3<T>, by: T) -> vec3<T> {
+        let way = goal - self
+        return way.length <= by ? goal : self + way.direction * by
+    }
 
     /// Stands upright on both.
     pub fn cross<U>(_ other: vec3<U>) -> vec3<T*U> {

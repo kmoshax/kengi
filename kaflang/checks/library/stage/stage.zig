@@ -110,6 +110,10 @@ pub fn Any(comptime Kind: type) type {
     };
 }
 
+pub fn taken() i64 {
+    return @intCast(program.kinds.guest.all().items.len);
+}
+
 /// One of each that needs nothing comes in, and then there are three beats.
 pub fn main() void {
     inline for (guests) |Known| {
