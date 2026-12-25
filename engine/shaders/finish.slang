@@ -11,10 +11,6 @@ float brightness(float3 color) {
     return dot(color, float3(0.2126, 0.7152, 0.0722));
 }
 
-/// What a film is chosen for.
-static const float contrast = 1.18;
-static const float colourfulness = 1.28;
-
 /// How much of the large picture is used, in each direction.
 float2 usedPart() {
     uint width, height;
@@ -24,6 +20,11 @@ float2 usedPart() {
 
 /// Bright areas roll off softly and lose colour, like on film, and no colour turns into another one on the way (AgX, by Troy Sobotka).
 float3 film(float3 color) {
+    // Each layer of a film also sees a little of what is meant for the others, which makes leaves warmer and leaves grey alone.
+    static const float3x3 layers = float3x3(
+        0.88, 0.18, -0.06,
+        0.03, 0.95, 0.02,
+        0.01, 0.03, 0.96);
     static const float3x3 toward_grey = float3x3(
         0.842479, 0.078434, 0.079224,
         0.042328, 0.878469, 0.079166,
@@ -35,16 +36,19 @@ float3 film(float3 color) {
     // The darkest and the brightest light that can be told apart, in steps of twice as much.
     static const float darkest = -12.47393;
     static const float brightest = 4.026069;
+    /// What is brighter than this gets brighter, and what is darker gets darker.
+    static const float middle = 0.45;
+    static const float contrast = 1.2;
 
-    float3 seen = max(mul(toward_grey, color), 1e-10);
+    float3 seen = max(mul(toward_grey, max(mul(layers, color), 0)), 1e-10);
     float3 step = saturate((log2(seen) - darkest) / (brightest - darkest));
     float3 square = step * step;
     float3 fourth = square * square;
     float3 shown = 15.5 * fourth * square - 40.14 * fourth * step + 31.96 * fourth
         - 6.868 * square * step + 0.4298 * square + 0.1191 * step - 0.00232;
 
-    shown = pow(max(shown, 0), contrast);
-    shown = lerp(brightness(shown), shown, colourfulness);
+    shown = middle * pow(max(shown, 0) / middle, contrast);
+    shown = lerp(brightness(shown), shown, frame.colourfulness);
     return saturate(pow(max(mul(away_from_grey, shown), 0), 2.2));
 }
 
@@ -67,10 +71,15 @@ float3 enlarged(int which, float2 uv) {
     return color;
 }
 
-/// Eyes adjust to the dark, slowly and only so far, so that nobody goes blind in a doorway.
+/// A camera opens and closes slowly, and only so far that shade stays darker than sunlight.
 [shader("compute")] [numthreads(1, 1, 1)]
 void adapt() {
     static const int sample_count = 1024;
+    /// How bright an open landscape is by day, and how much light the film then gets.
+    static const float usual = 0.4;
+    static const float usual_light = 0.8;
+    /// Of the difference to that, 1 would take away all.
+    static const float share = 0.6;
 
     float sum = 0;
     for (int i = 0; i < sample_count; i++) {
@@ -81,11 +90,11 @@ void adapt() {
         sum += log2(clamp(brightness(color), 0.002, 8));
     }
 
-    // Nights stay dark, but not so dark that nobody can play.
-    float wanted = clamp(lerp(0.085, 0.30, smoothstep(-0.15, 0.10, frame.day)) / exp2(sum / sample_count), 0.45, 7);
+    float average = exp2(sum / sample_count);
+    float wanted = usual_light * pow(usual / average, share);
     float before = frame.adapted[0];
     float seconds = clamp(frame.time - frame.adapted[1], 0, 0.1);
-    float speed = wanted < before ? 5 : 2;
+    float speed = wanted < before ? 2.5 : 1.2;
     frame.adapted[0] = before <= 0 ? wanted : before * pow(wanted / before, 1 - exp(-seconds * speed));
     frame.adapted[1] = frame.time;
 }
@@ -309,7 +318,7 @@ void finish(uint3 id : SV_DispatchThreadID) {
 
     // Darker toward the corners, as through a lens.
     float2 from_middle = uv - 0.5;
-    color = film(color * frame.adapted[0] * (1 - 0.7 * dot(from_middle, from_middle)));
+    color = film(color * frame.adapted[0] * (1 - 0.6 * dot(from_middle, from_middle)));
     color = forScreen(color);
     color = withAimMarks(color, id.xy, width, height);
     color = withPanels(color, id.xy, width, height);

@@ -98,6 +98,7 @@ entity Builder(max: 64) {
 fn drawSky() {
     let hour = 0.55rad + clock / 76s * 1rad
     sky(sun: Look(yaw: hour * 0.35 - 0.9rad, pitch: 1.05rad * sin(hour)), dust: 0.15)
+    film(.vivid)
     ground(rgb(0x476b75))
 }
 
