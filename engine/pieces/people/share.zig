@@ -40,6 +40,8 @@ pub const DrawBody = extern struct {
     /// Tells characters apart from one picture to the next.
     key: u32,
     model: u32,
+    /// Which of those who can wear this body.
+    somebody: u32 = 0,
     /// An expression by number.
     mood: u32 = 255,
     /// How much of `aa`, `ih`, `ou`, `ee` and `oh` the mouth shows while it talks. Whoever knows what is said decides that.

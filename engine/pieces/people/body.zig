@@ -16,6 +16,7 @@ const Pile = @import("limp.zig").Pile;
 const Sway = @import("sway.zig").Sway;
 const Model = @import("model.zig").Model;
 const Bone = parts.Bone;
+const Somebody = parts.Somebody;
 const Side = @import("steps.zig").Side;
 const rotation = math.rotation;
 const Place = rotation.Place;
@@ -48,6 +49,8 @@ pub const Body = struct {
     limp: ?Limp = null,
     gaze: Gaze,
     face: Face = .{},
+    /// Nobody in particular when the file has only one.
+    somebody: ?Somebody = null,
     sway: Sway,
     examination: Examination = .{},
     last_used: u64 = 0,
@@ -67,6 +70,7 @@ pub const Body = struct {
     /// `world` is what the feet stand on, and `pile` has moved already.
     pub fn step(self: *Body, look: DrawBody, around: Around, world: anytype, pile: *Pile, seconds: f32) void {
         const dt = @min(seconds, 0.1);
+        self.somebody = self.model.somebody(look.somebody);
         if (look.only_arms) return self.raiseArms(look, pile, dt);
         const has_a_pose = self.motion.has_places;
         if (!look.limp) self.rise(pile);

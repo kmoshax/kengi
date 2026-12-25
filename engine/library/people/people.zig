@@ -14,6 +14,7 @@ pub fn drawPerson(person: anytype) void {
     var body: DrawBody = .{
         .key = painter() orelse return,
         .model = modelOf(person.model),
+        .somebody = somebodyOf(person.face),
         .feet = near(person.feet),
         .yaw = @floatCast(person.look.yaw),
         .pitch = @floatCast(person.look.pitch),
@@ -31,6 +32,7 @@ pub fn drawArms(arms: anytype) void {
     var body: DrawBody = .{
         .key = painter() orelse return,
         .model = modelOf(arms.model),
+        .somebody = somebodyOf(arms.face),
         .feet = near(arms.eye),
         .yaw = @floatCast(arms.look.yaw),
         .pitch = @floatCast(arms.look.pitch),
@@ -47,8 +49,12 @@ fn painter() ?u32 {
     return if (shared.*.pieces.people.model_count > 0) canvas.painter else null;
 }
 
-fn modelOf(number: i64) u32 {
-    return @intCast(@mod(number, shared.*.pieces.people.model_count));
+fn modelOf(model: anytype) u32 {
+    return @intCast(@mod(model.number, shared.*.pieces.people.model_count));
+}
+
+fn somebodyOf(face: i64) u32 {
+    return @intCast(@mod(face, std.math.maxInt(u32)));
 }
 
 fn show(body: DrawBody) void {

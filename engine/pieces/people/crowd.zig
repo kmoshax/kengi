@@ -200,6 +200,7 @@ pub const Crowd = struct {
             .mouth = body.face.mouthOpen(model.parts.faces),
             .hair_width = level.hair_width,
             .first_scan = doll.first_scan,
+            .features = if (body.somebody) |somebody| somebody.features else .{},
         };
     }
 

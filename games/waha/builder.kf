@@ -70,7 +70,7 @@ entity Builder(max: 64) {
             drawChoices()
             if let hit = aim { drawFrame(hit.place) }
         } else if people.count > 0 {
-            people.Person(model: slot, feet, look, velocity, grounded: isGrounded).draw()
+            people.Person(model: people.Model(slot), feet, look, velocity, grounded: isGrounded).draw()
         } else {
             let facing = Look(yaw: look.yaw)
             box(position - up * 0.2m, size: (0.5, 1.3, 0.3)m, rgb(0xbfb39e), facing)

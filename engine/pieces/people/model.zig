@@ -97,6 +97,12 @@ pub const Model = struct {
         return chosen;
     }
 
+    /// After the last one comes the first again.
+    pub fn somebody(self: *const Model, number: u32) ?parts.Somebody {
+        const people = self.parts.people;
+        return if (people.len > 0) people[number % people.len] else null;
+    }
+
     pub fn node(self: *const Model, bone: Bone) ?u16 {
         return self.parts.bones.get(bone);
     }

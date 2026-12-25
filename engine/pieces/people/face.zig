@@ -46,6 +46,7 @@ pub const Face = struct {
 
         const faces = body.model.parts.faces;
         self.approach(faces, wanted, dt);
+        if (body.somebody) |somebody| self.weights[somebody.face] = 1;
         self.share(faces);
     }
 
