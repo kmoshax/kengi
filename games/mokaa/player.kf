@@ -73,6 +73,7 @@ entity Player(max: 64) {
             changeHands(wantsSide: pick == 3)
             sway.follow(from: look, to: input.look, speed: isGrounded ? flat.length : 0m/s, dt)
             walk(input, dt, past: self, pace: inHand.gun.pace * mix(1.0, to: 0.55, raised))
+            if velocity.y < -deadly { die() }
             tight = approach(tight, to: make.long - distanceToWall(eye, look.forward, reach: make.long), by: 5m/s * dt)
             lowered = approach(lowered, to: inHand.isLoading ? 1 : 0, by: dt / 0.25s)
             hidden = approach(hidden, to: inHand.isComing ? 1 : 0, by: dt / 0.18s)
@@ -99,8 +100,12 @@ entity Player(max: 64) {
             blow = now((position - from.position).direction)
             if health > 0 { return }
 
-            deaths += 1
             send from.scored()
+            die()
+        }
+
+        fn die() {
+            deaths += 1
             state = .dead
         }
     }
