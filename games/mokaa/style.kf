@@ -31,7 +31,7 @@ fn drawWords(_ pane: Pane, _ words: [Word], at: vec2, size: float, from: Side) {
 
     var x = from == .left ? -whole : from == .middle ? -whole / 2 : 0.0
     // A shade without edges, so that the letters hold against a bright sky.
-    pane.box(at + (x + whole / 2, 0), size: (whole, size * 0.6), soot, strength: 0.42, soft: size * 5)
+    pane.box(at + (x + whole / 2, 0), size: (whole, size * 0.6), soot, strength: 0.52, soft: size * 5)
 
     for word in words {
         pane.text(word.text, at: at + (x, -size * 0.06), size: size, soot, font: word.font, strength: 0.8, soft: size * 0.3)

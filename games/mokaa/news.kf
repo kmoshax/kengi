@@ -60,9 +60,9 @@ fn drawFall(_ pane: Pane, _ victim: Player, _ fall: Fall, _ age: s) {
     let end = Word(nameOf(victim), isStrong: victim.isLocal)
     if let by = fall.by {
         let begin = Word(nameOf(by), isStrong: by.isLocal)
-        drawWords(pane.faded(to: strength), [begin, Word(titleOf(fall.gun), strength: 0.8), end], at: place, size: small, from: .left)
+        drawWords(pane.faded(to: strength), [begin, Word(titleOf(fall.gun), strength: 0.9), end], at: place, size: small, from: .left)
     } else {
-        drawWords(pane.faded(to: strength), [end, Word("fell", strength: 0.8)], at: place, size: small, from: .left)
+        drawWords(pane.faded(to: strength), [end, Word("fell", strength: 0.9)], at: place, size: small, from: .left)
     }
 }
 
@@ -96,12 +96,12 @@ struct Passing {
 
         let words = pane.faded(to: ramp(age, from: 0.35s, to: 0.6s) * (1 - dark))
         if let by = fall.by {
-            let line = [Word(nameOf(by), isStrong: true), Word(titleOf(fall.gun), strength: 0.8), Word("{round(fall.far / 1m)} m", strength: 0.8)]
+            let line = [Word(nameOf(by), isStrong: true), Word(titleOf(fall.gun), strength: 0.9), Word("{round(fall.far / 1m)} m", strength: 0.9)]
             drawWords(words, line, at: (0, -0.30), size: large, from: .middle)
         } else {
             drawWords(words, [Word("You fell", isStrong: true)], at: (0, -0.30), size: large, from: .middle)
         }
         // It closes to the middle, and then life goes on.
-        words.box((0, -0.338), size: (0.26 * (1 - ramp(age, from: 0s, to: waiting)), 0.0016), chalk, strength: 0.8)
+        words.box((0, -0.338), size: (0.26 * (1 - ramp(age, from: 0s, to: waiting)), 0.0016), chalk, strength: 0.9)
     }
 }
