@@ -30,7 +30,6 @@ pub const Mesh = struct {
     /// How far each lamp sees.
     sights: vk.Buffer(f32),
     lamps: []const shaders.Lamp,
-    gpa: std.mem.Allocator,
 
     pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map, scans: []const shaders.Scan) !Mesh {
         const level = 1;
