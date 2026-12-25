@@ -58,8 +58,9 @@ pub fn owned(value: anytype) @TypeOf(value) {
 
 /// Somebody else is the owner now.
 pub fn take(place: anytype) @TypeOf(place.*) {
+    const Value = @TypeOf(place.*);
     const value = place.*;
-    if (comptime holdsMemory(@TypeOf(value))) @memset(std.mem.asBytes(place), 0);
+    if (comptime holdsMemory(Value)) @memset(@as(*[@sizeOf(Value)]u8, @ptrCast(place)), 0);
     return value;
 }
 

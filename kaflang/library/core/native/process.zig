@@ -66,7 +66,42 @@ pub fn keep(value: anytype) *@TypeOf(value) {
 }
 
 pub fn space(comptime Item: type, count: usize) []Item {
-    return memory.alloc(Item, count) catch @panic("there is no memory left");
+    const place = bytes(count * @sizeOf(Item), .of(Item));
+    return @as([*]Item, @ptrCast(@alignCast(place)))[0..count];
+}
+
+/// Moves them when there is no room behind them.
+pub fn more(comptime Item: type, items: []Item, count: usize) []Item {
+    const place = moreBytes(@ptrCast(items), count * @sizeOf(Item), .of(Item));
+    return @as([*]Item, @ptrCast(@alignCast(place)))[0..count];
+}
+
+pub fn giveBack(comptime Item: type, items: []const Item) void {
+    giveBytesBack(@constCast(@ptrCast(items)), .of(Item));
+}
+
+// The rest is the same for all types, so that Zig makes it only once.
+
+fn bytes(count: usize, alignment: std.mem.Alignment) [*]u8 {
+    if (count == 0) return @ptrFromInt(alignment.toByteUnits());
+    return memory.rawAlloc(count, alignment, @returnAddress()) orelse @panic("there is no memory left");
+}
+
+fn moreBytes(old: []u8, count: usize, alignment: std.mem.Alignment) [*]u8 {
+    if (old.len > 0) {
+        if (memory.rawRemap(old, alignment, count, @returnAddress())) |place| return place;
+    }
+    const larger = bytes(count, alignment);
+    @memcpy(larger[0..old.len], old);
+    giveBytesBack(old, alignment);
+    return larger;
+}
+
+fn giveBytesBack(old: []u8, alignment: std.mem.Alignment) void {
+    if (old.len == 0) return;
+    // Whoever still looks at it should notice.
+    if (is_watching_memory) @memset(old, 0x55);
+    memory.rawFree(old, alignment, @returnAddress());
 }
 
 /// How long a text becomes is only known when it is finished, so it is first written here.

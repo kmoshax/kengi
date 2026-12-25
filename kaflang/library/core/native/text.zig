@@ -43,7 +43,7 @@ pub const Text = struct {
     }
 
     pub fn drop(self: *Text) void {
-        if (self.size.owner == .itself) process.memory.free(self.slice());
+        if (self.size.owner == .itself) process.giveBack(u8, self.slice());
     }
 
     pub fn lent(self: Text) Text {

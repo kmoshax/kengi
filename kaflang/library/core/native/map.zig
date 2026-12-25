@@ -112,7 +112,7 @@ pub fn Map(comptime Key: type, comptime Value: type) type {
             for (self.keys(), self.held()) |key, value| sorted_by.append(by.run(.{ key, value }));
 
             const places = sorted_by.placesInOrder(order == .descending);
-            defer process.memory.free(places);
+            defer process.giveBack(usize, places);
             var result: List(Pair) = .empty(places.len);
             for (places) |from| result.append(.{ owning.lent(self.keys()[from]), owning.lent(self.held()[from]) });
             return result;

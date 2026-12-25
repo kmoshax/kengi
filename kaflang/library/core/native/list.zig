@@ -44,7 +44,7 @@ pub fn List(comptime Item: type) type {
         pub fn drop(self: *Self) void {
             if (self.capacity == 0) return;
             if (comptime owning.holdsMemory(Item)) for (self.items) |*item| owning.drop(item);
-            process.memory.free(self.items.ptr[0..self.capacity]);
+            process.giveBack(Item, self.items.ptr[0..self.capacity]);
         }
 
         pub fn lent(self: Self) Self {
@@ -82,7 +82,7 @@ pub fn List(comptime Item: type) type {
                 return;
             }
             const before = self.items.ptr[0..self.capacity];
-            const larger = process.memory.realloc(before, @max(8, self.capacity * 2)) catch @panic("there is no memory left");
+            const larger = process.more(Item, before, @max(8, self.capacity * 2));
             self.* = .{ .items = larger[0..self.items.len], .capacity = larger.len };
         }
 
@@ -104,7 +104,7 @@ pub fn List(comptime Item: type) type {
             for (self.items) |item| keys.append(by.run(.{item}));
 
             const places = keys.placesInOrder(order == .descending);
-            defer process.memory.free(places);
+            defer process.giveBack(usize, places);
             var result: Self = .empty(self.items.len);
             for (places) |from| result.append(owning.lent(self.items[from]));
             return result;
