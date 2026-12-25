@@ -100,9 +100,6 @@ fn planAround(eye: V3, world: Cells, just_changed: bool, strong: bool) Plan {
         .settled = now,
         // What the probes knew is then worth less.
         .fresh = if (just_changed) 0.2 else 0.04,
-        // Beyond the probes the land goes on under the open sky.
-        .guess_below = .{ 0.34, 0.28, 0.20 },
-        .guess_above = .{ 0.55, 0.72, 0.95 },
     };
 }
 

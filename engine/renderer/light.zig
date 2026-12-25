@@ -5,7 +5,8 @@ const drawing = @import("drawing");
 const Grid = drawing.Grid;
 const Plan = drawing.Plan;
 
-/// Bounced light. Probes stand all over the level, and in each picture some of them measure it again.
+/// Bounced light. Probes stand all over the level, and in each picture some of them measure it again. One more stands nowhere and sees
+/// nothing but sky and ground. It stands for open land that is too far away for probes.
 pub const Light = struct {
     pipelines: Pipelines = .{},
     probes: vk.Buffer(shaders.Probe),
@@ -13,10 +14,15 @@ pub const Light = struct {
     /// How many were measured since the level began.
     measured: u32 = 0,
 
-    const Pipelines = drawing.Pipelines("probes", .{ .measure = drawing.Computing{ .shader = "updateProbes" } });
+    const Pipelines = drawing.Pipelines("probes", .{
+        .open = drawing.Computing{ .shader = "lookAtSky" },
+        .measure = drawing.Computing{ .shader = "updateProbes" },
+    });
 
     pub fn init(gpu: *vk.Gpu) !Light {
-        return .{ .probes = try .init(gpu, drawing.max_probes, .gpu) };
+        const self: Light = .{ .probes = try .init(gpu, drawing.max_probes + 1, .gpu) };
+        self.forget();
+        return self;
     }
 
     pub fn free(self: Light, gpu: *vk.Gpu) void {
@@ -30,6 +36,10 @@ pub const Light = struct {
         gpu.waitUntilIdle();
         self.grid = grid;
         self.measured = 0;
+        self.forget();
+    }
+
+    fn forget(self: *const Light) void {
         @memset(std.mem.sliceAsBytes(self.probes.items), 0);
     }
 
@@ -40,6 +50,7 @@ pub const Light = struct {
         const amount = plan.amount(self.measured / total);
 
         frame.probes = self.probes.address;
+        frame.open = self.probes.address.plus(drawing.max_probes);
         frame.grid = self.grid.count;
         frame.spacing = self.grid.spacing;
         frame.corner = self.grid.corner;
@@ -47,8 +58,14 @@ pub const Light = struct {
         frame.first = self.measured % total;
         frame.updates = amount;
         frame.fresh = plan.fresh;
-        frame.guess_below = plan.guess_below;
-        frame.guess_above = plan.guess_above;
+        frame.border = plan.border;
         self.measured +%= @min(amount, total);
+    }
+
+    /// Measures light for the picture that was described.
+    pub fn compute(self: *const Light, commands: vk.c.VkCommandBuffer, updates: u32) void {
+        const together = 16;
+        vk.compute(commands, self.pipelines.get(.open), 1, 1);
+        vk.compute(commands, self.pipelines.get(.measure), (updates + together - 1) / together, 1);
     }
 };

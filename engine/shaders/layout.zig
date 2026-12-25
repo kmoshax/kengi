@@ -190,19 +190,20 @@ pub const Frame = extern struct {
     ground: [3]f32 = @splat(0),
     /// From the middle of a lamp to its farthest corner.
     lamp_radius: f32 = 0,
-    /// The light where no probe measured it, from below and from above.
-    guess_below: [3]f32 = @splat(0),
+    lamp_count: u32 = 0,
     /// How much of the light a probe finds replaces what it knew.
     fresh: f32 = 0,
-    guess_above: [3]f32 = @splat(0),
-    lamp_count: u32 = 0,
+    /// So many steps before the last probe, the light of the open land takes over.
+    border: f32 = 0,
+    /// The light on open land, far from everything.
+    open: At(Probe) = .nowhere,
     murk: Murk = .{},
 
     puffs: At(Puff) = .nowhere,
     flashes: At(Flash) = .nowhere,
     marks: At(Mark) = .nowhere,
     flash_count: u32 = 0,
-    unused: [1]u32 = @splat(0),
+    unused: [3]u32 = @splat(0),
 };
 
 /// What changes from one thing to the next while drawing.

@@ -6,7 +6,9 @@ __exported import sky;
 
 /// Probes move along with the eye, so a cell that leaves on one side comes back on the other.
 int3 wrapped(int3 cell) {
-    return ((cell % frame.grid) + frame.grid) % frame.grid;
+    // On a GPU the remainder of a negative number can be anything. The half keeps whole numbers away from the edge of rounding.
+    int3 rounds = int3(floor((cell + 0.5) / frame.grid));
+    return cell - rounds * frame.grid;
 }
 
 uint probeIndex(int3 cell) {
@@ -40,11 +42,27 @@ float probeWeight(Probe probe, float3 from_probe, float3 normal, float3 share) {
     return weight * max(max(seen * seen, 0.05) * (1 - past.x) * (1 - past.y) * (1 - past.z), 1e-5);
 }
 
+/// How far a place is beyond the probes, from 0 to 1. Below them there are only caves, which have nothing of the open land.
+float beyondProbes(float3 in_grid) {
+    static const float steps = 4;
+
+    float3 past_first = frame.window - in_grid;
+    float3 past_last = in_grid - (frame.window + frame.grid - 1);
+    float past = max(max(max(past_first.x, past_first.z), max(past_last.x, past_last.z)), past_last.y);
+    return smoothstep(0, 1, (past + frame.border) / steps);
+}
+
 /// Bounced light on a surface, from the eight probes around it. Probes behind a wall count for almost nothing.
 float3 bounced(float3 position, float3 normal) {
     static const float least_weight = 1e-7;
+    // Where no probe could look around, not much of the sky is seen.
+    static const float seen_from_inside = 0.25;
 
     float3 in_grid = (position + normal * frame.spacing * 0.25 - frame.corner) / frame.spacing;
+    float3 on_open_land = lightOfProbe(*frame.open, normal);
+    float beyond = beyondProbes(in_grid);
+    if (beyond == 1) return on_open_land;
+
     int3 base = int3(floor(in_grid));
     float3 inside = in_grid - base;
 
@@ -59,12 +77,12 @@ float3 bounced(float3 position, float3 normal) {
         float weight = probeWeight(probe, from_probe, normal, lerp(1 - inside, inside, offset));
         if (probe.count == 0 || probe.tag != probeTag(cell)) weight = 0;
 
-        float3 by_direction = normal.x * probe.side[0].rgb + normal.y * probe.side[1].rgb + normal.z * probe.side[2].rgb;
-        sum += weight * max(0, probe.all.rgb + by_direction * (2.0 / 3.0));
+        sum += weight * lightOfProbe(probe, normal);
         total += weight;
     }
 
-    return total > least_weight ? sum / total : lerp(frame.guess_below, frame.guess_above, normal.y * 0.5 + 0.5);
+    float3 measured = total > least_weight ? sum / total : on_open_land * seen_from_inside;
+    return lerp(measured, on_open_land, beyond);
 }
 
 /// Small lamps on walls and ceilings. They reach only a few metres.
