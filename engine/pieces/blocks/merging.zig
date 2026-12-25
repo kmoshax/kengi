@@ -1,4 +1,4 @@
-//! Sides that lie beside each other and look the same become one.
+//! Sides that lie beside each other and look the same become one: greedy meshing (Mikola Lysenko, 2012), here with sorted numbers.
 const std = @import("std");
 const Face = @import("blocks").layout.Face;
 

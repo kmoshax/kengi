@@ -89,7 +89,7 @@ const Column = struct {
 };
 
 /// A wide column that stands for all real ones in it. It looks at four of them, so that neither a river nor a single tree is
-/// everything or nothing.
+/// everything or nothing. Their colours are mixed as in Aokana (Fang and others, 2025).
 const FarColumn = struct {
     columns: [4]Column,
     /// The one whose height at least half of them reach.

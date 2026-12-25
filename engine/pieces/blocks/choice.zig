@@ -1,4 +1,5 @@
-//! Chooses which parts of the land are drawn: whole blocks near the eye, and with each doubling of the distance columns twice as wide.
+//! Chooses which parts of the land are drawn: whole blocks near the eye, and with each doubling of the distance columns twice as wide,
+//! as in the mod Distant Horizons (2020).
 //! A part gives way to the four that lie in it only when all of them are there, so there is always something to see.
 const std = @import("std");
 const math = @import("math");
