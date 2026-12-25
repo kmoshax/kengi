@@ -21,7 +21,7 @@ const good_for_if_lost = std.time.ns_per_s / 10;
 
 /// So many places can be looked at thoroughly in a second, and so many at once after a rest. The others ask what is known about their
 /// neighbours.
-const searches_in_second = 90;
+const searches_in_second = 60;
 const most_searches = 12;
 /// Something that is heard already can wait until so many are left.
 const for_new_ones = 6;
@@ -114,7 +114,7 @@ pub const Around = struct {
         const spot: Spot = .{
             .from = from,
             .ways = self.finder.waysFrom(from, known, is_in_hurry),
-            .open = if (is_in_hurry) nearest.?.open else self.surroundings.openTo(self.finder.world, from),
+            .open = if (is_in_hurry) nearest.?.open else self.surroundings.openTo(self.finder.world, from, before != null),
             .ear = self.ear,
             .at = self.now,
         };

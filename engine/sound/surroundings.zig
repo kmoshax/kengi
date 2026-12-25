@@ -51,8 +51,9 @@ pub const Surroundings = struct {
     random: std.Random.DefaultPrng = .init(1),
 
     /// Some of the last places, for whoever asks how well another sound is heard in them.
-    places: [32]?Place = @splat(null),
+    places: [128]?Place = @splat(null),
     next_place: usize = 0,
+    next_asked: usize = 0,
     /// What a sound beside the ear brings into them, since the last round.
     here: f32 = 0,
     hits: usize = 0,
@@ -96,7 +97,7 @@ pub const Surroundings = struct {
         for (&self.echoes.energy, self.seen.energy) |*known, new| known.* = @as(V3, known.*) + (@as(V3, new) - @as(V3, known.*)) * splat(share);
         for (&self.echoes.toward, self.seen.toward) |*known, new| known.* += (new - known.*) * splat(share);
         self.rounds += 1;
-        self.here = self.broughtInto(world, ear);
+        self.here = self.broughtInto(world, ear, self.places.len);
     }
 
     /// The part of the energy that is left after one bin (Eyring 1930). What flies away is lost like in a wall.
@@ -152,27 +153,30 @@ pub const Surroundings = struct {
         }
     }
 
-    /// Every seventh, so that near and far places are among them.
+    /// Every fifth, so that near and far places are among them.
     fn keep(self: *Surroundings, place: Place) void {
         self.hits += 1;
-        if (self.hits % 7 != 0) return;
+        if (self.hits % 5 != 0) return;
         self.places[self.next_place] = place;
         self.next_place = (self.next_place + 1) % self.places.len;
     }
 
-    /// How much pressure a sound from elsewhere brings into this place, against one beside the ear.
-    pub fn openTo(self: *const Surroundings, world: World, from: V3) f32 {
-        return if (self.here > 0) @min(1, @sqrt(self.broughtInto(world, from) / self.here)) else 0;
+    /// How much pressure a sound from elsewhere brings into this place, against one beside the ear. What goes on for long should not
+    /// waver, so for that every place is asked.
+    pub fn openTo(self: *Surroundings, world: World, from: V3, goes_on: bool) f32 {
+        const there = self.broughtInto(world, from, if (goes_on) self.places.len else self.places.len / 4);
+        return if (self.here > 0) @min(1, @sqrt(there / self.here)) else 0;
     }
 
-    fn broughtInto(self: *const Surroundings, world: World, from: V3) f32 {
+    fn broughtInto(self: *Surroundings, world: World, from: V3, count: usize) f32 {
         var sum: f32 = 0;
-        for (self.places) |known| {
-            const place = known orelse continue;
+        for (0..count) |_| {
+            self.next_asked = (self.next_asked + 1) % self.places.len;
+            const place = self.places[self.next_asked] orelse continue;
             const back = backTo(place, from);
             if (back > 0 and world.isFree(place.at, from)) sum += place.left * back;
         }
-        return sum;
+        return sum * @as(f32, @floatFromInt(self.places.len / count));
     }
 };
 

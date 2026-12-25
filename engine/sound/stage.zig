@@ -36,6 +36,8 @@ const longest = 15;
 const spare = 64;
 /// Nobody hears what arrives with less pressure than this while others shout and shoot: 30 dB.
 const unnoticed = units.pressureOf(30);
+/// So much of the difference is taken over each time that a sound is looked at again.
+const follows = 0.15;
 /// Nanoseconds after which the ways of a sound are looked for again.
 const look_again = 60 * std.time.ns_per_ms;
 
@@ -266,7 +268,7 @@ pub const Stage = struct {
         known.from = from;
         known.looked = now;
         known.ways = spot.ways;
-        known.open = spot.open;
+        known.open += (spot.open - known.open) * follows;
         known.arriving = self.arrivingOf(&known.ways);
     }
 

@@ -163,6 +163,7 @@ entity Player(max: 64) {
     }
 
     fn hearAll() {
+        if isLocal { hearAir(eye) }
         noises.hear(feet, hands: eye + look.forward * 0.4m - up * 0.2m, inHand.gun, isMine: isLocal)
         for shot in shots.all() { hearShot(shot.what, shot.age, ground: feet, isMine: isLocal) }
 
