@@ -30,7 +30,7 @@ pub const Match = struct {
             .next = undefined,
         };
         errdefer self.host.deinit();
-        self.host.shared.pieces.people.model_count = options.characterCount();
+        options.describe(&self.host.shared.pieces);
 
         self.server = try .init(gpa, &self.host, clock, options.port);
         self.server.tick_count = @intFromFloat(options.clock * net.rate);

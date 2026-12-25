@@ -136,7 +136,7 @@ pub const Piece = struct {
     }
 
     fn drawChosen(self: *const Piece, canvas: *const drawing.Canvas, way: Pipelines.Way, what: []const Drawn) void {
-        const size = @sizeOf(layout.Draw);
+        const size = @sizeOf(shaders.Draw);
         vk.use(canvas.commands, self.pipelines.get(way));
         for (what) |one| {
             canvas.say(0, .{ 0, @backingInt(one) });

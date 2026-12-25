@@ -59,6 +59,12 @@ pub const Thing = struct {
     facing: rotation.Angles,
     size: V3,
     velocity: V3,
+    spin: V3,
+
+    /// How fast a place on it goes.
+    pub fn velocityAt(self: *const Thing, place: V3) V3 {
+        return self.velocity + math.cross(self.spin, place - self.position);
+    }
 
     fn isBetween(self: *const Thing, low: V3, high: V3) bool {
         const nearest = @min(@max(self.position, low), high);
@@ -94,6 +100,7 @@ pub const Things = struct {
                     .facing = engine.anglesOf(body.facing),
                     .size = @floatCast(body.size),
                     .velocity = @floatCast(body.velocity),
+                    .spin = @floatCast(body.spin),
                 };
                 count += 1;
             }
@@ -145,6 +152,21 @@ pub const Things = struct {
             count += 1;
         }
         return touched[0..count];
+    }
+
+    /// What somebody stands on with those feet.
+    pub fn below(self: Things, feet: V3) ?Thing {
+        const steps_over = 0.25;
+        var room: [most]Thing = undefined;
+        for (self.all(&room)) |thing| {
+            const box = thing.box();
+            var found: physics.Near = .{};
+            const alone: physics.TurnedBoxes = .{ .list = (&box)[0..1] };
+            const size: V3 = .{ 0.3, steps_over, 0.3 };
+            alone.near(feet - size, feet + size, &found);
+            if (found.touches(feet, size)) return thing;
+        }
+        return null;
     }
 
     /// For the engine.

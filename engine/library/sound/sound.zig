@@ -16,20 +16,29 @@ pub const Sound = struct { number: u32 };
 pub const Steady = struct { number: u32 };
 
 pub fn sound(loudness: f64, layers: anytype) Sound {
-    return .{ .number = describe(loudness, layers, false) };
+    return .{ .number = describe(loudness, layers, .{}) };
+}
+
+pub fn recorded(name: anytype, loudness: f64, layers: anytype) Sound {
+    var recipe: heard.Recipe = .{ .is_replaced = true, .layer_count = 1 };
+    recipe.layers[0] = .{ .kind = .recording, .name = nameOf(name.slice()) };
+    return .{ .number = describe(loudness, layers, recipe) };
 }
 
 pub fn steady(loudness: f64, layers: anytype) Steady {
-    return .{ .number = describe(loudness, layers, true) };
+    return .{ .number = describe(loudness, layers, .{ .is_steady = true }) };
 }
 
-fn describe(loudness: f64, layers: anytype, is_steady: bool) u32 {
+/// The layers come after those that `first` has.
+fn describe(loudness: f64, layers: anytype, first: heard.Recipe) u32 {
     if (is_told) @panic("a sound is made when the game begins, so it belongs into a const");
     if (recipe_count == recipes.len) std.debug.panic("a game can have {d} sounds", .{recipes.len});
-    if (layers.items.len > heard.max_layers) std.debug.panic("a sound can have {d} layers", .{heard.max_layers});
+    if (first.layer_count + layers.items.len > heard.max_layers) std.debug.panic("a sound can have {d} layers", .{heard.max_layers});
 
-    var recipe: heard.Recipe = .{ .loudness = @floatCast(loudness), .is_steady = is_steady, .layer_count = @intCast(layers.items.len) };
-    for (layers.items, recipe.layers[0..layers.items.len]) |layer, *to| to.* = .{
+    var recipe = first;
+    recipe.loudness = @floatCast(loudness);
+    recipe.layer_count += @intCast(layers.items.len);
+    for (layers.items, recipe.layers[first.layer_count..recipe.layer_count]) |layer, *to| to.* = .{
         .kind = switch (layer.kind) {
             inline else => |kind| @field(heard.Layer.Kind, @tagName(kind)),
         },

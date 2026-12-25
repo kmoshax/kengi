@@ -3,7 +3,7 @@
 import { readdirSync } from "node:fs";
 import { cross, subtract, unit, type Vector2, type Vector3 } from "../../scene/authoring/vectors.ts";
 import { Glb } from "./glb.ts";
-import { grownBrows, grownLashes, type Strand } from "./strands.ts";
+import { grownBrows, grownLashes, shuffled, type Strand } from "./strands.ts";
 import { ball, halfBall, Rays } from "./rays.ts";
 import { lookOf, middle, smooth, type Marks } from "./regions.ts";
 import { readMoves, readShape, type Corner, type Shape } from "./shapes.ts";
@@ -110,7 +110,7 @@ class Body {
     const rays = new Rays(rest, this.trianglesOf("skin"));
     const lashes = head.polygons.slice(kit.lashes[0], kit.lashes[1] + 1);
     const strands = [...grownBrows(this.marks, rest, this.trianglesOf("skin"), rays), ...grownLashes(lashes, head.places, rest, [...eyes])];
-    for (const strand of strands) this.addStrand(strand);
+    for (const strand of shuffled(strands)) this.addStrand(strand);
   }
 
   /** How open the place around each point is, and to which side. What is inside a mouth is seen while it is open. */

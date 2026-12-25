@@ -1,7 +1,6 @@
-//! Draws the ground in squares: the further away, the larger.
+//! The ground is drawn in squares: the further away, the larger.
 const std = @import("std");
 const math = @import("math");
-const vk = @import("vulkan");
 const hills = @import("hills");
 const layout = hills.layout;
 const drawing = @import("drawing");
@@ -59,41 +58,45 @@ pub const Patches = struct {
         return level;
     }
 
-    /// Those that can be seen.
-    pub fn draw(self: Patches, canvas: *const drawing.Canvas, index_count: u32) void {
-        const choice: Choice = .{
-            .patches = self,
-            .view = canvas.sight(),
-            .canvas = canvas,
-            .index_count = index_count,
-        };
-        choice.look(self.levels.len - 1, 0, 0);
+    /// All of them around this eye.
+    pub fn addTo(self: Patches, things: *drawing.Things, eye: V3, index_count: u32) !drawing.Things.Range {
+        const first = things.count();
+        const choice: Choice = .{ .patches = self, .things = things, .eye = eye, .index_count = index_count };
+        try choice.look(self.levels.len - 1, 0, 0);
+        return things.since(first);
     }
 };
 
 const Choice = struct {
     patches: Patches,
-    view: drawing.View,
-    canvas: *const drawing.Canvas,
+    things: *drawing.Things,
+    eye: V3,
     index_count: u32,
 
-    fn look(self: *const Choice, level: usize, x: usize, z: usize) void {
+    fn look(self: *const Choice, level: usize, x: usize, z: usize) !void {
         const bounds = self.patches.levels[level][z * (self.patches.count >> @intCast(level)) + x];
         const width = widthOf(level);
         const from_middle = @as(f32, @floatFromInt(self.patches.count)) * widthOf(0) / 2;
         const low: V3 = .{ @as(f32, @floatFromInt(x)) * width - from_middle, bounds.low, @as(f32, @floatFromInt(z)) * width - from_middle };
         const high: V3 = .{ low[0] + width, bounds.high, low[2] + width };
-        const half = (high - low) * splat(0.5);
-        if (self.view.sees(low + half, math.length(half)) == null) return;
 
-        const eye: V3 = self.view.frame.eye;
-        const nearest = math.length(@max(low, @min(eye, high)) - eye);
+        const nearest = math.length(@max(low, @min(self.eye, high)) - self.eye);
         const is_small_enough = level == 0 or nearest >= widthOf(level - 1) * layout.reach_of_width;
-        if (is_small_enough) {
-            self.canvas.say(@intCast(level), .{ @intCast(x), @intCast(z) });
-            return vk.device.CmdDrawIndexed(self.canvas.commands, self.index_count, 1, 0, 0, 0);
+        if (!is_small_enough) {
+            for (0..4) |part| try self.look(level - 1, x * 2 + part % 2, z * 2 + part / 2);
+            return;
         }
-        for (0..4) |part| self.look(level - 1, x * 2 + part % 2, z * 2 + part / 2);
+
+        const half = (high - low) * splat(0.5);
+        const place: layout.Patch.Place = .{ .level = @intCast(level), .x = @intCast(x), .z = @intCast(z) };
+        _ = try self.things.add(&.{.{
+            .middle = low + half,
+            .radius = math.length(half),
+            .coarsest = std.math.inf(f32),
+            .first = 0,
+            .count = self.index_count,
+            .number = @bitCast(place),
+        }});
     }
 };
 

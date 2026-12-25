@@ -5,6 +5,7 @@ const vk = @import("vulkan");
 const drawing = @import("drawing");
 const layout = @import("blocks").layout;
 const Cells = @import("blocks").Cells;
+const std = @import("std");
 const Shared = @import("bridge").Shared;
 const Land = @import("land.zig").Land;
 const NearestLamps = @import("lamps.zig").NearestLamps;
@@ -18,19 +19,22 @@ const recent = 90;
 const Pipelines = drawing.Pipelines("blocks", .{
     .shadow = Drawing{ .vertex = "landShadowVertex", .shadow = true },
     .solid = Drawing{ .vertex = "landVertex", .pixel = "landPixel" },
+    .dissolving = Drawing{ .vertex = "landVertex", .pixel = "landDissolvingPixel" },
     .clear = Drawing{ .vertex = "landVertex", .pixel = "landClearPixel", .clear = true },
 });
 
 pub const Piece = struct {
     pipelines: Pipelines = .{},
+    io: std.Io = undefined,
     /// Nothing before the first picture.
     land: ?Land = null,
 
     pub fn isUsed(_: *const Piece, shared: *const Shared) bool {
-        return shared.pieces.blocks.size[0] > 0;
+        return shared.pieces.blocks.height > 0;
     }
 
     pub fn refresh(self: *Piece, workshop: *const drawing.Workshop) !void {
+        self.io = workshop.io;
         try self.pipelines.refresh(workshop);
     }
 
@@ -40,10 +44,10 @@ pub const Piece = struct {
     }
 
     pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
-        const world = shot.shared.pieces.blocks.walls(&shot.shared.ledger.bytes);
-        if (self.land == null) self.land = try .init(shot.gpa, shot.gpu, world);
+        const world = shot.shared.pieces.blocks.walls();
+        if (self.land == null) self.land = try .init(shot.gpa, self.io, shot.gpu);
         const land = &self.land.?;
-        try land.update(shot.shared, shot.count);
+        try land.update(shot);
 
         const just_changed = shot.count - land.changed < recent;
         shot.measure(planAround(shot.frame.eye, world, just_changed, shot.gpu.strong));
@@ -52,27 +56,34 @@ pub const Piece = struct {
         try addLamps(land, shot);
 
         const here = shot.room.take(layout.Land, 1) orelse return error.NoRoom;
-        here.items[0] = land.describe();
+        here.items[0] = land.describe(shot.room, shot.shared.pieces.blocks.height) orelse return error.NoRoom;
         return here.address.as(u32);
     }
 
     pub fn compute(_: *Piece, _: *const drawing.Canvas) void {}
 
     pub fn draw(self: *const Piece, canvas: *const drawing.Canvas, stage: drawing.Stage) void {
-        const way: Pipelines.Way = switch (stage) {
-            .shadow => .shadow,
-            .solid => .solid,
-            .clear => .clear,
-        };
+        switch (stage) {
+            .shadow => self.drawWith(.shadow, canvas, stage, .whole),
+            .solid => {
+                self.drawWith(.solid, canvas, stage, .whole);
+                self.drawWith(.dissolving, canvas, stage, .dissolving);
+            },
+            .clear => self.drawWith(.clear, canvas, stage, .whole),
+        }
+    }
+
+    fn drawWith(self: *const Piece, way: Pipelines.Way, canvas: *const drawing.Canvas, stage: drawing.Stage, which: Land.Which) void {
+        const land = if (self.land) |*known| known else return;
         vk.use(canvas.commands, self.pipelines.get(way));
-        if (self.land) |*land| land.draw(canvas, stage);
+        land.draw(canvas, stage, which);
     }
 };
 
 /// Probes stand around the eye, between the blocks.
 fn planAround(eye: V3, world: Cells, just_changed: bool, strong: bool) Plan {
     const level = 2;
-    const between_blocks = world.corner() + math.splat(0.75);
+    const between_blocks = math.splat(0.75);
     const grid: drawing.Grid = if (strong)
         .{ .level = level, .spacing = 2.5, .count = .{ 36, 18, 36 }, .corner = between_blocks }
     else
@@ -82,7 +93,7 @@ fn planAround(eye: V3, world: Cells, just_changed: bool, strong: bool) Plan {
     const now = if (just_changed) usual * 2 else usual;
     return .{
         .grid = grid,
-        .window = grid.firstNear(eye, world.size[1]),
+        .window = grid.firstNear(eye, world.height),
         .at_first = if (strong) 3072 else now,
         .first_rounds = 4,
         .usual = now,
@@ -94,6 +105,6 @@ fn planAround(eye: V3, world: Cells, just_changed: bool, strong: bool) Plan {
 
 fn addLamps(land: *const Land, shot: *const drawing.Shot) !void {
     var nearest: NearestLamps = .{ .eye = shot.frame.eye };
-    for (land.parts) |part| for (part.lamps.items) |lamp| nearest.add(lamp);
+    for (land.chosen.items) |node| for (node.lamps) |lamp| nearest.add(lamp);
     _ = try shot.lamps.add(nearest.lamps[0..nearest.count]);
 }

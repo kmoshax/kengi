@@ -108,7 +108,7 @@ float3 down(Flesh flesh, float amount) {
     float behind = pow(saturate(dot(-flesh.to_eye, frame.sun_direction) * 0.5 + 0.5), 2);
     float3 sun = frame.sun_light * sunlit(flesh.world, flesh.smooth_normal, flesh.pixel) * pastFace(flesh, frame.sun_direction)
         * saturate(dot(flesh.smooth_normal, frame.sun_direction) + 0.35) * (0.4 + 1.6 * behind);
-    return (sun + bouncedAround(flesh.world, flesh.smooth_normal) * flesh.open.w) * along * amount;
+    return (sun + bouncedAround(flesh.world, flesh.smooth_normal) * pastFace(flesh, reflect(-flesh.to_eye, flesh.smooth_normal))) * along * amount;
 }
 
 float4 skinSeen(FleshPoint input) {

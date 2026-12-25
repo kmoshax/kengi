@@ -28,6 +28,18 @@ float2 carriedBy(Breaker breaker, float2 onward) {
     return normalize(onward + 1e-6) * pushed * farthest * saturate(breaker.height / 0.3) * breaker.broken;
 }
 
+/// The part of the air in water that lies on it as foam, and how milky the rest makes the water.
+float foamOf(float air) {
+    // Even the thickest has holes.
+    return 0.85 * smoothstep(0.1, 0.95, air);
+}
+
+/// Bubbles rise in clouds, so the milk has no even colour either.
+float milkOf(float air, float2 place, float pixel_size) {
+    float clouds = softNoise(place * 0.9, pixel_size * 0.9) * 0.6 + softNoise(place.yx * 2.7, pixel_size * 2.7) * 0.4;
+    return 0.8 * smoothstep(0, 0.6, air * (0.3 + 1.2 * clouds));
+}
+
 struct Foam {
     /// How much of what is behind it is hidden.
     float cover;

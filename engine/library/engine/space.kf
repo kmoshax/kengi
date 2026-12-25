@@ -21,6 +21,9 @@ pub struct Look {
 
     /// The same, looking up a little more.
     pub fn tilted(_ by: rad) -> Look => Look(yaw: yaw, pitch: pitch + by, roll: roll)
+
+    /// The same, leaning to the left a little more.
+    pub fn leaning(_ by: rad) -> Look => Look(yaw: yaw, pitch: pitch, roll: roll + by)
 }
 
 pub struct Box {
@@ -46,7 +49,7 @@ pub enum Stuff { unknown, stone, wood, metal, earth, sand, snow, grass, leaves, 
 
 /// The first thing on this way, as whoever shoots saw it. It goes through `past`.
 pub fn ray(from: vec3<m>, along: vec3, reach: m, past: Entity? = null) -> Hit? {
-    var found = wall(from, along, reach)
+    var found = firstWall(from, along, reach)
     for entity in Entity.all {
         if entity == past { continue }
         let bounds = entity.bounds ?? continue
@@ -58,7 +61,8 @@ pub fn ray(from: vec3<m>, along: vec3, reach: m, past: Entity? = null) -> Hit? {
     return found
 }
 
-fn wall(_ from: vec3<m>, _ along: vec3, _ reach: m) -> Hit? {
+/// The same, but nobody is in the way.
+pub fn firstWall(_ from: vec3<m>, _ along: vec3, _ reach: m) -> Hit? {
     let distance, out, stuff = wallOnWay(from, along, reach, .unknown) ?? return null
     return Hit(place: from + along * distance, distance: distance, out: out, stuff: stuff)
 }
@@ -126,5 +130,6 @@ pub fn placeOnMap(_ name: string, _ number: int) -> Place? {
 pub native fn countOnMap(_ name: string) -> int
 native fn markedOnMap(_ name: string, _ number: int) -> (vec3<m>, rad, rad)?
 
-/// Hills from 0 to 1, always the same for the same point. One is about as wide as 1.
-pub native fn noise(_ point: vec3) -> float
+/// Hills from 0 to 1, always the same for the same point. One is about as wide as 1. Each further of at most 8 octaves puts hills on
+/// them that are half as wide and half as high, and turned to the side, so that nothing lies in rows.
+pub native fn noise(_ point: vec3, octaves: int = 1) -> float

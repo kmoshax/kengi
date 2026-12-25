@@ -22,7 +22,15 @@ float3 fromSquare(float2 place) {
     return normalize(float3(place.x, height, place.y));
 }
 
-/// How much of a lamp reaches a point, from 0 to 1.
+/// How many metres it sees there. What is farther away than its light goes does not matter.
+float sightAt(Lamp lamp, int2 at) {
+    static const float endless = 1e9;
+    uint index = sightIndex(at);
+    uint steps = lamp.sights[index / 4] >> (index % 4 * 8) & 255;
+    return steps == 255 ? endless : steps / 255.0 * lamp.reach;
+}
+
+/// How much of a lamp comes past the walls to a point, from 0 to 1.
 float lampSees(Lamp lamp, float3 position, float3 normal) {
     if (lamp.sights == nullptr) return 1;
 
@@ -36,6 +44,6 @@ float lampSees(Lamp lamp, float3 position, float3 normal) {
     int2 first = int2(floor(place));
     float2 between = place - first;
     float4 sees;
-    for (int i = 0; i < 4; i++) sees[i] = lamp.sights[sightIndex(first + int2(i & 1, i >> 1))] < far ? 0 : 1;
+    for (int i = 0; i < 4; i++) sees[i] = sightAt(lamp, first + int2(i & 1, i >> 1)) < far ? 0 : 1;
     return lerp(lerp(sees.x, sees.y, between.x), lerp(sees.z, sees.w, between.x), between.y);
 }

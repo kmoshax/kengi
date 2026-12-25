@@ -6,8 +6,10 @@ const drawing = @import("drawing");
 const layout = @import("map").layout;
 const Shared = @import("bridge").Shared;
 const Mesh = @import("mesh.zig").Mesh;
+const Way = @import("mesh.zig").Way;
 const Computing = drawing.Computing;
 const Drawing = drawing.Drawing;
+const Range = drawing.Things.Range;
 
 /// Rays through many triangles are slow, so only so many boxes are asked as well. The level comes first, which drops players
 /// before walls.
@@ -19,6 +21,7 @@ const Pipelines = drawing.Pipelines("map", .{
     .depth = Drawing{ .vertex = "meshVertex" },
     .solid = Drawing{ .vertex = "meshVertex", .pixel = "meshPixel" },
     .holes = Drawing{ .vertex = "meshVertex", .pixel = "holePixel" },
+    .clear = Drawing{ .vertex = "meshVertex", .pixel = "clearPixel", .clear = true },
     .shadow_of_holes = Drawing{ .vertex = "holeShadowVertex", .pixel = "holeShadowPixel", .shadow = true },
 });
 
@@ -28,6 +31,7 @@ pub const Piece = struct {
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     mesh: ?Mesh = null,
+    things: Range = .{},
     /// Where its lamps are among all others.
     first_lamp: u32 = 0,
     lamps_have_looked: bool = false,
@@ -52,6 +56,7 @@ pub const Piece = struct {
         const strong = shot.gpu.strong;
         shot.measure(.still(mesh.grid, if (strong) 192 else 48, strong));
         shot.frame.traced = @min(shot.frame.traced, most_boxes);
+        self.things = try shot.things.add(mesh.things);
         self.first_lamp = try shot.lamps.add(mesh.lamps);
 
         const here = shot.room.take(layout.Map, 1) orelse return error.NoRoom;
@@ -63,29 +68,39 @@ pub const Piece = struct {
     pub fn compute(self: *Piece, canvas: *const drawing.Canvas) void {
         if (self.lamps_have_looked) return;
         canvas.say(self.first_lamp, .{ 0, 0 });
-        vk.compute(canvas.commands, self.pipelines.get(.look), shaders.sight_size * shaders.sight_size / 64, @intCast(self.mesh.?.lamps.len));
+        vk.compute(canvas.commands, self.pipelines.get(.look), shaders.sight_size * shaders.sight_size / 4 / 64, @intCast(self.mesh.?.lamps.len));
         self.lamps_have_looked = true;
     }
 
     pub fn draw(self: *const Piece, canvas: *const drawing.Canvas, stage: drawing.Stage) void {
         const mesh = if (self.mesh) |*mesh| mesh else return;
+        vk.device.CmdBindIndexBuffer(canvas.commands, mesh.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
         switch (stage) {
             .shadow => {
                 vk.use(canvas.commands, self.pipelines.get(.shadow));
-                mesh.draw(canvas.commands, .without_holes);
+                canvas.draw(self.partOf(.whole));
                 vk.use(canvas.commands, self.pipelines.get(.shadow_of_holes));
-                mesh.draw(canvas.commands, .with_holes);
+                canvas.draw(self.partOf(.with_holes));
             },
             .solid => {
                 // Depth first, so the costly part runs only for what can be seen.
                 vk.use(canvas.commands, self.pipelines.get(.depth));
-                mesh.draw(canvas.commands, .without_holes);
+                canvas.draw(self.partOf(.whole));
                 vk.use(canvas.commands, self.pipelines.get(.solid));
-                mesh.draw(canvas.commands, .without_holes);
+                canvas.draw(self.partOf(.whole));
                 vk.use(canvas.commands, self.pipelines.get(.holes));
-                mesh.draw(canvas.commands, .with_holes);
+                canvas.draw(self.partOf(.with_holes));
             },
-            .clear => {},
+            .clear => {
+                vk.use(canvas.commands, self.pipelines.get(.clear));
+                canvas.draw(self.partOf(.clear));
+            },
         }
+    }
+
+    /// Whatever of it is drawn in one way.
+    fn partOf(self: *const Piece, way: Way) Range {
+        const range = self.mesh.?.ranges.get(way);
+        return .{ .first = self.things.first + range.first, .count = range.count };
     }
 };

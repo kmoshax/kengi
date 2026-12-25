@@ -3,7 +3,7 @@
 import engine.*
 import math.*
 
-/// How loud something is one metre away, as a meter on "fast" shows it: a breath 20dB, a step 55dB, a voice 65dB, a hammer 100dB, a rifle
+/// How loud something is one metre away, as a meter on "fast" shows it: a breath 20dB, a step 55dB, a voice 65dB, a hammer 100dB, a banger
 /// 140dB. As a difference, 6dB more is twice the pressure, and 10dB more sounds twice as loud.
 pub unit dB
 /// Times in a second.
@@ -21,6 +21,9 @@ pub native struct Steady {}
 pub native fn sound(_ loudness: dB, _ layers: [Layer]) -> Sound
 pub native fn steady(_ loudness: dB, _ layers: [Layer]) -> Steady
 
+/// A recording, or these layers for whoever does not have it.
+pub native fn recorded(_ name: string, _ loudness: dB, orElse: [Layer]) -> Sound
+
 /// The functions below make these. `louder` compares a layer with the others, and `after` is how much later it begins.
 pub struct Layer {
     kind: Kind
@@ -36,7 +39,7 @@ pub struct Layer {
 
 enum Kind { blast, crack, ring, hiss, grains, recording }
 
-/// Gas that is let go at once. It pushes for so long, and then pulls: 0.5ms for a gun, 5ms for a cannon.
+/// Gas that is let go at once. It pushes for so long, and then pulls: 0.5ms for a banger, 5ms for a blast in a quarry.
 pub fn blast(_ push: s, louder: dB = 0dB, after: s = 0s) -> Layer => Layer(.blast, louder, after: after, fades: push)
 
 /// What something faster than sound drags behind it.
@@ -56,11 +59,13 @@ pub fn grains(_ count: int, within: s, from: Hz, to: Hz, fades: s, louder: dB = 
 }
 
 /// Files in the folder `sounds` beside the game: `name.wav`, or `name-1.wav` and so on for several of the same thing. Without them the other
-/// layers are heard alone.
-pub fn recording(_ name: string, louder: dB = 0dB, after: s = 0s) -> Layer => Layer(.recording, louder, after: after, name: name)
+/// layers are heard alone. With `fades` only its beginning is used, for one that holds the echo of a place where nobody is.
+pub fn recording(_ name: string, fades: s = 0s, louder: dB = 0dB, after: s = 0s) -> Layer {
+    return Layer(.recording, louder, after: after, fades: fades, name: name)
+}
 
-/// These are said in `on view`, in every picture for as long as something may be heard, and `age` is how long ago it began. It begins only
-/// once. `playing` may move.
+/// These are said in `on view`, in every picture of the first quarter of a second, and `age` is how long ago it began. It begins only once,
+/// and then goes on by itself. Whoever says it for longer can move it. What is steady is heard for as long as it is said.
 pub native fn play(_ sound: Sound, at: vec3<m>, _ age: s, louder: dB = 0dB)
 pub native fn goOn(_ sound: Steady, at: vec3<m>, louder: dB = 0dB)
 

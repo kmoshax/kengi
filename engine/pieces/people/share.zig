@@ -19,8 +19,20 @@ pub const Share = extern struct {
     }
 };
 
+/// Where a hand closes around something, in metres to the right, up and ahead of where that begins.
+pub const Grip = extern struct {
+    place: [3]f32 = @splat(0),
+    thick: f32 = 0,
+    /// How far it stands up from the way that the whole thing points, in radians.
+    stands: f32 = 0,
+    /// Where the first finger points, if it does not close with the others.
+    points_at: [3]f32 = @splat(0),
+    points: bool = false,
+};
+
 /// One character to draw. The engine moves its bones, hair and face.
 pub const DrawBody = extern struct {
+    /// Or the eye of somebody of whom only the arms are drawn.
     feet: [3]f32,
     yaw: f32,
     velocity: [3]f32,
@@ -34,16 +46,19 @@ pub const DrawBody = extern struct {
     mouth: [5]f32 = @splat(0),
     /// How far the knees are bent, from 0 to 1.
     bent: f32 = 0,
-    /// Something long in both hands: where it begins, where it points, and how far along it each hand is.
+    /// Something long in both hands: where it begins, where it points, and what each hand closes around.
     bar: [3]f32 = @splat(0),
     bar_yaw: f32 = 0,
     bar_pitch: f32 = 0,
-    right_hand: f32 = 0,
-    left_hand: f32 = 0,
+    bar_roll: f32 = 0,
+    right_hand: Grip = .{},
+    left_hand: Grip = .{},
     /// Something that pushes the upper body right now, and which way. A blow is about as long as 1.
     push: [3]f32 = @splat(0),
     holds_bar: bool = false,
     grounded: bool = true,
     /// Nothing holds it up any more: it falls, and lies wherever that ends.
     limp: bool = false,
+    /// As they see themself: only the arms, which hang below the eye and reach for what they hold.
+    only_arms: bool = false,
 };

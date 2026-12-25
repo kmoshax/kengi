@@ -11,6 +11,7 @@
 //!   walked(Walk) V3        somebody has moved among all this. Gives how fast that goes on which was in their way
 //!   changed(low, high)     something was put there or taken away between these corners
 //!   step(seconds)          every entity has had its update
+//!   fluid(place)           what anything swims in there, if there is something
 //!   show()                 the engine wants to know what is in the picture
 const math = @import("math");
 const physics = @import("physics");
@@ -18,6 +19,8 @@ const Solids = @import("scene").Solids;
 const anglesOf = @import("blend.zig").anglesOf;
 const work = @import("work.zig");
 const V3 = math.V3;
+
+pub const Fluid = physics.Fluid;
 
 /// The game calculates with twice as many digits.
 const Place = @Vector(3, f64);
@@ -67,6 +70,14 @@ fn worldOf(comptime parts: []const type) World(parts) {
 /// Everything but entities.
 pub fn withoutEntities() World(lasting) {
     return worldOf(lasting);
+}
+
+/// What anything swims in there.
+pub fn fluidAt(place: V3) ?physics.Fluid {
+    inline for (added) |Part| if (@hasDecl(Part, "fluid")) {
+        if (Part.fluid(place)) |found| return found;
+    };
+    return null;
 }
 
 pub fn begin(is_new: bool) void {
@@ -154,6 +165,10 @@ fn hitFrom(world: anytype, from: math.V3, way: math.V3) ?math.V3 {
     return if (far < reach) from + way * math.splat(far) else null;
 }
 
-pub fn noise(point: Place) f64 {
-    return math.noise(@floatCast(point));
+/// In quick.zig, beside the libraries.
+extern fn kengi_noise(x: f32, y: f32, z: f32, octaves: u32) f32;
+
+pub fn noise(point: Place, octaves: i64) f64 {
+    if (octaves < 1 or octaves > math.most_octaves) @panic("noise has 1 to 8 octaves");
+    return kengi_noise(@floatCast(point[0]), @floatCast(point[1]), @floatCast(point[2]), @intCast(octaves));
 }

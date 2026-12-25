@@ -22,6 +22,12 @@ float4 smoothSlopes(float part) {
     return float4(-rest * rest, 3 * square - 4 * part, 1 + 2 * part - 3 * square, square) / 2;
 }
 
+/// How much of the open sea is at a place, from 0 on the grid to 1 beyond it.
+float beyondCoast(Sea sea, float2 place) {
+    float2 to_edge = sea.coast_spacing * (coast_side / 2 - 1) - abs(place);
+    return 1 - saturate(min(to_edge.x, to_edge.y) / (coast_fades * sea.coast_spacing));
+}
+
 CoastHere coastAt(Sea sea, float2 place) {
     static const int last = coast_side - 1;
     float2 in_grid = clamp(place / sea.coast_spacing + coast_side / 2, 0, last);
@@ -43,6 +49,9 @@ CoastHere coastAt(Sea sea, float2 place) {
         }
     }
     CoastPoint point = { sum.x, sum.y, sum.z, sum.w };
+    float beyond = beyondCoast(sea, place);
+    point.depth = lerp(point.depth, open_sea_depth, beyond);
+    point.share = lerp(point.share, 1, beyond);
     return { point, onward / sea.coast_spacing };
 }
 

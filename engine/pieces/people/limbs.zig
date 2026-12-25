@@ -1,4 +1,5 @@
 //! Arms and legs: brings their end to a place, and bends the joint in between.
+const std = @import("std");
 const math = @import("math");
 const Body = @import("body.zig").Body;
 const Bone = @import("parts.zig").Bone;
@@ -53,10 +54,27 @@ pub fn bend(body: *Body, limb: Limb, goal: Goal) void {
 
     point(body, upper, body.places[lower].p - begin, middle - begin, goal.amount);
     point(body, lower, body.places[end].p - body.places[lower].p, begin + way * splat(far) - body.places[lower].p, goal.amount);
+    rollAlong(body, lower, end, goal);
 
     const turned = mul(back(body.above(end).q), mul(goal.turn, model.rest[end].q));
     body.turns[end] = mix(body.turns[end], turned, goal.amount);
     body.placeFrom(@min(end, upper));
+}
+
+/// The lower arm turns along with the hand, so that not all of it happens in the wrist.
+fn rollAlong(body: *Body, lower: usize, end: usize, goal: Goal) void {
+    const share = 0.6;
+    const now = body.places[lower].q;
+    const missing = mul(goal.turn, back(mul(now, back(body.model.rest[lower].q))));
+
+    const axis = math.normalize(body.places[end].p - body.places[lower].p);
+    const around = math.dot(V3{ missing[0], missing[1], missing[2] }, axis);
+    // The short way around.
+    const angle = 2 * std.math.atan(around / if (@abs(missing[3]) < 1e-6) 1e-6 else missing[3]);
+
+    const rolled = mul(rotation.about(axis, angle * share), now);
+    body.turns[lower] = mix(body.turns[lower], mul(back(body.above(lower).q), rolled), goal.amount);
+    body.placeFrom(lower);
 }
 
 /// Turns a node so that what lay along `was` lies along `goal`.

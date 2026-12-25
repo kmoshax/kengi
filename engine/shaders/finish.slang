@@ -1,4 +1,5 @@
-// From light to the colours of the screen: air, glow, brightness, film colours and panels.
+// From light to the colours of the screen: air, glow, brightness, and film colours.
+import film;
 import frame;
 import noise;
 import shadows;
@@ -7,49 +8,11 @@ import spline;
 /// Which of the pictures of what shines is made.
 static uint glow_level = thing;
 
-float brightness(float3 color) {
-    return dot(color, float3(0.2126, 0.7152, 0.0722));
-}
-
 /// How much of the large picture is used, in each direction.
 float2 usedPart() {
     uint width, height;
     textures[hdr].GetDimensions(width, height);
     return float2(frame.drawn) / float2(width, height);
-}
-
-/// Bright areas roll off softly and lose colour, like on film, and no colour turns into another one on the way (AgX, by Troy Sobotka).
-float3 film(float3 color) {
-    // Each layer of a film also sees a little of what is meant for the others, which makes leaves warmer and leaves grey alone.
-    static const float3x3 layers = float3x3(
-        0.88, 0.18, -0.06,
-        0.03, 0.95, 0.02,
-        0.01, 0.03, 0.96);
-    static const float3x3 toward_grey = float3x3(
-        0.842479, 0.078434, 0.079224,
-        0.042328, 0.878469, 0.079166,
-        0.042376, 0.078434, 0.879143);
-    static const float3x3 away_from_grey = float3x3(
-        1.196879, -0.098021, -0.099030,
-        -0.052897, 1.151903, -0.098961,
-        -0.052972, -0.098043, 1.151074);
-    // The darkest and the brightest light that can be told apart, in steps of twice as much.
-    static const float darkest = -12.47393;
-    static const float brightest = 4.026069;
-    /// What is brighter than this gets brighter, and what is darker gets darker.
-    static const float middle = 0.45;
-    static const float contrast = 1.2;
-
-    float3 seen = max(mul(toward_grey, max(mul(layers, color), 0)), 1e-10);
-    float3 step = saturate((log2(seen) - darkest) / (brightest - darkest));
-    float3 square = step * step;
-    float3 fourth = square * square;
-    float3 shown = 15.5 * fourth * square - 40.14 * fourth * step + 31.96 * fourth
-        - 6.868 * square * step + 0.4298 * square + 0.1191 * step - 0.00232;
-
-    shown = middle * pow(max(shown, 0) / middle, contrast);
-    shown = lerp(brightness(shown), shown, frame.colourfulness);
-    return saturate(pow(max(mul(away_from_grey, shown), 0), 2.2));
 }
 
 float3 readBetweenPixels(int which, float2 position, float2 size) {
@@ -301,22 +264,16 @@ float3 withGlow(float3 color, float2 uv) {
     return lerp(color, glowing, 0.055);
 }
 
+/// As if the eye looked at something else. The pictures that make things glow are blurred already.
+float3 blurred(float3 color, float2 uv) {
+    float3 out_of_focus = color;
+    for (int i = 0; i < 3; i++) out_of_focus = lerp(out_of_focus, enlarged(glow_read + i, uv), saturate(frame.lens.blur * 3 - i));
+    return out_of_focus;
+}
+
 /// From an amount of light to the number a screen wants for it (sRGB).
 float3 forScreen(float3 color) {
     return select(color <= 0.0031308, color * 12.92, 1.055 * pow(color, 1 / 2.4) - 0.055);
-}
-
-/// Flat shapes from the game, such as a list of things to choose from.
-float3 withPanels(float3 color, uint2 pixel, uint width, uint height) {
-    bool above_all = height * 0.5 - pixel.y > (frame.panel_top + 0.01) * height;
-    uint panel_count = above_all ? 0 : frame.panel_count;
-    for (uint i = 0; i < panel_count; i++) {
-        Panel panel = frame.panels[i];
-        float2 position = (float2(pixel.x + 0.5 - width * 0.5, height * 0.5 - pixel.y - 0.5)) / height;
-        float2 outside = abs(position - panel.center) - panel.size * 0.5;
-        color = lerp(color, panel.color, saturate(-max(outside.x, outside.y) * height + 0.5));
-    }
-    return color;
 }
 
 [shader("compute")] [numthreads(8, 8, 1)]
@@ -332,12 +289,13 @@ void finish(uint3 id : SV_DispatchThreadID) {
     if (frame.drawn.y < height) color = sharpened(color, uv, used, size);
     if (is_strong) color = withAir(color, uv);
     color = withGlow(color, uv);
+    if (frame.lens.blur > 0) color = blurred(color, uv);
 
     // Darker toward the corners, as through a lens.
     float2 from_middle = uv - 0.5;
-    color = film(color * frame.adapted[0] * (1 - 0.6 * dot(from_middle, from_middle)));
+    color = film(color * frame.adapted[0] * frame.lens.exposure * saturate(1 - 0.6 * frame.lens.edges * dot(from_middle, from_middle)));
+    color = lerp(brightness(color), color, frame.lens.color);
     color = forScreen(color);
-    color = withPanels(color, id.xy, width, height);
 
     // One step of noise, so slow gradients do not show bands.
     color += (hash(float3(id.xy, frac(frame.time) * 61)) - 0.5) / 255;

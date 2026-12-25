@@ -32,6 +32,10 @@ var paper: Bodies.Paper = undefined;
 var members: [things.most]Member = @splat(.{});
 var walkers: Walkers = .{};
 
+/// Whatever is fixed, as a part of the world that things bump into.
+var fixed: [things.most]physics.TurnedBox = undefined;
+var fixed_count: usize = 0;
+
 pub const Mark = things.Mark;
 
 pub fn marked() Mark {
@@ -45,6 +49,19 @@ pub fn turnedBy(push: @Vector(3, f64), at: @Vector(3, f64), size: @Vector(3, f64
     const inertia = physics.Form.box(@floatCast(size)).inertia(@floatCast(mass));
     return @as(V3, rotation.turn(turned, turn / inertia));
 }
+
+pub fn speedBelow(feet: @Vector(3, f64)) @Vector(3, f64) {
+    const place: V3 = @floatCast(feet);
+    const thing = PartOfWorld.now().below(place) orelse return @splat(0);
+    return thing.velocityAt(place);
+}
+
+/// Whatever the libraries of this game have put into the world to swim in.
+const Fluids = struct {
+    pub fn fluid(place: V3) ?physics.Fluid {
+        return engine.fluidAt(place);
+    }
+};
 
 /// What the engine's library asks.
 pub const PartOfWorld = struct {
@@ -100,12 +117,15 @@ pub const PartOfWorld = struct {
     }
 
     pub fn step(seconds: f32) void {
+        fixed_count = 0;
         things.each(engine.now.*, follow);
         for (walkers.all()) |box| {
             const half = @as(V3, box.size) * splat(0.5);
             bodies.wakeBetween(box.center - half, box.center + half);
         }
-        bodies.step(&paper, engine.withoutEntities() ++ .{walkers}, seconds);
+        bodies.swim(Fluids, seconds);
+        const held: physics.TurnedBoxes = .{ .list = fixed[0..fixed_count] };
+        bodies.step(&paper, engine.withoutEntities() ++ .{ walkers, held }, seconds);
         walkers = .{};
         things.each(engine.now.*, tell);
     }
@@ -113,11 +133,16 @@ pub const PartOfWorld = struct {
     /// The game may have made it, moved it, or taken it away.
     fn follow(index: usize, life: u16, body: anytype) void {
         const member = &members[index];
-        if (member.id) |id| if (life != member.life) {
+        if (member.id) |id| if (life != member.life or body.isFixed) {
             bodies.remove(id);
             member.* = .{};
         };
         if (life == 0) return;
+        if (body.isFixed) {
+            fixed[fixed_count] = .init(@floatCast(body.position), rotation.ofAngles(engine.anglesOf(body.facing)), @floatCast(body.size));
+            fixed_count += 1;
+            return;
+        }
 
         const told: Told = .of(body);
         if (member.id) |id| {

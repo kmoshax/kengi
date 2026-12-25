@@ -333,7 +333,7 @@ pub const Steps = struct {
         for (sides) |side| {
             self.standOnToes(body, side);
             const foot = self.feet.get(side);
-            const aside = foot.yaw - body.yaw;
+            const aside = shortest(foot.yaw - body.yaw);
             limbs.bend(body, side.leg(), .{
                 .place = body.toModel(self.ankle(body, side)),
                 .turn = mul(ry(aside), rx(foot.pitch + foot.slope)),

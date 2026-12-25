@@ -1,0 +1,48 @@
+//! What once fell from a ship: crates and barrels that drift in the bay.
+import engine.*
+import math.*
+import physics.*
+
+const wood = rgb(0x8c6a43)
+const dark = rgb(0x5d4329)
+const iron = rgb(0x4b4038)
+
+entity Crate(max: 6) {
+    using body = Body(size: (1, 0.8, 1)m, mass: 330kg)
+
+    on start {
+        let angle = slot * 1.9rad
+        position = (-10m + cos(angle) * 9m, 1m, -62m + sin(angle) * 5m)
+        facing = Look(yaw: angle)
+    }
+
+    on view {
+        box(at: position, size: size * 0.96, wood, facing)
+        for side in [-1, 1] {
+            box(at: position + facing.right * side * 0.36m, size: (0.16m, size.y, size.z), dark, facing)
+        }
+    }
+}
+
+entity Barrel(max: 5) {
+    using body = Body(size: (0.6, 0.6, 0.9)m, mass: 140kg)
+
+    on start {
+        let angle = slot * 2.6rad + 0.7rad
+        position = (-16m + cos(angle) * 8m, 1m, -66m + sin(angle) * 6m)
+        facing = Look(yaw: angle)
+    }
+
+    /// Many flat staves, turned around the middle, look round.
+    on view {
+        for i in 0..<4 {
+            let turned = Look(yaw: facing.yaw, pitch: facing.pitch, roll: facing.roll + i * 0.3927rad)
+            box(at: position, size: (0.25m, 0.6m, 0.88m), wood, turned)
+            box(at: position, size: (0.6m, 0.25m, 0.88m), wood, turned)
+            box(at: position + facing.forward * 0.25m, size: (0.256m, 0.62m, 0.07m), iron, turned)
+            box(at: position + facing.forward * 0.25m, size: (0.62m, 0.256m, 0.07m), iron, turned)
+            box(at: position - facing.forward * 0.25m, size: (0.256m, 0.62m, 0.07m), iron, turned)
+            box(at: position - facing.forward * 0.25m, size: (0.62m, 0.256m, 0.07m), iron, turned)
+        }
+    }
+}

@@ -7,7 +7,6 @@ const Shared = @import("bridge").Shared;
 const anglesOf = @import("blend.zig").anglesOf;
 const work = @import("work.zig");
 
-const Vec2 = @Vector(2, f64);
 const Vec3 = @Vector(3, f64);
 
 pub const Canvas = struct {
@@ -27,12 +26,13 @@ pub fn begin() void {
     const shared = work.shared;
     shared.box_count = 0;
     shared.clearPieces();
+    shared.overlay.clear();
+    shared.lens = .{};
     shared.sounds.clear();
-    shared.panel_count = 0;
     shared.puff_count = 0;
     shared.flash_count = 0;
     shared.sky = .{ 0, 9, 0.1 };
-    shared.ground = .{ 0.62, 0.54, 0.43 };
+    shared.ground = .{ 0.17, 0.16, 0.12 };
     shared.film = .natural;
 }
 
@@ -46,24 +46,17 @@ pub fn box(at: Vec3, size: Vec3, color: Vec3, facing: anytype) void {
     to.shared.box(@floatCast(at), @floatCast(size), anglesOf(facing), @floatCast(color));
 }
 
-pub fn panel(at: Vec2, size: Vec2, color: Vec3) void {
-    const shared = (canvas() orelse return).shared;
-    if (shared.panel_count == shared.panels.len) return;
-    shared.panels[shared.panel_count] = .{
-        .center = @as(math.V2, @floatCast(at)),
-        .size = @as(math.V2, @floatCast(size)),
-        .color = @as(math.V3, @floatCast(color)),
-    };
-    shared.panel_count += 1;
+pub fn glow(from: Vec3, to: Vec3, width: f64, color: Vec3) void {
+    puff(.{ .begin = near(from), .end = near(to), .width = @floatCast(width), .color = near(color), .thickness = 0, .kind = .glow });
 }
 
-pub fn glow(from: Vec3, to: Vec3, width: f64, color: Vec3) void {
-    puff(.{ .begin = near(from), .end = near(to), .width = @floatCast(width), .color = near(color), .thickness = 0, .shines = 1 });
+pub fn flame(from: Vec3, to: Vec3, width: f64, color: Vec3) void {
+    puff(.{ .begin = near(from), .end = near(to), .width = @floatCast(width), .color = near(color), .thickness = 0, .kind = .flame });
 }
 
 pub fn smoke(at: Vec3, width: f64, color: Vec3, thickness: f64) void {
     const hides: f32 = @floatCast(std.math.clamp(thickness, 0, 1));
-    puff(.{ .begin = near(at), .end = near(at), .width = @floatCast(width), .color = near(color), .thickness = hides, .shines = 0 });
+    puff(.{ .begin = near(at), .end = near(at), .width = @floatCast(width), .color = near(color), .thickness = hides, .kind = .smoke });
 }
 
 fn puff(new: gpu.Puff) void {
