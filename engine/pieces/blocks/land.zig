@@ -6,15 +6,15 @@ const drawing = @import("drawing");
 const blocks = @import("blocks");
 const layout = blocks.layout;
 const Crew = @import("crew").Crew;
-const Choice = @import("choice.zig").Choice;
+const Choice = @import("block_choice").Choice;
 const Heap = @import("heap.zig").Heap;
-const Range = @import("heap.zig").Range;
-const Node = @import("node.zig").Node;
-const Nodes = @import("choice.zig").Nodes;
+const Range = @import("block_choice").Range;
+const Node = @import("block_choice").Node;
+const Nodes = @import("block_choice").Nodes;
 const Places = @import("places.zig").Places;
 const Report = @import("report.zig").Report;
 const Shape = @import("block_shapes").Shape;
-const Wish = @import("choice.zig").Wish;
+const Wish = @import("block_choice").Wish;
 const Key = blocks.Key;
 const V3 = math.V3;
 const c = vk.c;
@@ -108,7 +108,6 @@ pub const Land = struct {
         try self.fetch(count);
 
         var choice: Choice = .{
-            .gpa = self.gpa,
             .nodes = &self.nodes,
             .eye = shot.frame.eye,
             .height = @floatFromInt(share.height),
@@ -120,7 +119,7 @@ pub const Land = struct {
             .chosen = &self.chosen,
             .wishes = &self.wishes,
         };
-        try choice.make();
+        try choice.make(self.gpa);
         self.fulfil(share);
         try self.dissolve(shot.dt, count);
         self.places = .{ .eye = shot.frame.eye };

@@ -36,7 +36,8 @@ const packages = .{
     .map_drawing = .{ "pieces/map/drawing.zig", .{ .math, .shaders, .scene, .bridge, .vulkan, .drawing, .map } },
     .people_drawing = .{ "pieces/people/drawing.zig", .{ .math, .images, .shaders, .bridge, .vulkan, .drawing, .people, .moving } },
     .block_shapes = .{ "pieces/blocks/shape.zig", .{ .math, .hot, .blocks } },
-    .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .block_shapes, .math, .crew, .watch, .shaders, .bridge, .vulkan, .drawing, .blocks } },
+    .block_choice = .{ "pieces/blocks/choice.zig", .{ .math, .hot, .blocks } },
+    .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .block_shapes, .block_choice, .math, .crew, .watch, .shaders, .bridge, .vulkan, .drawing, .blocks } },
     .hills_drawing = .{ "pieces/hills/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .hills } },
     .shapes_drawing = .{ "pieces/shapes/drawing.zig", .{ .math, .shaders, .scene, .bridge, .vulkan, .drawing, .shapes } },
     .plants_drawing = .{ "pieces/plants/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .plants } },
@@ -55,7 +56,7 @@ const hot_parts = .{
     .characters = .{.people},
     .sounds = .{.sound},
     .bodies = .{ .people, .moving, .bridge },
-    .lists = .{ .block_shapes, .puffs, .outlines, .difference },
+    .lists = .{ .block_shapes, .block_choice, .puffs, .outlines, .difference },
 };
 
 /// On which side of the borders around the fast parts something is compiled, or whether there are no borders.
