@@ -22,6 +22,7 @@ entity Visitor(max: 64) {
     on join {
         let angle = slot * 2.4rad
         position = land.place(x: -12m + cos(angle) * 5m, z: -20m + sin(angle) * 5m) + up * size.y / 2
+        if slot % 3 == 2 { position = (-12m + cos(angle) * 9m, 0m, -78m + sin(angle) * 6m) }
     }
 
     on update(input, dt) {

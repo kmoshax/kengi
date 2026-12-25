@@ -97,6 +97,9 @@ pub struct Leaf {
     pub limp = 0.2
     /// 0 shines like holly, and 1 is dull.
     pub rough = 0.45
+    /// Dead leaves stay on the lowest branches, up to such a part of the crown.
+    pub withers = 0.0
+    pub withered: vec3 = rgb(0x8a7350)
     /// Leaves that were scanned, each with its tip up, in `across` columns and `down` rows. They are seen from close by, in `color`.
     pub sheet: Sheet? = null
     pub across = 1

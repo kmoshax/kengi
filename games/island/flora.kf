@@ -1,0 +1,78 @@
+//! What grows behind the beach: coconut palms that lean toward the light, stiff grass on the dunes, and bushes with thick leaves.
+import engine.*
+import materials.*
+import math.*
+import plants.*
+
+enum Field(herbs: [Herb]): Sward {
+    dunes([
+        Herb(length: 0.85m, width: 5mm, color: rgb(0x7c8650), lean: 0.3rad, bend: 0.9rad, parts: 6, patchy: 0.4),
+        Herb(length: 0.60m, width: 5mm, color: rgb(0xb09f6b), lean: 0.6rad, bend: 1.4rad, parts: 2, patchy: 0.3),
+        Herb(form: .seeded, length: 1.10m, width: 3mm, color: rgb(0x8c8350), lean: 0.2rad, bend: 0.5rad, head: 7mm, headColor: rgb(0xa8935f), parts: 0.3),
+    ])
+}
+
+enum Tree(plant: Plant): Kind {
+    palm(Plant(
+        height: 10m,
+        girth: 34cm,
+        stem: Stem(lean: 0.8rad, reaches: 0.95, droop: -1.1rad, wander: 0.12),
+        crown: .even,
+        branches: [Branch(count: 26, from: 0.975, angle: 2.1rad, topAngle: 0.25rad, length: 0.42, droop: 1.25rad, wander: 0.12)],
+        leaf: palmLeaf,
+        bark: palm_tree_bark,
+        sways: 0.5,
+    ))
+    seedling(Plant(
+        height: 1.6m,
+        girth: 7cm,
+        stem: Stem(reaches: 0.12),
+        crown: .even,
+        branches: [Branch(count: 9, from: 0.3, angle: 1.3rad, topAngle: 0.2rad, length: 0.8, droop: 1.1rad, wander: 0.1)],
+        leaf: Leaf(form: .long, color: rgb(0x4d6a2c), length: 38cm, width: 4cm, apart: 4cm, inRows: true, from: 0.2, angle: 0.8rad, droop: 0.1rad, limp: 0.3),
+        bark: palm_tree_bark,
+        sways: 0.4,
+    ))
+    bush(Plant(
+        height: 2.2m,
+        girth: 5cm,
+        stem: Stem(count: 11, lean: 0.9rad, reaches: 0.8, droop: -0.3rad, wander: 0.35),
+        crown: .even,
+        branches: [
+            Branch(count: 10, from: 0.15, angle: 1rad, length: 0.3),
+            Branch(count: 6, from: 0.1, angle: 0.9rad, length: 0.5),
+        ],
+        leaf: Leaf(form: .oval, color: rgb(0x3f5a2b), length: 11cm, width: 9cm, apart: 5cm, together: 3, rough: 0.45),
+        bark: bark_brown_02,
+        sways: 0.3,
+    ))
+}
+
+const palmLeaf = Leaf(
+    form: .long,
+    color: rgb(0x46602a),
+    length: 66cm,
+    width: 4.5cm,
+    apart: 3.5cm,
+    inRows: true,
+    from: 0.14,
+    angle: 0.95rad,
+    droop: 0.35rad,
+    limp: 0.35,
+    rough: 0.45,
+    withers: 0.22,
+)
+
+const flora = plants(on: land, dense: 1100, sow)
+
+fn sow(bed: Bed<Field, Tree>) {
+    let shore = fromShore(bed.x, bed.z)
+    let rock = headAt(bed.x, bed.z)
+    let clumps = noiseAt(bed.x, bed.z, wide: 17m)
+    bed.sow(.dunes, thick: ramp(shore, from: 13m, to: 24m) * ramp(clumps, from: 0.3, to: 0.6) * (1 - rock))
+
+    let inland = ramp(shore, from: 12m, to: 22m) * (1 - rock)
+    bed.grow(.seedling, chance: 0.05 * ramp(shore, from: 8m, to: 14m), varies: 0.5)
+    bed.grow(.bush, chance: 0.25 * inland * ramp(clumps, from: 0.45, to: 0.7), varies: 0.5)
+    bed.grow(.palm, chance: 0.11 * inland, varies: 0.3)
+}
