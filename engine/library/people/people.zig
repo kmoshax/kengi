@@ -3,21 +3,17 @@ const std = @import("std");
 const engine = @import("engine");
 const math = @import("math");
 const shared = engine.shared;
+const DrawBody = std.meta.Child(@TypeOf(shared.*.pieces.people.shown()));
+const Grip = @FieldType(DrawBody, "right_hand");
 
 pub fn count() i64 {
     return shared.*.pieces.people.model_count;
 }
 
 pub fn drawPerson(person: anytype) void {
-    const canvas = engine.canvas() orelse return;
-    const people = &canvas.shared.pieces.people;
-    if (people.model_count == 0 or people.body_count == people.bodies.len) return;
-
-    const body = &people.bodies[people.body_count];
-    people.body_count += 1;
-    body.* = .{
-        .key = canvas.painter,
-        .model = @intCast(@mod(person.model, people.model_count)),
+    var body: DrawBody = .{
+        .key = painter() orelse return,
+        .model = modelOf(person.model),
         .feet = near(person.feet),
         .yaw = @floatCast(person.look.yaw),
         .pitch = @floatCast(person.look.pitch),
@@ -27,14 +23,59 @@ pub fn drawPerson(person: anytype) void {
         .limp = person.limp,
         .push = near(person.pushed),
     };
-    if (person.holds) |bar| {
-        body.holds_bar = true;
-        body.bar = near(bar.shoulder);
-        body.bar_yaw = @floatCast(bar.along.yaw);
-        body.bar_pitch = @floatCast(bar.along.pitch);
-        body.right_hand = @floatCast(bar.right);
-        body.left_hand = @floatCast(bar.left);
-    }
+    if (person.holds) |bar| give(&body, bar);
+    show(body);
+}
+
+pub fn drawArms(arms: anytype) void {
+    var body: DrawBody = .{
+        .key = painter() orelse return,
+        .model = modelOf(arms.model),
+        .feet = near(arms.eye),
+        .yaw = @floatCast(arms.look.yaw),
+        .pitch = @floatCast(arms.look.pitch),
+        .velocity = @splat(0),
+        .only_arms = true,
+    };
+    give(&body, arms.holds);
+    show(body);
+}
+
+/// Nothing while there is no picture to draw in, or nobody to draw.
+fn painter() ?u32 {
+    const canvas = engine.canvas() orelse return null;
+    return if (shared.*.pieces.people.model_count > 0) canvas.painter else null;
+}
+
+fn modelOf(number: i64) u32 {
+    return @intCast(@mod(number, shared.*.pieces.people.model_count));
+}
+
+fn show(body: DrawBody) void {
+    const people = &shared.*.pieces.people;
+    if (people.body_count == people.bodies.len) return;
+    people.bodies[people.body_count] = body;
+    people.body_count += 1;
+}
+
+fn give(body: *DrawBody, bar: anytype) void {
+    body.holds_bar = true;
+    body.bar = near(bar.begin);
+    body.bar_yaw = @floatCast(bar.along.yaw);
+    body.bar_pitch = @floatCast(bar.along.pitch);
+    body.bar_roll = @floatCast(bar.along.roll);
+    body.right_hand = gripOf(bar.right);
+    body.left_hand = gripOf(bar.left);
+}
+
+fn gripOf(grip: anytype) Grip {
+    return .{
+        .place = near(grip.place),
+        .thick = @floatCast(grip.thick),
+        .stands = @floatCast(grip.stands),
+        .points_at = if (grip.pointsAt) |place| near(place) else @splat(0),
+        .points = grip.pointsAt != null,
+    };
 }
 
 fn near(place: @Vector(3, f64)) [3]f32 {

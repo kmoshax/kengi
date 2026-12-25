@@ -5,10 +5,12 @@ const vk = @import("vulkan");
 const drawing = @import("drawing");
 const Body = @import("people").Body;
 const Company = @import("people").Company;
+const Level = @import("people").Level;
 const Model = @import("people").Model;
 const layout = @import("people").layout;
 const Ball = Body.Ball;
 const Doll = @import("doll.zig").Doll;
+const Portion = @import("doll.zig").Portion;
 const Sides = @import("doll.zig").Sides;
 const Way = @import("doll.zig").Way;
 const Range = drawing.Things.Range;
@@ -39,7 +41,11 @@ pub const Crowd = struct {
     shown: [max_bodies]Shown = undefined,
     shown_count: usize = 0,
     /// What there is of them to draw.
-    ranges: std.EnumArray(Way, std.EnumArray(Sides, Range)) = .initFill(.initFill(.{})),
+    bodies: Ranges = .initFill(.initFill(.{})),
+    /// The same of those who see only their own arms. Arms without a body would throw a strange shadow.
+    arms: Ranges = .initFill(.initFill(.{})),
+
+    const Ranges = std.EnumArray(Way, std.EnumArray(Sides, Range));
 
     const Shown = struct {
         doll: *const Doll,
@@ -48,6 +54,11 @@ pub const Crowd = struct {
         level: usize,
         /// Whether what their eyes mirror can be seen.
         is_wet: bool,
+        only_arms: bool,
+
+        fn seen(self: Shown) *const Level {
+            return if (self.only_arms) &self.doll.model.arms else &self.doll.model.levels[self.level];
+        }
     };
 
     /// The models must live as long as this does.
@@ -97,51 +108,66 @@ pub const Crowd = struct {
                 .ball = body.ball(),
                 .level = doll.model.levelFor(pixel),
                 .is_wet = pixel * wet_pixels < 1,
+                .only_arms = look.only_arms,
             };
             casts.items[self.shown_count] = self.describe(shot.room, shown, body, pixel * face_pixels < 1) orelse break;
             self.shown[self.shown_count] = shown;
             self.shown_count += 1;
         }
-        try self.addThings(shot.things);
+        self.bodies = try self.addThings(shot.things, .{ .only_arms = false });
+        self.arms = try self.addThings(shot.things, .{ .only_arms = true });
         return casts.address;
     }
 
     /// Whatever is drawn in the same way follows each other, so that it can be drawn at once.
-    fn addThings(self: *Crowd, things: *drawing.Things) !void {
+    fn addThings(self: *const Crowd, things: *drawing.Things, of: struct { only_arms: bool }) !Ranges {
+        var ranges: Ranges = undefined;
         for (std.enums.values(Way)) |way| for (std.enums.values(Sides)) |sides| {
             const first = things.count();
             for (self.shown[0..self.shown_count], 0..) |shown, who| {
+                if (shown.only_arms != of.only_arms) continue;
                 if (way == .wet and !shown.is_wet) continue;
-                try addLevels(things, shown, way, sides, @intCast(who));
+                if (shown.only_arms) {
+                    try addPortions(things, shown, shown.doll.arms.get(way).get(sides), @intCast(who), .{});
+                } else {
+                    try addLevels(things, shown, way, sides, @intCast(who));
+                }
             }
-            self.ranges.getPtr(way).set(sides, things.since(first));
+            ranges.getPtr(way).set(sides, things.since(first));
         };
+        return ranges;
     }
 
     /// The level that the eye sees, and for shadow maps all rougher ones. The shader takes one of them.
     fn addLevels(things: *drawing.Things, shown: Shown, way: Way, sides: Sides, who: u32) !void {
         const levels = shown.doll.levels;
         const last = if (way.throwsShadow()) levels.len - 1 else shown.level;
-        for (shown.level..last + 1) |level| {
-            const finest = if (level == shown.level) 0 else shown.doll.model.pixelFor(level);
-            const coarsest = if (level == last) std.math.inf(f32) else shown.doll.model.pixelFor(level + 1);
-            for (levels[level].get(way).get(sides)) |portion| _ = try things.add(&.{.{
-                .middle = shown.ball.middle,
-                .radius = shown.ball.radius,
-                .finest = finest,
-                .coarsest = @min(coarsest, portion.size),
-                .first = portion.first,
-                .count = portion.count,
-                .number = who << layout.part_bits | portion.part,
-            }});
-        }
+        for (shown.level..last + 1) |level| try addPortions(things, shown, levels[level].get(way).get(sides), who, .{
+            .finest = if (level == shown.level) 0 else shown.doll.model.pixelFor(level),
+            .coarsest = if (level == last) std.math.inf(f32) else shown.doll.model.pixelFor(level + 1),
+        });
+    }
+
+    /// They are drawn where a pixel shows at least and at most so many metres.
+    const Pixels = struct { finest: f32 = 0, coarsest: f32 = std.math.inf(f32) };
+
+    fn addPortions(things: *drawing.Things, shown: Shown, portions: []const Portion, who: u32, pixels: Pixels) !void {
+        for (portions) |portion| _ = try things.add(&.{.{
+            .middle = shown.ball.middle,
+            .radius = shown.ball.radius,
+            .finest = pixels.finest,
+            .coarsest = @min(pixels.coarsest, portion.size),
+            .first = portion.first,
+            .count = portion.count,
+            .number = who << layout.part_bits | portion.part,
+        }});
     }
 
     /// Nothing when there is no room left.
     fn describe(self: *Crowd, room: *Room, shown: Shown, body: *Body, moves: bool) ?layout.Cast {
         const doll = shown.doll;
         const model = doll.model;
-        const level = model.levels[shown.level];
+        const level = shown.seen();
         const has_face = moves and level.soft_count > 0;
         const joints = room.take(layout.Bone, body.joints.len) orelse return null;
         const before = room.take(layout.Bone, body.joints.len) orelse return null;
@@ -178,14 +204,15 @@ pub const Crowd = struct {
     pub fn draw(self: *const Crowd, canvas: *const drawing.Canvas, way: Way) void {
         for (std.enums.values(Sides)) |sides| {
             device.CmdSetCullMode(canvas.commands, hiddenSide(way, sides));
-            canvas.draw(self.ranges.get(way).get(sides));
+            canvas.draw(self.bodies.get(way).get(sides));
+            canvas.draw(self.arms.get(way).get(sides));
         }
     }
 
     /// Everything solid throws one, from both sides. All of it follows each other.
     pub fn drawShadows(self: *const Crowd, canvas: *const drawing.Canvas) void {
-        const first = self.ranges.get(.solid).get(.front).first;
-        const after = self.ranges.get(.line).get(.front).first;
+        const first = self.bodies.get(.solid).get(.front).first;
+        const after = self.bodies.get(.line).get(.front).first;
         device.CmdSetCullMode(canvas.commands, c.VK_CULL_MODE_NONE);
         canvas.draw(.{ .first = first, .count = after - first });
     }
