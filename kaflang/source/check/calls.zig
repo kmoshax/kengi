@@ -40,16 +40,14 @@ pub fn call(body: *Body, written: Call, wanted: ?*const Type, span: Span) Error!
 
 fn byName(body: *Body, written: @FieldType(tree.Expr.Is, "name"), given: Arguments, wanted: ?*const Type, name_span: Span, span: Span) Error!*const Expr {
     const name = written.text;
-    if (try body.use(name)) |local| {
-        return onFunctionValue(body, try body.expr(local.type, .{ .local = local }), given, span);
-    }
-    if (try values.ofSelf(body, name, name_span)) |found| return onMember(body, found.of, found.member, name, given, wanted, name_span, span);
-    if (try values.ofUsed(body, name, name_span)) |found| return onMember(body, found.of, found.member, name, given, wanted, name_span, span);
+    if (body.canCall(name)) return onFunctionValue(body, try values.named(body, name, name_span), given, span);
+    if (try values.ofSelf(body, name, .called, name_span)) |found| return onMember(body, found.of, found.member, name, given, wanted, name_span, span);
+    if (try values.ofUsed(body, name, .called, name_span)) |found| return onMember(body, found.of, found.member, name, given, wanted, name_span, span);
     if (names.builtIn(name)) |is| return converted(body, is, given, span);
     if (std.meta.stringToEnum(Known, name)) |known| return known.call(body, given, span);
 
     const found = try names.find(body.checker, body.scope, name, name_span) orelse
-        return body.fail(name_span, "there is no {s} here{f}", .{ name, close.toValue(body, name) });
+        return onFunctionValue(body, try values.named(body, name, name_span), given, span);
     return switch (found) {
         .declared => |declared| onItem(body, declared, written.types, given, wanted, span),
         .given => |each| if (each.is == .type) make(body, each.is.type, given, span) else body.fail(name_span, "{s} is a number", .{name}),

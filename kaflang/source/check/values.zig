@@ -1,6 +1,7 @@
 //! What an expression means, and which type it has.
 const std = @import("std");
 const tree = @import("../tree.zig");
+const callable = @import("callable.zig");
 const calls = @import("calls.zig");
 const changes = @import("changes.zig");
 const close = @import("close.zig");
@@ -157,10 +158,10 @@ fn selfValue(body: *Body, span: Span) Error!*const Expr {
     return body.expr(local.type, .{ .local = local });
 }
 
-fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
+pub fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
     if (try body.use(name)) |local| return body.expr(local.type, .{ .local = local });
-    if (try ofSelf(body, name, span)) |found| return ofValue(body, found.of, found.member, name, span);
-    if (try ofUsed(body, name, span)) |found| return ofValue(body, found.of, found.member, name, span);
+    if (try ofSelf(body, name, .read, span)) |found| return ofValue(body, found.of, found.member, name, span);
+    if (try ofUsed(body, name, .read, span)) |found| return ofValue(body, found.of, found.member, name, span);
 
     const found = try names.find(body.checker, body.scope, name, span) orelse return body.fail(span, "there is no {s} here{f}", .{ name, close.toValue(body, name) });
     switch (found) {
@@ -176,19 +177,24 @@ fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
 
 const Used = struct { of: *const Expr, member: members.Found };
 
+/// With brackets behind it, or without.
+const How = enum { read, called };
+
 /// `radius` inside a struct means `self.radius`.
-pub fn ofSelf(body: *Body, name: []const u8, span: Span) Error!?Used {
+pub fn ofSelf(body: *Body, name: []const u8, how: How, span: Span) Error!?Used {
     const function = body.function orelse return null;
     const owner = function.self orelse return null;
     const found = try memberFrom(body, try body.expr(owner.type, .{ .local = owner }), name) orelse return null;
+    if (how == .called and !try callable.isMember(body.checker, owner.type, found)) return null;
     return .{ .of = try selfValue(body, span), .member = found };
 }
 
 /// `using canvas: Canvas` makes `text()` mean `canvas.text()`.
-pub fn ofUsed(body: *Body, name: []const u8, span: Span) Error!?Used {
+pub fn ofUsed(body: *Body, name: []const u8, how: How, span: Span) Error!?Used {
     var found: ?Used = null;
     for (body.used.items) |local| {
         const member = try members.find(body.checker, local.type, name) orelse continue;
+        if (how == .called and !try callable.isMember(body.checker, local.type, member)) continue;
         if (found) |other| {
             return body.fail(span, "both {f} and {f} have a {s}. Say which one is meant", .{ other.of.type, local.type, name });
         }

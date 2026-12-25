@@ -1171,3 +1171,19 @@ fn show(words: [string], word: string) {
     print(words.map(a => words.map(b => words.map(c => words.map(d => words.map(e => words.map(f => words.map(g => words.map(h => words.map(i => words.map(j => words.map(k => words.map(l => words.map(m => words.map(n => word)))))))))))))))
 }
 -- 2:216 this is a function inside of too many others
+
+== brackets behind something that cannot be called
+struct Button {
+    size: int
+    press: (fn(int) -> int)?
+
+    fn wrong() -> int => size(1)
+    fn missing() -> int => press(1)
+}
+
+fn press(count: int) -> int => count
+
+fn local(width: int) -> int => width(2)
+-- 6:28 fn(int) -> int? cannot be called
+-- 5:26 int cannot be called
+-- 11:32 int cannot be called

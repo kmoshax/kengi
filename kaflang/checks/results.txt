@@ -1973,3 +1973,48 @@ fn main() {
     print("{name} {words} {pack}")
 }
 -- ab! ["cd"] Pack(name: "ef", words: ["gh"])
+
+== a name with brackets means what can be called
+kind actor(max: int = 8) {
+    on ask -> int
+}
+
+actor Player(max: 4) {
+    score = 30
+    on ask => max(score, max) + max
+}
+
+/// Of the program itself, beside a field of the same name.
+fn count(text: string) -> int => text.letters.count
+
+struct Limits {
+    max: int
+    count: int
+    floor = 0.5
+    crash: string => "no crash"
+
+    fn of(value: int) -> int => max(value, max) + count("abc") + count + floor(floor)
+}
+
+struct Inside {
+    using limits: Limits
+    abs: fn(int) -> int
+
+    fn of(value: int) -> string => "{max(value, 1)} {max} {abs(value)}"
+}
+
+fn main() {
+    let max = max(1, 2)
+    print("{max} {max(max, 3)} {["a", "b"].map(word => max(word, "aa"))}")
+
+    let limits = Limits(max: 5, count: 1)
+    print("{limits.of(2)} {limits.crash}")
+    print(Inside(limits, abs: value => value * 100).of(7))
+
+    let player = Player()
+    print("{player.score} {wait player.ask()}")
+}
+-- 2 3 ["aa", "b"]
+-- 9 no crash
+-- 7 5 700
+-- 30 34

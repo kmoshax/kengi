@@ -1,6 +1,7 @@
 //! Where the checker is inside a function: what has a name there, and what must be given.
 const std = @import("std");
 const tree = @import("../tree.zig");
+const callable = @import("callable.zig");
 const names = @import("names.zig");
 const program = @import("program.zig");
 const Checker = @import("checker.zig").Checker;
@@ -82,6 +83,10 @@ pub const Body = struct {
     fn find(self: *const Body, name: []const u8) ?usize {
         for (self.locals.items, 0..) |local, i| if (std.mem.eql(u8, local.name, name)) return i;
         return null;
+    }
+
+    pub fn canCall(self: *const Body, name: []const u8) bool {
+        return callable.isFunction(self.locals.items[self.find(name) orelse return false].type);
     }
 
     /// Inner functions remember what they use from outside.

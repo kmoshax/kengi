@@ -24,6 +24,9 @@ functions inside functions, and `wait` for something slow. So far it only waits 
 - What has no mark stays inside its module. `pub` lets others use it. A `pub` field can be read by others but changed only by its own
   module, and `pub var` lets them change it too.
 - A name means one thing: nothing may hide another name. There are no global variables, only `const`.
+- Brackets tell what does something from what is something, so those two may share a name. In `entity Player(max: 64)`, `max(1, 2)` is the
+  function and `max` is 64. The same holds for fields and for what has a name inside a function. A field that holds a function can be
+  called, so there it is the field that is meant, also when it is missing: that is a mistake, and never another function.
 - A `pub fn` says what it returns. Files can then be checked at the same time, and a change inside a body never touches the others.
 - **Arguments** keep their order, and any may be named. Where two neighbours have the same type, the second must be named, or be something
   of that very name: `copy(from: a, to: b)`. Swapping them unnoticed is impossible. A library lifts this with `_` where order means nothing,
