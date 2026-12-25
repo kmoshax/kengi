@@ -85,6 +85,12 @@ float3 leafColorOf(Tree tree, Kind kind) {
     return kind.leaf_color * lerp(float3(0.82, 0.88, 0.85), float3(1.22, 1.12, 0.95), own);
 }
 
+/// Dead leaves hang on the lowest branches. `own` is a number of the leaf from 0 to 1.
+bool isWithered(Kind kind, Model model, float height, float own) {
+    float high = (height - model.leaves_from) / max(model.height - model.leaves_from, 0.01);
+    return high + (own - 0.5) * 0.1 < kind.withers;
+}
+
 /// Where the wind carries a place on a tree. The higher and the farther from the stem, the more it moves.
 float3 swayed(Tree tree, Kind kind, float3 at) {
     float gust = gustAt(tree.at.xz);
@@ -142,12 +148,14 @@ OnTree leafCorner(Tree tree, Kind kind, Model model, uint index, OnStrip on, boo
 
     // The last leaves are only just growing.
     float grown = saturate((tree.leaves - index) / (0.2 * tree.leaves + 0.01));
-    float length = kind.leaf_length * tree.larger * (0.75 + 0.5 * own.x) * grown;
-    float width = kind.leaf_width * tree.larger * (0.8 + 0.4 * own.y) * grown;
+    // A long one mostly gets wider, because it would reach out of the crown.
+    float longer = kind.leaf_form >= long ? sqrt(tree.larger) : tree.larger;
+    float length = kind.leaf_length * longer * (0.75 + 0.5 * own.x) * grown;
+    float width = kind.leaf_width * tree.larger * tree.larger / longer * (0.8 + 0.4 * own.y) * grown;
     if (is_cut) width = length * kind.on_sheet.y / kind.on_sheet.x;
 
     // Large ones begin farther in, so that the tree does not grow with them.
-    float3 at = spray.at - way * (length - length / tree.larger) * 0.5;
+    float3 at = spray.at - way * (length - length / longer) * 0.5;
     // One sits at the end of the shoot, and the others left and right of it.
     if (kind.together > 1) {
         uint pair = (part + 1) / 2;
@@ -200,7 +208,7 @@ LeafPoint leafPoint(Tree tree, uint index, OnStrip on, bool is_near) {
 
     // Many leaves together shine toward every side.
     output.rough = lerp(kind.leaf_rough, 1, saturate((tree.larger - 1) * 0.7));
-    output.color = leafColorOf(tree, kind) * lerp(0.7 + 0.6 * own.y, 1, saturate(tree.larger * 0.2 - 0.2));
+    output.color = (isWithered(kind, model, point.at.y, own.z) ? kind.withered : leafColorOf(tree, kind)) * lerp(0.7 + 0.6 * own.y, 1, saturate(tree.larger * 0.2 - 0.2));
     return output;
 }
 
@@ -348,7 +356,7 @@ BodyPoint bodyPoint(Tree tree, uint corner) {
     output.rim = saturate(tree.body - 1);
     output.around = lightOfProbe(*frame.open, output.normal) * lerp(skyLight(on.deep_light), skyLight(on.rim_light), output.rim);
     output.sun = lerp(sunOn(tree, output.world, on.deep_light), sunOn(tree, output.world, on.rim_light), output.rim);
-    output.color = leafColorOf(tree, kind);
+    output.color = isWithered(kind, model, at.y, 0.5) ? kind.withered : leafColorOf(tree, kind);
     return output;
 }
 
