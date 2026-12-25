@@ -63,6 +63,8 @@ export function readBsp(file: ArrayBuffer) {
       vertices: int(data, at + 16),
       firstIndex: int(data, at + 20),
       indices: int(data, at + 24),
+      /** How many points a curved one has in each row of its net. */
+      wide: int(data, at + 96),
     })),
     entities: parseEntities(text(entities, 0, entities.byteLength)),
     props: rows(lump(Lump.Props), 164, (data, at) => ({

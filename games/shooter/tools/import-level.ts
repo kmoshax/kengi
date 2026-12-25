@@ -6,6 +6,7 @@ import { corner, repeatingUv } from "../../../engine/scene/authoring/corner.ts";
 import { Pack } from "../../../engine/scene/authoring/pack.ts";
 import { add, cross, dot, subtract, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
 import { readBsp, type Brush, type Model, type Surface } from "./bsp.ts";
+import { flatten } from "./curve.ts";
 import { materialOf, type Material } from "./materials.ts";
 
 const [input, output] = process.argv.slice(2);
@@ -20,6 +21,7 @@ const METRES = 1.8 / 94;
 const SKY = 0x4;
 const NOT_DRAWN = 0x80;
 const FLAT_SURFACE = 1;
+const CURVED_SURFACE = 2;
 
 const SOLID = 0x1;
 const STOPS_PLAYERS = 0x10000;
@@ -64,7 +66,7 @@ function importModel(model: Model, origin: Vector3): void {
 
 function isDrawn(surface: Surface): boolean {
   const { name, flags } = level.shaders[surface.shader]!;
-  return !(flags & (SKY | NOT_DRAWN)) && !/treeline/.test(name) && surface.kind === FLAT_SURFACE;
+  return !(flags & (SKY | NOT_DRAWN)) && !/treeline/.test(name) && [FLAT_SURFACE, CURVED_SURFACE].includes(surface.kind);
 }
 
 /** Things only bullets hit are left out. */
@@ -77,7 +79,7 @@ function importSurface(surface: Surface, origin: Vector3): void {
   const shader = level.shaders[surface.shader]!;
   const material = materialOf(shader.name, shader.flags);
   const indices = indicesOf(material);
-  const vertices = level.vertices.slice(surface.firstVertex, surface.firstVertex + surface.vertices);
+  const { points: vertices, indices: triangles } = shapeOf(surface);
 
   const start = pack.count("vertices");
   for (const vertex of vertices) {
@@ -86,14 +88,20 @@ function importSurface(surface: Surface, origin: Vector3): void {
     pack.add("vertices", corner(position, normal, material.fitted ? vertex.uv : repeatingUv(position, normal)));
   }
 
-  for (let i = 0; i < surface.indices; i += 3) {
-    const [a, b, c] = level.indices.slice(surface.firstIndex + i, surface.firstIndex + i + 3) as Vector3;
+  for (let i = 0; i < triangles.length; i += 3) {
+    const [a, b, c] = triangles.slice(i, i + 3) as Vector3;
     const [first, second, third] = [vertices[a]!, vertices[b]!, vertices[c]!];
     const facing = cross(subtract(second.position, first.position), subtract(third.position, first.position));
 
     if (dot(facing, first.normal) > 0) indices.push(start + a, start + b, start + c);
     else indices.push(start + a, start + c, start + b);
   }
+}
+
+function shapeOf(surface: Surface) {
+  const points = level.vertices.slice(surface.firstVertex, surface.firstVertex + surface.vertices);
+  if (surface.kind === CURVED_SURFACE) return flatten(points, surface.wide);
+  return { points, indices: level.indices.slice(surface.firstIndex, surface.firstIndex + surface.indices) };
 }
 
 function indicesOf(material: Material): number[] {
