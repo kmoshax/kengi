@@ -1,7 +1,8 @@
 // Rocks, from a boulder to what one can lift. Each is a ball from which a few flat pieces broke off, and water rounded its edges. A formula
 // says how far it reaches in every direction, so a rock has no shape in memory, no two are alike, and its sides are as fine as the screen.
-import materials;
 import heights;
+import materials;
+import seen;
 __exported import plants.squares;
 
 /// One that was chosen.
@@ -78,11 +79,8 @@ StonePoint stonePoint(Tree chosen_one, uint which, uint corner, uint pieces) {
     return output;
 }
 
-float4 stoneColor(Tree chosen_one, StonePoint input) {
+Seen stoneSeen(Tree chosen_one, StonePoint input) {
     Rock rock = rockOf(chosen_one);
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
 
     // Only the direction counts. At the edge of a small rock the place itself may be read far outside of it.
     float3 slope;
@@ -92,9 +90,5 @@ float4 stoneColor(Tree chosen_one, StonePoint input) {
 
     // Little light comes to where it goes into the ground.
     float above = (input.world.y - chosen_one.at.y) / (rock.stone.height * chosen_one.size);
-    float open = look.shade * lerp(0.4, 1, saturate(above * 2.5));
-    float facing = saturate(dot(look.normal, frame.sun_direction));
-    float sun = facing > 0 && dot(normal, frame.sun_direction) > 0 ? facing * sunlit(input.world, normal, input.place.xy) : 0;
-    float3 light = frame.sun_light * sun + lamplight(input.world, look.normal) + bounced(input.world, look.normal) * open;
-    return float4(hazy(look.surface.color * light, -to_eye, far), 1);
+    return seenOf(look.surface, look.normal, look.shade * lerp(0.4, 1, saturate(above * 2.5)));
 }

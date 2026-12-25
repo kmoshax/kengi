@@ -19,8 +19,8 @@ const Pipelines = drawing.Pipelines("map", .{
     .look = Computing{ .shader = "lookAround" },
     .shadow = Drawing{ .vertex = "meshShadowVertex", .shadow = true },
     .depth = Drawing{ .vertex = "meshVertex" },
-    .solid = Drawing{ .vertex = "meshVertex", .pixel = "meshPixel" },
-    .holes = Drawing{ .vertex = "meshVertex", .pixel = "holePixel" },
+    .solid = Drawing{ .vertex = "meshVertex", .pixel = "meshPixel", .shines = true },
+    .holes = Drawing{ .vertex = "meshVertex", .pixel = "holePixel", .shines = true },
     .clear = Drawing{ .vertex = "meshVertex", .pixel = "clearPixel", .clear = true },
     .shadow_of_holes = Drawing{ .vertex = "holeShadowVertex", .pixel = "holeShadowPixel", .shadow = true },
 });

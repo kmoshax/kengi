@@ -70,5 +70,5 @@ fn holdStick(shared: *Shared, body: *DrawBody) void {
     body.bar_yaw = body.yaw;
     body.right_hand = .{ .place = .{ 0, 0, 0.22 }, .thick = 0.05 };
     body.left_hand = .{ .place = .{ 0, 0, 0.5 }, .thick = 0.05 };
-    shared.box(begin + ahead * splat(0.45), .{ 0.04, 0.06, 0.9 }, .{ .yaw = body.yaw }, .{ 0.25, 0.13, 0.06 });
+    shared.box(0, begin + ahead * splat(0.45), .{ 0.04, 0.06, 0.9 }, .{ .yaw = body.yaw }, .{ 0.25, 0.13, 0.06 });
 }

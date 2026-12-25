@@ -25,6 +25,8 @@ pub const Turn = struct {
 
     frame: vk.Buffer(shaders.Frame),
     boxes: vk.Buffer(shaders.Box),
+    /// Mistakes that the GPU found in the picture.
+    broken: vk.Buffer(shaders.Broken),
     /// What each piece of the world needs for this picture, handed out by a `Room`.
     room: vk.Buffer(u8),
 
@@ -36,6 +38,7 @@ pub const Turn = struct {
             .clock = try .init(gpu),
             .frame = try .init(gpu, 1, .gpu),
             .boxes = try .init(gpu, bridge.max_boxes, .gpu),
+            .broken = try .init(gpu, 1, .cpu),
             .room = try .init(gpu, room_size, .gpu),
         };
     }
@@ -44,6 +47,6 @@ pub const Turn = struct {
         self.list.free(gpu);
         self.clock.free(gpu);
         vk.device.DestroySemaphore(gpu.device, self.acquired, null);
-        inline for (.{ self.frame, self.boxes, self.room }) |buffer| buffer.free(gpu);
+        inline for (.{ self.frame, self.boxes, self.broken, self.room }) |buffer| buffer.free(gpu);
     }
 };

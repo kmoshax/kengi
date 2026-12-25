@@ -41,6 +41,12 @@ const RECORDINGS: Record<string, RegExp> = {
   "shell-wood": /weapons\/foley\/pistolshellmed/,
   "shell-soft": /weapons\/foley\/pistolshellsoft/,
   "gun-drop": /weapons\/foley\/gundrop/,
+  "grenade-hard": /weapons\/foley\/grenadebouncehard/,
+  "grenade-metal": /weapons\/foley\/grenadebouncemetal/,
+  "grenade-soft": /weapons\/foley\/grenadebouncesoft/,
+  "grenade-pin": /weapons\/foley\/grenade_pull\./,
+  "grenade-throw": /weapons\/foley\/grenade_throw\./,
+  "grenade-burst": /weapons\/explo\/explo_grenade/,
 
   "hit-stone": /weapons\/impact\/wpn_impstone/,
   "hit-wood": /weapons\/impact\/wpn_impwood/,
@@ -79,6 +85,16 @@ for (const [ours, theirs] of Object.entries(RECORDINGS)) {
 console.log(`${Object.keys(RECORDINGS).length} sounds, ${(bytes / 1e6).toFixed(1)} MB`);
 
 function onGrounds(moment: string, pattern: (ground: string) => RegExp): Record<string, RegExp> {
-  const grounds = { stone: "stone", wood: "wood", metal: "metal", earth: "dirt", sand: "sand", snow: "snow", grass: "foliage", water: "water", cloth: "carpet" };
+  const grounds = {
+    stone: "stone",
+    wood: "wood",
+    metal: "metal",
+    earth: "dirt",
+    sand: "sand",
+    snow: "snow",
+    grass: "foliage",
+    water: "water",
+    cloth: "carpet",
+  };
   return Object.fromEntries(Object.entries(grounds).map(([ours, theirs]) => [`${moment}-${ours}`, pattern(theirs)]));
 }

@@ -38,7 +38,7 @@ float heightNear(float2 place) {
 void tracePlants(Ray ray, inout Hit hit) {
     static const int most_steps = 80;
     static const float closed = 1.2;
-    if (ray.only_changing) return;
+    if (ray.only_changing || ray.only_exact) return;
 
     Plants plants = readPlants();
     float3 way = select(abs(ray.direction) < 1e-6, 1e-6, ray.direction);

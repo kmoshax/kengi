@@ -24,7 +24,10 @@ bool reachesCell(Lamp lamp, float3 low, float size) {
 void addLamp(uint lamp, uint list) {
     uint place;
     InterlockedAdd(frame.lamp_lists[lamp_cells], 1, place);
-    if (place >= lamp_nodes) return;
+    if (place >= lamp_nodes) {
+        if (frame.broken != nullptr) InterlockedAdd(frame.broken.lost_lamps, 1);
+        return;
+    }
 
     uint next;
     InterlockedExchange(frame.lamp_lists[list], place, next);

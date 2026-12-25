@@ -35,6 +35,7 @@ pub const help =
     \\  --turns <folder>                   for check, measure times while no other check with this folder draws
     \\  --stand <yaw,pitch,number,key...>  for check, the first player stands still, looks there, has pressed this number key
     \\                                     and presses the others once a second, such as left_mouse
+    \\  --turning <speed>                  every --eye and whoever stands turns left and right, so many radians a second
     \\  --film <n>x<seconds>               put that many pictures, so far apart, on one sheet
     \\  --blind                            for check, draw nothing: movement, the network and sound need no graphics card
     \\  --heard <file>                     a .wav file with what the first player heard, for check
@@ -45,7 +46,7 @@ pub const help =
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "fly", "picture", "heard", "problems", "pose", "turns" };
+const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "turning", "clock", "fly", "picture", "heard", "problems", "pose", "turns" };
 
 pub const Options = struct {
     mode: Mode,
@@ -89,6 +90,7 @@ pub const Options = struct {
     clock: f32 = 0,
 
     seconds: f32 = 8,
+    turning: f32 = 0,
     picture: []const u8 = "",
     heard: []const u8 = "",
     blind: bool = false,
@@ -186,6 +188,13 @@ pub const Options = struct {
         hands.pick = try std.fmt.parseInt(@TypeOf(hands.pick), texts.next() orelse "0", 10);
         while (texts.next()) |key| hands.press(std.meta.stringToEnum(Key, key) orelse return error.UnknownOption);
         self.stand = hands;
+    }
+
+    /// How far to the left a head is turned now that swings at an even speed.
+    pub fn swing(self: *const Options, time: f32) f32 {
+        const there_and_back = 1.6;
+        const part = @mod(time, there_and_back) / there_and_back;
+        return self.turning * there_and_back * (@abs(part - 0.5) - 0.25);
     }
 
     pub fn eyes(self: *const Options) []const Camera {

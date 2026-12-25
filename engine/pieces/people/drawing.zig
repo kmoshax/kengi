@@ -11,18 +11,18 @@ const Way = @import("doll.zig").Way;
 
 const Pipelines = drawing.Pipelines("people", .{
     .shadow = Drawing{ .vertex = "dollShadowVertex", .picks_sides = true, .shadow = true },
-    .solid = Drawing{ .vertex = "dollVertex", .pixel = "dollPixel", .picks_sides = true },
-    .line = Drawing{ .vertex = "dollLineVertex", .pixel = "dollLinePixel", .picks_sides = true },
+    .solid = Drawing{ .vertex = "dollVertex", .pixel = "dollPixel", .picks_sides = true, .shines = true },
+    .line = Drawing{ .vertex = "dollLineVertex", .pixel = "dollLinePixel", .picks_sides = true, .shines = true },
     .wet = Drawing{ .vertex = "wetVertex", .pixel = "wetPixel", .picks_sides = true, .clear = true },
     .clear = Drawing{ .vertex = "dollVertex", .pixel = "dollClearPixel", .picks_sides = true, .clear = true },
-    .skin = Drawing{ .vertex = "fleshVertex", .pixel = "skinPixel", .picks_sides = true },
+    .skin = Drawing{ .vertex = "fleshVertex", .pixel = "skinPixel", .picks_sides = true, .shines = true },
     .cloth = Drawing{ .vertex = "clothVertex", .pixel = "clothPixel", .picks_sides = true },
-    .gums = Drawing{ .vertex = "fleshVertex", .pixel = "gumsPixel", .picks_sides = true },
-    .teeth = Drawing{ .vertex = "fleshVertex", .pixel = "teethPixel", .picks_sides = true },
-    .eye = Drawing{ .vertex = "eyeVertex", .pixel = "eyePixel", .picks_sides = true },
-    .lids = Drawing{ .vertex = "fleshVertex", .pixel = "lidsPixel", .picks_sides = true, .clear = true, .writes_depth = false },
-    .tears = Drawing{ .vertex = "fleshVertex", .pixel = "tearsPixel", .picks_sides = true, .clear = true, .writes_depth = false },
-    .hair = Drawing{ .vertex = "hairVertex", .pixel = "hairPixel", .picks_sides = true, .clear = true, .writes_depth = false },
+    .gums = Drawing{ .vertex = "fleshVertex", .pixel = "gumsPixel", .picks_sides = true, .shines = true },
+    .teeth = Drawing{ .vertex = "fleshVertex", .pixel = "teethPixel", .picks_sides = true, .shines = true },
+    .eye = Drawing{ .vertex = "eyeVertex", .pixel = "eyePixel", .picks_sides = true, .shines = true },
+    .lids = Drawing{ .vertex = "fleshVertex", .pixel = "lidsPixel", .picks_sides = true, .clear = true },
+    .tears = Drawing{ .vertex = "fleshVertex", .pixel = "tearsPixel", .picks_sides = true, .clear = true },
+    .hair = Drawing{ .vertex = "hairVertex", .pixel = "hairPixel", .picks_sides = true, .clear = true, .moves = true },
 });
 
 pub const Piece = struct {

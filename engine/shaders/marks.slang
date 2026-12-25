@@ -1,6 +1,6 @@
 // What something small and fast left in a wall: a dark hole, and around it a hollow where the surface came off.
-import lit;
 import noise;
+import seen;
 
 struct MarkPoint {
     float4 place : SV_Position;
@@ -43,7 +43,7 @@ float lumps(float2 inside, float seed) {
 }
 
 [shader("fragment")]
-float4 markPixel(MarkPoint input) : SV_Target {
+Stain markPixel(MarkPoint input) {
     Mark mark = frame.marks[input.which];
     float seed = hash(mark.at) * 90;
     float from_middle = length(input.inside);
@@ -65,11 +65,6 @@ float4 markPixel(MarkPoint input) : SV_Target {
     float deep = smoothstep(0.6, 0.15, edge);
     float3 stuff = mark.color * (0.55 + 0.6 * height) * (1 - 0.65 * deep);
     float3 color = lerp(mark.color * 0.12, lerp(stuff, float3(0.006), hole), broken);
-    Surface surface = { color, 0.95, 0, 0 };
-
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
-    float3 seen = lit(input.world, mark.away, normal, to_eye, surface, input.place.xy, 1 - 0.7 * deep);
-    return float4(hazy(seen, -to_eye, far), max(max(hole, broken), max(crack * 0.7, dirt)));
+    float covered = max(max(hole, broken), max(crack * 0.7, dirt));
+    return stainOf(color, normal, 1 - 0.7 * deep, covered);
 }

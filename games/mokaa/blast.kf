@@ -1,0 +1,138 @@
+import engine.*
+import math.*
+import sound.*
+
+/// What a grenade leaves behind.
+entity Blast(max: 32) {
+    place: vec3<m>
+    began: s
+    /// Nothing when it burst in the air.
+    ground: Stuff?
+    seed: int
+
+    age: s => clock - began
+
+    on update {
+        if age > 7s { remove() }
+    }
+
+    on view {
+        let burst = burstOf(ground ?? .stone)
+        if ground != null { leaveMark(place, along: -up, width: 1.3m, burst.dust * 0.12) }
+        if isFresh(age) { play(blastOf(ground), at: place + up * 0.3m, age) }
+        drawFlash()
+        drawSmoke(burst)
+        drawThrown(burst)
+        drawSplinters()
+    }
+
+    /// Iron and gas, too short to be more than a shock.
+    fn drawFlash() {
+        let left = 1 - ramp(age, from: 0.02s, to: 0.16s)
+        if left == 0 { return }
+
+        light(place + up * 0.5m, reach: 22m, (60, 34, 14) * left)
+        let size = 0.5m + 1.1m * (1 - exp(-age / 0.03s))
+        for i in 0..<6 {
+            let way = around(up, i * 1.05rad + chance(seed) * 6rad, apart: 0.5 + chance(seed + i) * 0.9)
+            flame(place, to: place + way * size, width: 0.5m, (20, 9, 2.4) * left)
+        }
+    }
+
+    /// Earth goes up in a column and falls, dust runs away over the ground, and dark smoke stays and drifts off.
+    fn drawSmoke(_ burst: Burst) {
+        let far = 1 - exp(-age / 0.09s)
+        // The fire is seen before anything can hide it.
+        let comes = ramp(age, from: 0.03s, to: 0.13s)
+        drawColumn(burst.dust * 0.5, far, left: comes * (1 - ramp(age, from: 0.3s, to: 1.7s)))
+        drawRing(burst.dust * 0.8, 1 - exp(-age / 0.25s), left: 1 - ramp(age, from: 0.1s, to: 2.2s))
+
+        let left = comes * (1 - ramp(age, from: 0.4s, to: 6s))
+        for i in 0..<12 {
+            let way = around(up, i * 2.4rad + chance(seed + 40) * 6rad, apart: 0.4 + i % 4 * 0.55)
+            let spot = place + way * (far * (0.7 + chance(seed + i + 50) * 1.3) * 1m) + up * (0.4m + age * 0.25m/s)
+            smoke(spot, width: 1m + far * 1.7m + age * 0.45m/s, rgb(0x524d47), thickness: 0.8 * left * left)
+        }
+    }
+
+    fn drawColumn(_ color: vec3, _ far: float, left: float) {
+        if left == 0 { return }
+
+        for i in 0..<16 {
+            let luck = chance(seed + i * 3)
+            let way = around(up, i * 2.4rad, apart: 0.1 + i % 5 * 0.12)
+            let spot = flown(place + way * far * (0.5 + luck * 2.8) * 1m, 0m/s, age * 0.6)
+            smoke(spot, width: 0.4m + far * (1.1m + luck * 0.6m), color, thickness: 0.95 * left)
+        }
+    }
+
+    fn drawRing(_ color: vec3, _ far: float, left: float) {
+        if left == 0 || ground == null { return }
+
+        for i in 0..<14 {
+            let angle = i * 0.449rad + chance(seed + i + 70) * 0.4rad
+            let way: vec3 = (cos(angle), 0.08, sin(angle))
+            let spot = place + way * far * (2.2 + chance(seed + i + 90) * 2) * 1m + up * 0.2m
+            smoke(spot, width: 0.6m + far * 1.4m, color, thickness: 0.6 * left * left)
+        }
+    }
+
+    fn drawThrown(_ burst: Burst) {
+        let left = 1 - ramp(age, from: 1s, to: 1.5s)
+        if left == 0 { return }
+
+        for i in 0..<26 {
+            let luck = chance(seed + i * 7)
+            let speed = around(up, i * 2.4rad, apart: 0.15 + chance(seed + i * 7 + 1) * 1.1) * (4m/s + luck * 7m/s)
+            let size = (0.015 + luck * 0.045) * 1m * left
+            let turned = Look(yaw: (luck * 6 + age / 1s * 9) * 1rad, pitch: (age / 1s * 14 + i) * 1rad)
+            box(at: flown(place, speed, age), size: (size, size * 0.7, size * (1 + luck)), burst.dust * 0.3, turned)
+        }
+    }
+
+    /// Glowing pieces of the shell, faster than anything else.
+    fn drawSplinters() {
+        if age > 0.45s { return }
+
+        for i in 0..<22 {
+            let luck = chance(seed + i * 5 + 3)
+            let left = 1 - ramp(age, from: 0.08s, to: 0.18s + luck * 0.26s)
+            if left == 0 { continue }
+
+            let speed = around(up, i * 2.4rad, apart: 0.3 + i % 6 * 0.5) * (12m/s + luck * 22m/s)
+            let earlier = max(0s, age - 0.02s)
+            glow(from: flown(place, speed, age), to: flown(place, speed, earlier), width: 0.012m, (22, 11, 3.5) * left)
+        }
+    }
+}
+
+/// How much a blast shakes whoever is there.
+fn shaken(_ eye: vec3<m>) -> float {
+    var sum = 0.0
+    for blast in Blast.all {
+        let far = (blast.place - eye).length
+        sum += exp(-blast.age / 0.22s) * clamp(1 - far / 24m, 0, 1)
+    }
+    return min(sum, 1.5)
+}
+
+const onGround = explosionOf(earthy)
+const inTheOpen = explosionOf(stony)
+const earthy = grains(40, within: 900ms, from: 200Hz, to: 1600Hz, fades: 60ms, louder: -26dB, after: 350ms)
+const stony = grains(40, within: 900ms, from: 1500Hz, to: 6000Hz, fades: 50ms, louder: -30dB, after: 350ms)
+
+fn explosionOf(_ falling: Layer) -> Sound {
+    return sound(152dB, [
+        blast(2.2ms, louder: 1dB),
+        blast(14ms, louder: -2dB),
+        hiss(from: 30Hz, to: 380Hz, fades: 700ms, louder: -5dB),
+        hiss(from: 300Hz, to: 6000Hz, fades: 160ms, louder: -10dB),
+        recording("grenade-burst", fades: 900ms),
+        falling,
+    ])
+}
+
+fn blastOf(_ ground: Stuff?) -> Sound => match ground ?? .stone {
+    earth, sand, snow, grass, leaves, water => onGround
+    unknown, stone, wood, metal, cloth, glass => inTheOpen
+}
