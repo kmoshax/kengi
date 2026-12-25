@@ -5,6 +5,10 @@ const gltf = @import("gltf.zig");
 const vrm0 = @import("vrm0.zig");
 const vrm1 = @import("vrm1.zig");
 const Pictures = @import("pictures.zig").Pictures;
+const Scan = @import("people").parts.Scan;
+const shaders = @import("shaders");
+
+pub const Materials = struct { toons: []const Material, scans: []const Scan };
 
 pub fn read(
     arena: std.mem.Allocator,
@@ -12,13 +16,18 @@ pub fn read(
     document: gltf.Document,
     version: gltf.Version,
     pictures: *Pictures,
-) ![]const Material {
+) !Materials {
     const from = document.description.materials;
     const all = try arena.alloc(Material, from.len);
+    var scans: std.ArrayList(Scan) = .empty;
 
     for (from, all, 0..) |material, *out, i| {
         out.* = try plain(material, pictures, scratch);
-        if (material.extensions.KENGI_tissue) |made_of| out.mode.tissue = made_of.tissue;
+        if (material.extensions.KENGI_tissue) |made_of| {
+            out.mode.tissue = made_of.tissue;
+            out.stuff = .{ .tint = linear(made_of.color), .kind = made_of.surface };
+            if (made_of.scan) |scan| out.stuff.kind = @fromBackingInt(@intCast(shaders.first_scan + try numberOf(arena, &scans, scan)));
+        }
         if (material.extensions.VRMC_materials_mtoon) |toon| {
             try addToon1(out, toon, pictures, scratch);
         } else if (toonOfVersion0(version, i)) |toon| {
@@ -27,7 +36,14 @@ pub fn read(
             out.shade = out.base[0..3].*;
         }
     }
-    return all;
+    return .{ .toons = all, .scans = scans.items };
+}
+
+/// Its place in the list, where each one stands once.
+fn numberOf(arena: std.mem.Allocator, scans: *std.ArrayList(Scan), wanted: Scan) !usize {
+    for (scans.items, 0..) |scan, number| if (scan.wide == wanted.wide and std.mem.eql(u8, scan.name, wanted.name)) return number;
+    try scans.append(arena, .{ .name = try arena.dupe(u8, wanted.name), .wide = wanted.wide });
+    return scans.items.len - 1;
 }
 
 fn toonOfVersion0(version: gltf.Version, index: usize) ?vrm0.Toon {
@@ -87,6 +103,7 @@ fn plain(from: gltf.Material, pictures: *Pictures, scratch: std.mem.Allocator) !
             .line = 0,
         },
         .queue = 0,
+        .stuff = .{ .tint = .{ 1, 1, 1 }, .kind = .plaster },
     };
 }
 
