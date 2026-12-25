@@ -233,11 +233,16 @@ bool staysAfar(inout Tree tree, float rank, float crown_pixels) {
     return true;
 }
 
+/// How long an oval leaf with the same area would be.
+float leafSize(Kind kind) {
+    return sqrt(kind.leaf_length * kind.leaf_width * 1.5);
+}
+
 /// How many leaves a tree shows, how much larger they are, and how much of it is its body.
 void chooseLeaves(inout Tree tree, Kind kind, Model model, float pixel, float crown_pixels) {
     // Smaller than this a leaf is never drawn. There are fewer instead. A shadow needs only enough of them to be closed.
     // A young tree has fewer leaves too, and not smaller ones.
-    float leaf_pixels = kind.leaf_length / (pixel * tree.size);
+    float leaf_pixels = leafSize(kind) / (pixel * tree.size);
     // A crown that is large on the screen shows what it is made of, and so does a bush with large leaves.
     float rim = min(smoothstep(130, 50, model.height / pixel), smoothstep(3, 0.7, leaf_pixels));
     float smallest = is_shadow ? 9 : lerp(6.6, 4, rim);
