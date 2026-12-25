@@ -111,12 +111,16 @@ pub fn readSignature(checker: *Checker, function: *Function, written: *const tre
             const value = field.value orelse return checker.fail(scope, field.name.span, "{s} needs a type here", .{field.name.text});
             break :blk (try constants.inScope(checker, scope, value, null)).type;
         };
+        const is_lent = field.type != null and field.type.?.lent;
+        // What `T` stands for may be a function too, but that is lent like anything else.
+        const is_only_called = is_lent and field.type.?.is == .function and type_.is == .function;
         const local = try checker.new(Local{
             .name = field.name.text,
             .id = checker.newId(),
             .type = type_,
             .span = field.name.span,
-            .lent = field.type != null and field.type.?.lent,
+            .lent = is_lent and !is_only_called,
+            .is_only_called = is_only_called,
             .using = try declarations.isUsed(checker, scope, &field, type_),
         });
         to.* = .{ .local = local, .default = field.value, .unnamed = field.unnamed };

@@ -6,6 +6,7 @@ const callable = @import("callable.zig");
 const changes = @import("changes.zig");
 const close = @import("close.zig");
 const constants = @import("constants.zig");
+const contents = @import("contents.zig");
 const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
 const generics = @import("generics.zig");
@@ -29,17 +30,18 @@ const Span = @import("../source.zig").Span;
 const Type = @import("types.zig").Type;
 
 const Call = @FieldType(tree.Expr.Is, "call");
+const Member = @FieldType(tree.Expr.Is, "member");
 const Arguments = []const tree.Argument;
 /// One for each place that a call fills.
 const Ordered = []const ?*const tree.Argument;
 
 pub fn call(body: *Body, written: Call, wanted: ?*const Type, span: Span) Error!*const Expr {
-    if (written.contents != null) return body.fail(span, "the compiler cannot give contents to a call yet", .{});
+    const given = try contents.inBrackets(body, written, span);
     return switch (written.of.is) {
-        .case => |name| shortCase(body, name, written.values, wanted, span),
-        .name => |name| byName(body, name, written.values, wanted, written.of.span, span),
-        .member => byMember(body, written, wanted, span),
-        else => onFunctionValue(body, try values.settled(body, written.of, null), written.values, span),
+        .case => |name| shortCase(body, name, given, wanted, span),
+        .name => |name| byName(body, name, given, wanted, written.of.span, span),
+        .member => |member| byMember(body, member, given, wanted, span),
+        else => onFunctionValue(body, try values.settled(body, written.of, null), given, span),
     };
 }
 
@@ -47,6 +49,10 @@ fn byName(body: *Body, written: @FieldType(tree.Expr.Is, "name"), given: Argumen
     const name = written.text;
     if (body.known(name)) |local| {
         if (local.function) |function| return onNested(body, function, given, span);
+        if (local.is_only_called) {
+            try changes.needContents(body, span);
+            return onFunctionValue(body, try contents.onlyCalled(body, local, name_span), given, span);
+        }
         if (callable.isFunction(local.type)) return onFunctionValue(body, try values.named(body, name, name_span), given, span);
     }
     if (try values.ofSelf(body, name, .called, name_span)) |found| return onMember(body, found.of, found.member, name, given, wanted, name_span, span);
@@ -63,26 +69,25 @@ fn byName(body: *Body, written: @FieldType(tree.Expr.Is, "name"), given: Argumen
     };
 }
 
-fn byMember(body: *Body, written: Call, wanted: ?*const Type, span: Span) Error!*const Expr {
-    const member = written.of.is.member;
+fn byMember(body: *Body, member: Member, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
     const name = member.name.text;
     if (try values.outsideName(body, member.of)) |outside| switch (outside) {
-        .type => |type_| return caseOf(body, type_, name, written.values, span),
+        .type => |type_| return caseOf(body, type_, name, given, span),
         .module => |module| {
             const declared = names.publicName(module, name) orelse
                 return body.fail(member.name.span, "{s} has nothing called {s}{f}", .{ module.name, name, close.inModule(name, module) });
-            return onItem(body, declared, member.types, written.values, wanted, span);
+            return onItem(body, declared, member.types, given, wanted, span);
         },
     };
 
     const of = try values.settled(body, member.of, null);
-    if (!member.maybe) return onNamedMember(body, of, member.name, written.values, wanted, span);
+    if (!member.maybe) return onNamedMember(body, of, member.name, given, wanted, span);
 
     if (of.type.is != .maybe) return body.fail(member.of.span, "{f} is never missing", .{of.type});
     const local = try values.hidden(body, of.type.is.maybe, member.of.span);
     local.part_of = of;
     const there = try body.expr(local.type, .{ .local = local });
-    return values.whenThere(body, of, local, try onNamedMember(body, there, member.name, written.values, wanted, span));
+    return values.whenThere(body, of, local, try onNamedMember(body, there, member.name, given, wanted, span));
 }
 
 fn onNamedMember(body: *Body, of: *const Expr, name: tree.Name, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
@@ -130,12 +135,12 @@ fn ask(body: *Body, of: *const Expr, promise: program.Interface.Promise, index: 
     const receives = promise.declared.function.receives;
     const places = try placesOf(body, receives);
     const ordered = try arguments.order(body, places, given, span);
-    try arguments.needNames(body, places, promise.receives, ordered);
+    try arguments.need(body, places, promise.receives, ordered);
 
     const found = try body.checker.arena.alloc(*const Expr, places.len);
     for (found, ordered, promise.receives) |*to, argument, type_| {
         const value = argument orelse return body.fail(span, "a promise has no default values yet", .{});
-        to.* = try values.settled(body, value.value, type_);
+        to.* = try arguments.kept(body, value, type_);
     }
     try changes.needAsk(body, of, index, span);
     return body.expr(promise.gives, .{ .ask = .{ .of = of, .promise = index, .values = found } });
@@ -207,9 +212,11 @@ fn callOf(body: *Body, function: *Function, self: ?Self, places: []const Place, 
     const receives = function.receives[0..places.len];
     const types = try checker.arena.alloc(*const Type, places.len);
     for (receives, types) |received, *type_| type_.* = received.local.type;
-    try arguments.needNames(body, places, types, ordered);
+    try arguments.need(body, places, types, ordered);
 
     const call_id = checker.newId();
+    const first = checker.changes.items.len;
+    var inside: ?changes.Some = null;
     const found = try checker.arena.alloc(*const Expr, places.len);
     for (receives, ordered, checked, found) |received, argument, already, *to| {
         const type_ = received.local.type;
@@ -217,13 +224,19 @@ fn callOf(body: *Body, function: *Function, self: ?Self, places: []const Place, 
             to.* = try constants.inScope(checker, function.scope, received.default.?, type_);
             continue;
         };
-        const is_lent = received.local.lent;
+        const is_lent = received.local.lent or received.local.is_only_called;
         const fitting = if (already != null and !is_lent) try tryFit(body, already.?, type_, value.value.span) else null;
-        to.* = fitting orelse try arguments.value(body, call_id, value.value, type_, is_lent);
+        const before = checker.changes.items.len;
+        to.* = fitting orelse try arguments.value(body, call_id, value, received.local);
+        if (value.is_contents and received.local.is_only_called) inside = .{ .from = before, .to = checker.changes.items.len };
     }
     if (self) |of| try changes.need(body, of.value, call_id, function, of.span);
     try changes.needCall(body, function, span);
-    const all = try std.mem.concat(checker.arena, *const Expr, &.{ found, try nested.given(body, function) });
+    if (inside) |some| {
+        const in_call: changes.Some = .{ .from = first, .to = checker.changes.items.len };
+        try checker.contents.append(checker.arena, .{ .call = call_id, .in_call = in_call, .inside = some });
+    }
+    const all = try std.mem.concat(checker.arena, *const Expr, &.{ found, try nested.given(body, function, span) });
     return body.expr(function.gives, .{ .call = .{ .function = function, .self = if (self) |of| of.value else null, .values = all } });
 }
 
@@ -241,9 +254,10 @@ fn onFunctionValue(body: *Body, of: *const Expr, given: Arguments, span: Span) E
     if (given.len != function.receives.len) return body.fail(span, "wanted {d} values, found {d}", .{ function.receives.len, given.len });
 
     const found = try body.checker.arena.alloc(*const Expr, given.len);
-    for (given, function.receives, found) |argument, type_, *to| {
+    for (given, function.receives, found) |*argument, type_, *to| {
         if (argument.name) |name| return body.fail(name.span, "what this function receives has no names", .{});
-        to.* = try values.settled(body, argument.value, type_);
+        if (argument.is_contents) try contents.needPlace(body, type_, argument.value.span);
+        to.* = try arguments.kept(body, argument, type_);
     }
     return body.expr(function.gives, .{ .call_value = .{ .of = of, .values = found } });
 }
@@ -281,11 +295,11 @@ pub fn fields(body: *Body, list: []const program.Field, given: Arguments, span: 
         type_.* = field.type;
     }
     const ordered = try arguments.order(body, places, given, span);
-    try arguments.needNames(body, places, types, ordered);
+    try arguments.need(body, places, types, ordered);
 
     const found = try arena.alloc(*const Expr, list.len);
     for (list, ordered, found) |field, argument, *to| {
-        to.* = if (argument) |value| try values.settled(body, value.value, field.type) else field.default.?;
+        to.* = if (argument) |value| try arguments.kept(body, value, field.type) else field.default.?;
     }
     return .{ .ordered = ordered, .values = found };
 }

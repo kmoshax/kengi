@@ -62,6 +62,7 @@ fn unfailing(body: *Body, value: *const Expr, span: Span) Error!*const Expr {
     if (value.type.is != .fails) return value;
     const seen = body.tries orelse return body.fail(span, "this may fail. Put try before it or catch after it", .{});
     seen.* = true;
+    if (body.stays) |stays| return body.fail(span, "{s} cannot leave", .{stays});
 
     const fails = value.type.is.fails;
     const gives = body.gives orelse return body.fail(span, "say what this function gives, because it may fail", .{});
@@ -70,7 +71,6 @@ fn unfailing(body: *Body, value: *const Expr, span: Span) Error!*const Expr {
         const found = if (fails.mistake) |mistake| mistake.name else "anything";
         return body.fail(span, "this fails with {s}, and the function only with {f}", .{ found, allowed });
     };
-    if (body.stays) return body.fail(span, "what happens at the end cannot leave", .{});
 
     const becomes_any = gives.is.fails.mistake == null and fails.mistake != null;
     if (becomes_any) {
@@ -162,6 +162,7 @@ pub fn selfValue(body: *Body, span: Span) Error!*const Expr {
 pub fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
     if (try body.use(name)) |local| {
         if (local.function) |function| return nested.asValue(body, function, span);
+        if (local.is_only_called) return body.fail(span, "{s} is only lent. It can be called, or lent on with &", .{name});
         return body.expr(local.type, .{ .local = local });
     }
     if (try ofSelf(body, name, .read, span)) |found| return ofValue(body, found.of, found.member, name, span);
@@ -532,23 +533,37 @@ pub fn fitBlock(body: *Body, block: Block, type_: *const Type, span: Span) Error
 fn givenWanted(body: *Body, receives: []const tree.Name, inside: tree.Body, wanted: ?*const Type, span: Span) Error!*const Expr {
     if (wanted == null or wanted.?.present().is != .function) return body.fail(span, "nothing here says what this function receives", .{});
     const function = wanted.?.present().is.function;
-    return innerFunction(body, receives, inside, function.receives, function.gives, span);
+    return innerFunction(body, .{ .receives = receives, .types = function.receives, .inside = inside, .gives = function.gives, .span = span });
 }
 
-/// `letter => letter != '"'`. Without `gives`, the body shows it.
-pub fn innerFunction(body: *Body, receives: []const tree.Name, inside: tree.Body, types: []const *const Type, gives: ?*const Type, span: Span) Error!*const Expr {
+pub const Inner = struct {
+    receives: []const tree.Name = &.{},
+    types: []const *const Type = &.{},
+    inside: tree.Body,
+    /// When this is missing, the body shows it.
+    gives: ?*const Type,
+    is_contents: bool = false,
+    is_lent: bool = false,
+    span: Span,
+};
+
+/// `letter => letter != '"'`
+pub fn innerFunction(body: *Body, written: Inner) Error!*const Expr {
+    const receives = written.receives;
+    const types = written.types;
+    const span = written.span;
     if (receives.len != types.len) return body.fail(span, "wanted a function that receives {d}, found one that receives {d}", .{ types.len, receives.len });
 
     var outside = body.*;
-    var inner: Body.Inner = .{ .first_local = body.mark(), .outside = body.inner };
+    var inner: Body.Inner = .{ .first_local = body.mark(), .is_lent = written.is_lent, .outside = body.inner };
     // It may be checked twice to find its type, and then everything inside of it is as well.
     if (inner.depth() > 12) return body.fail(span, "this is a function inside of too many others", .{});
 
     body.inner = &inner;
-    body.gives = gives;
+    body.gives = written.gives;
     body.loops = 0;
     body.tries = null;
-    body.stays = false;
+    body.stays = if (written.is_contents) "the contents of a call" else null;
     defer {
         outside.locals = body.locals;
         body.* = outside;
@@ -561,15 +576,15 @@ pub fn innerFunction(body: *Body, receives: []const tree.Name, inside: tree.Body
         local.* = if (is_unused) try hidden(body, type_, name.span) else try body.declare(name, type_, false);
     }
 
-    const block = switch (inside) {
+    const block = switch (written.inside) {
         .value => |value| try functions.valueBody(body, value),
         .block => |list| try statements.block(body, list),
     };
     const shown = if (block.value) |value| value.type else body.gives orelse try body.plain(.nothing);
-    const found = gives orelse shown;
+    const found = written.gives orelse shown;
     const can_end_without = found.is != .nothing and !block.leaves and block.value == null;
     if (can_end_without) return body.fail(span, "this function can end without a value", .{});
 
     const type_ = try body.plain(.{ .function = .{ .receives = types, .gives = found } });
-    return body.expr(type_, .{ .function = .{ .receives = locals, .body = block, .uses = inner.uses.items } });
+    return body.expr(type_, .{ .function = .{ .receives = locals, .body = block, .uses = inner.uses.items, .is_lent = written.is_lent } });
 }

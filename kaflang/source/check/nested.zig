@@ -2,6 +2,8 @@
 //! is when it is called. `self` is the same as around it.
 const std = @import("std");
 const tree = @import("../tree.zig");
+const changes = @import("changes.zig");
+const contents = @import("contents.zig");
 const functions = @import("functions.zig");
 const program = @import("program.zig");
 const values = @import("values.zig");
@@ -95,19 +97,21 @@ fn inside(body: *Body, local: *const Local) Error!*Local {
         .type = local.type,
         .span = local.span,
         .using = local.using,
+        .is_only_called = local.is_only_called,
         .outside = true,
     });
 }
 
 /// What it receives behind everything that is written in the call.
-pub fn given(body: *Body, function: *const Function) Error![]const *const Expr {
+pub fn given(body: *Body, function: *const Function, span: Span) Error![]const *const Expr {
     const around = function.around orelse return &.{};
     const found = try body.checker.arena.alloc(*const Expr, around.receives.len);
     for (around.receives, found, 0..) |received, *to, i| {
         const is_used = received.local.using;
         const local = if (is_used) body.used.items[i] else (try body.use(received.local.name)).?;
         if (is_used) try body.useReceived(local);
-        to.* = try body.expr(local.type, .{ .local = local });
+        if (local.is_only_called) try changes.needContents(body, span);
+        to.* = if (local.is_only_called) try contents.onlyCalled(body, local, span) else try body.expr(local.type, .{ .local = local });
     }
     return found;
 }
@@ -129,7 +133,7 @@ pub fn asValue(body: *Body, function: *const Function, span: Span) Error!*const 
     const value = if (function.gives.is == .fails) try made(body, span, .{ .@"try" = call }) else call;
 
     const type_ = (try functions.typeOf(checker, function)).is.function;
-    return values.innerFunction(body, receives, .{ .value = value }, type_.receives, type_.gives, span);
+    return values.innerFunction(body, .{ .receives = receives, .types = type_.receives, .inside = .{ .value = value }, .gives = type_.gives, .span = span });
 }
 
 fn made(body: *Body, span: Span, is: tree.Expr.Is) Error!*const tree.Expr {

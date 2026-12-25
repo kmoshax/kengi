@@ -93,12 +93,17 @@ fn countToName(w: *const Writer, whole: ?*const Expr, operands: []const Operand)
 fn needsHome(w: *const Writer, whole: ?*const Expr, operands: []const Operand, index: usize) bool {
     const value = operands[index].value;
     return switch (operands[index].how) {
-        .seen => borrowing.ownerOf(w, value) == .receiver or isDisturbed(w, value, whole),
+        .seen => borrowing.ownerOf(w, value) == .receiver or looksAround(value) or isDisturbed(w, value, whole),
         .placed => true,
         .held => isDisturbed(w, value, whole) or mayBeLost(w, value, operands[index + 1 ..]),
         .kept => mayBeLost(w, value, operands[index + 1 ..]),
         .lent => false,
     };
+}
+
+/// The contents of a call, which find what they use where that is.
+fn looksAround(value: *const Expr) bool {
+    return value.is == .function and value.is.function.is_lent;
 }
 
 /// Nobody has it yet when one of the others leaves.
@@ -143,6 +148,10 @@ fn canWait(w: *const Writer, value: *const Expr, later: []const Operand) bool {
 
 fn name(w: *Writer, operand: Operand, whole: ?*const Expr) Error!void {
     const value = operand.value;
+    if (looksAround(value)) {
+        const number = try calls.lentInner(w, value.is.function, value.type);
+        return w.named.put(w.arena, value, .{ .number = number, .owned = null });
+    }
     const owner = borrowing.ownerOf(w, value);
     const needs_own = operand.how == .kept or isDisturbed(w, value, whole);
     const is_own = owner == .receiver or (owner == .other and (needs_own or operand.how == .held));

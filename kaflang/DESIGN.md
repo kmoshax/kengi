@@ -2,8 +2,8 @@
 
 A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Files end in `.kf`.
 
-`examples/` holds small programs: `kaf run examples/words.kf DESIGN.md`. What the compiler cannot do yet, it says: contents given to a call
-and `wait` for something slow. So far it only waits for other things.
+`examples/` holds small programs: `kaf run examples/words.kf DESIGN.md`. What the compiler cannot do yet, it says: `wait` for something slow.
+So far it only waits for other things.
 
 ## The look
 - Braces, four spaces, no semicolons, no brackets around conditions. A line ends where it ends, except inside `( )` and `[ ]`.
@@ -15,6 +15,7 @@ and `wait` for something slow. So far it only waits for other things.
 - One way to write each thing, and a formatter that everybody uses: `kaf format`. It decides about spaces, indentation and the comma after
   the last one. Where a line ends is up to whoever writes it, so a body of one short statement may stay on its line: `if hidden { return }`.
 - A call that stands alone may have contents: `group { ... }`, `group("tools") { ... }`. Only there, so `if ready {` is never in doubt.
+  They are the last thing that the function receives, as in `fn group(title: string, contents: &fn())`, which runs them with `contents()`.
 - 26 words are reserved. Nine more (`match`, `state`, `on`, `send`, `using`, `unit`, `kind`, `interface`, `native`) mean something only
   where they begin something, so a field may still be called `state`.
 
@@ -42,6 +43,9 @@ and `wait` for something slow. So far it only waits for other things.
 - `&buffer` lends something to be changed for the length of a call, and `for &item in items` for one round. It cannot be kept, and nothing
   can be lent twice at once. There are no other pointers.
 - A function that is passed down may use what is around it. One that is kept takes copies.
+- Whoever receives a function says which of the two it is. `contents: &fn()` is only lent: it can be called and lent on, but not kept. So the
+  contents of such a call are like any other block, and may change what is around them. `press: fn()` may be kept, so its contents have
+  copies and change nothing outside. Neither can `return` from the function around them.
 - A function may stand inside another one, and is known from there to the end of the block. It sees what is around it as that is when it is
   called. It changes none of that except what `self` holds, because a change shows where the call is: `add(&total)`.
 

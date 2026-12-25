@@ -104,7 +104,7 @@ pub const Expr = struct {
         fill: *const Expr,
         map: []const [2]*const Expr,
         range: Range,
-        function: struct { receives: []const *Local, body: Block, uses: []const *Local },
+        function: Inner,
 
         two: struct { operator: tree.Operator, left: *const Expr, right: *const Expr },
         not: *const Expr,
@@ -148,6 +148,16 @@ pub const Expr = struct {
     };
 
     /// `else` asks nothing.
+    /// A function without a name.
+    pub const Inner = struct {
+        receives: []const *Local,
+        body: Block,
+        /// What it uses from around it.
+        uses: []const *Local,
+        /// It looks at those where they are, and is gone before they are. Otherwise it has copies.
+        is_lent: bool = false,
+    };
+
     pub const Question = struct { asked: ?*const Expr, body: Block };
 };
 

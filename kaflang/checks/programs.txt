@@ -1270,3 +1270,140 @@ struct Box {
 -- 50:24 there is already a total
 -- 13:16 total belongs to the outside, and in here is only a copy of it
 -- 57:9 count belongs to the outside, and in here is only a copy of it
+
+== mistakes with contents that are given to a call
+fn group(title: string, contents: &fn()) { contents() }
+fn keeping(contents: fn()) {}
+fn lending(numbers: &[int], contents: &fn()) { contents() }
+fn nothing() {}
+fn number(count: int) {}
+fn visiting(visit: &fn(int)) { visit(1) }
+fn plain<T>(value: T) {}
+
+struct Box {
+    size = 1
+    fn grow(contents: &fn()) {
+        size += 1
+        contents()
+    }
+}
+
+struct Holder { contents: fn() }
+
+fn kept1(contents: &fn()) { let same = contents }
+fn kept2(contents: &fn()) -> fn() => contents
+fn kept3(contents: &fn()) -> fn() => () => contents()
+fn kept4(contents: &fn()) { keeping(contents) }
+fn kept5(contents: &fn()) -> Holder => Holder(contents)
+fn kept6(contents: &fn()) {
+    fn deep() { contents() }
+    keeping(deep)
+}
+fn changed(contents: &fn()) { contents = () => print("other") }
+fn unlent(contents: &fn()) { group("a", contents) }
+
+fn missing() { group("a") }
+fn noTitle() { group {} }
+fn twiceGiven() { group("a", contents: () => print("a")) {} }
+fn noPlace() { nothing {} }
+fn wrongPlace() { number {} }
+fn receivesMore() { visiting {} }
+fn anything() { plain {} }
+
+fn lentTwice() {
+    var numbers = [1]
+    lending(&numbers) { numbers.append(2) }
+}
+fn ownPlace() {
+    var box = Box()
+    box.grow { box.size = 3 }
+}
+fn copied() {
+    var count = 0
+    keeping { count += 1 }
+}
+fn leaves() -> int {
+    group("a") { return 1 }
+    return 2
+}
+fn fails() -> int! {
+    group("a") { let one = try fails() }
+    group("b") { fail Failure("b") }
+    return 2
+}
+fn breaks() {
+    for i in 0..<3 { group("a") { break } }
+}
+fn handles() {
+    group("a") { on press {} }
+}
+fn loops(numbers: [int]) {
+    var others = numbers
+    for &other in others {
+        group("a") { others.append(other) }
+    }
+}
+
+kind actor(max: int = 8) {}
+
+actor Door {
+    things = [1]
+
+    state open {
+        visitors = 3
+
+        fn group(contents: &fn()) {
+            contents()
+            visitors += 1
+        }
+        fn close() {
+            group {
+                print(visitors)
+                state = .closed
+            }
+        }
+        fn leave() {
+            group {
+                state = .closed
+                print(visitors)
+            }
+        }
+    }
+    state closed {}
+
+    fn all(contents: &fn()) {
+        for &thing in things {
+            contents()
+            thing += 1
+        }
+    }
+}
+
+fn main() {}
+-- 19:40 contents is only lent. It can be called, or lent on with &
+-- 20:38 contents is only lent. It can be called, or lent on with &
+-- 21:44 contents is only lent, so nothing can keep it
+-- 22:37 contents is only lent. It can be called, or lent on with &
+-- 23:47 contents is only lent. It can be called, or lent on with &
+-- 26:13 contents is only lent, so nothing can keep it
+-- 28:31 contents is only lent. It can be called, or lent on with &
+-- 29:41 this is only lent to the function, so write & before it
+-- 31:16 contents is missing
+-- 32:16 title is missing
+-- 33:19 contents is there already
+-- 34:16 this takes no contents. For that, the last thing it receives has to be a fn()
+-- 35:19 this takes no contents. For that, the last thing it receives has to be a fn()
+-- 36:21 this takes no contents. For that, the last thing it receives has to be a fn()
+-- 37:17 nothing here says what this function receives
+-- 52:18 the contents of a call cannot leave
+-- 56:28 the contents of a call cannot leave
+-- 61:35 the contents of a call cannot leave
+-- 64:18 only a thing has something that is reached from outside
+-- 69:29 other is a part of this, so it cannot change now
+-- 102:13 thing is a part of this, so it cannot change now
+-- 49:15 count belongs to the outside, and in here is only a copy of it
+-- 41:33 numbers is lent to this call, so its contents cannot change it
+-- 45:16 box is lent to this call, so its contents cannot change it
+-- 83:13 the state has changed before this, so nothing of open is left
+-- 87:23 contents may run more than once, and after the first time nothing of open is left
+-- 94:23 the state has changed before this, so nothing of open is left

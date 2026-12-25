@@ -24,8 +24,8 @@ pub const Body = struct {
     loops: usize = 0,
     /// Set after a `try`, which hands on whatever fails. It is told when something may.
     tries: ?*bool = null,
-    /// Inside `defer`, which cannot leave.
-    stays: bool = false,
+    /// What cannot leave the function, in words, while inside of it.
+    stays: ?[]const u8 = null,
     inner: ?*Inner = null,
     /// What is being looked at begins here.
     at: u32 = 0,
@@ -34,6 +34,8 @@ pub const Body = struct {
     pub const Inner = struct {
         first_local: usize,
         uses: std.ArrayList(*Local) = .empty,
+        /// It looks at what is around it, and has no copies.
+        is_lent: bool,
         outside: ?*Inner,
 
         /// How many functions it is inside of.
@@ -124,6 +126,15 @@ pub const Body = struct {
             const is_new = std.mem.indexOfScalar(*Local, each.uses.items, local) == null;
             if (is_outside and is_new) try each.uses.append(self.checker.arena, local);
         }
+    }
+
+    /// Whether something in here only has a copy of it.
+    pub fn isCopied(self: *const Body, local: *const Local) bool {
+        var inner = self.inner;
+        while (inner) |each| : (inner = each.outside) {
+            if (!each.is_lent and std.mem.indexOfScalar(*const Local, each.uses.items, local) != null) return true;
+        }
+        return false;
     }
 
     pub fn mark(self: *const Body) usize {

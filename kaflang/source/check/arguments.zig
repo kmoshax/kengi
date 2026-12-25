@@ -3,10 +3,12 @@ const std = @import("std");
 const tree = @import("../tree.zig");
 const changes = @import("changes.zig");
 const close = @import("close.zig");
+const contents = @import("contents.zig");
 const values = @import("values.zig");
 const Body = @import("body.zig").Body;
 const Error = @import("checker.zig").Error;
 const Expr = @import("code.zig").Expr;
+const Local = @import("program.zig").Local;
 const Span = @import("../source.zig").Span;
 const Type = @import("types.zig").Type;
 const fit = @import("fit.zig").fit;
@@ -26,6 +28,11 @@ pub fn order(body: *Body, places: []const Place, written: []const tree.Argument,
 
     var next: usize = 0;
     for (written) |*argument| {
+        if (argument.is_contents) {
+            if (places.len == 0) try contents.needPlace(body, null, span);
+            if (next == places.len) return body.fail(argument.value.span, "{s} is there already", .{places[next - 1].name});
+            next = places.len - 1;
+        }
         const index = if (argument.name) |name| try placeOf(body, places, next, name) else next;
         if (index == places.len) return body.fail(argument.value.span, "this is one too many", .{});
         found[index] = argument;
@@ -46,12 +53,20 @@ fn placeOf(body: *Body, places: []const Place, next: usize, name: tree.Name) Err
     return body.fail(name.span, "there is no {s} to give{f}", .{ name.text, close.among(name.text, places) });
 }
 
+pub fn need(body: *Body, places: []const Place, types: []const *const Type, found: []const ?*const tree.Argument) Error!void {
+    try needNames(body, places, types, found);
+    for (types, found) |type_, argument| {
+        const given = argument orelse continue;
+        if (given.is_contents) try contents.needPlace(body, type_, given.value.span);
+    }
+}
+
 /// Two neighbours of the same type could be swapped unnoticed, so the second says what it is.
-pub fn needNames(body: *Body, places: []const Place, types: []const *const Type, found: []const ?*const tree.Argument) Error!void {
+fn needNames(body: *Body, places: []const Place, types: []const *const Type, found: []const ?*const tree.Argument) Error!void {
     for (places, found, 0..) |place, argument, i| {
         const given = argument orelse continue;
         const can_be_swapped = i > 0 and found[i - 1] != null and types[i] == types[i - 1];
-        if (!can_be_swapped or place.unnamed or given.name != null or isCalled(given.value, place.name)) continue;
+        if (!can_be_swapped or place.unnamed or given.is_contents or given.name != null or isCalled(given.value, place.name)) continue;
         return body.fail(given.value.span, "the one before is {f} as well, so write {s}: before this", .{ types[i], place.name });
     }
 }
@@ -66,8 +81,17 @@ fn isCalled(written: *const tree.Expr, name: []const u8) bool {
     };
 }
 
-pub fn value(body: *Body, call: usize, written: *const tree.Expr, type_: *const Type, lent: bool) Error!*const Expr {
-    if (!lent) return values.settled(body, written, type_);
+/// For whoever wants to have it.
+pub fn kept(body: *Body, given: *const tree.Argument, type_: *const Type) Error!*const Expr {
+    return if (given.is_contents) contents.kept(body, given.value, type_) else values.settled(body, given.value, type_);
+}
+
+/// `call` is a number for everything that is lent there.
+pub fn value(body: *Body, call: usize, given: *const tree.Argument, to: *const Local) Error!*const Expr {
+    const written = given.value;
+    const type_ = to.type;
+    if (to.is_only_called) return contents.lent(body, given, type_);
+    if (!to.lent) return kept(body, given, type_);
     if (written.is != .lend) return body.fail(written.span, "this is changed by the function, so lend it with &", .{});
 
     const place = try values.settled(body, written.is.lend, null);

@@ -289,6 +289,8 @@ pub const Local = struct {
     lent: bool = false,
     /// What is in it can be used without its name.
     using: bool = false,
+    /// A function that may use what is around it, because it is gone before that is: `contents: &fn()`.
+    is_only_called: bool = false,
     /// It belongs to the function around the one that receives it.
     outside: bool = false,
     /// It is the name of a function that is written here.

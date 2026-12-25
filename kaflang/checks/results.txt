@@ -2207,3 +2207,257 @@ fn main() {
 -- [("a", "a")]
 -- ["aa", "aa", "bb", "bb"]
 -- ["xxx"]
+
+== contents that are given to a call
+struct Page {
+    lines: [string] = []
+    depth = 0
+
+    fn line(word: string) {
+        lines.append("{depth} {word}")
+    }
+
+    fn group(title: string, contents: &fn()) {
+        line(title)
+        depth += 1
+        contents()
+        depth -= 1
+    }
+}
+
+fn twice(contents: &fn()) {
+    contents()
+    contents()
+}
+
+fn around(word: string, contents: &fn()) {
+    print("<{word}>")
+    twice {
+        inside(&contents)
+    }
+    print("</{word}>")
+}
+
+fn inside(contents: &fn()) {
+    fn again() { contents() }
+    again()
+}
+
+struct Buttons {
+    presses: [fn()] = []
+
+    fn button(press: fn()) { presses.append(press) }
+
+    fn maybe(press: (fn())? = null) {
+        if let there = press { there() } else { print("nothing") }
+    }
+}
+
+fn each(words: [string], contents: &fn()) {
+    for word in words { contents() }
+}
+
+fn main() {
+    var page = Page()
+    page.group("first") {
+        print("first")
+    }
+    print(page)
+
+    var total = 0
+    twice { total += 1 }
+    around("a") {
+        total += 10
+        let word = "in here"
+        print("{word} {total}")
+    }
+    print(total)
+
+    var words = ["one"]
+    each(words) {
+        words.append("more {words.count}")
+        for word in words {
+            if word == "one" { continue }
+            print(word)
+            break
+        }
+    }
+    print(words)
+
+    for word in words {
+        twice {
+            words = [word]
+            twice { words.append(word + "!") }
+        }
+        print("{word} {words}")
+    }
+
+    var buttons = Buttons()
+    buttons.button { print("kept {total}") }
+    buttons.maybe()
+    buttons.maybe { print("there") }
+    total = 0
+    let press = buttons.presses[0]
+    press()
+    twice(&press)
+
+    let made = ["x", "y"].map(name => {
+        var parts: [string] = []
+        twice { parts.append(name) }
+        return parts
+    })
+    print(made)
+    print(total)
+}
+-- first
+-- Page(lines: ["0 first"], depth: 0)
+-- <a>
+-- in here 12
+-- in here 22
+-- </a>
+-- 22
+-- more 1
+-- ["one", "more 1"]
+-- one ["one", "one!", "one!"]
+-- more 1 ["more 1", "more 1!", "more 1!"]
+-- nothing
+-- there
+-- kept 22
+-- kept 22
+-- kept 22
+-- [["x", "x"], ["y", "y"]]
+-- 0
+
+== contents of calls inside things
+kind actor(max: int = 8) {
+    on ask -> int
+    on grow
+}
+
+actor Store {
+    items = ["a", "b"]
+    seen: [string] = []
+
+    fn all(contents: &fn()) {
+        for item in items {
+            contents()
+            seen.append(item)
+        }
+    }
+
+    on ask {
+        all { items.append("more") }
+        for item in items {
+            all { items = [item] }
+        }
+        return items.count * 100 + seen.count
+    }
+
+    on grow { items.append("grown") }
+}
+
+actor Asker {
+    others: [int] = []
+    state calm { count = 5 }
+    state busy {}
+
+    fn group(contents: &fn()) { contents() }
+
+    on ask {
+        let store = Store()
+        group { others.append(wait store.ask()) }
+        group { send store.grow() }
+        group { others.append(wait store.ask()) }
+        return others[0] * 10_000 + others[1]
+    }
+}
+
+fn main() {
+    print(wait Asker().ask())
+}
+-- 1090113
+
+== who owns what inside the contents of a call
+struct Shelf {
+    books: [string] = []
+
+    /// It keeps the words, and its contents run before and after that.
+    fn keep(words: [string], contents: &fn()) {
+        contents()
+        books = words
+        contents()
+    }
+
+    fn read(contents: &fn()) -> int {
+        contents()
+        return books.count
+    }
+}
+
+fn given(words: [string], contents: &fn()) -> [string] {
+    contents()
+    return words
+}
+
+fn swapped(first: &[string], second: [string], contents: &fn()) {
+    contents()
+    first = second
+    contents()
+}
+
+fn main() {
+    var words = ["a", "b"]
+    var shelf = Shelf()
+    shelf.keep(words) {
+        words.append("c")
+        words = words.map(word => word + word)
+    }
+    print("{words} {shelf}")
+
+    // What the call gives is dropped, and so are the words that it had.
+    given(words) { words = [] }
+    print(words)
+
+    var first = ["1"]
+    var second = ["2"]
+    swapped(&first, second: second) {
+        second.append("3")
+        let third = second
+        second = third
+    }
+    print("{first} {second}")
+
+    shelf.read {
+        let taken = shelf.books
+        words = taken
+    }
+    print(words)
+
+    for word in ["x", "y"] {
+        var mine: string? = word + "!"
+        given([word]) {
+            if let there = mine { words.append(there) }
+            mine = null
+        }
+        print("{mine} {words}")
+    }
+
+    let pair = (["left"], 3)
+    let left, count = pair
+    given(left) {
+        words = left
+        given(words) {
+            let inner: fn() -> [string] = () => words
+            words = inner()
+            words.append("{count}")
+        }
+    }
+    print(words)
+}
+-- ["aaaa", "bbbb", "cccc", "cc"] Shelf(books: ["a", "b"])
+-- []
+-- ["2"] ["2", "3", "3"]
+-- ["a", "b"]
+-- null ["a", "b", "x!"]
+-- null ["a", "b", "x!", "y!"]
+-- ["left", "3"]

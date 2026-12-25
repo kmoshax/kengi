@@ -50,8 +50,8 @@ pub const Writer = struct {
     /// `at_7`. What is owned is dropped unless somebody takes it.
     pub const Named = struct { number: usize, owned: ?Owned };
 
-    /// A function inside another one finds what it uses in a struct of this number.
-    pub const Inner = struct { number: usize, uses: []const *Local };
+    /// A function inside another one finds what it uses in a struct of this number. When it is lent, only pointers are there.
+    pub const Inner = struct { number: usize, uses: []const *Local, is_lent: bool };
 
     pub fn print(self: *Writer, comptime text: []const u8, args: anytype) Error!void {
         try self.out.print(text, args);

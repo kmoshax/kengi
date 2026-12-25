@@ -94,7 +94,7 @@ const changes = std.StaticStringMap(ChangeSign).initComptime(.{
 fn callWithContents(reader: *Reader, from: u32, first: *const Expr) Error!?*const Expr {
     const of, const values = switch (first.is) {
         .call => |called| .{ called.of, called.values },
-        .name => .{ first, &.{} },
+        .name, .member => .{ first, &.{} },
         else => return null,
     };
     const contents = try body(reader);

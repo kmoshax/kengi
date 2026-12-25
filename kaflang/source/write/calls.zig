@@ -165,13 +165,56 @@ pub fn asValue(w: *Writer, function: *const Function, type_: *const Type) Error!
 }
 
 /// A function without a name, and copies of what it uses from around it.
-pub fn inner(w: *Writer, function: @FieldType(Expr.Is, "function"), type_: *const Type) Error!void {
+pub fn inner(w: *Writer, function: Expr.Inner, type_: *const Type) Error!void {
     const number = w.helper();
+    try w.print("(made_{d}: {{ ", .{number});
+    try declare(w, function, type_, number);
+    try w.print("break :made_{d} ", .{number});
+    try values.start(w, type_);
+    try w.print(".{{ ", .{});
+    if (function.uses.len > 0) {
+        try w.print(".uses = core.Hidden.of(Uses_{d}{{ ", .{number});
+        for (function.uses) |used| {
+            try fieldFor(w, used);
+            try values.kept(w, &.{ .type = used.type, .is = .{ .local = used } });
+            try w.print(", ", .{});
+        }
+        try w.print("}}), ", .{});
+    }
+    try w.print(".call = Uses_{d}.call_{d} }}); }})", .{ number, number });
+}
+
+/// The same for one that is only lent. It looks at what is around it, so that has to stay until whoever calls it is done:
+/// this is written into the block around that call. Gives the number of `at_7`.
+pub fn lentInner(w: *Writer, function: Expr.Inner, type_: *const Type) Error!usize {
+    const number = w.helper();
+    try declare(w, function, type_, number);
+    try w.print("const looks_{d}: Uses_{d} = .{{ ", .{ number, number });
+    for (function.uses) |used| {
+        try fieldFor(w, used);
+        try w.print("@constCast(&", .{});
+        try values.place(w, &.{ .type = used.type, .is = .{ .local = used } });
+        try w.print("), ", .{});
+    }
+    try w.print("}}; const at_{d} = ", .{number});
+    try values.start(w, type_);
+    try w.print(".{{ .uses = .{{ .value = &looks_{d}, .is_lent = true }}, .call = Uses_{d}.call_{d} }}); ", .{ number, number, number });
+    return number;
+}
+
+fn fieldFor(w: *Writer, used: *const Local) Error!void {
+    try w.print(".", .{});
+    try w.name(used.name, used.id);
+    try w.print(" = ", .{});
+}
+
+/// What it does, in a struct of what it uses.
+fn declare(w: *Writer, function: Expr.Inner, type_: *const Type, number: usize) Error!void {
     const gives = type_.is.function.gives;
-    try w.print("(made_{d}: {{ const Uses_{d} = struct {{ ", .{ number, number });
+    try w.print("const Uses_{d} = struct {{ ", .{number});
     for (function.uses) |used| {
         try w.name(used.name, used.id);
-        try w.print(": ", .{});
+        try w.print(": {s}", .{if (function.is_lent) "*" else ""});
         try types.write(w, used.type);
         try w.print(", ", .{});
     }
@@ -189,24 +232,9 @@ pub fn inner(w: *Writer, function: @FieldType(Expr.Is, "function"), type_: *cons
     }
 
     const outside = w.place;
-    w.place = .{ .function = outside.function, .gives = gives, .inner = .{ .number = number, .uses = function.uses }, .in_core = outside.in_core };
+    w.place = .{ .function = outside.function, .gives = gives, .inner = .{ .number = number, .uses = function.uses, .is_lent = function.is_lent }, .in_core = outside.in_core };
     try statements.body(w, function.body, gives);
     w.place = outside;
 
-    try w.print("}} }}; break :made_{d} ", .{number});
-    try values.start(w, type_);
-    try w.print(".{{ ", .{});
-    if (uses_something) {
-        try w.print(".uses = core.Hidden.of(Uses_{d}{{ ", .{number});
-        for (function.uses) |used| {
-            const value: Expr = .{ .type = used.type, .is = .{ .local = used } };
-            try w.print(".", .{});
-            try w.name(used.name, used.id);
-            try w.print(" = ", .{});
-            try values.kept(w, &value);
-            try w.print(", ", .{});
-        }
-        try w.print("}}), ", .{});
-    }
-    try w.print(".call = Uses_{d}.call_{d} }}); }})", .{ number, number });
+    try w.print("}} }}; ", .{});
 }
