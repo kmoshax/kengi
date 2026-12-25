@@ -1,0 +1,107 @@
+//! The shadow maps of the sun or the moon. All of them follow the eye, and each reaches farther than the one before it.
+const std = @import("std");
+const math = @import("math");
+const shaders = @import("shaders");
+const vk = @import("vulkan");
+const drawing = @import("drawing");
+const matrix = @import("view.zig").matrix;
+const c = vk.c;
+const V3 = math.V3;
+const splat = math.splat;
+
+const map_count = shaders.shadow_maps;
+/// So many are made anew for every picture.
+const always = 2;
+/// Metres from the eye toward the light and away from it. Nothing that throws a shadow or gets one is farther away.
+const depth = 20_000;
+
+pub const Shadows = struct {
+    /// All maps, side by side.
+    image: vk.Image,
+    maps: [map_count]Map = @splat(.{}),
+    /// The maps that are made for this picture.
+    due: std.StaticBitSet(map_count) = .empty,
+
+    /// Every map is so many texels wide and high.
+    pub fn init(gpu: *vk.Gpu, size: u32) !Shadows {
+        const image: vk.Image = try .init(gpu, .{
+            .width = size * map_count,
+            .height = size,
+            .format = drawing.depth_format,
+            .usage = c.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | c.VK_IMAGE_USAGE_SAMPLED_BIT,
+        });
+        errdefer image.free(gpu);
+
+        vk.discard(try gpu.beginAlone(), image);
+        try gpu.runAlone();
+        return .{ .image = image };
+    }
+
+    pub fn free(self: *const Shadows, gpu: *vk.Gpu) void {
+        self.image.free(gpu);
+    }
+
+    /// Chooses the maps to make for picture number `count`, and tells the shaders where each of them is.
+    pub fn describe(self: *Shadows, frame: *shaders.Frame, count: u64) void {
+        const size: f32 = @floatFromInt(self.image.height);
+        frame.shadow_texel = 1 / size;
+
+        var reach: f32 = shaders.finest_shadow;
+        for (&self.maps, &frame.suns, 0..) |*map, *sun, number| {
+            const is_due = hasTurn(number, count) or map.isLeftBehind(frame.eye, reach);
+            if (is_due) map.follow(goal(frame, number, reach), frame.sun_direction, reach, size);
+            self.due.setValue(number, is_due);
+            sun.* = map.sun;
+            reach *= shaders.shadow_growth;
+        }
+    }
+
+    /// Of the far maps only one is made at a time, and each half as often as the one before it.
+    fn hasTurn(number: usize, count: u64) bool {
+        return number < always or number == @min(always + @ctz(count), map_count - 1);
+    }
+
+    /// What is seen lies ahead. The far maps stay around the eye, because it may turn before they are made again.
+    fn goal(frame: *const shaders.Frame, number: usize, reach: f32) V3 {
+        const ahead = if (number < always) reach * 0.5 else 0;
+        return @as(V3, frame.eye) + @as(V3, frame.forward) * splat(ahead);
+    }
+
+    /// Where a map is in the image.
+    pub fn areaOf(self: *const Shadows, number: usize) c.VkRect2D {
+        const size = self.image.height;
+        return .{
+            .offset = .{ .x = @intCast(number * size) },
+            .extent = .{ .width = size, .height = size },
+        };
+    }
+};
+
+const Map = struct {
+    middle: V3 = @splat(std.math.inf(f32)),
+    /// From the world to the map.
+    sun: [16]f32 = undefined,
+
+    fn isLeftBehind(self: *const Map, eye: V3, reach: f32) bool {
+        return !(math.length(eye - self.middle) < reach * 0.75);
+    }
+
+    /// Goes in whole texels, so that the edges of shadows do not shimmer. While the sun moves on, the map turns around its middle,
+    /// so what is near the eye stays where it is.
+    fn follow(self: *Map, goal: V3, toward_light: V3, reach: f32, size: f32) void {
+        const is_overhead = toward_light[1] > 0.999;
+        const side = math.normalize(math.cross(toward_light, if (is_overhead) .{ 0, 0, 1 } else .{ 0, 1, 0 }));
+        const top = math.cross(side, toward_light);
+        const texel = 2 * reach / size;
+
+        const is_new = !std.math.isFinite(self.middle[0]);
+        if (is_new) self.middle = goal;
+        const way = goal - self.middle;
+        const aside = @round(math.dot(way, side) / texel) * texel;
+        const above = @round(math.dot(way, top) / texel) * texel;
+        self.middle += side * splat(aside) + top * splat(above) + toward_light * splat(math.dot(way, toward_light));
+
+        const axes = [4]V3{ side / splat(reach), top / splat(reach), toward_light / splat(-2 * depth), splat(0) };
+        self.sun = matrix(axes, .{ 0, 0, 0.5, 1 }, self.middle);
+    }
+};

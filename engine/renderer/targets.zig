@@ -13,10 +13,6 @@ const read = c.VK_IMAGE_USAGE_SAMPLED_BIT;
 const computed = c.VK_IMAGE_USAGE_STORAGE_BIT;
 const copied = c.VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 
-pub fn shadowMap(gpu: *vk.Gpu, size: u32) !vk.Image {
-    return .init(gpu, .{ .width = size, .height = size, .format = depth_format, .usage = drawn_depth | read });
-}
-
 /// The images that one picture goes through. They are as large as the picture.
 pub const Targets = struct {
     width: u32,

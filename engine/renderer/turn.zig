@@ -17,7 +17,8 @@ pub const Turn = struct {
     clock: Clock,
     used: bool = false,
 
-    frame: vk.Buffer(shaders.Frame),
+    /// The picture, and then each shadow map.
+    frames: vk.Buffer(shaders.Frame),
     boxes: vk.Buffer(shaders.Box),
     panels: vk.Buffer(shaders.Panel),
     /// What each piece of the world needs for this picture, handed out by a `Room`.
@@ -28,7 +29,7 @@ pub const Turn = struct {
             .list = try .init(gpu),
             .acquired = try gpu.semaphore(),
             .clock = try .init(gpu),
-            .frame = try .init(gpu, 1, .gpu),
+            .frames = try .init(gpu, 1 + shaders.shadow_maps, .gpu),
             .boxes = try .init(gpu, bridge.max_boxes, .gpu),
             .panels = try .init(gpu, bridge.max_panels, .gpu),
             .room = try .init(gpu, room_size, .gpu),
@@ -45,7 +46,7 @@ pub const Turn = struct {
         self.clock.free(gpu);
         vk.device.DestroyFence(gpu.device, self.done, null);
         vk.device.DestroySemaphore(gpu.device, self.acquired, null);
-        inline for (.{ self.frame, self.boxes, self.panels, self.room }) |buffer| buffer.free(gpu);
+        inline for (.{ self.frames, self.boxes, self.panels, self.room }) |buffer| buffer.free(gpu);
     }
 
     pub fn wait(self: *const Turn, gpu: *vk.Gpu) !void {

@@ -121,11 +121,18 @@ pub const Murk = extern struct {
     unused: u32 = 0,
 };
 
+/// So many shadow maps follow the eye. The finest reaches so many metres, and each other one so many times as far as the one before.
+pub const shadow_maps = 6;
+pub const finest_shadow = 12;
+pub const shadow_growth = 4;
+
 /// All that is the same for a whole picture.
 pub const Frame = extern struct {
-    /// From the world to the screen, and from the world to the shadow map.
+    /// From the world to the screen, and from the world to the shadow map that is drawn now.
     view: [16]f32,
-    sun: [16]f32,
+    sun: [16]f32 = undefined,
+    /// From the world to each of the shadow maps.
+    suns: [shadow_maps][16]f32 = undefined,
     eye: [3]f32,
     time: f32,
     /// Toward the sun or the moon.
@@ -137,7 +144,8 @@ pub const Frame = extern struct {
     up: [3]f32,
     tan_y: f32,
     forward: [3]f32,
-    shadow_texel: f32,
+    /// How much of a shadow map one of its texels is.
+    shadow_texel: f32 = 0,
     boxes: At(Box) = .nowhere,
     probes: At(Probe) = .nowhere,
     /// Probes in each direction, metres between them, and where the first one is.

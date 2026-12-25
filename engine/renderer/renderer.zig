@@ -14,6 +14,7 @@ const view = @import("view.zig");
 const Clock = @import("clock.zig").Clock;
 const Light = @import("light.zig").Light;
 const Resolution = @import("resolution.zig").Resolution;
+const Shadows = @import("shadows.zig").Shadows;
 const Targets = targets.Targets;
 const Times = @import("clock.zig").Times;
 const Turn = @import("turn.zig").Turn;
@@ -83,10 +84,11 @@ pub const Settings = struct {
 /// Smooth edges and sharp shadows cost most, so a GPU inside the CPU gets less of both.
 const Quality = struct {
     samples: u32,
+    /// Of each shadow map.
     shadow_size: u32,
 
     fn of(gpu: vk.Gpu) Quality {
-        return if (gpu.strong) .{ .samples = 4, .shadow_size = 4096 } else .{ .samples = 2, .shadow_size = 2048 };
+        return if (gpu.strong) .{ .samples = 4, .shadow_size = 2048 } else .{ .samples = 2, .shadow_size = 1024 };
     }
 };
 
@@ -109,7 +111,7 @@ pub const Renderer = struct {
     marks: Marks = .{},
     puffs: Puffs = .{},
     finish: Finish = .{},
-    shadow: vk.Image,
+    shadows: Shadows,
     targets: Targets,
     /// How bright the picture is made, and since when.
     adapted: vk.Buffer(f32),
@@ -133,9 +135,9 @@ pub const Renderer = struct {
         var bindings: Bindings = try .init(&gpu);
         // It must come first, because the shaders look for it at picture 0.
         try addNoise(gpa, &gpu, &bindings);
-        const shadow = try targets.shadowMap(&gpu, quality.shadow_size);
+        const shadows: Shadows = try .init(&gpu, quality.shadow_size);
         const images: Targets = try .init(&gpu, settings.width, settings.height, quality.samples);
-        images.bind(&gpu, &bindings, shadow);
+        images.bind(&gpu, &bindings, shadows.image);
         const adapted: vk.Buffer(f32) = try .init(&gpu, 2, .gpu);
         @memset(adapted.items, 0);
 
@@ -146,7 +148,7 @@ pub const Renderer = struct {
             .window = if (settings.window) |sdl| .{ .sdl = sdl, .vsync = settings.vsync } else null,
             .quality = quality,
             .turns = turns,
-            .shadow = shadow,
+            .shadows = shadows,
             .targets = images,
             .adapted = adapted,
             .pieces = settings.pieces,
@@ -164,7 +166,7 @@ pub const Renderer = struct {
         self.light.free(gpu);
         self.adapted.free(gpu);
         self.targets.free(gpu);
-        self.shadow.free(gpu);
+        self.shadows.free(gpu);
         self.boxes.free(gpu);
         self.background.free(gpu);
         self.marks.free(gpu);
@@ -208,7 +210,7 @@ pub const Renderer = struct {
         const new: Targets = try .init(&self.gpu, width, height, self.quality.samples);
         self.targets.free(&self.gpu);
         self.targets = new;
-        self.targets.bind(&self.gpu, &self.bindings, self.shadow);
+        self.targets.bind(&self.gpu, &self.bindings, self.shadows.image);
     }
 
     /// Draws what the game put into `shared`.
@@ -233,7 +235,7 @@ pub const Renderer = struct {
         @memcpy(turn.boxes.items[0..boxes.len], boxes);
         var room: Room = .{ .buffer = turn.room };
         const frame = try self.describe(turn, &room, camera, shared, boxes, time);
-        turn.frame.items[0] = frame;
+        turn.frames.items[0] = frame;
         self.drawn_at = time;
 
         const commands = try turn.list.begin(gpu);
@@ -258,7 +260,8 @@ pub const Renderer = struct {
         const level = boxes[0..@min(shared.level_count, boxes.len)];
 
         const shape = @as(f32, @floatFromInt(self.targets.width)) / @as(f32, @floatFromInt(self.targets.height));
-        var frame = view.look(camera, shape, shared.sky, self.quality.shadow_size, time);
+        var frame = view.look(camera, shape, shared.sky, time);
+        self.shadows.describe(&frame, self.count);
         self.drawn = self.resolution.of(self.targets.width, self.targets.height);
         frame.ground = shared.ground;
         frame.tick = @truncate(self.count);
@@ -333,22 +336,21 @@ pub const Renderer = struct {
     /// Tells the GPU what to draw, in this order.
     fn record(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, counts: Counts) void {
         const clock = turn.clock;
-        const canvas: drawing.Canvas = .{ .commands = commands, .bindings = &self.bindings, .frame = frame, .frame_at = turn.frame.address };
+        const canvas: drawing.Canvas = .{ .commands = commands, .bindings = &self.bindings, .frame = frame, .frame_at = turn.frames.address };
         clock.start(commands);
         self.bindings.bind(commands);
-        self.bindings.push(commands, .{ .frame = turn.frame.address });
+        self.bindings.push(commands, .{ .frame = turn.frames.address });
 
         self.computePieces(&canvas);
+        clock.finish(commands, .pieces);
+
+        self.targets.discard(commands);
+        self.drawShadows(commands, turn, frame, counts);
+        clock.finish(commands, .shadows);
+
+        self.bindings.push(commands, .{ .frame = turn.frames.address });
         vk.compute(commands, self.light.pipelines.get(.measure), groups(frame.updates, 16), 1);
         clock.finish(commands, .light);
-
-        vk.discard(commands, self.shadow);
-        self.targets.discard(commands);
-        pass.beginShadows(commands, self.shadow);
-        drawBoxes(commands, self.boxes.get(.shadow), counts.boxes);
-        self.drawPieces(&canvas, .shadow);
-        pass.end(commands, &.{self.shadow});
-        clock.finish(commands, .shadows);
 
         pass.beginWorld(commands, &self.targets, self.drawn);
         self.drawWorld(&canvas, counts);
@@ -356,6 +358,28 @@ pub const Renderer = struct {
         clock.finish(commands, .world);
 
         self.finishPicture(commands, turn);
+    }
+
+    /// Whoever draws into a shadow map gets a frame of its own, so nobody needs to know how many maps there are.
+    fn drawShadows(self: *const Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, counts: Counts) void {
+        var due = self.shadows.due.iterator(.{});
+        while (due.next()) |number| {
+            var of_map = frame.*;
+            of_map.sun = frame.suns[number];
+            turn.frames.items[1 + number] = of_map;
+            const canvas: drawing.Canvas = .{
+                .commands = commands,
+                .bindings = &self.bindings,
+                .frame = &of_map,
+                .frame_at = turn.frames.address.plus(1 + number),
+            };
+
+            canvas.say(0, .{ 0, 0 });
+            pass.beginShadows(commands, self.shadows.image, self.shadows.areaOf(number));
+            drawBoxes(commands, self.boxes.get(.shadow), counts.boxes);
+            self.drawPieces(&canvas, .shadow);
+            pass.end(commands, &.{self.shadows.image});
+        }
     }
 
     fn drawWorld(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
@@ -399,7 +423,7 @@ pub const Renderer = struct {
 
     /// From light to the colours of the screen.
     fn finishPicture(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn) void {
-        const at = turn.frame.address;
+        const at = turn.frames.address;
         self.bindings.push(commands, .{ .frame = at });
         if (self.gpu.strong) vk.compute(commands, self.finish.get(.air), self.drawn[0] / 16 + 1, self.drawn[1] / 16 + 1);
         for (self.targets.glow, 0..) |image, level| {

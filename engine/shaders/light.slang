@@ -1,4 +1,5 @@
 // The light that reaches a point: what bounces, lamps and the sun. And the haze in front of it.
+import shadows;
 import sights;
 import world;
 __exported import sky;
@@ -115,25 +116,7 @@ float3 flashlight(float3 position, float3 normal) {
 
 /// How much of the sun or the moon reaches a point, from 0 to 1.
 float sunlit(float3 position, float3 normal, float2 pixel) {
-    float4 in_shadow_map = mul(frame.sun, float4(position + normal * 0.04, 1));
-    float2 uv = in_shadow_map.xy * 0.5 + 0.5;
-    if (any(uv < 0) || any(uv > 1)) {
-        // Far away there is no shadow map.
-        Ray ray = { position + normal * 0.05, frame.sun_direction };
-        return isFree(ray, 200) ? 1 : 0;
-    }
-
-    // Samples in a disc, turned differently at each pixel to hide the pattern (interleaved gradient noise).
-    float first_angle = 6.283 * frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
-    float light = 0;
-    int sample_count = is_strong ? 16 : 6;
-    for (int i = 0; i < sample_count; i++) {
-        float radius = sqrt((i + 0.5) / sample_count) * 2.2;
-        float angle = first_angle + i * 2.39996;
-        float2 offset = float2(cos(angle), sin(angle)) * radius * frame.shadow_texel;
-        light += textures[shadow_map].SampleCmpLevelZero(compare, uv + offset, in_shadow_map.z);
-    }
-    return light / sample_count;
+    return unshaded(position, normal);
 }
 
 /// Dust in the air hides what is far away. In murk that happens much sooner.
