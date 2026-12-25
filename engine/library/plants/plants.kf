@@ -1,0 +1,52 @@
+//! What grows on the hills. A game describes its plants like a book about them, and says where they stand.
+import engine.*
+import hills.*
+import math.*
+
+/// Something small that grows in great numbers.
+pub struct Herb {
+    pub form: Form = .bare
+    /// The longest ones, on good soil.
+    pub length: m
+    pub width: m
+    pub color: vec3
+    /// How far from upright it grows, and how far it bends over from there.
+    pub lean: rad = 0.3rad
+    pub bend: rad = 1rad
+    /// The seed head, the leaf or the petals on top of a stem.
+    pub head: m = 0m
+    pub headColor: vec3 = 0
+    /// How many there are, compared with the others of its sward.
+    pub parts = 1.0
+    /// 0 stands everywhere alike, and 1 only in patches, with the first herb of the sward around them.
+    pub patchy = 0.0
+}
+
+/// A blade that narrows to its end, one with seeds on top, a stem with leaves, or one with petals.
+pub enum Form { bare, seeded, leafy, flowering }
+
+/// Herbs that grow together, such as a meadow. A game lists its swards in an enum of up to eight.
+pub interface Sward {
+    herbs: [Herb]
+}
+
+/// Lets them grow on the hills. `sow` is asked about every fourth metre when the match begins, several times at once. It has to
+/// give the same for the same place, because every computer makes its own. `dense` is how many blades stand on a square metre where they
+/// are thickest.
+pub fn plants<Ground, Field: Sward>(on: Hills<Ground>, dense: float, _ sow: fn(Bed<Field>)) -> Plants {
+    return begin(on.size, dense, Field.all.map(field => field.herbs), sow)
+}
+
+native fn begin<Field>(_ size: m, _ dense: float, _ swards: [[Herb]], _ sow: fn(Bed<Field>)) -> Plants
+
+/// A square of 4 metres, while it is sown.
+pub native struct Bed<Field> {
+    /// Its middle.
+    pub native x: m
+    pub native z: m
+
+    /// How thick is from 0 to 1. The last one that is sown counts.
+    pub native fn sow(_ field: Field, thick: float)
+}
+
+pub native struct Plants {}

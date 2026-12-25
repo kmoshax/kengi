@@ -36,6 +36,8 @@ pub native struct Spot<Kind> {
 }
 
 pub native struct Hills<Kind> {
+    /// Along each side.
+    pub native size: m
     /// How high the ground is above or below this place.
     pub native fn height(at: vec3<m>) -> m
 

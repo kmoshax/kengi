@@ -206,7 +206,10 @@ pub const Frame = extern struct {
     heights_side: u32 = 0,
     /// How high the ground is, for whatever stands on it. Nowhere when no piece of the world has any.
     heights: At(f32) = .nowhere,
-    unused: [2]u32 = @splat(0),
+    /// The colour of a blade of grass, for the ground as well as for what grows on it.
+    grass: [3]f32 = @splat(0),
+    /// So far away the last blades are drawn. From there on the ground itself looks like grass.
+    blades_end: f32 = 0,
 };
 
 /// Metres between two points of `Frame.heights`. The middle one is at x 0 and z 0.

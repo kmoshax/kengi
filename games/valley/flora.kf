@@ -1,0 +1,33 @@
+import engine.*
+import math.*
+import plants.*
+
+const fresh = rgb(0x4d6634)
+const deep = rgb(0x3f5b33)
+const straw = rgb(0x8a7d55)
+
+enum Field(herbs: [Herb]): Sward {
+    meadow([
+        Herb(length: 0.75m, width: 5mm, color: fresh, bend: 1.4rad, parts: 9),
+        Herb(length: 0.60m, width: 8mm, color: deep, bend: 0.7rad, parts: 4),
+        Herb(length: 0.40m, width: 4mm, color: straw, lean: 0.6rad, bend: 1.9rad, parts: 0.4),
+        Herb(form: .seeded, length: 0.85m, width: 2mm, color: fresh, lean: 0.1rad, bend: 0.5rad, head: 8mm, headColor: straw, parts: 0.12),
+        Herb(form: .leafy, length: 0.24m, width: 2mm, color: rgb(0x3c5c30), head: 26mm, parts: 4, patchy: 0.8),
+        Herb(form: .leafy, length: 0.42m, width: 3mm, color: rgb(0x46622f), head: 48mm, parts: 2, patchy: 0.7),
+        Herb(form: .flowering, length: 0.55m, width: 2mm, color: fresh, head: 14mm, headColor: rgb(0xe6c419), parts: 0.15, patchy: 1),
+        Herb(form: .flowering, length: 0.70m, width: 2mm, color: fresh, head: 30mm, headColor: rgb(0xd8d8c8), parts: 0.06, patchy: 1),
+    ])
+    woodland([
+        Herb(length: 0.35m, width: 5mm, color: deep, bend: 1.5rad, parts: 3),
+        Herb(form: .leafy, length: 0.30m, width: 3mm, color: rgb(0x36522b), head: 50mm, parts: 5, patchy: 0.4),
+    ])
+}
+
+const flora = plants(on: land, dense: 1700, sow)
+
+fn sow(bed: Bed<Field>) {
+    let shade = woodsAt(bed.x, z: bed.z)
+    let trodden = ramp(fromPath(bed.x, z: bed.z), from: 1.5m, to: 5m)
+    let dry = ramp(fromStream(bed.x, z: bed.z), from: 7m, to: 16m)
+    bed.sow(shade > 0.5 ? .woodland : .meadow, thick: trodden * dry * (1 - shade * 0.75))
+}

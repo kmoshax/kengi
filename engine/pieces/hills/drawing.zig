@@ -82,7 +82,5 @@ fn planAround(eye: V3, version: u32, strong: bool) drawing.Plan {
         .first_rounds = 4,
         .usual = usual,
         .settled = usual,
-        .guess_below = .{ 0.16, 0.22, 0.10 },
-        .guess_above = .{ 0.55, 0.72, 0.95 },
     };
 }

@@ -70,26 +70,41 @@ float2 onSoil(float3 world, float3 normal) {
 }
 
 Surface soilAt(Material soil, float3 world, float3 normal, float pixel_size) {
-    Surface surface = surfaceOf(soil, onSoil(world, normal), pixel_size);
-    if (soil.kind == grass) surface.color = meadowColor(soil.tint, world.xz, pixel_size);
-    return surface;
+    if (soil.kind == grass) {
+        float3 tint = frame.blades_end > 0 ? frame.grass : soil.tint;
+        return { underGrass(tint, world.xz, length(world - frame.eye), pixel_size), 0.9, 0, 0 };
+    }
+    return surfaceOf(soil, onSoil(world, normal), pixel_size);
 }
 
 /// Each soil lies over the ones before it.
 Surface surfaceAt(float3 world, float3 normal, float pixel_size) {
-    Surface surface = soilAt(hills.soils[0], world, normal, pixel_size);
     float4 covers = coversAt(world.xz);
+    if (all(covers == 0)) return soilAt(hills.soils[0], world, normal, pixel_size);
+
     float rough = softNoise(world.xz * 0.9, pixel_size * 0.9) * 0.6 + softNoise(world.xz * 5, pixel_size * 5) * 0.4 - 0.5;
     float soft = clamp(pixel_size * 0.2, 0.08, 0.5);
-    for (int i = 1; i < most_soils; i++) {
-        float share = smoothstep(0.5 - soft, 0.5 + soft, covers[i - 1] + rough * 0.5 * smoothstep(0, 0.25, covers[i - 1]));
+    float4 shares = smoothstep(0.5 - soft, 0.5 + soft, covers + rough * 0.5 * smoothstep(0, 0.25, covers));
+
+    // From the top down, until nothing below can be seen any more.
+    Surface surface = { float3(0), 0, 0, 0 };
+    float seen = 1;
+    for (int i = most_soils - 1; i >= 0 && seen > 0.01; i--) {
+        float share = seen * (i > 0 ? shares[i - 1] : 1);
         if (share <= 0) continue;
-        Surface above = soilAt(hills.soils[i], world, normal, pixel_size);
-        surface.color = lerp(surface.color, above.color, share);
-        surface.rough = lerp(surface.rough, above.rough, share);
-        surface.height = lerp(surface.height, above.height, share);
+        Surface soil = soilAt(hills.soils[i], world, normal, pixel_size);
+        surface.color += soil.color * share;
+        surface.height += soil.height * share;
+        seen -= share;
     }
     return surface;
+}
+
+/// Soil and grass are never shiny, which leaves out half of `lit`.
+float3 matte(float3 world, float3 flat_normal, float3 normal, float3 color, float2 pixel) {
+    float facing = saturate(dot(normal, frame.sun_direction));
+    float sun = facing > 0 && dot(flat_normal, frame.sun_direction) > 0 ? facing * sunlit(world, flat_normal, pixel) : 0;
+    return color * (frame.sun_light * sun + flashlight(world, normal) + bounced(world, normal));
 }
 
 [shader("fragment")]
@@ -101,7 +116,6 @@ float4 hillPixel(HillPoint input) : SV_Target {
     float3 smooth_normal = groundNormal(groundAt(input.world.xz).slope);
     float pixel_size = max(length(ddx(input.world)), length(ddy(input.world)));
     Surface surface = surfaceAt(input.world, smooth_normal, pixel_size);
-    float3 normal = lerp(bumped(input.world, smooth_normal, surface.height), smooth_normal, saturate(far / 60));
-    normal = normalize(normal);
-    return float4(hazy(lit(input.world, smooth_normal, normal, to_eye, surface, input.place.xy, 1), -to_eye, far), 1);
+    float3 normal = normalize(lerp(bumped(input.world, smooth_normal, surface.height), smooth_normal, saturate(far / 60)));
+    return float4(hazy(matte(input.world, smooth_normal, normal, surface.color, input.place.xy), -to_eye, far), 1);
 }
