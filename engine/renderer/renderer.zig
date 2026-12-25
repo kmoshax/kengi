@@ -24,6 +24,7 @@ const Bindings = drawing.Bindings;
 const Computing = drawing.Computing;
 const Drawing = drawing.Drawing;
 const Grid = drawing.Grid;
+const Kept = drawing.Kept;
 const Plan = drawing.Plan;
 const Room = drawing.Room;
 const Workshop = drawing.Workshop;
@@ -110,6 +111,7 @@ pub const Renderer = struct {
     drawn_at: f32 = 0,
 
     bindings: Bindings,
+    kept: Kept,
     boxes: Boxes = .{},
     background: Background = .{},
     marks: Marks = .{},
@@ -160,6 +162,7 @@ pub const Renderer = struct {
             .scans = .{ .shelf = settings.shelf },
             .light = try .init(&gpu),
             .bindings = bindings,
+            .kept = try .read(gpa, io, &gpu, settings.shaders),
             .gpu = gpu,
         };
     }
@@ -179,19 +182,22 @@ pub const Renderer = struct {
         self.marks.free(gpu);
         self.puffs.free(gpu);
         self.finish.free(gpu);
+        self.kept.free(gpu);
         self.bindings.free(self.gpa, gpu);
         for (self.turns) |turn| turn.free(gpu);
         gpu.deinit();
     }
 
-    /// Makes the pipelines for the first picture, and again when their shaders were compiled or another piece is in the world.
-    fn refreshPipelines(self: *Renderer, shared: *const Shared) !void {
+    /// Makes the pipelines, and makes them again when their shaders were compiled or another piece is in the world. Whoever calls it
+    /// before the first picture does not have to wait for them while playing.
+    pub fn refreshPipelines(self: *Renderer, shared: *const Shared) !void {
         var workshop: Workshop = .{
             .gpa = self.gpa,
             .io = self.io,
             .folder = self.shaders,
             .gpu = &self.gpu,
             .layout = self.bindings.layout,
+            .kept = &self.kept,
             .samples = self.quality.samples,
             .constants = .{ .is_strong = @intFromBool(self.gpu.strong) },
         };
@@ -209,6 +215,7 @@ pub const Renderer = struct {
             const piece = &@field(self.pieces, name);
             if (piece.isUsed(shared)) try piece.refresh(&workshop);
         }
+        if (self.kept.is_new) try self.kept.save(self.gpa, self.io, &self.gpu);
     }
 
     /// Makes the images anew when the window has another size, or when the world begins or ends to need what is behind clear things.
