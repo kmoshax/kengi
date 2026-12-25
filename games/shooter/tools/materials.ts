@@ -1,6 +1,7 @@
 // Chooses one of our own materials for a surface of the original level, never the original picture.
 import { scale, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
 import type { Colours } from "./colours.ts";
+import { plain } from "./packs.ts";
 
 export interface Material {
   /** One of `Surface` in engine/shaders/layout.zig. */
@@ -10,7 +11,7 @@ export interface Material {
   fitted: boolean;
 }
 
-/** What the level says that a surface is made of. */
+/** What the original says that a surface is made of. */
 const PAPER = 0x2000;
 const WOOD = 0x4000;
 const METAL = 0x8000;
@@ -25,6 +26,23 @@ const SAND = 0x1000000;
 const LEAVES = 0x2000000;
 const SNOW = 0x4000000;
 const CARPET = 0x8000000;
+
+export const MADE_OF_WORDS: Record<string, number> = {
+  paper: PAPER,
+  wood: WOOD,
+  metal: METAL,
+  dirt: DIRT,
+  grill: GRILL,
+  grass: GRASS,
+  mud: MUD,
+  puddle: PUDDLE,
+  glass: GLASS,
+  gravel: GRAVEL,
+  sand: SAND,
+  foliage: LEAVES,
+  snow: SNOW,
+  carpet: CARPET,
+};
 
 /** The original doubles all light, and its pictures are dark for that. */
 const BRIGHTER = 2;
@@ -64,9 +82,11 @@ const STONES: [RegExp, string][] = [
   [/plaster|wall|tudor|house|grand|flt/, "plaster"],
 ];
 
-export function materialOf(shader: string, flags: number, colours: Colours): Material {
-  const name = shader.toLowerCase();
-  const tint = tintOf(colours[name] ?? [0.2, 0.19, 0.17]);
+export function materialOf(shader: string, colours: Colours, flagsInLevel = 0): Material {
+  const name = plain(shader);
+  const known = colours[name];
+  const flags = flagsInLevel || (known?.flags ?? 0);
+  const tint = tintOf(known?.color ?? [0.2, 0.19, 0.17]);
 
   const fitted = kindOf(FITTED, name);
   if (fitted) return { kind: fitted, tint, fitted: true };

@@ -5,6 +5,12 @@ import people
 enum Team(name: string, coat: vec3) {
     allies("allies", rgb(0x5c6b40))
     axis("axis", rgb(0x595e6b))
+
+    /// The number keys choose from these. The last one is a pistol, which everybody has.
+    guns: [Gun] => match self {
+        allies => [.garand, .thompson, .bar, .colt]
+        axis => [.kar98, .mp40, .mp44, .p38]
+    }
 }
 
 entity Player(max: 64) {
@@ -19,8 +25,18 @@ entity Player(max: 64) {
     kick: float => kickOf(shot?.age ?? 1s)
     /// How much of the gun has no room, because a wall is near.
     tight: m = 0
-    /// The gun jumps up and back, and is held down in front of a wall.
-    aim: Look => look.tilted(kick * 0.05rad - tight / long * 0.6rad)
+    /// The gun points down while it is loaded, from 0 to 1.
+    lowered = 0.0
+    /// It jumps up and back, and is held down in front of a wall.
+    aim: Look => look.tilted(kick * 0.05rad - tight / long * 0.6rad - lowered * 0.5rad)
+
+    /// Another one comes with the next life.
+    main = full(.garand)
+    side = full(.colt)
+    hasSide = false
+    inHand: Held => hasSide ? side : main
+    /// What the number keys said last.
+    pick = 0
 
     bounds => alive == null ? null : Box(center: position, size)
 
@@ -31,15 +47,25 @@ entity Player(max: 64) {
 
     state alive {
         health = 100
-        trigger = Timer()
 
         on update(input, dt) {
-            walk(input, dt, past: self)
+            pick = input.pick % 4
+            changeHands(wantsSide: pick == 3)
+            walk(input, dt, past: self, pace: inHand.gun.pace)
             tight = approach(tight, to: long - distanceToWall(eye, look.forward, reach: long), by: 5m/s * dt)
-            if input.holds(fire) && trigger.isOver {
-                trigger = after(0.6s)
-                shoot()
-            }
+            lowered = approach(lowered, to: inHand.isLoading ? 1 : 0, by: dt / 0.25s)
+            let isPulled = input.holds(fire)
+            let wantsLoad = input.holds(load)
+            let speed = flat.length / run
+            let bullet = hasSide ? side.use(isPulled, wantsLoad, speed, dt) : main.use(isPulled, wantsLoad, speed, dt)
+            if let miss = bullet { shoot(inHand.gun.damage, missed(look, by: miss, round(clock / 0.001s) * 64 + slot)) }
+        }
+
+        fn changeHands(wantsSide: bool) {
+            if wantsSide == hasSide { return }
+
+            hasSide = wantsSide
+            if hasSide { side.takeOut() } else { main.takeOut() }
         }
 
         on hurt(damage: int, from: Player) {
@@ -66,6 +92,10 @@ entity Player(max: 64) {
 
     /// Maps for two teams have no spots for anybody.
     fn arrive() -> Walker {
+        main = full(team.guns[pick % 3])
+        side = full(team.guns[3])
+        hasSide = false
+
         let spot = spotOnMap("anybody", slot + deaths) ?? spotOnMap(team.name, slot / 2 + deaths) ?? Spot()
         return Walker(position: spot.position, look: spot.look)
     }
@@ -74,13 +104,13 @@ entity Player(max: 64) {
         kills += 1
     }
 
-    fn shoot() {
-        let hit = ray(eye, look.forward, reach: 200m, past: self)
+    fn shoot(_ damage: int, _ way: vec3) {
+        let hit = ray(eye, way, reach: 200m, past: self)
         let target = hit?.entity as? Player
-        let end = hit?.place ?? eye + look.forward * 200m
+        let end = hit?.place ?? eye + way * 200m
         shot = now(Impact(place: end, victim: target))
-        if let victim = target { send victim.hurt(40, from: self) }
-        if let crate = hit?.entity as? Crate { send crate.shot(at: end, along: look.forward) }
+        if let victim = target { send victim.hurt(damage, from: self) }
+        if let crate = hit?.entity as? Crate { send crate.shot(at: end, along: way) }
     }
 
     on view {

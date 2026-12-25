@@ -1,11 +1,32 @@
 import engine.*
 import math.*
 
-const tall = 1.8m
-const low = 1.2m
-const wide = 0.6m
+/// The original game counts in these: its people are 94 tall.
+const unit = 1.8m / 94
 
-/// Walking, jumping and crouching. Every number here is a guess until it is measured in the original game.
+const tall = 94 * unit
+const low = 54 * unit
+const wide = 30 * unit
+/// The eyes are at 82 of 94.
+const eyes = 82.0 / 94
+const stair = 18 * unit
+
+const run = 250 * 1.1 * unit / 1s
+const stroll = 150 * 1.1 * unit / 1s
+const bent = 0.6
+const gravity = 800 * unit / 1s / 1s
+/// Lifts the feet by 56 units.
+const leap = 299.3 * unit / 1s
+
+/// Below this speed whoever stops slows down as if they were this fast.
+const slowest = 100 * unit / 1s
+/// How much of their speed they lose in a second.
+const friction = 4 / 1s
+/// How much of the wanted speed is gained in a second, on the ground and in the air. These two are guesses.
+const grip = 10 / 1s
+const drift = 1 / 1s
+
+/// Walks, jumps and crouches the way people do in the original game.
 struct Walker {
     position: vec3<m> = 0
     velocity: vec3<m/s> = 0
@@ -17,22 +38,25 @@ struct Walker {
     dip: m = 0
 
     feet: vec3<m> => position - up * (height / 2 + climb.left)
-    eye: vec3<m> => position + up * (height / 2 - 0.15m - climb.left - dip)
+    eye: vec3<m> => position + up * (height * (eyes - 0.5) - climb.left - dip)
     size: vec3<m> => (wide, height, wide)
     isCrouching: bool => height < tall
+    /// Along the ground.
+    flat: vec3<m/s> => (velocity.x, 0, velocity.z)
 
-    fn walk(input: Input, dt: s, past: Entity) {
+    /// `pace` is how much of their speed whoever carries something has left.
+    fn walk(input: Input, dt: s, past: Entity, pace: float) {
         look = input.look
         stand(input.holds(crouch) ? low : tall)
 
-        let speed = isCrouching ? 2.6m/s : 6m/s
-        let grip = isGrounded ? 60m/s/s : 10m/s/s
-        let before: vec3<m/s> = (velocity.x, 0, velocity.z)
-        let flat = keepApart(before.approach(input.way * speed, by: grip * dt), Box(center: position, size), past)
-        let rise = isGrounded && input.holds(jump) ? 6.4m/s : velocity.y - 20m/s/s * dt
+        let speed = (isCrouching ? run * bent : input.holds(quietly) ? stroll : run) * pace
+        let jumps = isGrounded && input.holds(jump)
+        let moved = gain(isGrounded ? slowed(flat, dt) : flat, way: input.way, speed, part: (isGrounded ? grip : drift) * dt)
+        let apart = keepApart(moved, Box(center: position, size), past)
+        let rise = jumps ? leap : velocity.y - gravity * dt
         let from = position.y
         let wasGrounded = isGrounded
-        position, velocity, isGrounded = slide(position, flat + up * rise, dt, size, step: 0.45m)
+        position, velocity, isGrounded = slide(position, apart + up * rise, dt, size, step: stair)
 
         climb.follow(rise: wasGrounded && isGrounded ? position.y - from : 0m, dt)
         dip *= exp(-dt / 0.07s)
@@ -41,7 +65,18 @@ struct Walker {
     /// The feet stay where they are.
     fn stand(wanted: m) {
         position += up * (wanted - height) / 2
-        dip += wanted - height
+        dip += (wanted - height) * eyes
         height = wanted
     }
+}
+
+fn slowed(_ velocity: vec3<m/s>, dt: s) -> vec3<m/s> {
+    let speed = velocity.length
+    return velocity.direction * max(0m/s, speed - max(speed, slowest) * friction * dt)
+}
+
+/// Only what is missing on the wanted way is added, so whoever turns in the air keeps their speed.
+fn gain(_ velocity: vec3<m/s>, way: vec3, _ speed: m/s, part: float) -> vec3<m/s> {
+    let missing = speed - velocity.dot(way)
+    return velocity + way * clamp(missing, 0m/s, speed * part)
 }

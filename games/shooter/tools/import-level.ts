@@ -1,23 +1,24 @@
 #!/usr/bin/env bun
 // Turns a compiled level (.bsp) into a .kengi map:
-//   bun games/shooter/tools/import-level.ts <level.bsp> <colours.json> <out.kengi>
+//   bun games/shooter/tools/import-level.ts <game folder> <level.bsp> <colours.json> <out.kengi>
 // Only shapes, solid parts, lamps and starting places are taken. Surfaces get our own materials, chosen by what they are made of, and
 // their average colour, which colours.ts has measured.
-import { Bytes } from "../../../engine/scene/authoring/bytes.ts";
 import { corner, repeatingUv } from "../../../engine/scene/authoring/corner.ts";
 import { Pack } from "../../../engine/scene/authoring/pack.ts";
 import { add, cross, dot, scale, subtract, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
-import { readBsp, type Brush, type Entity, type Model, type Surface } from "./bsp.ts";
+import { readBsp, type Brush, type Entity, type Model, type Prop, type Surface } from "./bsp.ts";
 import { trianglesOf, type Net, type Point } from "./cells.ts";
 import { addCrust } from "./crust.ts";
 import type { Colours } from "./colours.ts";
 import { flatten } from "./curve.ts";
 import { netsOf } from "./ground.ts";
 import { materialOf, type Material } from "./materials.ts";
+import { Packs, plain } from "./packs.ts";
+import { shapeOf, type Shape } from "./shape.ts";
 
-const [input, measured, output] = process.argv.slice(2);
-if (!input || !measured || !output) {
-  console.error("bun games/shooter/tools/import-level.ts <level.bsp> <colours.json> <out.kengi>");
+const [game, input, measured, output] = process.argv.slice(2);
+if (!game || !input || !measured || !output) {
+  console.error("bun games/shooter/tools/import-level.ts <game folder> <level.bsp> <colours.json> <out.kengi>");
   process.exit(2);
 }
 
@@ -46,12 +47,13 @@ const pack = new Pack();
 /** The corners of the triangles for each material, so that each is drawn in one go. */
 const groups = new Map<string, { material: Material; indices: number[] }>();
 let skippedSurfaces = 0;
+const skippedProps = new Set<string>();
 
 importModels();
 importGrounds();
+await importProps(await Packs.open(game));
 writeParts();
 importEntities();
-importProps();
 
 const size = await pack.write(output);
 report(output, size);
@@ -95,13 +97,13 @@ function importSurface(surface: Surface, origin: Vector3): void {
   if (surface.kind === CURVED_SURFACE) importNet(flatten(points, surface.wide), surface.shader, origin);
   if (surface.kind === FLAT_SURFACE) {
     const indices = level.indices.slice(surface.firstIndex, surface.firstIndex + surface.indices);
-    importTriangles(placed(points, origin), indices, surface.shader);
+    importSurfaces(placed(points, origin), indices, surface.shader);
   }
 }
 
 function importNet(net: Net, shader: number, origin: Vector3): void {
   const points = placed(net.points, origin);
-  importTriangles(points, trianglesOf(net.cells), shader);
+  importSurfaces(points, trianglesOf(net.cells), shader);
   if (stopsPlayers(shader)) addCrust(pack, { points, cells: net.cells });
 }
 
@@ -109,11 +111,14 @@ function placed(points: Point[], origin: Vector3): Point[] {
   return points.map(({ position, normal, uv }) => ({ position: toMetres(add(position, origin)), normal: turn(normal), uv }));
 }
 
-function importTriangles(points: Point[], indices: number[], shaderNumber: number): void {
+function importSurfaces(points: Point[], indices: number[], shaderNumber: number): void {
   if (!isDrawn(shaderNumber)) return void skippedSurfaces++;
 
-  const shader = level.shaders[shaderNumber]!;
-  const material = materialOf(shader.name, shader.flags, colours);
+  const { name, flags } = level.shaders[shaderNumber]!;
+  importTriangles(points, indices, materialOf(name, colours, flags));
+}
+
+function importTriangles(points: Point[], indices: number[], material: Material): void {
   const group = indicesOf(material);
   const start = pack.count("vertices");
   for (const { position, normal, uv } of points) {
@@ -192,21 +197,41 @@ function importSun({ sundirection, suncolor }: Entity): void {
   pack.add("places", { position: [0, 0, 0], yaw: Math.atan2(-x, -z), pitch: Math.asin(y), name: "sun" });
 }
 
-/** Smaller things that stand around. The engine does not draw them yet. */
-function importProps(): void {
-  const props = new Bytes();
-  const names: string[] = [];
-  for (const { model, origin, angles, scale } of level.props) {
-    const name = model.split("/").at(-1)!.replace(".tik", "");
-    if (!names.includes(name)) names.push(name);
-    props
-      .f32(...toMetres(origin), radians(angles[1]))
-      .f32(angles[0], angles[2], scale)
-      .u32(names.indexOf(name));
-  }
+/** What stands around: furniture, lamps, vehicles. Bushes and trees are left out, because ours are grown. */
+async function importProps(packs: Packs): Promise<void> {
+  const shapes = new Map<string, Shape | undefined>();
+  for (const prop of level.props) {
+    const model = plain(prop.model);
+    if (/\/(tree|bush)_/.test(model)) continue;
 
-  pack.extra("props", props.done());
-  pack.extra("propname", new TextEncoder().encode(names.join("\n")));
+    if (!shapes.has(model)) shapes.set(model, await shapeOf(packs, model));
+    const shape = shapes.get(model);
+    if (!shape) skippedProps.add(model);
+    for (const { shader, points, indices } of shape?.surfaces ?? []) {
+      importTriangles(stood(points, prop), indices, materialOf(shader, colours));
+    }
+  }
+}
+
+/** Turned and moved to where the level wants it. */
+function stood(points: Point[], { origin, angles, scale: size }: Prop): Point[] {
+  const [forward, left, above] = axesOf(angles);
+  const turned = ([x, y, z]: Vector3) => add(add(scale(forward, x), scale(left, y)), scale(above, z));
+  return placed(
+    points.map(({ position, normal, uv }) => ({ position: scale(turned(position), size), normal: turned(normal), uv })),
+    origin,
+  );
+}
+
+/** Forward, left and up of something with these angles in degrees: down, to the left, and leaning to the right. */
+function axesOf(angles: Vector3): [Vector3, Vector3, Vector3] {
+  const [pitch, yaw, roll] = angles.map(radians) as Vector3;
+  const [sp, cp, sy, cy, sr, cr] = [Math.sin(pitch), Math.cos(pitch), Math.sin(yaw), Math.cos(yaw), Math.sin(roll), Math.cos(roll)];
+  return [
+    [cp * cy, cp * sy, -sp],
+    [sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, sr * cp],
+    [cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp],
+  ];
 }
 
 function report(path: string, size: number): void {
@@ -217,7 +242,7 @@ function report(path: string, size: number): void {
     `${pack.count("solids")} solid parts`,
     `${pack.count("places")} starting places`,
     `${pack.count("lamps")} lamps`,
-    `${level.props.length} props`,
+    `${level.props.length} props, ${skippedProps.size} kinds without a shape`,
     `${skippedSurfaces} surfaces left out`,
     `${(size / 1e6).toFixed(1)} MB`,
   ];

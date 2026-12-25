@@ -1,5 +1,6 @@
 // Reads a compiled level (.bsp, version 19, or 21 of the two expansions). Everything stays in its own units and directions.
 import type { Vector2, Vector3 } from "../../../engine/scene/authoring/vectors.ts";
+import { float, int, rows, text, vector } from "./binary.ts";
 
 const enum Lump {
   Shaders,
@@ -21,6 +22,7 @@ export type Model = Bsp["models"][number];
 export type Surface = Bsp["surfaces"][number];
 export type Brush = Bsp["brushes"][number];
 export type Ground = Bsp["grounds"][number];
+export type Prop = Bsp["props"][number];
 
 export type Entity = Record<string, string>;
 
@@ -91,26 +93,4 @@ function parseEntities(text: string): Entity[] {
     const pairs = block[1]!.matchAll(/"([^"]*)"\s+"([^"]*)"/g);
     return Object.fromEntries([...pairs].map(pair => [pair[1]!, pair[2]!]));
   });
-}
-
-function rows<Row>(data: DataView, size: number, read: (data: DataView, at: number) => Row): Row[] {
-  return Array.from({ length: Math.floor(data.byteLength / size) }, (_, i) => read(data, i * size));
-}
-
-function int(data: DataView, at: number): number {
-  return data.getInt32(at, true);
-}
-
-function float(data: DataView, at: number): number {
-  return data.getFloat32(at, true);
-}
-
-function vector(data: DataView, at: number): Vector3 {
-  return [float(data, at), float(data, at + 4), float(data, at + 8)];
-}
-
-function text(data: DataView, at: number, size: number): string {
-  const bytes = new Uint8Array(data.buffer, data.byteOffset + at, size);
-  const end = bytes.indexOf(0);
-  return new TextDecoder("latin1").decode(end < 0 ? bytes : bytes.subarray(0, end));
 }
