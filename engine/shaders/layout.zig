@@ -211,8 +211,8 @@ pub const Puff = extern struct {
 };
 pub const PuffKind = enum(u32) { smoke, glow, flame };
 
-/// Where something went into a wall. `away` points out of the wall.
-pub const Mark = extern struct { at: [3]f32, width: f32, away: [3]f32, unused: u32 = 0 };
+/// Where something went into a wall. `away` points out of the wall, and `color` is what comes to light where the surface came off.
+pub const Mark = extern struct { at: [3]f32, width: f32, away: [3]f32, color: [3]f32 };
 
 /// Light arriving at one point. `side` holds how it changes with direction: x, y, z. The w parts hold the usual
 /// distance to a wall the same way. `ahead` and `back` are the exact distances to the level along x, y and z.

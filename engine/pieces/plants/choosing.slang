@@ -26,6 +26,7 @@ void forgetChosen() {
         plants.sown[2] = 1;
         plants.sown[near_blades] = 0;
         plants.sown[far_blades] = 0;
+        plants.sown[near_stalks] = 0;
     }
     for (uint i = 0; i < drawn_count; i++) {
         chosen.draws[i].count = 0;
@@ -44,13 +45,15 @@ void limitChosen() {
     if (!is_shadow) {
         chosen.draws[blades_near].count = (min(plants.sown[near_blades], most_near_blades) + bunch - 1) / bunch;
         chosen.draws[blades_far].count = (min(plants.sown[far_blades], most_far_blades) + bunch - 1) / bunch;
+        chosen.draws[stalks].count = (min(plants.sown[near_stalks], most_stalks) + bunch - 1) / bunch;
         chosen.draws[blades_far].first = 0;
+        chosen.draws[stalks].first = 0;
         shareRoom();
     }
     for (uint i = 0; i < drawn_count; i++) chosen.draws[i].count = min(chosen.draws[i].count, chosen.bunch_room);
 }
 
-static const uint most_far_blades = most_blades - most_near_blades;
+static const uint most_far_blades = most_blades - most_near_blades - most_stalks;
 
 /// The next picture gets as many blades as there is room for.
 void shareRoom() {
@@ -68,9 +71,11 @@ void chooseBlade(uint bunch_at, uint number) {
     Sprout sprout = sproutAt(plants.corner + int2(packed & 255, packed >> 8 & 255), (packed >> 20) * bunch + number);
     if (sprout.length < 0.01 || !isSeen(sprout.root + float3(0, 0.5 * sprout.length, 0), sprout.length)) return;
 
+    bool is_stalk = !is_far && plants.herbs[sprout.herb].stalks > 0;
     uint place;
-    InterlockedAdd(plants.sown[is_far ? far_blades : near_blades], 1, place);
-    if (place < (is_far ? most_far_blades : most_near_blades)) plants.blades[is_far ? most_blades - 1 - place : place] = bladeOf(sprout);
+    InterlockedAdd(plants.sown[is_far ? far_blades : is_stalk ? near_stalks : near_blades], 1, place);
+    if (place >= (is_far ? most_far_blades : is_stalk ? most_stalks : most_near_blades)) return;
+    plants.blades[is_far ? most_blades - 1 - place : is_stalk ? most_near_blades + place : place] = bladeOf(sprout);
 }
 
 /// `in_near` counts the squares around the eye.
@@ -155,7 +160,7 @@ Neighbours neighboursOf(int2 at, float height) {
     for (int i = 0; i < 25; i++) {
         int2 way = (int2(i % 5, i / 5) - 2) * 2;
         uint4 other = squareAt(at + way);
-        if (all(way == 0) || other.x == 0) continue;
+        if (all(way == 0) || !isTree(other)) continue;
         float higher = plants.kinds[other.x - 1].height * other.y / float(size_parts) / height;
         float counts = saturate(higher * 2 - 0.8);
         count += counts;
@@ -172,7 +177,7 @@ Roof crownsOver(int2 at) {
     for (int i = 0; i < 25; i++) {
         int2 there = at + int2(i % 5, i / 5) - 2;
         uint4 grows = squareAt(there);
-        if (grows.x == 0) continue;
+        if (!isTree(grows)) continue;
 
         Planted planted = plantedIn(there, grows);
         Kind kind = plants.kinds[planted.kind];
@@ -256,8 +261,30 @@ void chooseLeaves(inout Tree tree, Kind kind, Model model, float pixel, float cr
     tree.leaves = all_leaves / (tree.larger * tree.larger) * on_rim * saturate(crown_pixels / 12 - 1);
 }
 
+/// `counted` is its number among the kinds of rocks.
+void chooseStone(int2 at, uint4 grows, uint counted) {
+    Planted planted = plantedIn(at, grows);
+    Stone stone = plants.stones[counted];
+    Tree tree = {};
+    tree.at = float3(planted.at.x, groundAt(planted.at).height, planted.at.y);
+    tree.size = planted.size;
+    tree.kind = counted;
+    float radius = max(stone.width * 0.5, stone.height) * planted.size;
+    if (!isSeen(tree.at, radius)) return;
+
+    float pixels = radius * 2 / pixelAt(max(length(tree.at - frame.eye) - radius, 0.3));
+    if (pixels < 3) return;
+
+    uint number;
+    InterlockedAdd(chosen.tiles[trees_chosen], 1, number);
+    if (number >= chosen.tree_room) return;
+    chosen.trees[number] = tree;
+    addBunches(pixels > 90 && !is_shadow ? stones_near : stones_far, number, 1);
+}
+
 void chooseTree(int2 at) {
     uint4 grows = squareAt(at);
+    if (grows.x > most_kinds) return chooseStone(at, grows, grows.x - most_kinds - 1);
     if (grows.x == 0) return;
 
     Planted planted = plantedIn(at, grows);
