@@ -122,7 +122,7 @@ pub const Shared = extern struct {
     puff_count: u32,
     puffs: [max_puffs]gpu.Puff,
     flash_count: u32,
-    flashes: [max_flashes]gpu.Flash,
+    flashes: [max_flashes]gpu.Lamp,
     /// How many were left since the match began.
     mark_count: u32,
     marks: [max_marks]gpu.Mark,

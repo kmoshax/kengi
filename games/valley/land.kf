@@ -12,16 +12,15 @@ enum Ground(material: Material): Soil {
     cliff(rock_face_03)
 }
 
-const land = hills(size: 8192m, makeGround)
+const land = hills(size: 8192m, height: heightOf, cover)
 
-fn makeGround(spot: Spot<Ground>) {
+fn cover(spot: Spot<Ground>) {
     let x = spot.x
     let z = spot.z
-    spot.rise(to: heightOf(x, z))
     spot.cover(.litter, share: woodsAt(x, z) * 1.4 - 0.2)
     spot.cover(.trodden, share: 1 - fromPath(x, z) / 4.4m)
     spot.cover(.pebbles, share: 1 - fromStream(x, z) / 14m)
-    spot.cover(.cliff, share: steepness(x, z) - 0.5)
+    spot.cover(.cliff, share: spot.steepness - 0.5)
 }
 
 /// The valley, then hills that grow away from it, and mountains around the end of the world.
@@ -36,13 +35,6 @@ fn heightOf(x: m, z: m) -> m {
 }
 
 fn mountains(x: m, z: m) -> m => 420m * ramp(max(abs(x), abs(z)), from: 2700m, to: 4000m)
-
-/// How much it rises for each metre.
-fn steepness(x: m, z: m) -> float {
-    let across = heightOf(x + 3m, z) - heightOf(x - 3m, z)
-    let along = heightOf(x, z: z + 3m) - heightOf(x, z: z - 3m)
-    return sqrt(across * across + along * along) / 6m
-}
 
 /// It winds through the valley from one end of the world to the other.
 fn fromStream(x: m, z: m) -> m {

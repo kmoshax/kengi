@@ -68,13 +68,13 @@ float4 meshPixel(MeshPoint input) : SV_Target {
     return float4(hazy(light, -to_eye, far), 1);
 }
 
-/// Each lamp looks around, one direction at a time.
+/// Each lamp of the map looks around, one direction at a time. `thing` is the first of them.
 [shader("compute")] [numthreads(64, 1, 1)]
 void lookAround(uint3 id : SV_DispatchThreadID) {
     int2 at = int2(id.x % sight_size, id.x / sight_size);
-    Lamp lamp = frame.lamps[id.y];
+    Lamp lamp = frame.lamps[thing + id.y];
     Ray ray = { lamp.position, fromSquare((at + 0.5) / sight_size) };
     Hit hit = nothingWithin(lamp.reach);
     traceMap(ray, hit);
-    frame.sights[sightIndex(id.y, at)] = hit.far;
+    lamp.sights[sightIndex(at)] = hit.far;
 }

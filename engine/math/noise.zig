@@ -1,11 +1,35 @@
-const V3 = @import("math.zig").V3;
+const math = @import("math.zig");
+const V3 = math.V3;
 
 /// So many can be on each other.
 pub const most_octaves = 8;
 
+/// One number for each corner of a cube.
+const Corners = @Vector(8, u32);
+const Shares = @Vector(8, f32);
+const is_right: @Vector(8, bool) = .{ false, true, false, true, false, true, false, true };
+const is_upper: @Vector(8, bool) = .{ false, false, true, true, false, false, true, true };
+const is_back: @Vector(8, bool) = .{ false, false, false, false, true, true, true, true };
+
 /// Smooth random hills from 0 to 1, always the same for the same point. One hill is about one unit wide.
 pub fn noise(point: V3) f32 {
-    return hills(1, .{point[0]}, .{point[1]}, .{point[2]})[0];
+    const low = @floor(point);
+    const inside = point - low;
+    const smooth = inside * inside * (math.splat(3) - inside - inside);
+
+    // All corners at once. A program that is compiled for quick changes would take ten times as long for one after the other.
+    const cell: @Vector(3, i32) = @intFromFloat(low);
+    const shares = sharesOf(smooth[0], is_right) * sharesOf(smooth[1], is_upper) * sharesOf(smooth[2], is_back);
+    return @reduce(.Add, shares * random(8, cellsOf(cell[0], is_right), cellsOf(cell[1], is_upper), cellsOf(cell[2], is_back)));
+}
+
+fn sharesOf(part: f32, is_far: @Vector(8, bool)) Shares {
+    return @select(f32, is_far, @as(Shares, @splat(part)), @as(Shares, @splat(1 - part)));
+}
+
+fn cellsOf(near: i32, is_far: @Vector(8, bool)) Corners {
+    const far = near +% 1;
+    return @select(u32, is_far, @as(Corners, @splat(@bitCast(far))), @as(Corners, @splat(@bitCast(near))));
 }
 
 /// The same with smaller hills on them. Each octave is half as wide and half as high as the one before, and turned to the side, so

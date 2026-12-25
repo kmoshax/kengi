@@ -75,7 +75,7 @@ fn puff(new: gpu.Puff) void {
 pub fn light(at: Vec3, reach: f64, color: Vec3) void {
     const shared = (canvas() orelse return).shared;
     if (shared.flash_count == shared.flashes.len) return;
-    shared.flashes[shared.flash_count] = .{ .position = near(at), .reach = @floatCast(reach), .color = near(color) };
+    shared.flashes[shared.flash_count] = .{ .position = near(at), .reach = @floatCast(reach), .color = near(color), .radius = 0.05 };
     shared.flash_count += 1;
 }
 
