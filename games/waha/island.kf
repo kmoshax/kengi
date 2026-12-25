@@ -19,7 +19,7 @@ fn cover(rocks: Column<Land>, top: int) {
     if isNearWater {
         rocks.fill(top - 3 ..< top, .soil)
         if top > sea { rocks.put(.grass, at: top - 1) }
-    } else if slopeOf(rocks.x, rocks.z) < 2.2 {
+    } else if slopeOf(rocks.x, rocks.z) < 1.1 {
         rocks.fill(top - 2 ..< top, .sand)
     }
 }

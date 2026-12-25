@@ -8,14 +8,15 @@ enum Land(material: Material?): Block {
     sandstone(Material(rgb(0xdab188), .rock))
     soil(Material(rgb(0x987b61), .soil))
     grass(Material(rgb(0x85a45a), .grass))
+    steppe(Material(rgb(0xb3ab6c), .grass))
     stone(Material(rgb(0x918c84), .rock))
     snow(Material(rgb(0xf4f6fa), .sand))
     limestone(Material(rgb(0xe4ddcd), .concrete))
     mudbrick(Material(rgb(0xcda885), .brick))
     trunk(Material(rgb(0xa08568), .bark))
     frond(Material(rgb(0x65984c), .leaves))
-    leaves(Material(rgb(0x587f38), .leaves))
-    needles(Material(rgb(0x3f6240), .leaves))
+    leaves(Material(rgb(0x4d7331), .leaves))
+    needles(Material(rgb(0x345437), .leaves))
     planks(Material(rgb(0xba9872), .planks))
     tiles(Material(rgb(0x5aacb3), .tiles))
     glass(Material(rgb(0x88e0e6), .glass))
@@ -37,8 +38,10 @@ fn makeColumn(rocks: Column<Land>) {
 
 fn heightOf(x: float, z: float) -> float => isIsland(x, z) ? islandAt(x, z) : wildsAt(x, z)
 
+/// So many metres it goes up or down here, for one metre to the side.
 fn slopeOf(x: float, z: float) -> float {
-    return abs(heightOf(x + 1, z) - heightOf(x - 1, z)) + abs(heightOf(x, z: z + 1) - heightOf(x, z: z - 1))
+    let height = heightOf(x, z)
+    return abs(heightOf(x + 1, z) - height) + abs(heightOf(x, z: z + 1) - height)
 }
 
 fn isIsland(x: float, z: float) -> bool => fromMiddle(x, z) < 250

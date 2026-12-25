@@ -8,28 +8,33 @@ import math.*
 const mapX = -19000
 const mapZ = 37000
 
-/// Rock, and on it what the climate lets lie there. Nothing holds on where it is steep.
+/// Rock, and on it what the climate lets lie there. Nothing holds on where it is steep. No border is a line: `patches` moves each one
+/// to and fro, so that one kind of ground runs into the next.
 fn makeWilds(rocks: Column<Land>, top: int) {
-    let climate = climateAt(rocks.x, rocks.z)
+    let patches = patchesAt(rocks.x, rocks.z)
+    let climate = climateAt(rocks.x, rocks.z).shifted(patches * 0.05)
     rocks.fill(0..<top, climate.isDesert ? .sandstone : .stone)
-    if slopeOf(rocks.x, rocks.z) > 3.4 { return }
+    if slopeOf(rocks.x, rocks.z) + patches * 0.6 > 1.05 { return }
 
-    let isBeach = top < sea + 3
+    let isBeach = top < sea + 1.5 + patches * 5
     if isBeach || climate.isDesert {
         rocks.fill(top - 3 ..< top, .sand)
-    } else if climate.hasSnow(top) {
+    } else if climate.hasSnow(top + patches * 40) {
         rocks.fill(top - 2 ..< top, .snow)
     } else {
         rocks.fill(top - 3 ..< top, .soil)
-        rocks.put(.grass, at: top - 1)
+        rocks.put(climate.isDry ? .steppe : .grass, at: top - 1)
     }
 }
 
+/// From -0.5 to 0.5: spots as wide as a house, with smaller ones in them.
+fn patchesAt(x: float, z: float) -> float => noise((x / 28, 90, z / 28), octaves: 4) - 0.5
+
 fn wildsAt(x: float, z: float) -> float {
     let coast = coastAt(x, z)
-    if coast < 0.5 { return sea - 7 * ramp(coast, from: 0.5, to: 0.4) }
+    if coast < 0.5 { return sea - 1.5 * noise((x / 25, 92, z / 25), octaves: 3) - 6.5 * ramp(coast, from: 0.5, to: 0.4) }
 
-    let hills = 6 + fractal(x, z, size: 260, seed: 2, octaves: 3) * 26
+    let hills = 6 + noiseAt(x, z, size: 260, seed: 2, octaves: 5) * 26
     let inland = ramp(coast, from: 0.5, to: 0.6)
     return cutByRivers(x, z, ground: sea + 1 + inland * (hills + rangesAt(x, z)))
 }
@@ -37,22 +42,22 @@ fn wildsAt(x: float, z: float) -> float {
 /// Land is where this is more than a half. Around the island there is always water.
 fn coastAt(x: float, z: float) -> float {
     let bay = 1 - ramp(fromMiddle(x, z), from: 300, to: 1700)
-    return fractal(x, z, size: 5200, seed: 1, octaves: 6) - bay * bay * 0.35
+    return noiseAt(x, z, size: 5200, seed: 1, octaves: 6) - bay * bay * 0.35
 }
 
 /// Mountains with sharp crests, in belts with wide plains between them.
 fn rangesAt(x: float, z: float) -> float {
-    let belt = ramp(fractal(x, z, size: 4200, seed: 3, octaves: 3), from: 0.5, to: 0.62)
+    let belt = ramp(noiseAt(x, z, size: 4200, seed: 3, octaves: 3), from: 0.5, to: 0.62)
     if belt == 0 { return 0 }
 
-    let large = 1 - abs(2 * fractal(x, z, size: 1500, seed: 4, octaves: 2) - 1)
-    let small = 1 - abs(2 * fractal(x, z, size: 480, seed: 5, octaves: 3) - 1)
-    return belt * large * (large * 0.65 + small * 0.35) * 205
+    let large = 1 - abs(2 * noiseAt(x, z, size: 1500, seed: 4, octaves: 3) - 1)
+    let small = 1 - abs(2 * noiseAt(x, z, size: 480, seed: 5, octaves: 6) - 1)
+    return belt * large * (large * 0.5 + small * 0.5) * 205
 }
 
 /// Rivers flow at the level of the sea, through valleys that they have cut.
 fn cutByRivers(x: float, z: float, ground: float) -> float {
-    let aside = abs(fractal(x, z, size: 2600, seed: 6, octaves: 5) - 0.5)
+    let aside = abs(noiseAt(x, z, size: 2600, seed: 6, octaves: 5) - 0.5)
     let bank = ramp(aside, from: 0.006, to: 0.056)
     return mix(sea - 3.0, to: ground, bank)
 }
@@ -61,31 +66,21 @@ struct Climate {
     warmth: float
     wetness: float
 
-    isDesert: bool => warmth > 0.55 && wetness < 0.52
+    isDesert: bool => warmth > 0.55 && wetness < 0.49
+    isDry: bool => warmth > 0.5 && wetness < 0.52
     /// The share of places where a tree stands.
-    trees: float => ramp(wetness, from: 0.47, to: 0.56) * 0.8
+    trees: float => isDesert ? 0.12 : ramp(wetness, from: 0.5, to: 0.54)
 
-    fn hasSnow(height: int) -> bool => height + (0.5 - warmth) * 420 > 95
+    fn hasSnow(height: float) -> bool => height + (0.5 - warmth) * 420 > 95
+
+    fn shifted(by: float) -> Climate => Climate(warmth: warmth - by, wetness: wetness + by)
 }
 
 fn climateAt(x: float, z: float) -> Climate {
-    return Climate(warmth: fractal(x, z, size: 7000, seed: 7, octaves: 3), wetness: fractal(x, z, size: 4600, seed: 8, octaves: 3))
+    return Climate(warmth: noiseAt(x, z, size: 7000, seed: 7, octaves: 3), wetness: noiseAt(x, z, size: 4600, seed: 8, octaves: 3))
 }
 
-/// Hills from 0 to 1 that are `size` metres wide, with smaller ones on them. Each octave is turned, so that nothing lies in rows.
-fn fractal(x: float, z: float, size: float, seed: int, octaves: int) -> float {
-    var east = (x + mapX) / size + seed * 7
-    var south = (z + mapZ) / size
-    var sum = 0.0
-    var all = 0.0
-    var share = 1.0
-    for octave in 0..<octaves {
-        sum += share * noise((east, seed * 10 + octave, south))
-        all += share
-        share /= 2
-        let before = east
-        east = before * 1.6 - south * 1.2
-        south = before * 1.2 + south * 1.6
-    }
-    return sum / all
+/// Hills from 0 to 1 that are `size` metres wide, with smaller ones on them.
+fn noiseAt(x: float, z: float, size: float, seed: int, octaves: int) -> float {
+    return noise(((x + mapX) / size + seed * 7, seed * 10, (z + mapZ) / size), octaves)
 }
