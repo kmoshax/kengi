@@ -6,6 +6,7 @@ const core = @import("core");
 const At = @import("things.zig").At;
 const between = @import("blend.zig").between;
 const drawing = @import("drawing.zig");
+const Drift = @import("drift.zig").Drift;
 const Input = @import("input").Input;
 const keys = @import("keys.zig");
 const messages = @import("messages.zig");
@@ -28,6 +29,8 @@ var before: *World = undefined;
 var history: [history_ticks]Past = undefined;
 /// On the computer of a player, others are drawn between these two worlds from the server.
 var from_server: struct { before: *World, after: *World, is_known: bool = false } = undefined;
+/// Where our own player still seems to be, after the server has corrected us.
+var drift: Drift = undefined;
 /// Between two ticks, only for a picture.
 var shown: *World = undefined;
 
@@ -85,6 +88,7 @@ fn makeWorlds() void {
     before = newWorld();
     shown = newWorld();
     from_server = .{ .before = newWorld(), .after = newWorld() };
+    drift = .{ .shown = newWorld(), .right = newWorld(), .waiting = newWorld() };
     for (&history) |*past| past.* = .{ .tick = 0, .world = newWorld() };
 }
 
@@ -113,7 +117,11 @@ fn run(command: bridge.Command) void {
         .view => view(),
         .join => join(),
         .leave => leave(),
-        .load => saving.receive(work.now),
+        .load => {
+            drift.begin(work.now, work.shared.me, work.shared.clock_ahead);
+            saving.receive(work.now);
+        },
+        .correct => drift.end(work.now, work.shared.me, work.shared.clock_ahead),
         .show => {
             std.mem.swap(*World, &from_server.before, &from_server.after);
             saving.receive(from_server.after);
@@ -122,7 +130,7 @@ fn run(command: bridge.Command) void {
     }
     switch (command) {
         .start, .tick, .load, .join, .leave => saving.keep(),
-        .predict, .view, .show => {},
+        .predict, .correct, .view, .show => {},
     }
 }
 
@@ -246,5 +254,6 @@ fn shownNow(comptime Known: type, slot: usize) worlds.Pool(Known).Place {
         between(earlier.data, later.data, shared.blend_others, shared.clock)
     else
         between(earlier.data, later.data, shared.blend, shared.clock_ahead);
+    if (is_own) drift.move(Known, &place, slot, shared.clock_ahead);
     return place;
 }

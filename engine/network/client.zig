@@ -167,6 +167,7 @@ pub const Client = struct {
             self.guess(number);
         }
         self.prediction_error.end(self.host);
+        self.host.call(.correct);
     }
 
     /// One step of our own player. Call it about `rate * pace()` times a second.

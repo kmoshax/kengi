@@ -74,6 +74,27 @@ pub struct Climb {
 /// how fast it goes, and whether it stands on something.
 pub native fn slide(from: vec3<m>, speed: vec3<m/s>, dt: s, size: vec3<m>, step: m) -> (vec3<m>, vec3<m/s>, bool)
 
+/// How somebody goes on who may walk into others: slower the nearer they are, and slowly out of whoever is in the same place.
+/// It is soft, because each player sees the others a little late.
+pub fn keepApart(_ velocity: vec3<m/s>, _ body: Box, past: Entity) -> vec3<m/s> {
+    var result = velocity
+    for entity in Entity.all {
+        if entity == past { continue }
+        let other = entity.bounds ?? continue
+        let away = body.center - other.center
+        if abs(away.y) >= (body.size.y + other.size.y) / 2 { continue }
+
+        let flat: vec3<m> = (away.x, 0m, away.z)
+        let inside = (body.size.x + other.size.x) / 2 - flat.length
+        if inside <= 0m { continue }
+
+        let way = flat.direction
+        let toward = max(0m/s, -result.dot(way))
+        result += way * (toward * min(1, inside / 0.2m) + inside / 0.25s)
+    }
+    return result
+}
+
 /// One of the places that the map marks. After the last one comes the first again.
 pub native fn placeOnMap(_ number: int) -> vec3<m>
 

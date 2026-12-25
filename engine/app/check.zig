@@ -16,8 +16,8 @@ const lineUp = @import("poses.zig").lineUp;
 const seconds = @import("time.zig").seconds;
 const V3 = math.V3;
 
-/// How far a player may have been from where the server says, in metres.
-const largest_correction = 0.05;
+/// How far a player may be from where the server says, in metres and on average. Whoever touches others cannot know better.
+const largest_correction = 0.01;
 /// What looks wrong this seldom is reported, but the check still passes. In percent.
 const rare = 1;
 
@@ -67,6 +67,8 @@ const Session = struct {
 
     began: i96 = 0,
     last: i96 = 0,
+    /// Where the first player looked from in the last picture, and how fast that moved.
+    eye: ?struct { at: V3, speed: V3 } = null,
     /// Metres each player walked.
     walked: [2]f32 = @splat(0),
     pictures: u32 = 0,
@@ -129,6 +131,7 @@ const Session = struct {
         if (pose.len > 0) if (self.options.eye) |eye| lineUp(self.players[0].host.shared, eye, pose);
         const time_now = self.time();
         self.renderer.watch.?.second = time_now;
+        self.lookForJumps(dt);
         try self.players[0].draw(self.renderer, self.options.eye, time_now);
         self.measure(dt);
 
@@ -138,6 +141,22 @@ const Session = struct {
         const before = self.stopTime();
         try self.evidence.collect(self.renderer.watch.?, self.renderer, self.players[0].host.shared, time_now);
         self.goOn(before);
+    }
+
+    /// What a player sees must move smoothly, whatever the server says.
+    fn lookForJumps(self: *Session, dt: f32) void {
+        const at: V3 = self.players[0].host.shared.camera.position;
+        const last = self.eye;
+        self.eye = .{ .at = at, .speed = @splat(0) };
+
+        const before = last orelse return;
+        const was_placed_elsewhere = math.length(at - before.at) >= 1;
+        if (was_placed_elsewhere or dt <= 0) return;
+
+        const speed = (at - before.at) / math.splat(dt);
+        self.eye.?.speed = speed;
+        const jumped = math.length(speed - before.speed) * dt;
+        _ = self.renderer.watch.?.look(.{ .what = "the view jumps", .amount = jumped, .limit = 0.15, .at = at, .who = 0 });
     }
 
     fn walk(self: *Session, player: *Player, number: usize, dt: f32) void {
@@ -212,7 +231,7 @@ const Report = struct {
         const client = &player.client;
         const crashes = player.host.crashes;
         const snapshots_behind = (self.match.server.tick_count -| client.newest) / net.every;
-        const is_corrected = client.prediction_error.worst > largest_correction and !self.wasBusy();
+        const is_corrected = client.prediction_error.average() > largest_correction and !self.wasBusy();
         const plays = client.state == .playing and snapshots_behind < 30 and walked > self.session.options.seconds;
         if (!plays or crashes > 0 or is_corrected) self.fine = false;
 

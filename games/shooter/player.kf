@@ -35,7 +35,7 @@ entity Player(max: 64) {
         trigger = Timer()
 
         on update(input, dt) {
-            walk(input, dt)
+            walk(input, dt, past: self)
             tight = approach(tight, to: long - distanceToWall(eye, look.forward, reach: long), by: 5m/s * dt)
             if input.holds(fire) && trigger.isOver {
                 trigger = after(0.6s)

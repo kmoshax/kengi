@@ -42,6 +42,8 @@ pub const Command = enum(u32) {
     view,
     /// Replace the world with the one in `message`.
     load,
+    /// Everything since then has been predicted again, so now it is known how wrong our own player was.
+    correct,
     /// Everyone except our own player is drawn moving toward the world in `message`. It does not change the world.
     show,
     /// Give a joining player the place in `me`, or free it.

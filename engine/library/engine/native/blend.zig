@@ -45,6 +45,32 @@ pub fn between(before: anytype, after: @TypeOf(before), part: f64, clock: f64) @
     }
 }
 
+/// `value`, and a part of the way from `right` to `wrong` added to it. Only places, speeds and the like are moved.
+pub fn shifted(value: anytype, right: @TypeOf(value), wrong: @TypeOf(value), part: f64) @TypeOf(value) {
+    const T = @TypeOf(value);
+    if (comptime isNamed(T, "Timer") or isNamed(T, "Moment")) return value;
+    if (T == Look) return value;
+
+    switch (@typeInfo(T)) {
+        .float => return value + (wrong - right) * @as(T, @floatCast(part)),
+        .vector => |info| {
+            if (@typeInfo(info.child) != .float) return value;
+            const way = wrong - right;
+            const is_near = @reduce(.Add, way * way) < longest_glide * longest_glide;
+            return if (is_near) value + way * @as(T, @splat(@floatCast(part))) else value;
+        },
+        .@"struct" => |info| {
+            if (@hasDecl(T, "is_thing")) return value;
+            var result = value;
+            inline for (info.field_names) |name| {
+                @field(result, name) = shifted(@field(value, name), @field(right, name), @field(wrong, name), part);
+            }
+            return result;
+        },
+        else => return value,
+    }
+}
+
 /// Whether it is this struct of our own library.
 fn isNamed(comptime T: type, comptime name: []const u8) bool {
     return @typeInfo(T) == .@"struct" and @hasDecl(T, "kaf_name") and std.mem.eql(u8, T.kaf_name, name);

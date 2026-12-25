@@ -21,14 +21,14 @@ struct Walker {
     size: vec3<m> => (wide, height, wide)
     isCrouching: bool => height < tall
 
-    fn walk(input: Input, dt: s) {
+    fn walk(input: Input, dt: s, past: Entity) {
         look = input.look
         stand(input.holds(crouch) ? low : tall)
 
         let speed = isCrouching ? 2.6m/s : 6m/s
         let grip = isGrounded ? 60m/s/s : 10m/s/s
         let before: vec3<m/s> = (velocity.x, 0, velocity.z)
-        let flat = before.approach(input.way * speed, by: grip * dt)
+        let flat = keepApart(before.approach(input.way * speed, by: grip * dt), Box(center: position, size), past)
         let rise = isGrounded && input.holds(jump) ? 6.4m/s : velocity.y - 20m/s/s * dt
         let from = position.y
         let wasGrounded = isGrounded
