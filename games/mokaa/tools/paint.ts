@@ -53,13 +53,23 @@ const AT_ONCE = 12;
 const PIXELS = 512;
 /** Packing wants whole squares, also of the first smaller sizes. */
 const SQUARES = 16;
+/** With so many pixels for each metre a picture is as sharp as what our scans lie under it for. With `COARSE` of them, cracks and the
+ * joints of bricks are a few soft pixels wide, and look worse than nothing. */
+const SHARP = 130;
+const COARSE = 70;
+/** What is narrower than so many pixels is taken out of a coarse picture. Edges of whatever is wider stay as they are. */
+const NARROW = 5;
+/** Without their small parts these would be nothing. */
+const HAS_PATTERN = /interiorwall|wlppr|w(all)?paper|floral|tudor|nro?mndy|remgn|advert|sign|poster|facade/;
+/** Windows in a wall stay as they are, with so many metres around them. */
+const AROUND_WINDOWS = 0.3;
 /** Painted pictures are more colourful than what they show. */
 const COLOURFUL = 65;
 const LEFT_OUT = /treeline|sky|nazi/;
 /** Other things only have a sheen. */
 const HAS_GLASS = /win(?!ter|d_|tr|nt)|glass|door1simpl/;
 /** So much light is behind a window that is lit. */
-const SHINING = 4;
+const SHINING = 1.6;
 
 if (import.meta.main) {
   const [game, materials, output, ...levels] = process.argv.slice(2);
@@ -163,9 +173,12 @@ async function paint(packs: Packs, materials: string, temporary: string, wanted:
 
   const picture = await unpacked(packs, temporary, wanted.picture);
   const size = await sizeFor(picture);
-  await $`magick ${picture} -alpha off -filter Mitchell -resize ${size} -modulate 100,${COLOURFUL} -depth 8 ${join(folder, "color.png")}`;
+  const color = join(folder, "color.png");
+  await $`magick ${picture} -alpha off -filter Mitchell -resize ${size} -modulate 100,${COLOURFUL} -depth 8 ${color}`;
 
   const isLit = await paintPanes(packs, temporary, wanted, picture, size, folder);
+  const isWall = scan.stuff === "stone" && surface.startsWith("textures/") && !HAS_PATTERN.test(surface);
+  if (isWall && (!script?.clear || script.clear === "mirror")) await withoutNarrow(color, wide, size, picture);
   const seams = scan.stuff === "wood" ? 0.006 : 0;
   await Bun.write(
     join(folder, "about.json"),
@@ -192,7 +205,7 @@ async function paintPanes(
   }
   const hasGlass = HAS_GLASS.test(surface);
   if (script?.clear === "mirror" && hasGlass) {
-    await $`magick ${picture} -alpha extract -filter Mitchell -resize ${size} -negate -level 8%,24% -depth 8 ${glass}`;
+    await $`magick ${picture} -alpha extract -statistic Median 3x3 -filter Mitchell -resize ${size} -negate -level 8%,24% -depth 8 ${glass}`;
   } else if (script?.clear && script.clear !== "mirror") {
     await $`magick ${picture} -alpha extract -filter Mitchell -resize ${size} -level 35%,65% -depth 8 ${join(folder, "cover.png")}`;
   } else if (hasGlass) {
@@ -202,6 +215,28 @@ async function paintPanes(
   return false;
 }
 
+/** Keeps only the large patches of a coarse picture, because the scan beneath it says everything small better. */
+async function withoutNarrow(color: string, wide: number, size: string, original: string): Promise<void> {
+  const [width] = await sidesOf(original);
+  const share = Math.min(1, (SHARP - width / wide) / (SHARP - COARSE));
+  const narrow = Math.round(NARROW * share);
+  if (narrow <= 0) return;
+
+  const side = 2 * narrow + 1;
+  const calm = $`magick ${original} -alpha off -statistic Median ${side}x${side} -filter Mitchell -resize ${size} -modulate 100,${COLOURFUL} -depth 8 png:-`;
+  const patches = Buffer.from(await calm.arrayBuffer());
+  const glass = color.replace(/color\.png$/, "glass.png");
+  if (!(await Bun.file(glass).exists())) return void (await Bun.write(color, patches));
+
+  const around = Math.round((AROUND_WINDOWS / wide) * (await sidesOf(color))[0]);
+  const windows = ["(", glass, "-morphology", "Dilate", `Square:${around}`, "-blur", "0x3", ")"];
+  await $`magick - ${color} ${windows} -composite -depth 8 ${color} < ${patches}`;
+}
+
+async function sidesOf(picture: string): Promise<Pair> {
+  return (await $`magick identify -format ${"%w %h"} ${picture}`.text()).split(" ").map(Number) as Pair;
+}
+
 async function unpacked(packs: Packs, temporary: string, picture: string): Promise<string> {
   const path = join(temporary, `${crypto.randomUUID()}-${basename(picture)}`);
   await Bun.write(path, await packs.bytes(picture));
@@ -209,13 +244,13 @@ async function unpacked(packs: Packs, temporary: string, picture: string): Promi
 }
 
 async function sizeFor(picture: string): Promise<string> {
-  const [width, height] = (await $`magick identify -format ${"%w %h"} ${picture}`.text()).split(" ").map(Number) as Pair;
+  const [width, height] = await sidesOf(picture);
   const larger = Math.max(1, PIXELS / Math.max(width, height));
   const whole = (side: number) => Math.max(1, Math.round((side * larger) / SQUARES)) * SQUARES;
   return `${whole(width)}x${whole(height)}!`;
 }
 
 async function greyOf(picture: string): Promise<Grey> {
-  const [width, height] = (await $`magick identify -format ${"%w %h"} ${picture}`.text()).split(" ").map(Number) as Pair;
+  const [width, height] = await sidesOf(picture);
   return { width, height, values: new Uint8Array(await $`magick ${picture} -colorspace Gray -depth 8 gray:-`.arrayBuffer()) };
 }
