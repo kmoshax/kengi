@@ -69,7 +69,7 @@ float3 whiteColor(float2 on_eye, float pixel) {
 
 /// All light that arrives there. It comes round the edge a little, because an eye is not solid.
 float3 eyeLight(EyePoint input, float3 normal) {
-    float3 light = bouncedAround(input.world, normal) + lamplight(input.world, normal) + flashlight(input.world, normal);
+    float3 light = bouncedAround(input.world, normal) + lamplight(input.world, normal);
     float facing = (dot(normal, frame.sun_direction) + 0.25) / 1.25;
     if (facing > 0) light += frame.sun_light * facing * sunlit(input.world, input.ahead, input.place.xy);
     return light;
