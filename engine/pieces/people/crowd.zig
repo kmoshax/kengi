@@ -9,6 +9,7 @@ const Model = @import("people").Model;
 const Pile = @import("people").Pile;
 const Sight = @import("people").Sight;
 const layout = @import("people").layout;
+const Tissue = layout.Toon.Tissue;
 const Doll = @import("doll.zig").Doll;
 const Bindings = drawing.Bindings;
 const Room = drawing.Room;
@@ -166,6 +167,7 @@ pub const Crowd = struct {
             .soft_first = model.first_soft,
             .soft_count = @intCast(soft.items.len),
             .picture = doll.picture,
+            .mouth = body.face.mouthOpen(model.parts.faces),
         };
     }
 
@@ -193,6 +195,23 @@ pub const Crowd = struct {
     }
 
     pub fn draw(self: *const Crowd, canvas: *const drawing.Canvas, what: What) void {
+        self.drawPieces(canvas, what, .none);
+    }
+
+    /// Whether anybody has some of it.
+    pub fn shows(self: *const Crowd, tissue: Tissue) bool {
+        for (self.shown[0..self.shown_count]) |doll| {
+            for (doll.model.parts.materials) |material| if (material.mode.tissue == tissue) return true;
+        }
+        return false;
+    }
+
+    /// Everything that is made of it.
+    pub fn drawTissue(self: *const Crowd, canvas: *const drawing.Canvas, tissue: Tissue) void {
+        self.drawPieces(canvas, .solid, tissue);
+    }
+
+    fn drawPieces(self: *const Crowd, canvas: *const drawing.Canvas, what: What, tissue: Tissue) void {
         const commands = canvas.commands;
         for (self.shown[0..self.shown_count], 0..) |doll, who| {
             const parts = doll.model.parts;
@@ -200,7 +219,7 @@ pub const Crowd = struct {
             for (parts.pieces) |piece| {
                 const toon = parts.materials[piece.material];
                 const only_for_own_eyes = piece.seen_by == .self;
-                if (only_for_own_eyes or !belongs(toon, what)) continue;
+                if (only_for_own_eyes or !belongs(toon, what, tissue)) continue;
 
                 device.CmdSetCullMode(commands, hiddenSide(toon, what));
                 canvas.say(@intCast(who), .{ piece.first_joint, piece.material });
@@ -210,7 +229,9 @@ pub const Crowd = struct {
     }
 };
 
-fn belongs(toon: layout.Toon, what: What) bool {
+fn belongs(toon: layout.Toon, what: What, tissue: Tissue) bool {
+    if (what == .shadow) return !toon.clear();
+    if (tissue != .none or toon.mode.tissue != .none) return toon.mode.tissue == tissue;
     return switch (what) {
         .shadow, .solid => !toon.clear(),
         .line => toon.outlined(),

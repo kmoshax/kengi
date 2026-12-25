@@ -1,12 +1,10 @@
-// Characters, drawn the way the MToon description says.
+// Characters. Whatever says what it is made of looks like the real thing, and all else is drawn the way the MToon description says.
 import mirror;
-import sights;
-import people.layout;
-
-/// Who is drawn, and which part of the body.
-static Cast* cast = (Cast*)frame.pieces[people_place] + thing;
-static uint own_joint = numbers.x;
-static uint toon_index = numbers.y;
+import people.eye;
+import people.hair;
+import people.mouth;
+import people.skin;
+import people.sparks;
 
 /// How much of the sun's light a character takes, and how much of that is left in the shade that was painted for it.
 static const float toon_sun = 0.5;
@@ -21,51 +19,15 @@ struct DollPoint {
     float2 uv : UV;
 };
 
-/// The four bones that hold a point, mixed by how much each one pulls.
-Bone mixedBone(Vertex vertex, uint first_joint) {
-    Bone mixed = { float4(0), float4(0), float4(0) };
-    for (uint i = 0; i < 4; i++) {
-        float weight = (vertex.weights >> (8 * i) & 255) / 255.0;
-        if (weight == 0) continue;
-
-        Bone joint = cast.joints[first_joint + (vertex.joints >> (8 * i) & 255)];
-        mixed.x += joint.x * weight;
-        mixed.y += joint.y * weight;
-        mixed.z += joint.z * weight;
-    }
-    return mixed;
-}
-
-/// Where a direction of the resting body points now.
-float3 turned(Bone bone, float3 direction) {
-    return normalize(float3(dot(bone.x.xyz, direction), dot(bone.y.xyz, direction), dot(bone.z.xyz, direction)));
-}
-
-/// Moves one point with the face and the bones.
-DollPoint posed(uint which, uint first_joint) {
-    Vertex vertex = cast.vertices[which];
-    float3 position = vertex.position;
-    float3 normal = vertex.normal;
-    uint soft_index = which - cast.soft_first;
-    if (soft_index < cast.soft_count) {
-        position += cast.soft[soft_index].position;
-        normal += cast.soft[soft_index].normal;
-    }
-
-    Bone bone = mixedBone(vertex, first_joint);
-    float4 resting = float4(position, 1);
-
-    DollPoint output;
-    output.world = float3(dot(bone.x, resting), dot(bone.y, resting), dot(bone.z, resting));
-    output.normal = turned(bone, normal);
-    output.uv = vertex.uv;
-    output.place = mul(frame.view, float4(output.world, 1));
+DollPoint dollPoint(uint which) {
+    Posed point = posed(which, own_joint);
+    DollPoint output = { toScreen(point.world), point.world, point.normal, point.from.uv };
     return output;
 }
 
 [shader("vertex")]
 DollPoint dollVertex(uint vertex : SV_VertexID) {
-    return posed(vertex, own_joint);
+    return dollPoint(vertex);
 }
 
 [shader("vertex")]
@@ -84,7 +46,7 @@ DollPoint dollLineVertex(uint vertex : SV_VertexID) {
     static const uint same_width_on_screen = 2;
 
     Toon toon = cast.toons[toon_index];
-    DollPoint output = posed(vertex, own_joint);
+    DollPoint output = dollPoint(vertex);
     float width = toon.outline_width;
     float far = length(output.world - frame.eye);
     if (toon.width_map >= 0) {
@@ -97,7 +59,7 @@ DollPoint dollLineVertex(uint vertex : SV_VertexID) {
     else width *= saturate(6 / max(far, 0.01));
 
     output.world += output.normal * width;
-    output.place = mul(frame.view, float4(output.world, 1));
+    output.place = toScreen(output.world);
     return output;
 }
 
@@ -230,61 +192,16 @@ struct WetPoint {
 [shader("vertex")]
 WetPoint wetVertex(uint corner : SV_VertexID) {
     Wet wet = cast.wet[corner];
-    DollPoint eye = posed(wet.point, wet.first_joint);
-    Bone bone = mixedBone(cast.vertices[wet.point], wet.first_joint);
+    Posed eye = posed(wet.point, wet.first_joint);
 
     WetPoint output;
     output.world = eye.world + normalize(frame.eye - eye.world) * 0.0002;
-    output.place = mul(frame.view, float4(output.world, 1));
-    output.normal = turned(bone, wet.normal);
-    output.uv = eye.uv;
+    output.place = toScreen(output.world);
+    output.normal = turned(eye.bone, wet.normal);
+    output.uv = eye.from.uv;
     output.on_eye = wet.place;
     output.material = wet.material;
     return output;
-}
-
-/// A round light in a mirror, from 0 to 1. `size` is the angle from its middle to its edge, and `pixel` that of a pixel.
-float spot(float3 mirror, float pixel, float3 to_light, float size) {
-    float away = acos(clamp(dot(mirror, to_light), -1, 1));
-    // One that is smaller than a pixel is as wide as a pixel, and as much weaker, so that it does not flicker.
-    float seen_size = max(size, pixel);
-    return smoothstep(seen_size + pixel, seen_size * 0.6, away) * size * size / (seen_size * seen_size);
-}
-
-/// The sun, lamps and fire, as bright points in an eye.
-float3 sparks(float3 world, float3 normal, float3 mirror, float2 at) {
-    float pixel = length(fwidth(mirror));
-    float3 sum = 0;
-    float sun = spot(mirror, pixel, frame.sun_direction, 0.10);
-    if (sun > 0) sum += frame.sun_light * 6 * sun * sunlit(world, normal, at);
-
-    for (uint i = 0; i < frame.lamp_count; i++) {
-        Lamp lamp = frame.lamps[i];
-        float3 to_lamp = lamp.position - world;
-        float far = length(to_lamp);
-        if (far > lamp.reach) continue;
-        float light = spot(mirror, pixel, to_lamp / far, max(frame.lamp_radius / far, 0.05));
-        if (light > 0) sum += float3(1.0, 0.72, 0.42) * 8 * light * lampSees(i, world, normal);
-    }
-    for (uint i = 0; i < frame.flash_count; i++) {
-        Flash flash = frame.flashes[i];
-        float3 to_flash = flash.position - world;
-        float far = length(to_flash);
-        if (far < flash.reach) sum += flash.color * 2 * spot(mirror, pixel, to_flash / far, 0.12);
-    }
-    return sum;
-}
-
-/// Light that comes in on one side of an eye is gathered by it, and shines on the coloured ring at the other side.
-float3 gathered(float3 world, float3 normal, float2 on_eye, float2 at) {
-    float3 from_above = bounced(world, float3(0, 1, 0));
-    float3 sum = from_above * smoothstep(0.1, 0.9, -on_eye.y);
-
-    float sun = saturate(dot(normal, frame.sun_direction));
-    if (sun > 0) sum += frame.sun_light * sun * saturate(-on_eye.y + 0.3) * sunlit(world, normal, at);
-    // Nothing shines in the pupil, and little at the dark edge.
-    float middle = length(on_eye);
-    return sum * smoothstep(0.25, 0.55, middle) * smoothstep(1.0, 0.75, middle);
 }
 
 /// What an eye mirrors and gathers. It is laid over the eye that is drawn already.
@@ -313,4 +230,54 @@ float4 wetPixel(WetPoint input) : SV_Target {
     share = max(share, 0.01);
     float3 seen = mirrored(input.world + normal * 0.01, mirror) + added / share;
     return float4(hazy(seen, -to_eye, far), share * near);
+}
+
+[shader("vertex")]
+FleshPoint fleshVertex(uint vertex : SV_VertexID) {
+    return fleshPoint(vertex);
+}
+
+[shader("fragment")]
+float4 skinPixel(FleshPoint input) : SV_Target {
+    return skinSeen(input);
+}
+
+[shader("fragment")]
+float4 gumsPixel(FleshPoint input) : SV_Target {
+    return gumsSeen(input);
+}
+
+[shader("fragment")]
+float4 teethPixel(FleshPoint input) : SV_Target {
+    return teethSeen(input);
+}
+
+[shader("fragment")]
+float4 lidsPixel(FleshPoint input) : SV_Target {
+    return lidShadeSeen(input);
+}
+
+[shader("fragment")]
+float4 tearsPixel(FleshPoint input) : SV_Target {
+    return tearsSeen(input);
+}
+
+[shader("vertex")]
+EyePoint eyeVertex(uint vertex : SV_VertexID) {
+    return eyePoint(vertex);
+}
+
+[shader("fragment")]
+float4 eyePixel(EyePoint input) : SV_Target {
+    return eyeSeen(input);
+}
+
+[shader("vertex")]
+HairPoint hairVertex(uint vertex : SV_VertexID) {
+    return hairPoint(vertex);
+}
+
+[shader("fragment")]
+float4 hairPixel(HairPoint input) : SV_Target {
+    return hairSeen(input);
 }

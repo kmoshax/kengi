@@ -2,6 +2,7 @@
 const std = @import("std");
 const parts = @import("parts.zig");
 const Eyes = @import("eyes.zig").Eyes;
+const shapes = @import("shapes.zig");
 const rotation = @import("math").rotation;
 const Bone = parts.Bone;
 const Parts = parts.Parts;
@@ -39,7 +40,6 @@ pub const Model = struct {
     /// Everything it needs lives in `arena`, for as long as the model.
     pub fn init(arena: std.mem.Allocator, from: Parts) !Model {
         if (from.nodes.len > parts.max_nodes) return error.TooManyNodes;
-        if (from.faces.len >= parts.max_faces) return error.TooManyFaces;
         for (needed) |bone| if (from.bones.get(bone) == null) return error.MissingBone;
 
         const rest = try restingPlaces(arena, from);
@@ -47,7 +47,8 @@ pub const Model = struct {
         if (!(tall > 0.2 and tall < 20)) return error.StrangeSize;
         const eyes: Eyes = try .find(arena, from);
         var own = from;
-        own.faces = try std.mem.concat(arena, parts.Face, &.{ from.faces, &.{narrowPupils(eyes)} });
+        own.faces = try std.mem.concat(arena, parts.Face, &.{ try shapes.completed(arena, from.faces), &.{narrowPupils(eyes)} });
+        if (own.faces.len > parts.max_faces) return error.TooManyFaces;
         const soft = softRange(own.faces);
 
         return .{

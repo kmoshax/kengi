@@ -5,7 +5,7 @@ const Toon = @import("layout.zig").Toon;
 const Texture = @import("images").Texture;
 
 pub const max_nodes = 512;
-pub const max_faces = 64;
+pub const max_faces = 96;
 
 pub const Parts = struct {
     /// Parents come before their children.
@@ -66,6 +66,8 @@ pub const Face = struct {
     /// It shows fully or not at all.
     all_or_nothing: bool,
     takes: Takes,
+    /// How far the lower teeth go down with it, from 0 to 1.
+    opens_jaw: f32 = 0,
 
     pub const Move = struct { vertex: u32, position: [3]f32, normal: [3]f32 };
 
@@ -184,6 +186,63 @@ pub const Expression = enum(u8) {
     neutral,
     /// Small pupils. No file has it: eyes.zig makes it.
     narrow,
+
+    // The single shapes of a face, as ARKit names them, and each side for itself.
+    browDownLeft,
+    browDownRight,
+    browInnerUpLeft,
+    browInnerUpRight,
+    browOuterUpLeft,
+    browOuterUpRight,
+    cheekPuffLeft,
+    cheekPuffRight,
+    cheekSquintLeft,
+    cheekSquintRight,
+    cheekRaiserLeft,
+    cheekRaiserRight,
+    eyeBlinkLeft,
+    eyeBlinkRight,
+    eyeLookDownLeft,
+    eyeLookDownRight,
+    eyeLookInLeft,
+    eyeLookInRight,
+    eyeLookOutLeft,
+    eyeLookOutRight,
+    eyeLookUpLeft,
+    eyeLookUpRight,
+    eyeSquintLeft,
+    eyeSquintRight,
+    eyeWideLeft,
+    eyeWideRight,
+    jawForward,
+    jawLeft,
+    jawOpen,
+    jawRight,
+    mouthClose,
+    mouthDimpleLeft,
+    mouthDimpleRight,
+    mouthFrownLeft,
+    mouthFrownRight,
+    mouthFunnel,
+    mouthLeft,
+    mouthLowerDownLeft,
+    mouthLowerDownRight,
+    mouthPressLeft,
+    mouthPressRight,
+    mouthPucker,
+    mouthRight,
+    mouthRollLower,
+    mouthRollUpper,
+    mouthShrugLower,
+    mouthShrugUpper,
+    mouthSmileLeft,
+    mouthSmileRight,
+    mouthStretchLeft,
+    mouthStretchRight,
+    mouthUpperUpLeft,
+    mouthUpperUpRight,
+    noseSneerLeft,
+    noseSneerRight,
 
     /// What a mouth does while it talks.
     pub const mouths = [_]Expression{ .aa, .ih, .ou, .ee, .oh };

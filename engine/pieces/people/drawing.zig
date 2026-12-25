@@ -6,6 +6,7 @@ const Model = @import("people").Model;
 const Crowd = @import("crowd.zig").Crowd;
 const Drawing = drawing.Drawing;
 const Shared = @import("bridge").Shared;
+const Tissue = @import("people").layout.Toon.Tissue;
 
 const Pipelines = drawing.Pipelines("people", .{
     .shadow = Drawing{ .vertex = "dollShadowVertex", .picks_sides = true, .shadow = true },
@@ -13,6 +14,13 @@ const Pipelines = drawing.Pipelines("people", .{
     .line = Drawing{ .vertex = "dollLineVertex", .pixel = "dollLinePixel", .picks_sides = true },
     .wet = Drawing{ .vertex = "wetVertex", .pixel = "wetPixel", .picks_sides = true, .clear = true },
     .clear = Drawing{ .vertex = "dollVertex", .pixel = "dollClearPixel", .picks_sides = true, .clear = true },
+    .skin = Drawing{ .vertex = "fleshVertex", .pixel = "skinPixel", .picks_sides = true },
+    .gums = Drawing{ .vertex = "fleshVertex", .pixel = "gumsPixel", .picks_sides = true },
+    .teeth = Drawing{ .vertex = "fleshVertex", .pixel = "teethPixel", .picks_sides = true },
+    .eye = Drawing{ .vertex = "eyeVertex", .pixel = "eyePixel", .picks_sides = true },
+    .lids = Drawing{ .vertex = "fleshVertex", .pixel = "lidsPixel", .picks_sides = true, .clear = true, .writes_depth = false },
+    .tears = Drawing{ .vertex = "fleshVertex", .pixel = "tearsPixel", .picks_sides = true, .clear = true, .writes_depth = false },
+    .hair = Drawing{ .vertex = "hairVertex", .pixel = "hairPixel", .picks_sides = true, .clear = true, .writes_depth = false },
 });
 
 pub const Piece = struct {
@@ -53,6 +61,7 @@ pub const Piece = struct {
             .solid => {
                 vk.use(canvas.commands, self.pipelines.get(.solid));
                 crowd.draw(canvas, .solid);
+                inline for (.{ .skin, .gums, .teeth, .eye }) |tissue| self.drawTissue(crowd, canvas, tissue);
                 vk.use(canvas.commands, self.pipelines.get(.line));
                 crowd.draw(canvas, .line);
             },
@@ -61,7 +70,15 @@ pub const Piece = struct {
                 crowd.drawWet(canvas);
                 vk.use(canvas.commands, self.pipelines.get(.clear));
                 crowd.draw(canvas, .clear);
+                // From the inside out, because each one lies over the one before it.
+                inline for (.{ .lids, .tears, .hair }) |tissue| self.drawTissue(crowd, canvas, tissue);
             },
         }
+    }
+
+    fn drawTissue(self: *const Piece, crowd: *const Crowd, canvas: *const drawing.Canvas, comptime tissue: Tissue) void {
+        if (!crowd.shows(tissue)) return;
+        vk.use(canvas.commands, self.pipelines.get(@field(Pipelines.Way, @tagName(tissue))));
+        crowd.drawTissue(canvas, tissue);
     }
 };

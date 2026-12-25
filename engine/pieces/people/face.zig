@@ -135,6 +135,13 @@ pub const Face = struct {
         }
     }
 
+    /// How far the mouth is open, from 0 to 1.
+    pub fn mouthOpen(self: *const Face, faces: []const parts.Face) f32 {
+        var open: f32 = 0;
+        for (faces, self.shown[0..faces.len]) |face, amount| open += face.opens_jaw * amount;
+        return math.clamp(open, 0, 1);
+    }
+
     /// The materials, with what the faces change about them.
     pub fn writeMaterials(self: *const Face, body: *const Body, out: []layout.Toon) void {
         const materials = body.model.parts.materials;

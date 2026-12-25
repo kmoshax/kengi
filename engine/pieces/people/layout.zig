@@ -14,7 +14,27 @@ pub const Cast = extern struct {
     soft_count: u32,
     /// The first of its own pictures.
     picture: u32,
-    unused: u32 = 0,
+    /// How far the mouth is open, from 0 to 1.
+    mouth: f32 = 0,
+    /// The size of the pupils, as a share of what is coloured around them.
+    pupil: f32 = 0.35,
+    unused: [3]f32 = @splat(0),
+    features: Features = .{},
+};
+
+/// What one person has and another one has not. Each number is from 0 to 1.
+pub const Features = extern struct {
+    /// From the palest skin to the darkest.
+    tone: f32 = 0.2,
+    freckles: f32 = 0.35,
+    /// How much blood shows in cheeks, nose, ears and lips.
+    blush: f32 = 0.6,
+    /// From dry skin to skin that shines.
+    oil: f32 = 0.5,
+    iris: [3]f32 = .{ 0.16, 0.12, 0.06 },
+    unused0: f32 = 0,
+    hair: [3]f32 = .{ 0.075, 0.04, 0.022 },
+    unused1: f32 = 0,
 };
 
 /// Three rows: from the resting body to the world.
@@ -67,17 +87,23 @@ pub const Toon = extern struct {
     mode: Mode,
     queue: i32,
 
+    /// What it is made of. With `none` it is drawn the way its file says, and otherwise like the real thing.
+    pub const Tissue = enum(u3) { none, skin, gums, teeth, eye, tears, lids, hair };
+
     pub const Mode = packed struct(u32) {
         see: enum(u2) { solid, cut_out, clear, _ },
         both_sides: bool,
         writes_depth: bool,
-        toon: bool,
+        tissue: Tissue,
         /// 0 for none, 1 as wide as the world says, 2 as wide as the screen says.
-        line: u27,
+        line: u25,
     };
 
     pub fn clear(self: Toon) bool {
-        return self.mode.see == .clear;
+        return self.mode.see == .clear or switch (self.mode.tissue) {
+            .tears, .lids, .hair => true,
+            else => false,
+        };
     }
 
     pub fn outlined(self: Toon) bool {
