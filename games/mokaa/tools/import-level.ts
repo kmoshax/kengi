@@ -12,7 +12,7 @@ import { addCrust } from "./crust.ts";
 import type { Colours } from "./colours.ts";
 import { flatten } from "./curve.ts";
 import { netsOf } from "./ground.ts";
-import { materialOf, type Material } from "./materials.ts";
+import { isWater, materialOf, type Material } from "./materials.ts";
 import { Packs, plain } from "./packs.ts";
 import type { Paintings } from "./paint.ts";
 import { shapeOf, type Shape } from "./shape.ts";
@@ -99,7 +99,8 @@ function importGrounds(): void {
 
 function isDrawn(shader: number): boolean {
   const { name, flags } = level.shaders[shader]!;
-  return !(flags & (SKY | NOT_DRAWN)) && !/treeline|window\w*broken/.test(name) && !colours[plain(name)]?.onlyShines;
+  if (flags & (SKY | NOT_DRAWN) || /treeline|window\w*broken/.test(name)) return false;
+  return isWater(name) || !colours[plain(name)]?.onlyShines;
 }
 
 /** Things only bullets hit are left out. */
