@@ -59,6 +59,11 @@ pub fn List(comptime Item: type) type {
             };
         }
 
+        /// An item that nobody needs in here any more. What only shows items cannot give them away.
+        pub fn give(self: Self, item: *Item) Item {
+            return if (self.capacity == 0) owning.lent(item.*) else owning.take(item);
+        }
+
         pub fn count(self: Self) i64 {
             return @intCast(self.items.len);
         }

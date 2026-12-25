@@ -64,9 +64,7 @@ fn table(w: *Writer, interface: *const Interface, answer: Interface.Answer, inde
                 try calls.caseFieldName(w, answer.type.is.enumeration, field);
                 try w.print("(self.*)", .{});
             },
-            .function => |function| {
-                try calls.passOn(w, function, "given_{d}", .{}, "self.*");
-            },
+            .function => |function| try calls.passOn(w, function, .{ .self = "self.*", .whose = .somebody_elses }),
         }
         try w.print(";\n}} }}.ask,\n", .{});
     }

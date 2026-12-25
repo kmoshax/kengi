@@ -2,6 +2,7 @@
 const std = @import("std");
 const calls = @import("calls.zig");
 const interfaces = @import("interfaces.zig");
+const last_uses = @import("last_uses.zig");
 const lines = @import("lines.zig");
 const program_ = @import("../check/program.zig");
 const statements = @import("statements.zig");
@@ -22,6 +23,7 @@ pub fn write(arena: std.mem.Allocator, program: *const Program, memory: Memory) 
     var text: std.Io.Writer.Allocating = .init(arena);
     var writer: Writer = .{ .arena = arena, .out = &text.writer, .program = program, .helper_count = program.id_count };
     const w = &writer;
+    try last_uses.findAll(w);
 
     try w.print("// Made by kaf. Changes in here are lost.\nconst std = @import(\"std\");\n", .{});
     const used = try libraries(arena, program);
@@ -190,22 +192,25 @@ fn function_(w: *Writer, function: *const Function) Error!void {
     try w.print(") ", .{});
     try types.write(w, function.gives);
     try w.print(" {{\n", .{});
-    if (function.self) |self| try use(w, self);
-    for (function.receives) |each| try use(w, each.local);
+    if (function.self) |self| try begin(w, self);
+    for (function.receives) |each| try begin(w, each.local);
     try statements.body(w, function.body.?, function.gives);
     try w.print("}}\n", .{});
 }
 
 fn received(w: *Writer, local: *const program_.Local, is_pointer: bool) Error!void {
-    try w.name(local.name, local.id);
+    try statements.captured(w, local, howReceived(w, local));
     try w.print(": {s}", .{if (is_pointer) "*" else ""});
     try types.write(w, local.type);
 }
 
-fn use(w: *Writer, local: *const program_.Local) Error!void {
-    try w.print("_ = &", .{});
-    try w.name(local.name, local.id);
-    try w.print(";\n", .{});
+fn begin(w: *Writer, local: *const program_.Local) Error!void {
+    try statements.settle(w, local, howReceived(w, local));
+}
+
+fn howReceived(w: *const Writer, local: *const program_.Local) statements.Settled {
+    const kept = w.kept.get(local) orelse return .shown;
+    return if (kept == .surely) .moved else .given;
 }
 
 fn main(w: *Writer) Error!void {
@@ -226,7 +231,10 @@ fn main(w: *Writer) Error!void {
     const may_fail = function.gives.is == .fails;
     if (may_fail) try w.print("switch (", .{});
     try calls.begin(w, function);
-    if (function.receives.len > 0) try w.print("given", .{});
+    if (function.receives.len > 0) {
+        const is_kept = w.kept.contains(function.receives[0].local);
+        try w.print("{s}", .{if (is_kept) "core.take(&given)" else "given"});
+    }
     try calls.end(w, function, function.gives);
     if (!may_fail) return w.print(";\nreturn 0;\n}}\n", .{});
 

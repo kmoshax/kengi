@@ -3,8 +3,10 @@ const std = @import("std");
 const borrowing = @import("borrowing.zig");
 const calls = @import("calls.zig");
 const code = @import("../check/code.zig");
+const changes = @import("../check/changes.zig");
 const homes = @import("homes.zig");
 const interfaces = @import("interfaces.zig");
+const last_uses = @import("last_uses.zig");
 const lines = @import("lines.zig");
 const matches = @import("matches.zig");
 const statements = @import("statements.zig");
@@ -42,29 +44,40 @@ pub fn write(w: *Writer, value: *const Expr) Error!void {
 
 pub fn wanted(w: *Writer, value: *const Expr, want: Want) Error!void {
     if (w.named.get(value)) |known| {
-        const is_given_away = known.is_own and want != .seen;
-        return if (is_given_away) w.print("core.take(&at_{d})", .{known.number}) else w.print("at_{d}", .{known.number});
+        const owned = known.owned orelse return w.print("at_{d}", .{known.number});
+        return if (want == .seen) w.print("at_{d}", .{known.number}) else taken(w, value, want, owned);
     }
     if (want == .seen) return expression(w, value, .seen);
     switch (borrowing.ownerOf(w, value)) {
         .nobody => try expression(w, value, .seen),
         .receiver => try expression(w, value, want),
         .other => {
-            if (hasAnswers(value)) return expression(w, value, .kept);
-            if (w.given_away.contains(value)) {
-                try w.print("core.take(&", .{});
-                try place(w, value);
-                return w.print(")", .{});
-            }
-            try w.print("core.copy(", .{});
+            if (hasAnswers(value)) return expression(w, value, want);
+            if (mayTake(w, value)) return taken(w, value, want, w.owned.get(changes.rootOf(value).?).?);
+            try w.print("core.{s}(", .{if (want == .held) "lent" else "copy"});
             try expression(w, value, .seen);
             try w.print(")", .{});
         },
     }
 }
 
+/// Nobody needs it afterwards, and it belongs to nobody else.
+pub fn mayTake(w: *const Writer, value: *const Expr) bool {
+    if (!w.last_uses.contains(value)) return false;
+    const owned = w.owned.get(changes.rootOf(value).?) orelse return false;
+    return owned == .surely or !last_uses.isInList(value);
+}
+
+fn taken(w: *Writer, value: *const Expr, want: Want, owned: Writer.Owned) Error!void {
+    const may_be_lent = want == .kept and owned == .maybe;
+    if (may_be_lent) try w.print("core.owned(", .{});
+    try w.print("core.take(&", .{});
+    try place(w, value);
+    try w.print("){s}", .{if (may_be_lent) ")" else ""});
+}
+
 /// Each of its answers has an owner of its own.
-fn hasAnswers(value: *const Expr) bool {
+pub fn hasAnswers(value: *const Expr) bool {
     return switch (value.is) {
         .choice, .missing, .there, .match, .questions => true,
         .convert => value.type.is == .maybe,
@@ -102,10 +115,10 @@ fn expression(w: *Writer, value: *const Expr, want: Want) Error!void {
 
         .call => |call| try calls.write(w, call, value, want),
         .call_value => |call| {
-            const home = try homes.open(w, value, try operandsBehind(w, .{ .value = call.of }, call.values, .seen));
+            const home = try homes.open(w, value, try operandsBehind(w, .{ .value = call.of }, call.values, .held));
             try write(w, call.of);
-            try w.print(".run(.{{", .{});
-            try several(w, call.values, write);
+            try w.print(".give(.{{", .{});
+            try several(w, call.values, held);
             try w.print("}})", .{});
             try homes.close(w, home);
         },
@@ -257,12 +270,9 @@ fn part(w: *Writer, value: *const Expr, want: Want) Error!void {
     });
     switch (value.is) {
         .entry => |entry| try lookedUp(w, entry, want),
-        .field, .item => {
-            // The rest of it goes with its home.
-            if (want != .seen) try w.print("core.take(&", .{});
-            try place(w, value);
-            if (want != .seen) try w.print(")", .{});
-        },
+        // The rest of it goes with its home.
+        .field => |field| if (want == .seen) try place(w, value) else try taken(w, value, want, w.named.get(field.of).?.owned.?),
+        .item => |item| if (want == .seen) try place(w, value) else try taken(w, value, want, w.named.get(item.of).?.owned.?),
         else => {
             if (want != .seen) try w.print("core.copy(", .{});
             if (value.is == .some) try some_(w, value.is.some) else try back(w, value);

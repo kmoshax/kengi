@@ -100,10 +100,9 @@ fn table(w: *Writer, thing: *const Thing) Error!void {
         try w.print(".ask_{d} = &struct {{ fn ask(", .{i});
         try asked(w, kind, offer);
         try w.print(" {{ return ", .{});
-        try calls.functionName(w, answer orelse offer.usual.?);
-        try w.print("(.{{ .at = at{s} }}", .{if (answer == null) ", .table = &table" else ""});
-        for (0..offer.promise.receives.len) |given_index| try w.print(", given_{d}", .{given_index});
-        try w.print("); }} }}.ask,\n", .{});
+        const self = if (answer == null) ".{ .at = at, .table = &table }" else ".{ .at = at }";
+        try calls.passOn(w, answer orelse offer.usual.?, .{ .self = self, .whose = .somebody_elses });
+        try w.print("; }} }}.ask,\n", .{});
     };
     try w.print("}};\n", .{});
 }
@@ -151,7 +150,7 @@ fn beginning(w: *Writer, thing: *const Thing) Error!void {
     try w.print(";\n}}\n", .{});
 }
 
-/// Finds the one that answers in this state, and for these values. What it received goes when that is done.
+/// Finds the one that answers in this state, and for these values.
 fn handlerFunction(w: *Writer, thing: *const Thing, handler: *const Handler) Error!void {
     try w.print("\nfn ", .{});
     try handlerName(w, handler);
@@ -161,20 +160,17 @@ fn handlerFunction(w: *Writer, thing: *const Thing, handler: *const Handler) Err
     try w.print(" {{\nconst self: ", .{});
     try types.write(w, thing.type);
     try w.print(" = .{{ .at = at }};\n", .{});
-    for (handler.receives, 0..) |field, i| if (field.type.holdsMemory()) {
-        try w.print("defer core.discard(given_{d});\n", .{i});
-    };
-
     for (handler.answers.items) |answer| {
         const is_always = try condition(w, thing, answer);
-        try w.print("return ", .{});
-        try calls.functionName(w, answer.function);
-        try w.print("(self", .{});
-        for (0..handler.receives.len) |i| try w.print(", given_{d}", .{i});
-        try w.print(");\n", .{});
+        try calls.handOver(w, answer.function, .{ .self = "self", .whose = .ours });
+        try w.print("\n", .{});
         if (is_always) return w.print("}}\n", .{});
     }
-    if (handler.gives.is != .nothing) try w.print("unreachable;\n", .{});
+    if (handler.gives.is != .nothing) return w.print("unreachable;\n}}\n", .{});
+
+    for (handler.receives, 0..) |field, i| if (field.type.holdsMemory()) {
+        try w.print("core.discard(given_{d});\n", .{i});
+    };
     try w.print("}}\n", .{});
 }
 

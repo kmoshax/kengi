@@ -33,6 +33,7 @@ pub const copy = owning.copy;
 pub const drop = owning.drop;
 pub const discard = owning.discard;
 pub const owned = owning.owned;
+pub const lent = owning.lent;
 pub const take = owning.take;
 pub const put = owning.put;
 pub const everywhere = owning.everywhere;

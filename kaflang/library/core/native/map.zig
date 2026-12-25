@@ -8,6 +8,7 @@ const List = @import("list.zig").List;
 pub fn Map(comptime Key: type, comptime Value: type) type {
     return struct {
         table: Table = .empty,
+        is_lent: bool = false,
 
         const Self = @This();
         const Pair = struct { Key, Value };
@@ -41,6 +42,7 @@ pub fn Map(comptime Key: type, comptime Value: type) type {
         }
 
         pub fn drop(self: *Self) void {
+            if (self.is_lent) return;
             for (self.table.keys(), self.table.values()) |*key, *value| {
                 owning.drop(key);
                 owning.drop(value);
@@ -49,11 +51,12 @@ pub fn Map(comptime Key: type, comptime Value: type) type {
         }
 
         pub fn lent(self: Self) Self {
-            return self.copied();
+            return .{ .table = self.table, .is_lent = true };
         }
 
-        /// Nobody lends these.
-        pub fn settle(_: *Self) void {}
+        pub fn settle(self: *Self) void {
+            if (self.is_lent) self.* = self.copied();
+        }
 
         pub fn keys(self: Self) []const Key {
             return self.table.keys();

@@ -10,16 +10,23 @@ const values = @import("values.zig");
 const Error = @import("writer.zig").Error;
 const Expr = code.Expr;
 const Function = program.Function;
+const Local = program.Local;
 const Type = @import("../check/types.zig").Type;
 const Writer = @import("writer.zig").Writer;
 
 const Call = @FieldType(Expr.Is, "call");
 
 pub fn write(w: *Writer, call: Call, value: *const Expr, want: values.Want) Error!void {
-    const home = try homes.open(w, value, try operands(w, call));
+    const given = try operands(w, call);
+    const home = try homes.open(w, value, given);
     const may_be_part = mayGivePart(call.function) and (want == .kept or home != null or value.type.is == .fails);
     if (may_be_part) try w.print("core.owned(", .{});
-    try direct(w, call, value.type);
+    try begin(w, call.function);
+    for (given) |operand| {
+        try homes.write(w, operand);
+        try w.print(", ", .{});
+    }
+    try end(w, call.function, value.type);
     if (may_be_part) try w.print(")", .{});
     try homes.close(w, home);
 }
@@ -30,50 +37,66 @@ pub fn mayGivePart(function: *const Function) bool {
 }
 
 pub fn operands(w: *Writer, call: Call) Error![]const homes.Operand {
+    const function = call.function;
     var all: std.ArrayList(homes.Operand) = .empty;
-    if (call.self) |self| try all.append(w.arena, .{ .value = self, .how = if (lendsSelf(call)) .lent else .seen });
-    for (call.values) |value| try all.append(w.arena, switch (value.is) {
+    if (call.self) |self| {
+        const is_lent = function.changes_self and !self.type.isThing();
+        const how: homes.Operand.How = if (is_lent) .lent else if (function.native) .seen else howGiven(w, function.self.?);
+        try all.append(w.arena, .{ .value = self, .how = how });
+    }
+    for (call.values, 0..) |value, i| try all.append(w.arena, switch (value.is) {
         .lend => |place| .{ .value = place, .how = .lent },
-        else => .{ .value = value, .how = if (keeps(call.function)) .kept else .seen },
+        // Native code that changes something owns what it is given.
+        else => .{ .value = value, .how = if (!function.native) howGiven(w, function.receives[i].local) else if (function.changes_self) .kept else .seen },
     });
     return all.items;
 }
 
-fn lendsSelf(call: Call) bool {
-    return call.function.changes_self and !call.self.?.type.isThing();
+fn howGiven(w: *const Writer, receiver: *const Local) homes.Operand.How {
+    const kept = w.kept.get(receiver) orelse return .seen;
+    return if (kept == .surely) .kept else .held;
 }
 
-/// Native code that changes something owns what it is given.
-fn keeps(function: *const Function) bool {
-    return function.native and function.changes_self;
-}
+/// Names of what somebody else received: `given_0`, `given_1` and so on.
+pub const Received = struct {
+    self: []const u8 = "",
+    beginning: []const u8 = "given_",
+    whose: enum { somebody_elses, maybe_lent, ours },
+};
 
-fn direct(w: *Writer, call: Call, type_: *const Type) Error!void {
-    const function = call.function;
-    try begin(w, function);
-    if (call.self) |self| {
-        if (lendsSelf(call)) {
-            try w.print("&", .{});
-            try values.place(w, self);
-        } else try values.write(w, self);
-        try w.print(", ", .{});
-    }
-    for (call.values) |value| {
-        if (keeps(function)) try values.kept(w, value) else try values.write(w, value);
-        try w.print(", ", .{});
-    }
-    try end(w, function, type_);
-}
-
-/// Passes on everything that somebody else received. What comes back shares nothing.
-pub fn passOn(w: *Writer, function: *const Function, comptime given_name: []const u8, args: anytype, self: ?[]const u8) Error!void {
+/// Calls it with what somebody else received. What comes back shares nothing.
+pub fn passOn(w: *Writer, function: *const Function, received: Received) Error!void {
     const may_be_part = mayGivePart(function);
     if (may_be_part) try w.print("core.owned(", .{});
     try begin(w, function);
-    if (self) |name| try w.print("{s}, ", .{name});
-    for (0..function.receives.len) |i| try w.print(given_name ++ ", ", args ++ .{i});
+    if (function.self) |self| try w.print("{s}({s}), ", .{ handing(w, self, received), received.self });
+    for (function.receives, 0..) |each, i| {
+        try w.print("{s}({s}{d}), ", .{ handing(w, each.local, received), received.beginning, i });
+    }
     try end(w, function, function.gives);
     if (may_be_part) try w.print(")", .{});
+}
+
+/// What has to be done to it on the way.
+fn handing(w: *const Writer, receiver: *const Local, received: Received) []const u8 {
+    const kept = w.kept.get(receiver) orelse return "";
+    return switch (received.whose) {
+        .somebody_elses => if (kept == .surely) "core.copy" else "core.lent",
+        .maybe_lent => if (kept == .surely) "core.owned" else "",
+        .ours => "",
+    };
+}
+
+/// The same for what nobody else drops: the function has it, or it goes when that is done.
+pub fn handOver(w: *Writer, function: *const Function, received: Received) Error!void {
+    try w.print("{{\n", .{});
+    for (function.receives, 0..) |each, i| {
+        const stays_here = each.local.type.holdsMemory() and !w.kept.contains(each.local);
+        if (stays_here) try w.print("defer core.discard({s}{d});\n", .{ received.beginning, i });
+    }
+    try w.print("return ", .{});
+    try passOn(w, function, received);
+    try w.print(";\n}}", .{});
 }
 
 /// Up to the opening bracket.
@@ -134,9 +157,11 @@ pub fn asValue(w: *Writer, function: *const Function, type_: *const Type) Error!
     try types.given(w, type_.is.function.receives);
     try w.print(") ", .{});
     try types.write(w, function.gives);
-    try w.print(" {{ _ = &given_{d}; return ", .{number});
-    try passOn(w, function, "given_{d}[{d}]", .{number}, null);
-    try w.print("; }} }}.call_{d} }})", .{number});
+    try w.print(" {{\n_ = &given_{d};\n", .{number});
+    for (0..function.receives.len) |i| try w.print("const given_{d}_{d} = given_{d}[{d}];\n", .{ number, i, number, i });
+    const beginning = try std.fmt.allocPrint(w.arena, "given_{d}_", .{number});
+    try handOver(w, function, .{ .beginning = beginning, .whose = .maybe_lent });
+    try w.print("\n}} }}.call_{d} }})", .{number});
 }
 
 /// A function without a name, and copies of what it uses from around it.
@@ -159,11 +184,8 @@ pub fn inner(w: *Writer, function: @FieldType(Expr.Is, "function"), type_: *cons
     const uses_something = function.uses.len > 0;
     if (uses_something) try w.print("const uses_{d}: *const @This() = @ptrCast(@alignCast(from_{d}.?));\n", .{ number, number }) else try w.print("_ = from_{d};\n", .{number});
     for (function.receives, 0..) |local, i| {
-        try w.print("const ", .{});
-        try w.name(local.name, local.id);
-        try w.print(" = given_{d}[{d}]; _ = &", .{ number, i });
-        try w.name(local.name, local.id);
-        try w.print(";\n", .{});
+        try w.print("const shared_{d} = given_{d}[{d}];\n", .{ local.id, number, i });
+        try statements.settle(w, local, .given);
     }
 
     const outside = w.place;

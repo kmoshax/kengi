@@ -133,6 +133,28 @@ pub fn isChangedIn(w: *const Writer, value: *const Expr, block: code.Block) bool
     return changing.found;
 }
 
+/// Whether somebody in there may have what `value` looks at, because nobody needs it afterwards.
+pub fn isTakenBy(w: *const Writer, value: *const Expr, other: *const Expr) bool {
+    var taking: Taking = .{ .w = w, .looked_at = value };
+    try taking.value(other);
+    return taking.found;
+}
+
+const Taking = struct {
+    w: *const Writer,
+    looked_at: *const Expr,
+    found: bool = false,
+
+    pub fn value(self: *Taking, other: *const Expr) error{}!void {
+        if (self.w.last_uses.contains(other) and looksAt(self.looked_at, changes.rootOf(other))) self.found = true;
+        if (!self.found) try inside.ofValue(other, self);
+    }
+
+    pub fn block(self: *Taking, other: code.Block) error{}!void {
+        try inside.ofBlock(other, self);
+    }
+};
+
 /// Looks for whatever changes the place of `looked_at`.
 const Changing = struct {
     looked_at: *const Expr,
@@ -276,7 +298,7 @@ const Leaving = struct {
 };
 
 /// Zig has worked it out before it goes on.
-fn isSmall(type_: *const Type) bool {
+pub fn isSmall(type_: *const Type) bool {
     return switch (type_.is) {
         .number, .letter, .boolean, .range => true,
         else => false,

@@ -18,6 +18,8 @@ pub const Operand = struct {
         seen,
         /// The same, and it has to stand somewhere.
         placed,
+        /// Whoever receives it drops it, and may have it if it was not lent.
+        held,
         /// Belongs to whoever receives it.
         kept,
         /// A place that is changed.
@@ -56,6 +58,19 @@ pub fn nameBehind(w: *Writer, value: *const Expr) Error!void {
     try nameAll(w, value, operands[0..countToName(w, value, operands)]);
 }
 
+/// Written where it is used.
+pub fn write(w: *Writer, operand: Operand) Error!void {
+    switch (operand.how) {
+        .seen, .placed => try values.write(w, operand.value),
+        .held => try values.held(w, operand.value),
+        .kept => try values.kept(w, operand.value),
+        .lent => {
+            try w.print("&", .{});
+            try values.place(w, operand.value);
+        },
+    }
+}
+
 pub fn close(w: *Writer, opened: ?usize) Error!void {
     if (opened != null) try w.print("; }})", .{});
 }
@@ -69,7 +84,8 @@ fn countToName(w: *const Writer, whole: ?*const Expr, operands: []const Operand)
         // Nothing may leave a home before the last one that can end all of this is done.
         const is_too_late = is_kept and borrowing.mayLeave(operand.value);
         if (is_too_late or needsHome(w, whole, operands, i)) count = i + 1;
-        if (operand.how == .kept and borrowing.ownerOf(w, operand.value) != .nobody) is_kept = true;
+        const is_given = operand.how == .kept or operand.how == .held;
+        if (is_given and borrowing.ownerOf(w, operand.value) != .nobody) is_kept = true;
     }
     return count;
 }
@@ -79,12 +95,17 @@ fn needsHome(w: *const Writer, whole: ?*const Expr, operands: []const Operand, i
     return switch (operands[index].how) {
         .seen => borrowing.ownerOf(w, value) == .receiver or isDisturbed(w, value, whole),
         .placed => true,
-        // It would be lost when one of the others leaves.
-        .kept => borrowing.ownerOf(w, value) != .nobody and for (operands[index + 1 ..]) |later| {
-            if (borrowing.mayLeave(later.value)) break true;
-        } else false,
+        .held => isDisturbed(w, value, whole) or mayBeLost(w, value, operands[index + 1 ..]),
+        .kept => mayBeLost(w, value, operands[index + 1 ..]),
         .lent => false,
     };
+}
+
+/// Nobody has it yet when one of the others leaves.
+fn mayBeLost(w: *const Writer, value: *const Expr, later: []const Operand) bool {
+    if (borrowing.ownerOf(w, value) == .nobody) return false;
+    for (later) |other| if (borrowing.mayLeave(other.value)) return true;
+    return false;
 }
 
 fn isDisturbed(w: *const Writer, value: *const Expr, whole: ?*const Expr) bool {
@@ -115,7 +136,7 @@ fn canWait(w: *const Writer, value: *const Expr, later: []const Operand) bool {
     if (!borrowing.isStill(value)) return false;
     for (later) |other| {
         if (other.how == .lent and borrowing.looksAt(value, changes.rootOf(other.value))) return false;
-        if (borrowing.isChangedBy(w, value, other.value)) return false;
+        if (borrowing.isChangedBy(w, value, other.value) or borrowing.isTakenBy(w, value, other.value)) return false;
     }
     return true;
 }
@@ -124,7 +145,7 @@ fn name(w: *Writer, operand: Operand, whole: ?*const Expr) Error!void {
     const value = operand.value;
     const owner = borrowing.ownerOf(w, value);
     const needs_own = operand.how == .kept or isDisturbed(w, value, whole);
-    const is_own = owner == .receiver or (owner == .other and needs_own);
+    const is_own = owner == .receiver or (owner == .other and (needs_own or operand.how == .held));
     if (!needs_own) try nameBehind(w, value);
 
     const number = w.helper();
@@ -132,7 +153,8 @@ fn name(w: *Writer, operand: Operand, whole: ?*const Expr) Error!void {
     if (!is_own) try values.write(w, value) else if (needs_own) try values.kept(w, value) else try values.held(w, value);
     try w.print("; ", .{});
     if (is_own) try w.print("defer core.drop(&at_{d}); ", .{number});
-    try w.named.put(w.arena, value, .{ .number = number, .is_own = is_own });
+    const owned: ?Writer.Owned = if (!is_own) null else if (needs_own) .surely else .maybe;
+    try w.named.put(w.arena, value, .{ .number = number, .owned = owned });
 }
 
 /// Gives a name to every index and key on the way to a place. Nothing in `while_` may change them later.

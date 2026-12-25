@@ -42,7 +42,7 @@ pub fn discard(value: anytype) void {
     drop(&gone);
 }
 
-/// Still belongs to whoever has it now, as far as its type can say that. The rest is copied.
+/// Still belongs to whoever has it now. Whoever gets this may drop it, and has to call `owned` to keep it.
 pub fn lent(value: anytype) @TypeOf(value) {
     var whole = value;
     each(&whole, .lend);
@@ -136,6 +136,7 @@ pub const Holding = struct {
 pub const Hidden = struct {
     value: ?*const anyopaque = null,
     holding: ?*const Holding = null,
+    is_lent: bool = false,
 
     pub fn of(value: anytype) Hidden {
         return .{ .value = process.keep(value), .holding = .of(@TypeOf(value)) };
@@ -147,13 +148,15 @@ pub const Hidden = struct {
     }
 
     pub fn drop(self: *Hidden) void {
+        if (self.is_lent) return;
         if (self.value) |value| self.holding.?.drop(value);
     }
 
     pub fn lent(self: Hidden) Hidden {
-        return self.copied();
+        return .{ .value = self.value, .holding = self.holding, .is_lent = true };
     }
 
-    /// Nobody lends these.
-    pub fn settle(_: *Hidden) void {}
+    pub fn settle(self: *Hidden) void {
+        if (self.is_lent) self.* = self.copied();
+    }
 };

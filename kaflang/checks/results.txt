@@ -1655,6 +1655,177 @@ fn main() {
 }
 -- ["a!", "b!"]
 
+== what nobody needs afterwards belongs to whoever gets it
+struct Person {
+    name: string
+    friends: [string]
+    age: int
+}
+
+fn older(person: Person) -> Person {
+    var next = person
+    next.age += 1
+    next.friends.append("friend {next.age}")
+    return next
+}
+
+fn renamed(person: Person, _ called: string) -> Person => Person(called, friends: person.friends, age: person.age)
+fn both(_ one: Person, _ two: Person) -> [Person] => [one, two]
+fn make(_ name: string) -> Person => Person(name + "!", friends: ["{name}?"], age: 1)
+
+fn main() {
+    let first = make("one")
+    print(older(older(first)))
+    print(both(first, older(first)))
+    print(both(older(first), first))
+    print(renamed(first, "new " + first.name))
+
+    var people = [make("two"), make("three")]
+    for round in 0..<3 {
+        people = people.map(person => older(person))
+        if round == 1 { people.append(make("four")) }
+    }
+    print(people.map(older).map(person => person.friends.count))
+    let oldest, all = (people[0], people)
+    print("{oldest.name} {all.count}")
+
+    var left = ["le" + "ft"]
+    var right = ["ri" + "ght"]
+    left, right = (right, left)
+    print("{left} {right}")
+}
+-- Person(name: "one!", friends: ["one?", "friend 2", "friend 3"], age: 3)
+-- [Person(name: "one!", friends: ["one?"], age: 1), Person(name: "one!", friends: ["one?", "friend 2"], age: 2)]
+-- [Person(name: "one!", friends: ["one?", "friend 2"], age: 2), Person(name: "one!", friends: ["one?"], age: 1)]
+-- Person(name: "new one!", friends: ["one?"], age: 1)
+-- [5, 5, 3]
+-- two! 3
+-- ["right"] ["left"]
+
+== what is needed again stays
+fn added(list: [string], _ word: string) -> [string] {
+    var longer = list
+    longer.append(word)
+    return longer
+}
+
+fn countdown(words: [string], _ left: int) -> [string] {
+    if left == 0 { return words }
+    return countdown(added(words, "left {left}"), left - 1)
+}
+
+fn withDefer(words: [string]) -> [string] {
+    defer print("at the end {words}")
+    var more = words
+    more.append("mo" + "re")
+    return more
+}
+
+fn untilStop(words: [string]) -> [string] {
+    var found: [string] = []
+    for word in words {
+        if word == "skip" { continue }
+        if word == "stop" { break }
+        found.append(word)
+        if found.count == 1 { found.append(word) }
+    }
+    return found
+}
+
+fn wholeAndItem(words: [string]) -> [[string]] {
+    for word in words {
+        if word == "stop" { return [words, [word]] }
+    }
+    return [words]
+}
+
+fn flat(rows: [[string]]) -> [string] {
+    var all: [string] = []
+    for row in rows {
+        for cell in row { all.append(cell) }
+    }
+    return all
+}
+
+fn main() {
+    let words = ["a" + "b", "sk" + "ip", "c" + "d", "st" + "op", "e" + "f"]
+    print(countdown(words, 2))
+    print(withDefer(words))
+    print(untilStop(words))
+    print(wholeAndItem(words))
+    print(flat([words, added([], "last"), words]))
+    for word in words { print(added(words, word).count) }
+
+    let twice: fn(string) -> [string] = word => [word, word]
+    let other = "o" + "ther"
+    let withOther: fn(string) -> [string] = word => added([other, word], other)
+    for word in ["x" + "y", other] { print("{twice(word)} {withOther(word)}") }
+
+    let missing: string? = words.isEmpty ? other : null
+    print([missing ?? other, missing ?? other])
+
+    var counts: [string: [string]] = [:]
+    for word in words {
+        let key = word + "?"
+        counts[key] = added([key], word)
+        counts[word, default: [key]].append(key)
+    }
+    print(counts)
+}
+-- ["ab", "skip", "cd", "stop", "ef", "left 2", "left 1"]
+-- at the end ["ab", "skip", "cd", "stop", "ef"]
+-- ["ab", "skip", "cd", "stop", "ef", "more"]
+-- ["ab", "ab", "cd"]
+-- [["ab", "skip", "cd", "stop", "ef"], ["stop"]]
+-- ["ab", "skip", "cd", "stop", "ef", "last", "ab", "skip", "cd", "stop", "ef"]
+-- 6
+-- 6
+-- 6
+-- 6
+-- 6
+-- ["xy", "xy"] ["other", "xy", "other"]
+-- ["other", "other"] ["other", "other", "other"]
+-- ["other", "other"]
+-- ["ab?": ["ab?", "ab"], "ab": ["ab?", "ab?"], "skip?": ["skip?", "skip"], "skip": ["skip?", "skip?"], "cd?": ["cd?", "cd"], "cd": ["cd?", "cd?"], "stop?": ["stop?", "stop"], "stop": ["stop?", "stop?"], "ef?": ["ef?", "ef"], "ef": ["ef?", "ef?"]]
+
+== what is sent is kept by whoever handles it
+kind room {
+    on hear(words: [string], from: string)
+    on ask(words: [string]) -> [string]
+}
+
+room Hall {
+    next: Hall?
+    heard: [[string]] = []
+
+    on hear(words, "nobody") => print("nobody says {words}")
+    on hear(words, from) {
+        if let other = next { send other.hear(words, from: "{from}'s friend") }
+        heard.append(words)
+        print("{from}: {heard}")
+    }
+    on ask(words) {
+        let before = heard
+        heard = [words]
+        return before.first ?? words
+    }
+}
+
+fn main() {
+    let words = ["he" + "llo", "you"]
+    let last = Hall(next: null)
+    let hall = Hall(next: last)
+    send hall.hear(words, from: "Ann")
+    send hall.hear(words, from: "no" + "body")
+    print(wait hall.ask(["wh" + "at"]))
+    print("{wait hall.ask(words)} {words}")
+}
+-- Ann: [["hello", "you"]]
+-- Ann's friend: [["hello", "you"]]
+-- nobody says ["hello", "you"]
+-- ["hello", "you"]
+-- ["what"] ["hello", "you"]
+
 == functions inside of functions are looked at once
 fn main() {
     let words = ["a"]
@@ -1662,3 +1833,143 @@ fn main() {
     print((words.map(h => h + (words.map(g => g + (words.map(f => f + (words.map(e => e + (words.map(d => d + (words.map(c => c + (words.map(b => b + (words.map(a => a + word).last ?? word)).last ?? word)).last ?? word)).last ?? word)).last ?? word)).last ?? word)).last ?? word)).last ?? word))
 }
 -- aaaaaaaab
+
+== what is given away while others beside it still look
+struct Person {
+    name: string
+    friends: [string]
+    age: int
+}
+
+fn older(person: Person) -> Person {
+    var next = person
+    next.age += 1
+    return next
+}
+
+fn added(list: [string], _ word: string) -> [string] {
+    var longer = list
+    longer.append(word)
+    return longer
+}
+
+fn onlyLast(list: [string]) -> [string] {
+    var rest = list
+    return [rest.removeLast() ?? "none"]
+}
+
+fn together(_ one: [string], _ other: [string]) -> string => "{one} {other}"
+
+fn main() {
+    let person = Person("An" + "n", friends: ["B" + "ob"], age: 4)
+    print("{person.age} {older(person)}")
+
+    let words = ["a" + "b", "c" + "d"]
+    print(together(words, onlyLast(words)))
+
+    let others = ["d" + "e"]
+    for round in 0..<3 { print(added(others, "{round}")) }
+
+    var rest = ["f" + "g"]
+    while rest.count < 3 { rest = added(rest, "h") }
+    print(rest)
+}
+-- 4 Person(name: "Ann", friends: ["Bob"], age: 5)
+-- ["ab", "cd"] ["cd"]
+-- ["de", "0"]
+-- ["de", "1"]
+-- ["de", "2"]
+-- ["fg", "h", "h"]
+
+== everybody who calls a function has a say in who owns what it receives
+struct Box { words: [string] }
+
+/// Only ever given something.
+fn boxed(words: [string]) -> Box => Box(words: words)
+
+/// Only ever lent something.
+fn copied(words: [string]) -> Box => Box(words: words)
+
+/// Both.
+fn either(words: [string]) -> Box => Box(words: words)
+
+fn through(words: [string]) -> Box => either(words)
+
+fn again(words: [string], times: int) -> [string] {
+    if times == 0 { return words }
+    var longer = words
+    longer.append("{times}")
+    return again(longer, times: times - 1)
+}
+
+interface Store {
+    fn put(words: [string]) -> Box
+}
+
+struct Shelf: Store {
+    label: string
+
+    fn put(words: [string]) -> Box => Box(words: words)
+}
+
+struct Drawer: Store {
+    fn put(words: [string]) -> Box => Box(words: words)
+}
+
+/// Written outside of all functions.
+const filled = boxed
+
+fn main() {
+    print(boxed(["a" + "b"]))
+
+    let words = ["c" + "d"]
+    defer print(either(words))
+    print("{copied(words)} {copied(words)}")
+    print("{either(words)} {either(["e" + "f"])}")
+    print("{through(words)} {through(["g" + "h"])}")
+    print("{again(words, times: 2)} {again(["i" + "j"], times: 1)}")
+
+    let shelf = Shelf("s" + "t")
+    let store: Store = shelf
+    print("{shelf.put(words)} {store.put(words)} {store.put(["k" + "l"])}")
+    print("{shelf.put(["q" + "r"])} {store.put(words)}")
+    let drawer: Store = Drawer()
+    print("{Drawer().put(["s" + "t"])} {drawer.put(words)}")
+
+    let make = either
+    print("{make(words)} {make(["m" + "n"])}")
+    print([["o" + "p"], words].map(either))
+    var others = words
+    let box = filled(others)
+    others = ["u" + "v"]
+    print("{box} {others} {words}")
+}
+-- Box(words: ["ab"])
+-- Box(words: ["cd"]) Box(words: ["cd"])
+-- Box(words: ["cd"]) Box(words: ["ef"])
+-- Box(words: ["cd"]) Box(words: ["gh"])
+-- ["cd", "2", "1"] ["ij", "1"]
+-- Box(words: ["cd"]) Box(words: ["cd"]) Box(words: ["kl"])
+-- Box(words: ["qr"]) Box(words: ["cd"])
+-- Box(words: ["st"]) Box(words: ["cd"])
+-- Box(words: ["cd"]) Box(words: ["mn"])
+-- [Box(words: ["op"]), Box(words: ["cd"])]
+-- Box(words: ["cd"]) ["uv"] ["cd"]
+-- Box(words: ["cd"])
+
+== a part of something that is new or belongs to somebody
+struct Pack {
+    name: string
+    words: [string]
+}
+
+fn renamed(pack: Pack) -> Pack => Pack(pack.name + "!", words: pack.words)
+
+fn main() {
+    var pack = Pack("a" + "b", words: ["c" + "d"])
+    let words = (pack.name.isEmpty ? renamed(pack) : pack).words
+    let name = (pack.name.isEmpty ? pack : renamed(pack)).name
+    pack = Pack("e" + "f", words: ["g" + "h"])
+    print("{name} {words} {pack}")
+}
+-- ab! ["cd"] Pack(name: "ef", words: ["gh"])

@@ -3,6 +3,7 @@ const std = @import("std");
 const borrowing = @import("borrowing.zig");
 const code = @import("../check/code.zig");
 const homes = @import("homes.zig");
+const last_uses = @import("last_uses.zig");
 const things = @import("things.zig");
 const types = @import("types.zig");
 const values = @import("values.zig");
@@ -96,8 +97,9 @@ fn use(w: *Writer, local: *const Local) Error!void {
 }
 
 /// It goes at the end of the block that it was made in.
-fn own(w: *Writer, local: *const Local) Error!void {
+fn own(w: *Writer, local: *const Local, owned: Writer.Owned) Error!void {
     if (!local.type.holdsMemory()) return use(w, local);
+    try w.owned.put(w.arena, local, owned);
     try w.print("defer core.drop(&", .{});
     try w.name(local.name, local.id);
     try w.print(");\n", .{});
@@ -121,7 +123,6 @@ fn write(w: *Writer, statement: code.Statement) Error!void {
         .change => |change| try changed(w, change.to, change.value),
         .do => |value| try do(w, value),
         .later => |value| {
-            try w.place.later.append(w.arena, value);
             try w.print("defer {{ ", .{});
             try do(w, value);
             try w.print("}}\n", .{});
@@ -163,7 +164,7 @@ fn variables(w: *Writer, locals: []const *Local, value: *const Expr) Error!void 
     for (locals, 0..) |local, i| {
         try beginVariable(w, local);
         try w.print("parts_{d}[{d}];\n", .{ number, i });
-        try own(w, local);
+        try own(w, local, .surely);
     }
 }
 
@@ -171,7 +172,7 @@ fn variable(w: *Writer, local: *const Local, value: *const Expr) Error!void {
     try beginVariable(w, local);
     try values.kept(w, value);
     try w.print(";\n", .{});
-    try own(w, local);
+    try own(w, local, .surely);
 }
 
 fn beginVariable(w: *Writer, local: *const Local) Error!void {
@@ -207,6 +208,8 @@ pub const Settled = enum {
     copied,
     /// It had no owner before.
     moved,
+    /// Whoever gave it does not drop it, but may have lent it.
+    given,
 };
 
 pub fn howToShow(local: *const Local) Settled {
@@ -221,7 +224,7 @@ pub fn settle(w: *Writer, local: *const Local, how: Settled) Error!void {
     if (how == .shown) return use(w, local);
     try beginVariable(w, local);
     try w.print("{s}(shared_{d});\n", .{ if (how == .copied) "core.copy" else "", local.id });
-    try own(w, local);
+    try own(w, local, if (how == .given) .maybe else .surely);
 }
 
 fn counted(w: *Writer, range: *const Expr, local: *const Local, inside: code.Block) Error!void {
@@ -243,6 +246,9 @@ fn goThrough(w: *Writer, each: Each) Error!void {
     if (each.of.type.is == .map) return throughMap(w, each);
 
     const home = try homeOf(w, each);
+    const gives_items = home != null and last_uses.givesItems(each) and w.kept.contains(each.locals[0]);
+    if (gives_items) return throughOwn(w, each, home.?);
+
     try w.print("for (", .{});
     if (home) |number| try w.print("of_{d}", .{number}) else if (each.lent) try values.place(w, each.of) else try values.write(w, each.of);
     const ending = if (each.of.type.is == .list) ".items" else if (each.lent) "[0..]" else "";
@@ -262,16 +268,34 @@ fn goThrough(w: *Writer, each: Each) Error!void {
     try w.print("}}\n{s}", .{if (home != null) "}\n" else ""});
 }
 
+/// Nobody needs the list in this home for anything else, so each round has its item.
+fn throughOwn(w: *Writer, each: Each, home: usize) Error!void {
+    const local = each.locals[0];
+    try w.print("for (of_{d}.items) |*item_{d}| {{\n", .{ home, home });
+    if (w.kept.get(local).? == .surely) {
+        try w.print("const shared_{d} = core.take(item_{d});\n", .{ local.id, home });
+        try settle(w, local, .moved);
+    } else {
+        try w.print("const shared_{d} = of_{d}.give(item_{d});\n", .{ local.id, home, home });
+        try settle(w, local, .given);
+    }
+    try all(w, each.body.statements);
+    try w.print("}}\n}}\n", .{});
+}
+
 /// What a loop goes through stays as it was at the beginning. When that needs a variable, a block of Zig begins here.
 fn homeOf(w: *Writer, each: Each) Error!?usize {
     if (each.lent) return null;
     const is_disturbed = each.locals[0].disturbed;
     const has_owner = borrowing.ownerOf(w, each.of) != .receiver;
-    if (has_owner and !is_disturbed) return null;
+    const gives_items = last_uses.givesItems(each) and w.kept.contains(each.locals[0]);
+    const may_take = gives_items and values.mayTake(w, each.of);
+    if (has_owner and !is_disturbed and !may_take) return null;
 
     const number = w.helper();
     const holds_memory = each.of.type.holdsMemory();
-    const may_show_parts = !has_owner and !borrowing.isChangedIn(w, each.of, each.body);
+    const needs_all = gives_items and w.kept.get(each.locals[0]).? == .surely;
+    const may_show_parts = !needs_all and (may_take or (!has_owner and !borrowing.isChangedIn(w, each.of, each.body)));
     try w.print("{{\n", .{});
     if (may_show_parts) try homes.nameBehind(w, each.of);
     try w.print("{s} of_{d} = ", .{ if (holds_memory) "var" else "const", number });
@@ -356,7 +380,6 @@ pub fn leave(w: *Writer, leave_: code.Leave) Error!void {
             try w.print("return{s}", .{if (may_fail) " .{ .good = " else ""});
             if (given) |value| {
                 try w.print(" ", .{});
-                try giveAway(w, value);
                 try values.kept(w, value);
             } else if (may_fail) try w.print("{{}}", .{});
             if (may_fail) try w.print(" }}", .{});
@@ -366,32 +389,5 @@ pub fn leave(w: *Writer, leave_: code.Leave) Error!void {
             try values.kept(w, mistake);
             try w.print(" }}", .{});
         },
-    }
-}
-
-/// What belongs to this function goes with it, so whoever is given it may as well have it.
-fn giveAway(w: *Writer, value: *const Expr) Error!void {
-    switch (value.is) {
-        .local, .field, .item => if (isDying(w, value)) try w.given_away.put(w.arena, value, {}),
-        .convert => |of| if (value.type.is == .maybe) try giveAway(w, of),
-        .choice => |choice| {
-            try giveAway(w, choice.yes);
-            try giveAway(w, choice.no);
-        },
-        else => {},
-    }
-}
-
-fn isDying(w: *const Writer, place: *const Expr) bool {
-    switch (place.is) {
-        .field => |field| return isDying(w, field.of),
-        .item => |item| return isDying(w, item.of),
-        .local => |local| {
-            const is_outside = w.place.inner != null and std.mem.indexOfScalar(*const Local, w.place.inner.?.uses, local) != null;
-            if (!local.owned or is_outside) return false;
-            for (w.place.later.items) |value| if (borrowing.looksAt(value, local)) return false;
-            return true;
-        },
-        else => return false,
     }
 }
