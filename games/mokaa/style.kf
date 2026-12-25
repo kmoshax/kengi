@@ -30,10 +30,11 @@ fn drawWords(_ pane: Pane, _ words: [Word], at: vec2, size: float, from: Side) {
     for word in words { whole += widthOf(word.text, font: word.font) * size + gap }
 
     var x = from == .left ? -whole : from == .middle ? -whole / 2 : 0.0
+    // A shade without edges, so that the letters hold against a bright sky.
+    pane.box(at + (x + whole / 2, 0), size: (whole + size * 2, size * 1.6), soot, strength: 0.5, soft: size * 2.4)
+
     for word in words {
-        // A soft dark ground, and a sharper one that holds the edges against a bright sky.
-        pane.text(word.text, at: at + (x, 0), size: size, soot, font: word.font, strength: 0.55, soft: size * 1.3)
-        pane.text(word.text, at: at + (x, -size * 0.06), size: size, soot, font: word.font, strength: 0.9, soft: size * 0.35)
+        pane.text(word.text, at: at + (x, -size * 0.06), size: size, soot, font: word.font, strength: 0.8, soft: size * 0.3)
         pane.text(word.text, at: at + (x, 0), size: size, chalk, font: word.font, strength: word.strength)
         x += widthOf(word.text, font: word.font) * size + gap
     }

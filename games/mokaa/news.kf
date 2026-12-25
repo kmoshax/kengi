@@ -55,14 +55,14 @@ fn drawFall(_ pane: Pane, _ victim: Player, _ fall: Fall, _ age: s) {
     if row > 4 { return }
 
     let isOurs = victim.isLocal || (fall.by?.isLocal ?? false)
-    let strength = ramp(age, from: 0s, to: 0.12s) * (1 - ramp(age, from: 5s, to: 6s)) * (isOurs ? 1 : 0.72)
+    let strength = ramp(age, from: 0s, to: 0.12s) * (1 - ramp(age, from: 5s, to: 6s)) * (isOurs ? 1 : 0.8)
     let place: vec2 = (halfWidth - 0.045 + 0.03 * (1 - ramp(age, from: 0s, to: 0.16s)), 0.447 - row * 0.03)
     let end = Word(nameOf(victim), isStrong: victim.isLocal)
     if let by = fall.by {
         let begin = Word(nameOf(by), isStrong: by.isLocal)
-        drawWords(pane.faded(to: strength), [begin, Word(titleOf(fall.gun), strength: 0.6), end], at: place, size: small, from: .left)
+        drawWords(pane.faded(to: strength), [begin, Word(titleOf(fall.gun), strength: 0.8), end], at: place, size: small, from: .left)
     } else {
-        drawWords(pane.faded(to: strength), [end, Word("fell", strength: 0.6)], at: place, size: small, from: .left)
+        drawWords(pane.faded(to: strength), [end, Word("fell", strength: 0.8)], at: place, size: small, from: .left)
     }
 }
 
@@ -96,8 +96,8 @@ struct Passing {
 
         let words = pane.faded(to: ramp(age, from: 0.35s, to: 0.6s) * (1 - dark))
         if let by = fall.by {
-            let far = Word("{round(fall.far / 1m)} m", strength: 0.75)
-            drawWords(words, [Word(nameOf(by), isStrong: true), Word(titleOf(fall.gun), strength: 0.75), far], at: (0, -0.30), size: large, from: .middle)
+            let line = [Word(nameOf(by), isStrong: true), Word(titleOf(fall.gun), strength: 0.8), Word("{round(fall.far / 1m)} m", strength: 0.8)]
+            drawWords(words, line, at: (0, -0.30), size: large, from: .middle)
         } else {
             drawWords(words, [Word("You fell", isStrong: true)], at: (0, -0.30), size: large, from: .middle)
         }
