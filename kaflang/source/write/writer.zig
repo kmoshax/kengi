@@ -14,8 +14,8 @@ pub const Writer = struct {
     arena: std.mem.Allocator,
     out: *std.Io.Writer,
     program: *const program.Program,
-    /// Makes the names of helpers different from each other.
-    helper_count: usize = 0,
+    /// Makes the names of helpers different from each other, and from all others.
+    helper_count: usize,
     place: Place = .{},
     /// Values that already have a name here, so that they are not worked out twice.
     named: std.AutoHashMapUnmanaged(*const Expr, Named) = .empty,

@@ -42,10 +42,7 @@ fn byName(body: *Body, written: @FieldType(tree.Expr.Is, "name"), given: Argumen
     if (try body.use(name)) |local| {
         return onFunctionValue(body, try body.expr(local.type, .{ .local = local }), given, span);
     }
-    if (try body.useSelf()) |self| {
-        const of = try body.expr(self.type, .{ .local = self });
-        if (try values.memberFrom(body, of, name)) |found| return onMember(body, of, found, name, given, wanted, name_span, span);
-    }
+    if (try values.ofSelf(body, name, name_span)) |found| return onMember(body, found.of, found.member, name, given, wanted, name_span, span);
     if (try values.ofUsed(body, name, name_span)) |found| return onMember(body, found.of, found.member, name, given, wanted, name_span, span);
     if (names.builtIn(name)) |is| return converted(body, is, given, span);
     if (std.meta.stringToEnum(Known, name)) |known| return known.call(body, given, span);

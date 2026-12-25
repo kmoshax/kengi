@@ -1575,3 +1575,82 @@ fn main() {
 }
 -- 2.5 7.5
 -- asked 0 times
+
+== what was chosen changes while it has a name
+kind room {
+    on hear(word: string)
+}
+
+room Hall {
+    state open {
+        on hear(word) { state = .closed(reason: word + "?") }
+    }
+    state closed(reason: string) {
+        on hear(word) { state = .closed(reason: word + "!") }
+    }
+}
+
+struct Pack {
+    more: string?
+    words: [string]
+}
+
+enum Mood {
+    calm
+    loud(word: string)
+}
+
+fn main() {
+    var pack = Pack("on" + "e", words: ["x" + "y", "z"])
+    let isFull = pack.words.count > 1
+    if let one = (isFull ? pack.more : null) {
+        pack.more = "tw" + "o"
+        print("{one} {pack}")
+    }
+    for word in (isFull ? pack.words : []) {
+        pack.words = ["new" + word]
+        print("{word} {pack}")
+    }
+    var mood = Mood.loud("lo" + "ud")
+    match (isFull ? mood : Mood.calm) {
+        calm => print("calm")
+        loud(word) => {
+            mood = .calm
+            print("{word} {mood}")
+        }
+    }
+
+    let hall = Hall()
+    send hall.hear("fi" + "rst")
+    if let reason = hall.closed?.reason {
+        send hall.hear("sec" + "ond")
+        print("{reason} {hall.closed?.reason ?? "open"}")
+    }
+}
+-- one Pack(more: "two", words: ["xy", "z"])
+-- xy Pack(more: "two", words: ["newxy"])
+-- z Pack(more: "two", words: ["newz"])
+-- loud calm
+-- first? second!
+
+== functions inside of a thing that use nothing of it
+kind room {
+    on hear(words: [string])
+}
+
+fn louder(word: string) -> string => word + "!"
+
+room Hall {
+    heard: [string] = []
+
+    on hear(words) {
+        heard = words.map(word => louder(word))
+        print(heard)
+    }
+}
+
+fn main() {
+    let hall = Hall()
+    send hall.hear(["a", "b"])
+}
+-- ["a!", "b!"]

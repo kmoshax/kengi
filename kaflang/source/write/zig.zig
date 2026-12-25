@@ -20,7 +20,7 @@ pub const Memory = enum { trusted, watched };
 
 pub fn write(arena: std.mem.Allocator, program: *const Program, memory: Memory) Error![]const u8 {
     var text: std.Io.Writer.Allocating = .init(arena);
-    var writer: Writer = .{ .arena = arena, .out = &text.writer, .program = program };
+    var writer: Writer = .{ .arena = arena, .out = &text.writer, .program = program, .helper_count = program.id_count };
     const w = &writer;
 
     try w.print("// Made by kaf. Changes in here are lost.\nconst std = @import(\"std\");\n", .{});

@@ -19,6 +19,8 @@ pub const Program = struct {
     main: ?*Function = null,
     /// What a mistake becomes that is made outside of kaflang.
     failure: ?*const Type = null,
+    /// No number above this one was given to anything.
+    id_count: usize = 0,
 };
 
 /// What a name like `T` or `N` stands for.

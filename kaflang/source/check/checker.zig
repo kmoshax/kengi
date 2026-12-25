@@ -36,7 +36,6 @@ pub const Checker = struct {
     unchecked_things: std.ArrayList(*program.Thing) = .empty,
     changes: std.ArrayList(changes.Needed) = .empty,
     watched: std.ArrayList(changes.Watched) = .empty,
-    id_count: usize = 0,
 
     pub fn init(arena: std.mem.Allocator, mistakes: *Mistakes, core: *Module) Checker {
         return .{ .arena = arena, .mistakes = mistakes, .core = core, .types = .{ .arena = arena } };
@@ -125,8 +124,8 @@ pub const Checker = struct {
     }
 
     pub fn newId(self: *Checker) usize {
-        self.id_count += 1;
-        return self.id_count;
+        self.program.id_count += 1;
+        return self.program.id_count;
     }
 
     pub fn new(self: *Checker, value: anytype) error{OutOfMemory}!*@TypeOf(value) {

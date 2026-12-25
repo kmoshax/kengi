@@ -159,7 +159,7 @@ fn selfValue(body: *Body, span: Span) Error!*const Expr {
 
 fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
     if (try body.use(name)) |local| return body.expr(local.type, .{ .local = local });
-    if (try ofSelf(body, name, span)) |value| return value;
+    if (try ofSelf(body, name, span)) |found| return ofValue(body, found.of, found.member, name, span);
     if (try ofUsed(body, name, span)) |found| return ofValue(body, found.of, found.member, name, span);
 
     const found = try names.find(body.checker, body.scope, name, span) orelse return body.fail(span, "there is no {s} here{f}", .{ name, close.toValue(body, name) });
@@ -174,15 +174,15 @@ fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
     return body.fail(span, "{s} is no value", .{name});
 }
 
+const Used = struct { of: *const Expr, member: members.Found };
+
 /// `radius` inside a struct means `self.radius`.
-fn ofSelf(body: *Body, name: []const u8, span: Span) Error!?*const Expr {
+pub fn ofSelf(body: *Body, name: []const u8, span: Span) Error!?Used {
     const function = body.function orelse return null;
     const owner = function.self orelse return null;
     const found = try memberFrom(body, try body.expr(owner.type, .{ .local = owner }), name) orelse return null;
-    return try ofValue(body, try selfValue(body, span), found, name, span);
+    return .{ .of = try selfValue(body, span), .member = found };
 }
-
-const Used = struct { of: *const Expr, member: members.Found };
 
 /// `using canvas: Canvas` makes `text()` mean `canvas.text()`.
 pub fn ofUsed(body: *Body, name: []const u8, span: Span) Error!?Used {

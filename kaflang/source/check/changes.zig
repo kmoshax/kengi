@@ -4,6 +4,7 @@ const std = @import("std");
 const program = @import("program.zig");
 const Body = @import("body.zig").Body;
 const Checker = @import("checker.zig").Checker;
+const Block = @import("code.zig").Block;
 const Error = @import("checker.zig").Error;
 const Expr = @import("code.zig").Expr;
 const Function = program.Function;
@@ -219,16 +220,38 @@ fn checkWatched(checker: *Checker, watched: Watched) error{OutOfMemory}!void {
     }
 }
 
-/// Whether changing the one may change the other. Two names can stand for the same thing.
+/// Whether changing the one may change what the other shows.
 pub fn mayMeet(changed: ?*const Expr, looked_at: *const Expr) bool {
-    const place = changed orelse return thingOf(looked_at) != null;
-    const root = rootOf(place);
-    if (root != null and root == rootOf(looked_at)) return true;
+    if (outer(looked_at)) |around| {
+        const default = if (looked_at.is == .entry) looked_at.is.entry.default else null;
+        const is_held = looked_at.is == .held and mayBeHeldBy(changed, around);
+        return is_held or mayMeet(changed, around) or (default != null and mayMeet(changed, default.?));
+    }
+    return switch (looked_at.is) {
+        .local => |local| changed != null and rootOf(changed.?) == local,
+        .as, .convert => |of| mayMeet(changed, of),
+        .choice => |choice| mayMeet(changed, choice.yes) or mayMeet(changed, choice.no),
+        .missing => |missing| mayMeet(changed, missing.of) or mayMeetWorth(changed, missing.then),
+        .there => |there| mayMeet(changed, there.of) or mayMeet(changed, there.then),
+        .match => |match| mayMeet(changed, match.of) or for (match.arms) |arm| {
+            if (mayMeetWorth(changed, arm.body)) break true;
+        } else false,
+        .questions => |questions| for (questions) |question| {
+            if (mayMeetWorth(changed, question.body)) break true;
+        } else false,
+        else => false,
+    };
+}
 
-    const thing = if (place.type.is == .thing) place else thingOf(place) orelse return false;
-    var holder = thingOf(looked_at);
-    while (holder) |each| : (holder = thingOf(each)) if (each.type == thing.type) return true;
-    return false;
+fn mayMeetWorth(changed: ?*const Expr, block: Block) bool {
+    return block.value != null and mayMeet(changed, block.value.?);
+}
+
+/// Two names can stand for the same thing.
+fn mayBeHeldBy(changed: ?*const Expr, thing: *const Expr) bool {
+    const place = changed orelse return true;
+    const other = if (place.type.is == .thing) place else thingOf(place) orelse return false;
+    return other.type == thing.type;
 }
 
 /// The thing that holds this.
