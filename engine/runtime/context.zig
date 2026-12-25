@@ -123,7 +123,7 @@ pub fn Context(comptime game: type) type {
             // Our own computer only guesses where we walk. Blocks change when the server says so.
             if (self.quiet) return;
             const x, const y, const z = physics.cells.place(position);
-            if (physics.cells.holds(x, y, z)) self.shared.setCell(physics.cells.index(x, y, z), @backingInt(kind));
+            if (physics.cells.holds(x, y, z)) self.shared.change(physics.cells.index(x, y, z), @backingInt(kind));
         }
 
         pub fn clock(self: *const Self) f32 {

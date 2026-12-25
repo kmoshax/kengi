@@ -147,8 +147,8 @@ const Report = struct {
         for (self.session.players, self.session.walked, 0..) |*player, walked, i| try self.writePlayer(player, walked, i);
         try self.writeServer();
         try self.writeDrawing();
-        if (self.match.host.shared.change_count > 0) {
-            for (self.session.players, 0..) |*player, i| try self.compareBlocks(player.host.shared, i);
+        if (self.match.host.shared.ledger.change_count > 0) {
+            for (self.session.players, 0..) |*player, i| try self.compareChanges(player.host.shared, i);
         }
         try self.writeParts();
         try self.out.writeAll(if (self.fine) "all fine\n" else "SOMETHING IS WRONG\n");
@@ -194,16 +194,17 @@ const Report = struct {
     }
 
     /// What a player has is always the beginning of what the server has.
-    fn compareBlocks(self: *Report, shared: *const Shared, number: usize) !void {
-        const server = self.match.host.shared;
+    fn compareChanges(self: *Report, shared: *const Shared, number: usize) !void {
+        const ledger = &shared.ledger;
+        const server = &self.match.host.shared.ledger;
         const all = std.mem.sliceAsBytes(server.changes[0..server.change_count]);
-        const have = std.mem.sliceAsBytes(shared.changes[0..shared.change_count]);
-        const same = std.mem.startsWith(u8, all, have) and shared.change_count + 200 > server.change_count;
+        const have = std.mem.sliceAsBytes(ledger.changes[0..ledger.change_count]);
+        const same = std.mem.startsWith(u8, all, have) and ledger.change_count + 200 > server.change_count;
         if (!same) self.fine = false;
 
-        try self.out.print("blocks of player {d}: {d} of {d} changes, {s}\n", .{
+        try self.out.print("ledger of player {d}: {d} of {d} changes, {s}\n", .{
             number,
-            shared.change_count,
+            ledger.change_count,
             server.change_count,
             if (same) "the same as the server" else "DIFFERENT from the server",
         });

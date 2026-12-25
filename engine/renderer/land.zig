@@ -78,18 +78,19 @@ pub const Land = struct {
     /// Follows what the game did. `count` is the number of this picture.
     pub fn update(self: *Land, shared: *Shared, count: u64) !void {
         const world = shared.blocks();
-        const change_count = @atomicLoad(u32, &shared.change_count, .acquire);
+        const ledger = &shared.ledger;
+        const change_count = @atomicLoad(u32, &ledger.change_count, .acquire);
         @memcpy(self.kinds.items, &shared.kinds);
         self.pages.collect(count);
 
-        const is_another_world = self.version != shared.grid_version or change_count < self.changes;
+        const is_another_world = self.version != ledger.version or change_count < self.changes;
         if (is_another_world) {
-            self.version = shared.grid_version;
-            @memcpy(self.cells.items, shared.cells[0..world.total()]);
+            self.version = ledger.version;
+            @memcpy(self.cells.items, ledger.bytes[0..ledger.size]);
             for (self.parts) |*part| part.outdated = true;
             try self.makeSea(world, count);
         } else {
-            for (shared.changes[self.changes..change_count]) |change| self.take(world, change);
+            for (ledger.changes[self.changes..change_count]) |change| self.take(world, change);
         }
         if (is_another_world or change_count > self.changes) self.changed = count;
         self.changes = change_count;
@@ -99,9 +100,9 @@ pub const Land = struct {
 
     /// Faces and shaded corners of the neighbours change too.
     fn take(self: *Land, world: Cells, change: bridge.Change) void {
-        self.cells.items[change.cell] = change.now;
+        self.cells.items[change.at] = change.now;
 
-        const x, const y, const z = world.placeOf(change.cell);
+        const x, const y, const z = world.placeOf(change.at);
         for ([_]i32{ -1, 1 }) |dx| for ([_]i32{ -1, 1 }) |dy| for ([_]i32{ -1, 1 }) |dz| {
             const near = Place{ x + dx, y + dy, z + dz };
             if (world.holds(near[0], near[1], near[2])) self.parts[self.partOf(near)].outdated = true;

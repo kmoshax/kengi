@@ -130,10 +130,10 @@ pub const Server = struct {
             },
             .input => {
                 const slot = try self.sender(&reader, from);
-                try self.players[slot].read(&reader, self.host.shared.change_count);
+                try self.players[slot].read(&reader, self.host.shared.ledger.change_count);
             },
             .bye => self.remove(try self.sender(&reader, from)),
-            .welcome, .refused, .snapshot, .blocks => return error.BadPacket,
+            .welcome, .refused, .snapshot, .changes => return error.BadPacket,
         }
     }
 
@@ -196,27 +196,27 @@ pub const Server = struct {
 
         for (&self.players) |*player| {
             if (!player.used or player.bot) continue;
-            self.sendBlocks(player);
+            self.sendChanges(player);
             self.sendSnapshot(player, world);
         }
     }
 
-    /// Block changes the player does not have yet, again and again until they say they do.
-    fn sendBlocks(self: *Server, player: *const Player) void {
-        const shared = self.host.shared;
+    /// Changes of the ledger that the player does not have yet, again and again until they say they do.
+    fn sendChanges(self: *Server, player: *const Player) void {
+        const ledger = &self.host.shared.ledger;
         const most_in_packet = (packet.size - 32) / 5;
         const packets_at_once = 4;
 
-        var next = player.block_changes;
+        var next = player.changes;
         for (0..packets_at_once) |_| {
-            if (next >= shared.change_count) return;
-            const amount = @min(most_in_packet, shared.change_count - next);
+            if (next >= ledger.change_count) return;
+            const amount = @min(most_in_packet, ledger.change_count - next);
 
-            var writer: Writer = .start(.blocks);
+            var writer: Writer = .start(.changes);
             writer.put(u32, next);
             writer.put(u16, @intCast(amount));
-            for (shared.changes[next..][0..amount]) |change| {
-                writer.put(u32, change.cell);
+            for (ledger.changes[next..][0..amount]) |change| {
+                writer.put(u32, change.at);
                 writer.put(u8, change.now);
             }
             self.wire.send(player.address, writer.done());
@@ -256,7 +256,7 @@ const Player = struct {
     /// The newest snapshot this player confirmed.
     confirmed: u32 = 0,
     /// How many block changes this player has.
-    block_changes: u32 = 0,
+    changes: u32 = 0,
 
     inputs: [net.kept]Input = @splat(.{}),
     /// Which input is in each place.
@@ -271,7 +271,7 @@ const Player = struct {
 
     fn read(self: *Player, reader: *Reader, change_count: u32) !void {
         self.confirmed = @max(self.confirmed, try reader.take(u32));
-        self.block_changes = @min(try reader.take(u32), change_count);
+        self.changes = @min(try reader.take(u32), change_count);
         const newest = try reader.take(u32);
         const amount = try reader.take(u8);
         const impossible = newest > self.newest_input +% 10_000;

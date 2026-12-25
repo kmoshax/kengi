@@ -125,27 +125,24 @@ pub fn Game(comptime game: type) type {
             if (!@hasDecl(game, "blocks")) return;
             shared.grid = game.blocks.size;
             physics.cells = shared.blocks();
-            const cells = shared.cells[0..physics.cells.total()];
-            @memset(cells, 0);
+            const cells = shared.ledger.start(physics.cells.total());
 
             const thread_count = 4;
             var threads: [thread_count]?std.Thread = @splat(null);
             for (&threads, 0..) |*thread, part| {
-                thread.* = std.Thread.spawn(.{}, buildRows, .{ shared, part, thread_count }) catch null;
-                if (thread.* == null) buildRows(shared, part, thread_count);
+                thread.* = std.Thread.spawn(.{}, buildRows, .{ shared.grid, cells, part, thread_count }) catch null;
+                if (thread.* == null) buildRows(shared.grid, cells, part, thread_count);
             }
             for (threads) |thread| if (thread) |running| running.join();
 
-            shared.change_count = 0;
-            shared.grid_hash = std.hash.Wyhash.hash(0, cells);
-            shared.grid_version += 1;
+            shared.ledger.finish();
         }
 
-        fn buildRows(shared: *Shared, first: usize, every: usize) void {
-            const wide, const high, const deep = shared.grid;
+        fn buildRows(grid: [3]u32, cells: []u8, first: usize, every: usize) void {
+            const wide, const high, const deep = grid;
             var z = first;
             while (z < deep) : (z += every) for (0..wide) |x| {
-                kit.blocks.column = shared.cells[high * (x + wide * z) ..][0..high];
+                kit.blocks.column = cells[high * (x + wide * z) ..][0..high];
                 game.blocks.column(fromMiddle(x, wide), fromMiddle(z, deep));
             };
         }

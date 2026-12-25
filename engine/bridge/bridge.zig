@@ -11,15 +11,16 @@ pub const create = @import("memory.zig").create;
 pub const open = @import("memory.zig").open;
 pub const wait = @import("memory.zig").wait;
 pub const wake = @import("memory.zig").wake;
+pub const Ledger = @import("ledger.zig").Ledger;
+pub const Change = @import("ledger.zig").Change;
 
 pub const max_players = 64;
 pub const max_boxes = 131_072;
 pub const max_message = 64 * 1024;
 pub const max_solids = 8192;
 pub const max_bodies = 128;
-pub const max_cells = 8 * 1024 * 1024;
-pub const max_kinds = 64;
-pub const max_changes = 256 * 1024;
+/// As many as a byte can name, so no byte is a wrong kind.
+pub const max_kinds = 256;
 pub const max_panels = 64;
 
 /// One character to draw. The engine moves its bones, hair and face.
@@ -52,9 +53,6 @@ pub const Camera = extern struct {
     /// Top to bottom, in radians.
     view: f32 = 1.2,
 };
-
-/// One block that became another.
-pub const Change = extern struct { cell: u32, now: u8, before: u8, unused: u16 = 0 };
 
 pub const Command = enum(u32) {
     /// Start a fresh world.
@@ -144,35 +142,21 @@ pub const Shared = extern struct {
     places: [64]pack.Place,
     /// The world of blocks. Zeros when the game has none.
     grid: [3]u32,
-    /// Goes up when all cells may have changed at once. Single changes are in `changes`.
-    grid_version: u32,
-    /// The same on every computer that built the same world.
-    grid_hash: u64,
-    change_count: u32,
     kinds: [max_kinds]gpu.Kind,
-    /// Everything players changed since the world was made, in order.
-    changes: [max_changes]Change,
-    cells: [max_cells]u8,
+    ledger: Ledger,
     /// The game's own memory. Its layout belongs to the compiled game.
     world: [8 * 1024 * 1024]u8 align(64),
 
     pub fn blocks(self: *Shared) Cells {
         const size: @Vector(3, i32) = @intCast(@as(@Vector(3, u32), self.grid));
-        return .{ .size = size, .kinds = &self.kinds, .at = &self.cells };
+        return .{ .size = size, .kinds = &self.kinds, .at = &self.ledger.bytes };
     }
 
-    /// Changes one block, in a way that others can follow.
-    pub fn setCell(self: *Shared, cell: u32, kind: u8) void {
-        const cell_count = self.grid[0] * self.grid[1] * self.grid[2];
-        if (cell >= cell_count or kind >= max_kinds or self.cells[cell] == kind) return;
-        if (self.change_count == max_changes) {
+    /// Changes one byte of the ledger, in a way that others can follow.
+    pub fn change(self: *Shared, at: u32, now: u8) void {
+        self.ledger.set(at, now) catch {
             self.dropped += 1;
-            return;
-        }
-
-        self.changes[self.change_count] = .{ .cell = cell, .now = kind, .before = self.cells[cell] };
-        self.cells[cell] = kind;
-        @atomicStore(u32, &self.change_count, self.change_count + 1, .release);
+        };
     }
 
     pub fn box(self: *Shared, center: V3, size: V3, yaw: f32, pitch: f32, color: V3) void {

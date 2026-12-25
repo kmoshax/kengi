@@ -151,7 +151,7 @@ pub const Host = struct {
         };
         const state = shared.world[shared.state_start..][0..shared.state_size];
         const state_before = self.safe[0..state.len];
-        const changes_before = shared.change_count;
+        const changes_before = shared.ledger.change_count;
         if (changes_the_world) @memcpy(state_before, state);
 
         if (self.ask(command)) {
@@ -160,7 +160,7 @@ pub const Host = struct {
         }
         // The command is skipped, and what it had done so far is undone.
         if (changes_the_world) @memcpy(state, state_before);
-        self.undoBlocks(changes_before);
+        shared.ledger.undo(changes_before);
         self.recover();
     }
 
@@ -171,16 +171,6 @@ pub const Host = struct {
         @atomicStore(u32, &shared.asked, old +% 1, .release);
         bridge.wake(&shared.asked);
         return self.waitFor(&shared.answered, old, if (command == .start) start_ms else patience_ms);
-    }
-
-    fn undoBlocks(self: *Host, change_count: u32) void {
-        const shared = self.shared;
-        while (shared.change_count > change_count) {
-            shared.change_count -= 1;
-            const change = shared.changes[shared.change_count];
-            shared.cells[change.cell] = change.before;
-            shared.grid_version += 1;
-        }
     }
 
     /// After a crash: the same version again if it worked for a while, otherwise the last one that did.

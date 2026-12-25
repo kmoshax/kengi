@@ -4,7 +4,7 @@ import { constant, namesOf } from "../scene/authoring/layout.ts";
 const memory = "bridge/bridge.zig";
 export const MAX_PLAYERS = constant(memory, "max_players");
 export const MAX_MESSAGE = constant(memory, "max_message");
-export const MAX_CELLS = constant(memory, "max_cells");
+export const MAX_CELLS = constant("bridge/ledger.zig", "most_bytes");
 export const MAX_KINDS = constant(memory, "max_kinds");
 export const MAX_EVENT_BYTES = constant("runtime/world.zig", "event_bytes");
 

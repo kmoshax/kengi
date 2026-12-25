@@ -12,9 +12,9 @@ pub const Host = @import("host").Host;
 pub const bots = @import("bots.zig");
 pub const now = @import("wire.zig").now;
 
-/// Computers can only play together when their games send the same things and made the same world.
+/// Computers can only play together when their games send the same things and start from the same bytes.
 pub fn versionOf(shared: *const @import("bridge").Shared) u64 {
-    return shared.layout ^ shared.grid_hash;
+    return shared.layout ^ shared.ledger.hash;
 }
 
 pub const default_port = 27960;

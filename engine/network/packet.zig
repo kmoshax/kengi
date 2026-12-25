@@ -14,7 +14,7 @@ pub const room = size - 44;
 pub const difference = @import("difference.zig").difference;
 pub const apply = @import("difference.zig").apply;
 
-pub const Kind = enum(u8) { hello, welcome, refused, input, snapshot, bye, blocks };
+pub const Kind = enum(u8) { hello, welcome, refused, input, snapshot, bye, changes };
 
 pub const Writer = struct {
     buffer: [most]u8 = undefined,

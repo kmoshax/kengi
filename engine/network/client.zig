@@ -113,19 +113,19 @@ pub const Client = struct {
                 self.state = .refused;
             },
             .snapshot => if (self.state == .playing) try self.takeSnapshot(&reader),
-            .blocks => if (self.state == .playing) try self.takeBlocks(&reader),
+            .changes => if (self.state == .playing) try self.takeChanges(&reader),
             .hello, .input, .bye => return error.BadPacket,
         }
     }
 
-    fn takeBlocks(self: *Client, reader: *Reader) !void {
+    fn takeChanges(self: *Client, reader: *Reader) !void {
         const shared = self.host.shared;
         const first = try reader.take(u32);
         for (0..try reader.take(u16)) |i| {
-            const cell = try reader.take(u32);
-            const kind = try reader.take(u8);
+            const at = try reader.take(u32);
+            const now = try reader.take(u8);
             // They must be done in order, so what comes after a gap waits until it is sent again.
-            if (first + @as(u32, @intCast(i)) == shared.change_count) shared.setCell(cell, kind);
+            if (first + @as(u32, @intCast(i)) == shared.ledger.change_count) shared.change(at, now);
         }
     }
 
@@ -197,7 +197,7 @@ pub const Client = struct {
         writer.put(u8, self.slot);
         writer.put(u32, self.token);
         writer.put(u32, self.newest);
-        writer.put(u32, self.host.shared.change_count);
+        writer.put(u32, self.host.shared.ledger.change_count);
         writer.put(u32, self.newest_input);
         writer.put(u8, @intCast(amount));
         for (0..amount) |i| packet.putInput(&writer, self.inputs[(self.newest_input - i) % self.inputs.len]);
