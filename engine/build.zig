@@ -176,8 +176,17 @@ fn buildGame(settings: Maker, code: []const u8, kaflang: []const u8) void {
         earlier[number] = library;
     }
 
+    game.addObject(quickPart(maker));
     const program = b.addExecutable(.{ .name = "game", .root_module = game });
     b.step("game", "Compile the game").dependOn(&b.addInstallArtifact(program, .{}).step);
+}
+
+/// The same in every game, however that is compiled.
+fn quickPart(settings: Maker) *std.Build.Step.Compile {
+    var maker: Maker = .{ .b = settings.b, .target = settings.target, .mode = .safe };
+    const quick = maker.file(maker.b.path("library/quick.zig"));
+    quick.addImport("math", maker.module(.math));
+    return maker.b.addObject(.{ .name = "quick", .root_module = quick });
 }
 
 /// The core's own shaders. Each file is compiled by itself, so a mistake in one holds up no other, and only what changed is

@@ -105,5 +105,6 @@ pub fn keepApart(_ velocity: vec3<m/s>, _ body: Box, past: Entity) -> vec3<m/s> 
 /// One of the places that the map marks. After the last one comes the first again.
 pub native fn placeOnMap(_ number: int) -> vec3<m>
 
-/// Hills from 0 to 1, always the same for the same point. One is about as wide as 1.
-pub native fn noise(_ point: vec3) -> float
+/// Hills from 0 to 1, always the same for the same point. One is about as wide as 1. Each further of at most 8 octaves puts hills on
+/// them that are half as wide and half as high, and turned to the side, so that nothing lies in rows.
+pub native fn noise(_ point: vec3, octaves: int = 1) -> float

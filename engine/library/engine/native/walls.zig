@@ -155,6 +155,10 @@ pub fn placeOnMap(number: i64) Place {
     return @as(V3, places[@intCast(@mod(number, @as(i64, @intCast(places.len))))].position);
 }
 
-pub fn noise(point: Place) f64 {
-    return math.noise(@floatCast(point));
+/// In quick.zig, beside the libraries.
+extern fn kengi_noise(x: f32, y: f32, z: f32, octaves: u32) f32;
+
+pub fn noise(point: Place, octaves: i64) f64 {
+    if (octaves < 1 or octaves > math.most_octaves) @panic("noise has 1 to 8 octaves");
+    return kengi_noise(@floatCast(point[0]), @floatCast(point[1]), @floatCast(point[2]), @intCast(octaves));
 }
