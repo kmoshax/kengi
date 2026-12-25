@@ -126,11 +126,16 @@ struct LeafPoint {
 
 /// How wide a leaf is on its way from the stalk to the tip, compared with its widest place.
 float leafWidth(uint form, float along) {
-    if (form == needle) return along < 0.9 ? 1 : 0.6;
     if (form == long) return saturate(along * 8 + 0.15) * (1 - along * along * along);
     float peak = form == pointed ? 0.38 : 0.52;
     float share = along < peak ? along / peak : (1 - along) / (1 - peak);
     return pow(saturate(share), form == pointed ? 0.8 : 0.6);
+}
+
+/// How wide the picture of a leaf is, compared with its length.
+float widthOnSheet(Kind kind) {
+    float upright = float(kind.on_sheet.y) / kind.on_sheet.x;
+    return kind.lies_on_sheet == 1 ? 1 / upright : upright;
 }
 
 struct OnTree {
@@ -155,7 +160,7 @@ OnTree leafCorner(Tree tree, Kind kind, Model model, uint index, OnStrip on, boo
     float longer = kind.leaf_form >= long ? sqrt(tree.larger) : tree.larger;
     float length = kind.leaf_length * longer * (0.75 + 0.5 * own.x) * grown;
     float width = kind.leaf_width * tree.larger * tree.larger / longer * (0.8 + 0.4 * own.y) * grown;
-    if (is_cut) width = length * kind.on_sheet.y / kind.on_sheet.x;
+    if (is_cut) width = length * widthOnSheet(kind);
 
     // Large ones begin farther in, so that the tree does not grow with them.
     float3 at = spray.at - way * (length - length / longer) * 0.5;
@@ -230,6 +235,7 @@ Seen leafSeen(LeafPoint input) {
     if (!isScan(kind.sheet.kind)) return withVeins(seen, input);
 
     float2 in_picture = float2(input.on_leaf.x * 0.5 + 0.5, 1 - input.on_leaf.y);
+    if (kind.lies_on_sheet == 1) in_picture = in_picture.yx;
     float2 on_sheet = (input.on_sheet + in_picture) / kind.on_sheet;
     Leaf scanned = leafAt(kind.sheet, on_sheet);
     if (!isCovered(scanned.cover, on_sheet, frame.turn)) discard;

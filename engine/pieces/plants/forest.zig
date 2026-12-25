@@ -124,6 +124,7 @@ pub const Forest = struct {
             .bark = plant.bark,
             .sheet = plant.leaf.sheet,
             .on_sheet = plant.leaf.on_sheet,
+            .lies_on_sheet = plant.leaf.lies_on_sheet,
             .sways = plant.sways,
             .height = height,
             .reach = reach,

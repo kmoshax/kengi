@@ -177,6 +177,8 @@ pub const Kind = extern struct {
     sheet: gpu.Material,
     /// How many leaves the sheet has from left to right and from top to bottom.
     on_sheet: [2]u32,
+    /// 1 if their tips point to the left on it, and not up.
+    lies_on_sheet: u32,
     /// How easily the wind moves it, from 0 to 1.
     sways: f32,
     /// Of the largest model.
@@ -188,10 +190,10 @@ pub const Kind = extern struct {
     /// Dead leaves stay on the lowest branches: their colour, and up to which part of the crown they hang.
     withered: [3]f32,
     withers: f32,
-    unused: [2]u32 = @splat(0),
+    unused: u32 = 0,
 };
 
-pub const LeafForm = enum(u32) { oval, pointed, lobed, long, needle };
+pub const LeafForm = enum(u32) { oval, pointed, lobed, long };
 
 /// Which way to stand a model grew for. One at an edge has its open side toward +x.
 pub const ways_to_stand = 3;

@@ -92,6 +92,8 @@ pub const Leaf = extern struct {
     sheet: Material,
     /// How many leaves are on it from left to right and from top to bottom.
     on_sheet: [2]u32,
+    /// 1 if their tips point to the left on it, and not up.
+    lies_on_sheet: u32,
 };
 
 /// How long the first branches are from the lowest to the topmost, which makes the shape of the whole.
