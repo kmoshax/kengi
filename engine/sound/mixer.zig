@@ -156,8 +156,6 @@ pub const Mixer = struct {
     loudest: f32 = 0,
     /// Whether something gets loud at once in this block, for whoever looks for clicks.
     has_beginning: bool = false,
-    /// How many sounds were handed to the speakers so many milliseconds after they were said. The last place has all that took longer.
-    waits: [100]u32 = @splat(0),
 
     /// `now` is in nanoseconds.
     pub fn mix(self: *Mixer, now: i96, out: *[block][2]f32) void {
@@ -214,11 +212,6 @@ pub const Mixer = struct {
             .ways = wanted.ways,
             .here = if (wanted.is_steady) 0 else 1,
         };
-
-        // The window holds back one block.
-        const heard_after = waited + units.seconds(block);
-        const milliseconds: usize = @intFromFloat(@max(0, heard_after) * 1000);
-        self.waits[@min(milliseconds, self.waits.len - 1)] += 1;
     }
 
     /// Only what somebody would notice.

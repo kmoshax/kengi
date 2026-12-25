@@ -95,7 +95,7 @@ pub const Targets = struct {
     }
 
     /// Tells the shaders which number stands for which image.
-    pub fn bind(self: *const Targets, gpu: *vk.Gpu, bindings: *Bindings, shadow: vk.Image) void {
+    pub fn bind(self: *const Targets, gpu: *vk.Gpu, bindings: *Bindings, shadow: vk.Image, sky: vk.Image) void {
         bindings.setImages(gpu, .init(.{
             .hdr = self.hdr,
             .shadow_map = shadow,
@@ -107,12 +107,14 @@ pub const Targets = struct {
             // Every place holds something, even where nobody looks.
             .behind = if (self.behind) |behind| behind.hdr else self.hdr,
             .behind_depth = if (self.behind) |behind| behind.far else self.far,
+            .sky_read = sky,
         }), .init(.{
             .screen = self.screen,
             .air_written = self.air,
             .glow_written = self.glow[0],
             .glow_wide_written = self.glow[1],
             .glow_widest_written = self.glow[2],
+            .sky_written = sky,
         }));
     }
 };

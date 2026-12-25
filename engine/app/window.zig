@@ -20,21 +20,22 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
     var renderer = try startRenderer(gpa, io, options, window);
     defer renderer.deinit();
     var player: Player = undefined;
-    try player.start(gpa, io, options);
+    try player.start(gpa, .{ .io = io }, options);
     defer player.end();
     try renderer.refreshPipelines(player.host.shared);
 
     const hearing = try gpa.create(Hearing);
     defer gpa.destroy(hearing);
-    try hearing.start(gpa, io, player.host.shared, options.sounds);
+    try hearing.start(gpa, .{ .io = io }, player.host.shared, options.sounds);
     defer hearing.end();
+    try hearing.workBeside();
     const speakers: ?Speakers = .open(hearing);
     defer if (speakers) |opened| opened.close();
 
     var hands: Hands = .{ .window = window };
     hands.hold(true);
     var title: Title = .{ .window = window };
-    const began = net.now(io);
+    const began = net.realNow(io);
     var last = began;
     defer std.debug.print("{d} pictures in {d:.0} s\n", .{ renderer.count, seconds(last - began) });
 
@@ -47,7 +48,7 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
             .leave => return,
         }
 
-        const time = net.now(io);
+        const time = net.realNow(io);
         player.advance(hands.input, seconds(time - last));
         last = time;
         if (player.client.state == .refused or player.client.state == .lost) return error.NoConnection;

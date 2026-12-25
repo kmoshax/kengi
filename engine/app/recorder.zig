@@ -1,6 +1,6 @@
-//! Takes the place of the speakers while the engine checks itself: it asks for sound as often as they would, and keeps it.
+//! Takes the place of the speakers while the engine checks itself: it asks for as much
+//! sound as the match has time, and keeps it.
 const std = @import("std");
-const net = @import("network");
 const sound = @import("sound");
 const units = sound.units;
 const Watch = @import("watch").Watch;
@@ -9,9 +9,6 @@ const Hearing = @import("hearing.zig").Hearing;
 
 /// The highest pressure that a speaker can do.
 const full = 1.0;
-/// Milliseconds from when a game says something to when the speakers get it. With a tick of the match and the card itself that has to stay
-/// below what a finger notices.
-const longest_wait = 15;
 /// How much sharper than what is around it a bend in the wave may be, where nothing begins.
 const sharpest = 4;
 /// Anything quieter than this is no click that somebody could hear.
@@ -25,47 +22,24 @@ pub const Recorder = struct {
     heard: std.ArrayList([2]f32) = .empty,
     /// For each block, whether something in it began.
     begins: std.ArrayList(bool) = .empty,
-    over: std.atomic.Value(bool) = .init(false),
-    rests: std.atomic.Value(bool) = .init(false),
-    thread: std.Thread = undefined,
-
-    /// It must stay where it is until `end`.
-    pub fn start(self: *Recorder) !void {
-        self.thread = try std.Thread.spawn(.{}, run, .{self});
-    }
-
-    pub fn stop(self: *Recorder) void {
-        self.over.store(true, .release);
-        self.thread.join();
-    }
 
     pub fn free(self: *Recorder) void {
         self.heard.deinit(self.gpa);
         self.begins.deinit(self.gpa);
     }
 
-    fn run(self: *Recorder) void {
-        const io = self.hearing.io;
-        const length = std.time.ns_per_s * units.block / units.rate;
-        var next = net.now(io);
-        while (!self.over.load(.acquire)) {
-            const now = net.now(io);
-            if (self.rests.load(.acquire)) next = now;
-            if (now < next or self.rests.load(.acquire)) {
-                std.Io.sleep(io, .fromNanoseconds(@max(next - now, std.time.ns_per_ms / 4)), .awake) catch return;
-                continue;
-            }
-            next += length;
-
+    /// Mixes everything up to this second of the match.
+    pub fn listenUntil(self: *Recorder, second: f32) !void {
+        while (units.seconds(self.heard.items.len) < second) {
             var block: Block = undefined;
             self.hearing.mix(&block);
-            self.heard.appendSlice(self.gpa, &block) catch return;
-            self.begins.append(self.gpa, self.hearing.mixer.has_beginning) catch return;
+            try self.heard.appendSlice(self.gpa, &block);
+            try self.begins.append(self.gpa, self.hearing.mixer.has_beginning);
         }
     }
 
     pub fn save(self: *const Recorder, path: []const u8) !void {
-        try sound.wave.write(self.gpa, self.hearing.io, path, self.heard.items);
+        try sound.wave.write(self.gpa, self.hearing.clock.io, path, self.heard.items);
     }
 
     /// The highest pressure of all, where 1 is what a speaker can do.
@@ -75,30 +49,12 @@ pub const Recorder = struct {
         return highest;
     }
 
-    /// Milliseconds within which this part of all sounds was heard.
-    pub fn waitOf(self: *const Recorder, part: f32) usize {
-        const waits = &self.hearing.mixer.waits;
-        var all: u32 = 0;
-        for (waits) |count| all += count;
-
-        var heard: u32 = 0;
-        for (waits, 1..) |count, milliseconds| {
-            heard += count;
-            if (@as(f32, @floatFromInt(heard)) >= part * @as(f32, @floatFromInt(all))) return milliseconds;
-        }
-        return waits.len;
-    }
-
     pub fn examine(self: *const Recorder, watch: *Watch) void {
-        const mixer = &self.hearing.mixer;
         const stage = &self.hearing.stage;
         const nowhere = .{ 0, 0, 0 };
         if (stage.begun == 0) return;
 
         watch.second = 0;
-        for (mixer.waits, 0..) |count, milliseconds| for (0..count) |_| {
-            _ = watch.look(.{ .what = "milliseconds until a sound is heard", .amount = @floatFromInt(milliseconds), .limit = longest_wait, .at = nowhere, .who = 0 });
-        };
         _ = watch.look(.{ .what = "sounds that go on for ever", .amount = @floatFromInt(stage.endless), .limit = 0, .at = nowhere, .who = 0 });
         _ = watch.look(.{ .what = "a match with sounds is silent", .amount = @floatFromInt(@intFromBool(self.loudest() < silent)), .limit = 0, .at = nowhere, .who = 0 });
 

@@ -17,7 +17,7 @@ pub const isDown = @import("native/keys.zig").isDown;
 
 pub const slide = walls.slide;
 pub const distanceToWall = walls.distanceToWall;
-pub const distanceToMap = walls.distanceToMap;
+pub const wallOnWay = walls.wallOnWay;
 pub const distanceToBox = walls.distanceToBox;
 pub const noise = walls.noise;
 
@@ -33,6 +33,7 @@ pub const light = drawing.light;
 pub const leaveMark = @import("native/marks.zig").leaveMark;
 pub const sky = drawing.sky;
 pub const ground = drawing.ground;
+pub const film = drawing.film;
 
 /// For other libraries. One that puts something into the world has a `PartOfWorld`, which walls.zig describes.
 pub const canvas = drawing.canvas;

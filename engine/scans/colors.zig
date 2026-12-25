@@ -5,14 +5,10 @@ const Level = @import("level.zig").Level;
 const Pixel = @import("level.zig").Pixel;
 const most = @import("level.zig").most;
 const Pictures = @import("making.zig").Pictures;
-const inRows = @import("rows.zig").inRows;
 
 pub const Colors = struct {
-    average: [3]f32,
-    in_rows: bool,
-
-    /// Writes all sizes into `out`, the largest first.
-    pub fn pack(gpa: std.mem.Allocator, pictures: *const Pictures, out: []u8) !Colors {
+    /// Writes all sizes into `out`, the largest first, and returns the average as light.
+    pub fn pack(gpa: std.mem.Allocator, pictures: *const Pictures, out: []u8) ![3]f32 {
         const is_sheet = pictures.get(.cover) != null;
         const levels = try levelsOf(gpa, pictures);
         defer {
@@ -21,19 +17,15 @@ pub const Colors = struct {
         }
         if (is_sheet) spreadColors(levels);
 
-        const cover = if (is_sheet) shareAbove(levels[0], most / 2) else 0;
         var rest = out;
         for (levels) |level| {
-            const shown = try level.picture(gpa, Look{ .fuller = if (is_sheet) fullerFor(level, cover) else 1 }, Look.of);
+            const shown = try level.picture(gpa, {}, look);
             defer shown.free(gpa);
             const size = images.packedSize(level.width, level.height);
             images.bc7.pack(shown, rest[0..size]);
             rest = rest[size..];
         }
-        return .{
-            .average = levels[levels.len - 1].average()[0..3].*,
-            .in_rows = !is_sheet and pictures.get(.height) != null and inRows(levels),
-        };
+        return levels[levels.len - 1].average()[0..3].*;
     }
 
     fn levelsOf(gpa: std.mem.Allocator, pictures: *const Pictures) ![]Level {
@@ -58,7 +50,7 @@ pub const Colors = struct {
         for (color.pixels, level.pixels) |shown, *pixel| pixel.* = .{ light_of[shown[0]], light_of[shown[1]], light_of[shown[2]], most / 2 };
 
         if (pictures.get(.cover)) |cover| {
-            for (cover.pixels, level.pixels) |shown, *pixel| pixel.*[3] = @as(u16, shown[0]) * 257;
+            for (cover.pixels, level.pixels) |shown, *pixel| pixel.*[3] = withoutNoise(shown[0]);
         } else if (pictures.get(.height)) |height| {
             const stretched = wholeRange(height);
             for (height.pixels, level.pixels) |shown, *pixel| pixel.*[3] = stretched[shown[0]];
@@ -66,6 +58,13 @@ pub const Colors = struct {
         return level;
     }
 };
+
+/// Around the edge of a leaf JPEG leaves traces, from which single dots would stand beside it.
+fn withoutNoise(cover: u8) u16 {
+    const noise = 0.08;
+    const share = (@as(f32, @floatFromInt(cover)) / 255 - noise) / (1 - 2 * noise);
+    return @intFromFloat(std.math.clamp(share, 0, 1) * most);
+}
 
 /// From what is lowest to what is highest, so that heights of different scans can be compared. A few pixels may be outside.
 fn wholeRange(height: images.Picture) [256]u16 {
@@ -110,32 +109,10 @@ fn spreadColors(levels: []const Level) void {
     }
 }
 
-fn shareAbove(level: Level, limit: u16) f32 {
-    var count: usize = 0;
-    for (level.pixels) |pixel| count += @intFromBool(pixel[3] > limit);
-    return @as(f32, @floatFromInt(count)) / @as(f32, @floatFromInt(level.pixels.len));
-}
-
-/// Thin things vanish when a picture gets smaller. This makes each size cover as much as the largest one does (after Castaño).
-fn fullerFor(level: Level, cover: f32) f32 {
-    var low: u16 = 0;
-    var high: u16 = most;
-    while (high - low > 16) {
-        const limit = low + (high - low) / 2;
-        if (shareAbove(level, limit) > cover) low = limit else high = limit;
-    }
-    return @as(f32, most / 2) / @as(f32, @floatFromInt(@max(high, 256)));
-}
-
 /// How the numbers are written into a picture of 8 bits.
-const Look = struct {
-    fuller: f32,
-
-    fn of(self: Look, pixel: Pixel, _: usize) [4]u8 {
-        const cover = @min(@as(f32, @floatFromInt(pixel[3])) * self.fuller, most);
-        return .{ shown_as[pixel[0]], shown_as[pixel[1]], shown_as[pixel[2]], @intFromFloat(cover / 257 + 0.5) };
-    }
-};
+fn look(_: void, pixel: Pixel, _: usize) [4]u8 {
+    return .{ shown_as[pixel[0]], shown_as[pixel[1]], shown_as[pixel[2]], @intCast((@as(u32, pixel[3]) + 128) / 257) };
+}
 
 /// Pictures hold colours as a screen shows them. Only light can be added up.
 const light_of: [256]u16 = made: {

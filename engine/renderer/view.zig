@@ -3,11 +3,13 @@ const std = @import("std");
 const math = @import("math");
 const shaders = @import("shaders");
 const Camera = @import("bridge").Camera;
+const Shared = @import("bridge").Shared;
+const air = @import("air.zig");
 const V3 = math.V3;
 const splat = math.splat;
 
 /// The start of what the shaders need to know. The rest is filled in by whoever has it.
-pub fn look(camera: Camera, shape: f32, sky: [3]f32, time: f32) shaders.Frame {
+pub fn look(camera: Camera, shape: f32, shared: *const Shared, time: f32) shaders.Frame {
     const eye: V3 = camera.position;
     const forward = math.aim(camera.yaw, camera.pitch);
     const right = math.normalize(math.cross(forward, .{ 0, 1, 0 }));
@@ -17,8 +19,9 @@ pub fn look(camera: Camera, shape: f32, sky: [3]f32, time: f32) shaders.Frame {
     // Depth is 1 at the near plane and falls toward 0 far away, which keeps precision where it is needed.
     const near = 0.05;
 
-    const sun_yaw, const sun_height, const dust = sky;
-    const light: Light = .at(sun_yaw, sun_height);
+    const sun_yaw, const sun_height, const dust = shared.sky;
+    const around = air.with(dust);
+    const light: Light = .at(sun_yaw, sun_height, around, eye[1]);
     return .{
         .view = matrix(.{ right / splat(tan_x), up / splat(-tan_y), splat(0), forward }, .{ 0, 0, near, 0 }, eye),
         .eye = eye,
@@ -26,14 +29,18 @@ pub fn look(camera: Camera, shape: f32, sky: [3]f32, time: f32) shaders.Frame {
         .sun_direction = light.direction,
         .day = light.day,
         .sun_light = light.color,
+        .ground = shared.ground,
         .dust = dust,
-        // Between 30 kilometres on a clear day and one in a storm of dust, before nothing can be seen.
-        .haze = 0.00006 + 0.005 * dust * dust,
+        .air = around,
         .right = right,
         .tan_x = tan_x,
         .up = up,
         .tan_y = tan_y,
         .forward = forward,
+        .colourfulness = switch (shared.film) {
+            .natural => 1,
+            .vivid => 1.28,
+        },
     };
 }
 
@@ -44,7 +51,7 @@ const Light = struct {
     /// How high the sun is, from -1 to 1.
     day: f32,
 
-    fn at(yaw: f32, height: f32) Light {
+    fn at(yaw: f32, height: f32, around: shaders.Air, eye_height: f32) Light {
         const nobody_chose = height > 8;
         const sun = if (nobody_chose) math.normalize(V3{ 0.55, 0.62, 0.40 }) else math.aim(yaw, height);
         const day = sun[1];
@@ -52,16 +59,9 @@ const Light = struct {
         return .{
             // A light from the very side would need an endless shadow map.
             .direction = math.normalize(V3{ toward[0], @max(toward[1], 0.12), toward[2] }),
-            .color = if (day >= 0) sunlight(day) else moonlight(-day),
+            .color = if (day >= 0) air.sunlight(around, eye_height, day) else moonlight(-day),
             .day = day,
         };
-    }
-
-    /// The lower the sun, the more air its light goes through, which takes away blue first.
-    fn sunlight(height: f32) V3 {
-        const air = 1 / (height + 0.04);
-        const left = @exp(-V3{ 0.06, 0.14, 0.30 } * splat(air));
-        return left * splat(5.4 * std.math.clamp(height / 0.05, 0, 1));
     }
 
     fn moonlight(height: f32) V3 {

@@ -2,6 +2,7 @@
 const std = @import("std");
 const math = @import("math");
 const gpu = @import("shaders");
+const Film = @import("bridge").Film;
 const Shared = @import("bridge").Shared;
 const anglesOf = @import("blend.zig").anglesOf;
 const work = @import("work.zig");
@@ -30,8 +31,9 @@ pub fn begin() void {
     shared.panel_count = 0;
     shared.puff_count = 0;
     shared.flash_count = 0;
-    shared.sky = .{ 0, 9, 1 };
+    shared.sky = .{ 0, 9, 0.1 };
     shared.ground = .{ 0.62, 0.54, 0.43 };
+    shared.film = .natural;
 }
 
 pub fn camera(eye: Vec3, look: anytype) void {
@@ -90,4 +92,11 @@ pub fn sky(sun: anytype, dust: f64) void {
 pub fn ground(color: Vec3) void {
     const to = canvas() orelse return;
     to.shared.ground = @as(math.V3, @floatCast(color));
+}
+
+pub fn film(chosen: anytype) void {
+    const to = canvas() orelse return;
+    to.shared.film = switch (chosen) {
+        inline else => |known| @field(Film, @tagName(known)),
+    };
 }
