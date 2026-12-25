@@ -898,3 +898,27 @@ fn sixteen(good: Good) { good.state = .wild }
 -- 29:36 Actor has no on hit
 -- 30:22 wait stays for the answer of a thing, such as wait bank.pay(amount)
 -- 31:26 only a Good itself changes what it holds. Send it something instead
+
+== what using refuses
+struct One {
+    size = 1
+    pub fn grow() { size += 1 }
+}
+struct Two { size = 2 }
+struct Both {
+    using one: One
+    using two: Two
+    fn sum() -> int => size
+}
+struct Number { using value: int }
+fn read(using one: One, using two: Two) -> int => size
+fn change(using one: One) { grow() }
+fn main() {
+    let both = Both(One(), two: Two())
+    both.grow()
+}
+-- 9:24 both one and two have a size. Say which one is meant
+-- 11:23 only what is in a struct can be used like this, not int
+-- 12:51 both One and Two have a size. Say which one is meant
+-- 13:29 one cannot change. Make it with var, or receive it as &
+-- 16:10 both cannot change. Make it with var, or receive it as &

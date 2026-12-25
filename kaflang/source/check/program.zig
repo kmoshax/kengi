@@ -61,6 +61,8 @@ pub const Field = struct {
     public: bool = false,
     /// `pub var`: others may change it too.
     open: bool = false,
+    /// What is in it can be used as if it were here.
+    using: bool = false,
 };
 
 pub const Enum = struct {
@@ -251,6 +253,8 @@ pub const Local = struct {
     disturbed: bool = false,
     /// It belongs to somebody else: `self`, `&buffer`, and `ball` in `for &ball in balls`.
     lent: bool = false,
+    /// What is in it can be used without its name.
+    using: bool = false,
     /// It is only another name for a part of this.
     part_of: ?*const code.Expr = null,
 };

@@ -154,7 +154,7 @@ pub fn readSignature(checker: *Checker, function: *Function, written: *const tre
     const promise = promiseOf(thing, written.name.text) orelse {
         const fields = try kinds.received(checker, function.scope, written.*);
         const receives = try checker.arena.alloc(Function.Received, fields.len);
-        for (fields, written.receives, receives) |field, name, *to| to.* = .{ .local = try localOf(checker, name.name, field.type) };
+        for (fields, written.receives, receives) |field, named, *to| to.* = .{ .local = try localOf(checker, named.name, field) };
         function.receives = receives;
         function.gives = try givenBy(checker, function.scope, written);
         return;
@@ -175,7 +175,7 @@ pub fn readSignature(checker: *Checker, function: *Function, written: *const tre
         const name = for (written.receives) |each| {
             if (each.value == null and std.mem.eql(u8, each.name.text, field.name)) break each.name;
         } else nobody;
-        to.* = .{ .local = try localOf(checker, name, field.type) };
+        to.* = .{ .local = try localOf(checker, name, field) };
     }
     function.receives = receives;
     function.gives = promise.gives;
@@ -186,8 +186,8 @@ fn receivesNamed(promise: program.Kind.Promise, name: []const u8) bool {
     return false;
 }
 
-fn localOf(checker: *Checker, name: tree.Name, type_: *const Type) Error!*Local {
-    return checker.new(Local{ .name = name.text, .id = checker.newId(), .type = type_, .span = name.span });
+fn localOf(checker: *Checker, name: tree.Name, field: program.Field) Error!*Local {
+    return checker.new(Local{ .name = name.text, .id = checker.newId(), .type = field.type, .span = name.span, .using = field.using });
 }
 
 /// `send printer.print(page)`. Without the thing, as in `send printer?.print(page)`, nothing is sent.

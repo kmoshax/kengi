@@ -691,3 +691,72 @@ fn main() {
 -- what is hello?
 -- closed
 -- Failure(message: "nothing to pay")
+
+== using what is in something else
+kind actor {
+    on draw(using canvas: Canvas, time: int)
+}
+
+struct Canvas {
+    name: string
+    pub fn text(_ what: string) { print("{name}: {what}") }
+    pub wide: int => 80
+}
+
+struct Walker {
+    speed: int
+    pub var place = 0
+    pub steps = 0
+
+    pub fn walk() {
+        place += speed
+        steps += 1
+    }
+    pub far: bool => place > 5
+}
+
+struct Gun {
+    pub shots = 3
+    pub steps = 100
+    pub fn shoot() -> bool {
+        if shots == 0 { return false }
+        shots -= 1
+        return true
+    }
+}
+
+actor Player {
+    using body = Walker(3)
+    using gun = Gun()
+
+    on draw(time) {
+        walk()
+        walk()
+        while shoot() { place -= 1 }
+        text("{place} {far} {shots} {wide} {body.steps} {time}")
+        [1, 2].map(number => text("{number}"))
+    }
+}
+
+struct Rider {
+    using horse: Walker
+    name: string
+}
+
+fn double(using rider: Rider) -> int => place * 2 + speed
+
+fn main() {
+    let player = Player()
+    for each in Actor.all { send each.draw(Canvas("screen"), time: 7) }
+    print(player.place)
+
+    var rider = Rider(Walker(4), name: "omar")
+    rider.walk()
+    rider.place += 1
+    print("{rider.place} {double(rider)} {rider}")
+}
+-- screen: 3 false 0 80 2 7
+-- screen: 1
+-- screen: 2
+-- 3
+-- 5 14 Rider(horse: Walker(speed: 4, place: 5, steps: 1), name: "omar")

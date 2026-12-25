@@ -2,6 +2,7 @@
 const std = @import("std");
 const tree = @import("../tree.zig");
 const constants = @import("constants.zig");
+const declarations = @import("declarations.zig");
 const handlers = @import("handlers.zig");
 const names = @import("names.zig");
 const program = @import("program.zig");
@@ -95,6 +96,7 @@ fn readSignature(checker: *Checker, function: *Function, written: *const tree.Fu
             .type = type_,
             .span = field.name.span,
             .lent = field.type != null and field.type.?.lent,
+            .using = try declarations.isUsed(checker, scope, &field, type_),
         });
         to.* = .{ .local = local, .default = field.value, .unnamed = field.unnamed };
     }
@@ -123,8 +125,9 @@ fn readGives(checker: *Checker, function: *Function, written: ?*const tree.Type,
 fn enter(checker: *Checker, function: *Function) Error!Body {
     var body: Body = .{ .checker = checker, .scope = function.scope, .function = function };
     for (function.receives) |received| {
-        const is_used = received.local.name.len > 0;
-        if (is_used) try body.addLocal(received.local);
+        const has_name = received.local.name.len > 0;
+        if (has_name) try body.addLocal(received.local);
+        if (received.local.using) try body.used.append(checker.arena, received.local);
     }
     return body;
 }

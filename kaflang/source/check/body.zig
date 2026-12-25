@@ -17,6 +17,8 @@ pub const Body = struct {
     /// Missing for constants.
     function: ?*program.Function = null,
     locals: std.ArrayList(*Local) = .empty,
+    /// What the function receives with `using`, also without a name.
+    used: std.ArrayList(*Local) = .empty,
     /// What `return` gives, also `T!`. Nothing while that is still to be found out.
     gives: ?*const Type = null,
     loops: usize = 0,
@@ -88,6 +90,11 @@ pub const Body = struct {
         const self_ = function.self orelse return null;
         try self.remember(self_, 0);
         return self_;
+    }
+
+    /// Something from outside of all inner functions.
+    pub fn useReceived(self: *Body, local: *Local) Error!void {
+        return self.remember(local, 0);
     }
 
     fn remember(self: *Body, local: *Local, index: usize) Error!void {

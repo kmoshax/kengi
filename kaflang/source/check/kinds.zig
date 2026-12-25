@@ -85,9 +85,9 @@ pub fn received(checker: *Checker, scope: Scope, handler: tree.Handler) Error![]
     const fields = try checker.arena.alloc(program.Field, handler.receives.len);
     for (handler.receives, fields) |written, *field| {
         const name = written.name;
-        if (written.using) return checker.fail(scope, name.span, "the compiler cannot do using yet", .{});
-        const type_ = written.type orelse return checker.fail(scope, name.span, "say the type of what is received here", .{});
-        field.* = .{ .name = name.text, .type = try names.typeOf(checker, scope, type_), .public = true };
+        const type_ = try names.typeOf(checker, scope, written.type orelse
+            return checker.fail(scope, name.span, "say the type of what is received here", .{}));
+        field.* = .{ .name = name.text, .type = type_, .public = true, .using = try declarations.isUsed(checker, scope, &written, type_) };
     }
     return fields;
 }

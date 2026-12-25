@@ -2,8 +2,8 @@
 
 A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Files end in `.kf`.
 
-`examples/` holds small programs: `kaf run examples/words.kf DESIGN.md`. What the compiler cannot do yet, it says: `using`, contents given to
-a call, functions inside functions, and `wait` for something slow. So far it only waits for other things.
+`examples/` holds small programs: `kaf run examples/words.kf DESIGN.md`. What the compiler cannot do yet, it says: contents given to a call,
+functions inside functions, and `wait` for something slow. So far it only waits for other things.
 
 ## The look
 - Braces, four spaces, no semicolons, no brackets around conditions. A line ends where it ends, except inside `( )` and `[ ]`.
@@ -83,7 +83,8 @@ a call, functions inside functions, and `wait` for something slow. So far it onl
   It takes the place of `?` inside `?`.
 - `interface` is what several types can answer. `struct Circle: Shape` says so. `<T: Shape>` is decided while compiling, and `[Shape]` holds
   a mix.
-- `using` puts one struct inside another and uses its fields directly. No inheritance.
+- `using` puts one struct inside another and uses what is in it directly, as `player.walk()`. No inheritance. Own names win, and a clash
+  between two of them must be written out. A function may also receive something with `using`.
 - A struct may define `+ - * / <` for itself. No new symbols can be made. `==` and printing work by themselves.
 - `fn(int) -> bool` is a type, and so is `(vec3<m>, bool)`. `let name, age = split(line)` takes one apart.
 - **`state open { }`** holds fields, functions and handlers that exist only in that state. From elsewhere it is something that may be

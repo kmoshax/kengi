@@ -44,6 +44,7 @@ fn byName(body: *Body, written: @FieldType(tree.Expr.Is, "name"), given: Argumen
         const of = try body.expr(self.type, .{ .local = self });
         if (try values.memberFrom(body, of, name)) |found| return onMember(body, of, found, name, given, wanted, name_span, span);
     }
+    if (try values.ofUsed(body, name, name_span)) |found| return onMember(body, found.of, found.member, name, given, wanted, name_span, span);
     if (names.builtIn(name)) |is| return converted(body, is, given, span);
     if (std.meta.stringToEnum(Known, name)) |known| return known.call(body, given, span);
 
@@ -100,9 +101,13 @@ fn onMember(body: *Body, of: *const Expr, found: members.Found, name: []const u8
             if (given.len > 0) return body.fail(span, "remove receives nothing", .{});
             return body.expr(try body.plain(.nothing), .{ .remove = of });
         },
-        .handler, .field, .case_field, .thing_field, .state, .state_field, .setting => {},
+        .through => |way| {
+            const inside = try values.ofValue(body, of, way.step.*, name, name_span);
+            return onMember(body, inside, way.then.*, name, given, wanted, name_span, span);
+        },
+        .handler, .clash, .field, .case_field, .thing_field, .state, .state_field, .setting => {},
     }
-    return onFunctionValue(body, try values.valueMember(body, of, name, name_span), given, span);
+    return onFunctionValue(body, try values.ofValue(body, of, found, name, name_span), given, span);
 }
 
 /// Through an interface.

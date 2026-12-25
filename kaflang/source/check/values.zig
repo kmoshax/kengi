@@ -141,6 +141,7 @@ fn selfValue(body: *Body, span: Span) Error!*const Expr {
 fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
     if (try body.use(name)) |local| return body.expr(local.type, .{ .local = local });
     if (try ofSelf(body, name, span)) |value| return value;
+    if (try ofUsed(body, name, span)) |found| return ofValue(body, found.of, found.member, name, span);
 
     const found = try names.find(body.checker, body.scope, name, span) orelse return body.fail(span, "there is no {s} here", .{name});
     switch (found) {
@@ -160,6 +161,22 @@ fn ofSelf(body: *Body, name: []const u8, span: Span) Error!?*const Expr {
     const owner = function.self orelse return null;
     const found = try memberFrom(body, try body.expr(owner.type, .{ .local = owner }), name) orelse return null;
     return try ofValue(body, try selfValue(body, span), found, name, span);
+}
+
+const Used = struct { of: *const Expr, member: members.Found };
+
+/// `using canvas: Canvas` makes `text()` mean `canvas.text()`.
+pub fn ofUsed(body: *Body, name: []const u8, span: Span) Error!?Used {
+    var found: ?Used = null;
+    for (body.used.items) |local| {
+        const member = try members.find(body.checker, local.type, name) orelse continue;
+        if (found) |other| {
+            return body.fail(span, "both {f} and {f} have a {s}. Say which one is meant", .{ other.of.type, local.type, name });
+        }
+        try body.useReceived(local);
+        found = .{ .of = try body.expr(local.type, .{ .local = local }), .member = member };
+    }
+    return found;
 }
 
 /// A thing sees also what the state holds that it is in.
@@ -269,7 +286,7 @@ pub fn valueMember(body: *Body, of: *const Expr, name: []const u8, span: Span) E
     return ofValue(body, of, found, name, span);
 }
 
-fn ofValue(body: *Body, of: *const Expr, found: members.Found, name: []const u8, span: Span) Error!*const Expr {
+pub fn ofValue(body: *Body, of: *const Expr, found: members.Found, name: []const u8, span: Span) Error!*const Expr {
     switch (found) {
         .field => |index| {
             const structure = of.type.is.structure;
@@ -288,6 +305,8 @@ fn ofValue(body: *Body, of: *const Expr, found: members.Found, name: []const u8,
         },
         .state_field => |place| return things.fieldOfState(body, of, place.state, place.index, span),
         .setting => |index| return of.type.is.thing.settings[index],
+        .through => |way| return ofValue(body, try ofValue(body, of, way.step.*, name, span), way.then.*, name, span),
+        .clash => |both| return body.fail(span, "both {s} and {s} have a {s}. Say which one is meant", .{ both[0], both[1], name }),
         .handler => return body.fail(span, "{s} is reached from outside, with send or wait", .{name}),
         .remove => return body.fail(span, "remove is a function, so it has brackets", .{}),
         .case_field => |index| return body.expr(of.type.is.enumeration.has[index].type, .{ .case_field = .{ .of = of, .index = index } }),

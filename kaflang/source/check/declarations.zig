@@ -175,7 +175,6 @@ pub fn ownFields(checker: *Checker, scope: Scope, list: []const tree.Member) Err
         if (member.* != .field) continue;
         const field = &member.field;
         if (field.worked_out != null or field.native) continue;
-        if (field.using) return checker.fail(scope, field.name.span, "the compiler cannot do using yet", .{});
         try fields.append(checker.arena, try fieldOf(checker, scope, field));
     }
     return fields.items;
@@ -233,7 +232,15 @@ fn fieldOf(checker: *Checker, scope: Scope, field: *const tree.Field) Error!prog
         .default = default,
         .public = field.public,
         .open = field.open,
+        .using = try isUsed(checker, scope, field, type_),
     };
+}
+
+/// `using body = Walker()`
+pub fn isUsed(checker: *Checker, scope: Scope, field: *const tree.Field, type_: *const Type) Error!bool {
+    const has_members = type_.is == .structure or type_.is == .thing;
+    if (field.using and !has_members) return checker.fail(scope, field.name.span, "only what is in a struct can be used like this, not {f}", .{type_});
+    return field.using;
 }
 
 /// A thing that a value of this type would keep as if it were always there.

@@ -29,6 +29,10 @@ pub const Found = union(enum) {
     /// Reached from outside only.
     handler,
     remove,
+    /// In something that the type uses.
+    through: struct { step: *const Found, then: *const Found },
+    /// Two that are used both have it.
+    clash: [2][]const u8,
     member: Member,
 
     pub const Member = struct { declared: program.Function.Declared, scope: Scope, public: bool };
@@ -39,7 +43,8 @@ pub fn find(checker: *Checker, type_: *const Type, name: []const u8) Error!?Foun
         .structure => |structure| {
             try declarations.readyStruct(checker, structure);
             if (structure.fieldIndex(name)) |index| return .{ .field = index };
-            return inList(structure.declared.members, structure.scope, name);
+            if (inList(structure.declared.members, structure.scope, name)) |member| return member;
+            return inUsed(checker, structure.fields, name, .field);
         },
         .enumeration => |enumeration| {
             try declarations.readyEnum(checker, enumeration);
@@ -75,7 +80,24 @@ fn inThing(checker: *Checker, thing: *program.Thing, name: []const u8) Error!?Fo
         .handler => |handler| if (std.mem.eql(u8, handler.name.text, name)) return .handler,
         else => {},
     };
-    return null;
+    return inUsed(checker, thing.fields.fields, name, .thing_field);
+}
+
+/// Own names win, so this comes last.
+fn inUsed(checker: *Checker, fields: []const program.Field, name: []const u8, comptime step: std.meta.Tag(Found)) Error!?Found {
+    var found: ?Found = null;
+    var from: []const u8 = "";
+    for (fields, 0..) |field, i| {
+        if (!field.using) continue;
+        const then = try find(checker, field.type, name) orelse continue;
+        if (found != null) return .{ .clash = .{ from, field.name } };
+        from = field.name;
+        found = .{ .through = .{
+            .step = try checker.new(@unionInit(Found, @tagName(step), i)),
+            .then = try checker.new(then),
+        } };
+    }
+    return found;
 }
 
 /// What a state has can only be seen from inside of it, and by the thing itself.
