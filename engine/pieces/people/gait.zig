@@ -206,12 +206,19 @@ pub const Gait = struct {
         for ([_]Arm{ left, right }) |arm| curlFingers(body, arm, 1);
         body.placeFrom(0);
 
-        for ([_]Arm{ right, left }) |arm| {
-            const grasp = self.graspOf(body, arm.side);
-            const raised: Raised = .to(body, arm, grasp, turned);
-            body.arms_moved.set(arm.side, raised.shoulder - shoulderOf(body, arm));
+        const both = [_]Arm{ right, left };
+        var raised: [both.len]Raised = undefined;
+        for (both, &raised) |arm, *one| one.* = .to(body, arm, self.graspOf(body, arm.side), turned);
+
+        // The chest is between the shoulders, so that no sleeve is pulled away from its arm.
+        const away = (raised[0].shoulder - shoulderOf(body, right)) + (raised[1].shoulder - shoulderOf(body, left));
+        body.hips = away * splat(0.5);
+        body.placeFrom(0);
+
+        for (both, raised) |arm, one| {
+            body.arms_moved.set(arm.side, one.shoulder - shoulderOf(body, arm));
             body.placeFrom(body.model.node(arm.limb.upper).?);
-            self.hold(body, arm, grasp, raised.elbow - raised.shoulder);
+            self.hold(body, arm, self.graspOf(body, arm.side), one.elbow - one.shoulder);
         }
     }
 
