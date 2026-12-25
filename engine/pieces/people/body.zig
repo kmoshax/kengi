@@ -5,6 +5,7 @@ const math = @import("math");
 const layout = @import("layout.zig");
 const DrawBody = @import("share.zig").DrawBody;
 const parts = @import("parts.zig");
+const Examination = @import("examine.zig").Examination;
 const Face = @import("face.zig").Face;
 const Gait = @import("gait.zig").Gait;
 const Sway = @import("sway.zig").Sway;
@@ -36,6 +37,7 @@ pub const Body = struct {
     gait: Gait = .{},
     face: Face = .{},
     sway: Sway,
+    examination: Examination = .{},
     last_used: u64 = 0,
 
     pub fn init(gpa: std.mem.Allocator, model: *const Model) !Body {
@@ -54,6 +56,7 @@ pub const Body = struct {
         if (math.length(feet - self.feet) > longest_step) {
             self.sway.settled = false;
             self.gait.steps.forget();
+            self.examination = .{};
         }
         self.feet = feet;
         self.yaw = look.yaw;
@@ -63,7 +66,7 @@ pub const Body = struct {
         self.gait.walk(self, look, world, dt);
         self.face.step(self, look, eye, dt);
         self.placeFrom(0);
-        self.gait.reach(self, look, dt);
+        self.gait.reach(self, dt);
         for (self.model.parts.followers) |follower| self.follow(follower);
         self.sway.step(self, dt);
     }

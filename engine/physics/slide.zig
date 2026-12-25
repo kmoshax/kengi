@@ -5,6 +5,8 @@ const splat = math.splat;
 
 /// This near to the ground is on it.
 const ground_gap = 0.02;
+/// A step must go on for this far, and not rise by more than that on the way. Otherwise it is a wall that leans.
+const step_depth = 0.1;
 
 pub const Moved = extern struct {
     position: [3]f32 = @splat(0),
@@ -14,7 +16,7 @@ pub const Moved = extern struct {
 
 /// Moves an upright box through the world. It slides along what it touches and climbs steps up to `step_up`.
 pub fn slide(world: anytype, position: V3, velocity: V3, size: V3, step_up: f32, dt: f32) Moved {
-    const reach = @abs(velocity) * splat(dt) + size * splat(0.5) + V3{ 0.05, step_up + 0.05, 0.05 };
+    const reach = @abs(velocity) * splat(dt) + size * splat(0.5) + V3{ 0.05 + step_depth, step_up + 0.05, 0.05 + step_depth };
     const near: Near = .between(world, position - reach, position + reach);
     const on_ground = near.touches(position - V3{ 0, ground_gap, 0 }, size);
 
@@ -46,9 +48,20 @@ fn climb(near: *const Near, position: V3, velocity: V3, size: V3, step_up: f32, 
     const down = push(near, high.position, .{ 0, -(step_up + ground_gap) / dt, 0 }, size, dt);
     if (!down.grounded or flatDistance(position, down.position) <= flatDistance(position, walked.position) + 1e-5) return null;
 
+    if (isTooSteep(near, down.position, velocity, size, step_up, dt)) return null;
+
     high.position = down.position;
     high.grounded = true;
     return high;
+}
+
+/// Whether the ground goes on rising right after a step.
+fn isTooSteep(near: *const Near, position: V3, velocity: V3, size: V3, step_up: f32, dt: f32) bool {
+    const ahead = math.normalize(V3{ velocity[0], 0, velocity[2] }) * splat(step_depth);
+    const above = position + ahead + V3{ 0, step_up, 0 };
+    if (near.touches(above, size)) return false;
+    const next: V3 = push(near, above, .{ 0, -step_up / dt, 0 }, size, dt).position;
+    return next[1] - position[1] > step_depth;
 }
 
 fn flatDistance(a: V3, b: V3) f32 {

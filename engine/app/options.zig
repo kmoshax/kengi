@@ -4,6 +4,7 @@ const net = @import("network");
 const scene = @import("scene");
 const Camera = @import("bridge").Camera;
 const Model = @import("people").Model;
+const Film = @import("film.zig").Film;
 
 pub const help =
     \\kengi play              start a match and join it
@@ -19,13 +20,15 @@ pub const help =
     \\  --delay <ms>   --loss <percent>    pretend to have a bad connection (delay counts both ways)
     \\  --clock <seconds>                  start at another time of the game's day
     \\  --seconds <n>  --picture <file>    for check, and --eye <x,y,z,yaw,pitch> to look from a fixed place
+    \\  --film <n>x<seconds>               put that many pictures, so far apart, on one sheet
+    \\  --problems <folder>                where check puts a picture of everything that looks wrong
     \\  --pose <name>                      with --eye, line up every character there: stand, back, run, hold, bend, fall,
     \\                                     lie, or an expression. With commas between, each gets a picture of its own
     \\
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "picture", "pose" };
+const simple = .{ "game", "shaders", "map", "characters", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "picture", "problems", "pose" };
 
 pub const Options = struct {
     mode: Mode,
@@ -53,6 +56,8 @@ pub const Options = struct {
 
     seconds: f32 = 8,
     picture: []const u8 = "",
+    film: ?Film = null,
+    problems: []const u8 = "",
     eye: ?Camera = null,
     pose: []const u8 = "",
 
@@ -84,6 +89,10 @@ pub const Options = struct {
     fn set(self: *Options, name: []const u8, value: []const u8) !void {
         if (std.mem.eql(u8, name, "size")) return self.setSize(value);
         if (std.mem.eql(u8, name, "eye")) return self.setEye(value);
+        if (std.mem.eql(u8, name, "film")) {
+            self.film = try .parse(value);
+            return;
+        }
 
         inline for (simple) |field| {
             if (std.mem.eql(u8, name, field)) {

@@ -34,8 +34,10 @@ pub const DrawBody = extern struct {
     /// How far the knees are bent, and how far the body lies on the ground, each from 0 to 1.
     bent: f32 = 0,
     lying: f32 = 0,
-    /// Something long in both hands, along `yaw` and `pitch`: where it begins, and how far along it each hand is.
+    /// Something long in both hands: where it begins, where it points, and how far along it each hand is.
     bar: [3]f32 = @splat(0),
+    bar_yaw: f32 = 0,
+    bar_pitch: f32 = 0,
     right_hand: f32 = 0,
     left_hand: f32 = 0,
     /// Something that pushes the upper body right now, and which way. A blow is about as long as 1.

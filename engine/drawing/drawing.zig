@@ -12,6 +12,7 @@ const std = @import("std");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
 const Shared = @import("bridge").Shared;
+const Watch = @import("watch").Watch;
 
 pub const Computing = @import("pipelines.zig").Computing;
 pub const Drawing = @import("pipelines.zig").Drawing;
@@ -47,6 +48,8 @@ pub const Shot = struct {
     frame: *shaders.Frame,
     /// How light is measured. The last piece that has a plan decides.
     plan: *Plan,
+    /// Whom a piece tells what looks wrong. Nothing when nobody asked.
+    watch: ?*Watch,
 };
 
 /// One picture while it is drawn.

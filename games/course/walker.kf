@@ -1,0 +1,81 @@
+import engine.*
+import math.*
+import people
+
+const half = 7m
+
+/// What somebody practises here, by the place in the list.
+enum Way(speed: m/s, lane: m, turned: rad) {
+    run(6m/s, -2m, 0rad)
+    walk(1.6m/s, -1m, 0rad)
+    jog(3.5m/s, 0m, 0rad)
+    sideways(3m/s, 1m, 1.5708rad)
+    backwards(2.5m/s, 2m, 3.1416rad)
+    slope(5m/s, 5m, 0rad)
+    narrow(4m/s, -5.4m, 0rad)
+    turn(0m/s, 8m, 0rad)
+}
+
+const ways: [Way] = [.run, .walk, .jog, .sideways, .backwards, .slope, .narrow, .turn]
+
+/// Goes over the course again and again.
+entity Walker(max: 64) {
+    position: vec3<m> = 0
+    velocity: vec3<m/s> = 0
+    look = Look()
+    isGrounded = false
+    climb = Climb()
+    toward = 1.0
+    leap = Timer()
+
+    way: Way => ways[slot % 8]
+    feet: vec3<m> => position - up * (0.9m + climb.left)
+    eye: vec3<m> => feet + up * 1.65m
+    jumps: bool => way == .run || way == .jog
+    holds: bool => slot % 2 == 0
+
+    on join {
+        position = (slot / 8 % 4 * 0.75m - 6.75m, 1m, way.lane)
+    }
+
+    on update(input, dt) {
+        if position.x > half { toward = -1 }
+        if position.x < -half { toward = 1 }
+        turn(dt)
+
+        let before: vec3<m/s> = (velocity.x, 0, velocity.z)
+        let flat = before.approach((way.speed * toward, 0m/s, (way.lane - position.z) / 1s), by: 60m/s/s * dt)
+        let from = position.y
+        let wasGrounded = isGrounded
+        position, velocity, isGrounded = slide(position, flat + up * rise(dt), dt, size: (0.6, 1.8, 0.6)m, step: 0.45m)
+        climb.follow(rise: wasGrounded && isGrounded ? position.y - from : 0m, dt)
+    }
+
+    /// Nobody turns around at once.
+    fn turn(dt: s) {
+        let goal = way == .turn ? look.yaw + 0.25rad : toward * -1.5708rad + way.turned
+        look = Look(yaw: look.yaw + (goal - look.yaw) * (1 - exp(-dt / 0.12s)))
+    }
+
+    fn rise(dt: s) -> m/s {
+        if !(jumps && isGrounded && leap.isOver) { return velocity.y - 20m/s/s * dt }
+
+        leap = after(2.7s)
+        return 6.4m/s
+    }
+
+    on view {
+        if isLocal { camera(eye, look) }
+
+        let shoulder = eye + look.right * 0.13m - up * 0.24m
+        people.Person(
+            model: slot,
+            feet,
+            look,
+            velocity,
+            grounded: isGrounded,
+            holds: holds ? people.Bar(shoulder, along: look, right: 0.22m, left: 0.5m) : null,
+        ).draw()
+        if holds { box(shoulder + look.forward * 0.45m, size: (0.04, 0.06, 0.9)m, rgb(0x3b1f0f), look) }
+    }
+}

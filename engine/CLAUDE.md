@@ -8,6 +8,7 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | `input` | what a player presses. What each key means is the game's own affair |
 | `shaders` | all Slang shaders, and `layout.zig`: every struct and number that the GPU reads, written once |
 | `images` | reads and writes PNG, and packs pictures for the GPU |
+| `watch` | collects what looks wrong while a match goes on |
 | `scene` | `.kengi` files. `authoring/` writes them from levels made as TypeScript |
 | `physics` | moves boxes and sends rays through a world. It asks each part of the world two questions, `near` and `distance`, and knows none of them |
 | `pieces/blocks` | a world of blocks, and how it is drawn |
@@ -29,7 +30,11 @@ that go to other computers and to the next program.
 ## Working on it
 - `engine/kengi play|serve|join|check|build <game folder>` compiles what changed and runs it. While playing, saved code and shaders
   appear by themselves. A file with a mistake is used as it was before, so it holds up nobody else.
-- Run `check` on both games after every change, with `--bots 20 --delay 100 --loss 2`, and another `--port` when several run at once.
+- Run `engine/kengi check games/shooter games/waha games/course` after every change, with `--bots 20 --delay 100 --loss 2`.
   After a change to drawing look at the picture. `--eye x,y,z,yaw,pitch` takes it from a fixed place, `--clock 290` at night in `waha`.
+- `check` looks at every body in every picture: feet that slide or sink, knees, hands in walls, sudden jumps. For each kind of fault it says
+  how often, how bad, when and where, and puts a photograph of the worst moment, with the bones drawn over it, into `.made/problems/`.
+  What a piece should look like is measured by the piece itself: see `pieces/people/examine.zig` and `watch/`.
+- `--film 9x0.06 --picture a.png` puts nine pictures, 0.06 seconds apart, on one sheet. Use it for everything that moves.
 - The game's Zig file is `.made/game.zig`. Read it when Zig has something to say about a library.
 - `tools/shaders.zig` turns `layout.zig` into Slang while building, and `scene/authoring/layout.ts` reads the same file.

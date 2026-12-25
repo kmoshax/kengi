@@ -66,6 +66,7 @@ pub const Crowd = struct {
             const body = try self.bodyOf(.{ .model = look.model, .key = look.key }, doll.model);
             body.last_used = shot.count;
             body.step(look, eye, shot.shared.walls(), shot.dt);
+            if (shot.watch) |watch| body.examination.look(body, look, shot.shared.walls(), watch, shot.dt);
 
             const is_near = math.length(@as(V3, look.feet) - eye) < face_reach;
             casts.items[self.shown_count] = describe(shot.room, doll, body, is_near) orelse break;

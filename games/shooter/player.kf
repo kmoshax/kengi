@@ -19,7 +19,7 @@ entity Player(max: 64) {
 
     kick: float => kickOf(shot?.age ?? 1s)
     /// How much of the gun has no room, because a wall is near.
-    tight: m => long - distanceToWall(eye, look.forward, reach: long)
+    tight: m = 0
     /// The gun jumps up and back, and is held down in front of a wall.
     aim: Look => look.tilted(kick * 0.05rad - tight / long * 0.6rad)
 
@@ -36,6 +36,7 @@ entity Player(max: 64) {
 
         on update(input, dt) {
             walk(input, dt)
+            tight = approach(tight, to: long - distanceToWall(eye, look.forward, reach: long), by: 5m/s * dt)
             if input.holds(fire) && trigger.isOver {
                 trigger = after(0.6s)
                 shoot()
@@ -99,15 +100,20 @@ entity Player(max: 64) {
             bent: isCrouching ? 1 : 0,
             lying: isDead ? 1 : 0,
             pushed: push,
-            holds: isDead ? null : people.Bar(shoulder, right: 0.22m, left: 0.5m),
+            holds: isDead ? null : people.Bar(stock(shoulder), along: aim, right: 0.22m, left: 0.5m),
         ).draw()
         if !isDead { drawRifle(at: shoulder) }
     }
 
+    /// Where the gun begins when it has room at that place.
+    fn stock(_ place: vec3<m>) -> vec3<m> {
+        return place - aim.forward * (kick * 0.06m + tight * 0.45)
+    }
+
     fn drawRifle(at: vec3<m>) {
-        let stock = at - aim.forward * (kick * 0.06m + tight * 0.45)
-        draw(rifle, at: stock, facing: aim)
-        if let shot = shot { drawShot(from: inFrontOfWalls(stock + aim * muzzle), to: shot.what, shot.age) }
+        let begin = stock(at)
+        draw(rifle, at: begin, facing: aim)
+        if let shot = shot { drawShot(from: inFrontOfWalls(begin + aim * muzzle), to: shot.what, shot.age) }
     }
 
     fn inFrontOfWalls(place: vec3<m>) -> vec3<m> {

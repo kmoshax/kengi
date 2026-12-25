@@ -7,6 +7,7 @@ const Mode = std.lang.OptimizeMode;
 const packages = .{
     .math = .{ "math/math.zig", .{} },
     .physics = .{ "physics/physics.zig", .{.math} },
+    .watch = .{ "watch/watch.zig", .{.math} },
     .input = .{ "input/input.zig", .{} },
     .shaders = .{ "shaders/layout.zig", .{} },
     .images = .{ "images/images.zig", .{} },
@@ -16,15 +17,15 @@ const packages = .{
     .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .physics, .scene, .shares } },
     .host = .{ "host/host.zig", .{ .bridge, .scene } },
     .network = .{ "network/network.zig", .{ .math, .input, .bridge, .host } },
-    .people = .{ "pieces/people/people.zig", .{ .math, .physics, .images, .shaders } },
+    .people = .{ "pieces/people/people.zig", .{ .math, .physics, .watch, .images, .shaders } },
     .vrm = .{ "vrm/vrm.zig", .{ .images, .shaders, .people } },
     .vulkan = .{ "vulkan/vulkan.zig", .{ .shaders, .c } },
-    .drawing = .{ "drawing/drawing.zig", .{ .math, .shaders, .bridge, .vulkan } },
+    .drawing = .{ "drawing/drawing.zig", .{ .math, .watch, .shaders, .bridge, .vulkan } },
     .map_drawing = .{ "pieces/map/drawing.zig", .{ .math, .shaders, .scene, .bridge, .vulkan, .drawing, .map } },
     .people_drawing = .{ "pieces/people/drawing.zig", .{ .math, .images, .shaders, .bridge, .vulkan, .drawing, .people } },
     .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .blocks } },
-    .renderer = .{ "renderer/renderer.zig", .{ .math, .images, .shaders, .bridge, .vulkan, .drawing, .pieces } },
-    .app = .{ "app/main.zig", .{ .math, .input, .images, .scene, .bridge, .host, .network, .people, .vrm, .vulkan, .renderer } },
+    .renderer = .{ "renderer/renderer.zig", .{ .math, .watch, .images, .shaders, .bridge, .vulkan, .drawing, .pieces } },
+    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .images, .scene, .bridge, .host, .network, .people, .vrm, .vulkan, .renderer } },
 };
 const Package = std.meta.FieldEnum(@TypeOf(packages));
 

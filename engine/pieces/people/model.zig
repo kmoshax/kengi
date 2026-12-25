@@ -6,7 +6,8 @@ const Bone = parts.Bone;
 const Parts = parts.Parts;
 const Place = rotation.Place;
 
-const height = 1.75;
+/// How high the shoulders of everybody are, in metres. Heads and hats may be of any size.
+const shoulders = 1.42;
 
 const needed = [_]Bone{
     .hips,          .spine,         .head,
@@ -23,7 +24,7 @@ pub const Model = struct {
     bone_of: []const ?Bone,
     tall: f32,
     legs: f32,
-    /// Makes every character equally tall.
+    /// Brings all shoulders to the same height.
     scale: f32,
     /// The points that faces can move are all inside this range.
     first_soft: u32,
@@ -47,7 +48,7 @@ pub const Model = struct {
             .bone_of = try bonesOfNodes(arena, from),
             .tall = tall,
             .legs = rest[from.bones.get(.leftUpperLeg).?].p[1],
-            .scale = height / tall,
+            .scale = shoulders / rest[from.bones.get(.leftUpperArm).?].p[1],
             .first_soft = soft.first,
             .soft_count = soft.count,
             .link_count = linkCount(from.springs),

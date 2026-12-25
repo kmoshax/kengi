@@ -9,6 +9,8 @@ pub const Match = struct {
     server: net.Server,
     thread: std.Thread,
     over: std.atomic.Value(bool) = .init(false),
+    /// Time stands still, for whoever has to do something that is not part of the match.
+    rests: std.atomic.Value(bool) = .init(false),
     tick_count: u32 = 0,
     /// Nanoseconds, without the first second, which includes starting up.
     slowest_tick: i96 = 0,
@@ -42,6 +44,12 @@ pub const Match = struct {
         const io = self.host.io;
         var next = net.now(io);
         while (!self.over.load(.acquire)) {
+            if (self.rests.load(.acquire)) {
+                const since = net.now(io);
+                std.Io.sleep(io, .fromMilliseconds(1), .awake) catch return;
+                next += net.now(io) - since;
+                continue;
+            }
             const began = net.now(io);
             if (began < next) {
                 std.Io.sleep(io, .fromNanoseconds(next - began), .awake) catch return;

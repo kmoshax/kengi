@@ -54,6 +54,22 @@ pub fn ray(from: vec3<m>, along: vec3, reach: m, past: Entity? = null) -> Hit? {
 pub native fn distanceToWall(_ from: vec3<m>, _ along: vec3, reach: m) -> m
 native fn distanceToBox(_ from: vec3<m>, _ along: vec3, _ center: vec3<m>, _ size: vec3<m>) -> m?
 
+/// Stairs lift a body at once. Its feet and its eyes follow smoothly with this, and are not left behind on a long way up.
+pub struct Climb {
+    /// How far they still have to rise.
+    pub left: m = 0
+    speed: m/s = 0
+
+    /// `rise` is how much higher the body stands now than before, and 0 for one in the air.
+    pub fn follow(rise: m, dt: s) {
+        left += rise
+        let patience = 0.07s
+        let step = (speed + left / patience * 2) * dt
+        speed += left / patience / patience * dt
+        left -= step
+    }
+}
+
 /// Moves a box through the world. It slides along what it touches, and climbs what is lower than `step`. Gives where it is then,
 /// how fast it goes, and whether it stands on something.
 pub native fn slide(from: vec3<m>, speed: vec3<m/s>, dt: s, size: vec3<m>, step: m) -> (vec3<m>, vec3<m/s>, bool)

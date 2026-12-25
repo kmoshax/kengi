@@ -28,6 +28,7 @@ pub struct Person {
 /// Something long in both hands. It begins at the shoulder, and the hands are so far away from there.
 pub struct Bar {
     pub shoulder: vec3<m>
+    pub along: Look
     pub right: m
     pub left: m
 }

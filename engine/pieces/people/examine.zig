@@ -1,0 +1,167 @@
+//! Looks at a body the way a person would, and tells what cannot be: feet that slide, limbs in walls, sudden jumps.
+//! Only the finished bones count, not what was planned for them.
+const std = @import("std");
+const math = @import("math");
+const physics = @import("physics");
+const Watch = @import("watch").Watch;
+const Fault = @import("watch").Fault;
+const Body = @import("body.zig").Body;
+const Bone = @import("parts.zig").Bone;
+const DrawBody = @import("share.zig").DrawBody;
+const Side = @import("steps.zig").Side;
+const gait = @import("gait.zig");
+const steps = @import("steps.zig");
+const rotation = math.rotation;
+const V3 = math.V3;
+const splat = math.splat;
+
+/// How far the heel is behind the ankle.
+const heel = 0.04;
+/// A picture that took longer says nothing about how something moves.
+const longest_picture = 0.05;
+
+/// How fast a bone may move against the rest of the body, in metres per second. Feet are free of the body, so they count by themselves.
+const Mover = struct { bone: Bone, what: []const u8, fastest: f32, is_free: bool = false };
+const movers = [_]Mover{
+    .{ .bone = .hips, .what = "the hips jump", .fastest = 4 },
+    .{ .bone = .head, .what = "the head jumps", .fastest = 6 },
+    .{ .bone = .leftHand, .what = "a hand jumps", .fastest = 10 },
+    .{ .bone = .rightHand, .what = "a hand jumps", .fastest = 10 },
+    .{ .bone = .leftFoot, .what = "a foot jumps", .fastest = 24, .is_free = true },
+    .{ .bone = .rightFoot, .what = "a foot jumps", .fastest = 24, .is_free = true },
+};
+
+pub const Examination = struct {
+    /// Where things were in the last picture. Nothing for somebody who just appeared.
+    last: ?struct { feet: V3, bones: [movers.len]V3 } = null,
+
+    pub fn look(self: *Examination, body: *const Body, wanted: DrawBody, world: anytype, watch: *Watch, dt: f32) void {
+        const examiner: Examiner = .{ .body = body, .look = wanted, .watch = watch };
+        if (!examiner.hasPlaces()) return;
+        self.compareWithLast(examiner, dt);
+
+        const stands = wanted.lying == 0 and body.gait.lying < 0.02;
+        if (!stands) return;
+        for (std.enums.values(Side)) |side| {
+            examiner.foot(world, side);
+            examiner.knee(side);
+            examiner.hand(world, side);
+        }
+    }
+
+    fn compareWithLast(self: *Examination, examiner: Examiner, dt: f32) void {
+        const body = examiner.body;
+        var bones: [movers.len]V3 = undefined;
+        for (movers, &bones) |mover, *bone| {
+            const place = body.places[body.model.node(mover.bone).?].p;
+            bone.* = if (mover.is_free) body.toWorld(place) else place * splat(body.model.scale);
+        }
+        defer self.last = .{ .feet = body.feet, .bones = bones };
+
+        const last = self.last orelse return;
+        const can_tell = dt > 0 and dt < longest_picture;
+        if (!can_tell) return;
+
+        const strayed = math.length(body.feet - last.feet - @as(V3, examiner.look.velocity) * splat(dt));
+        examiner.tell("a body does not move as fast as it says", strayed, 0.12, body.feet);
+        for (movers, bones, last.bones) |mover, now, before| {
+            const jumped = math.length(now - before) - mover.fastest * dt;
+            examiner.tell(mover.what, jumped, 0.06, examiner.bone(mover.bone));
+        }
+    }
+};
+
+/// One body in one picture.
+const Examiner = struct {
+    body: *const Body,
+    look: DrawBody,
+    watch: *Watch,
+
+    fn tell(self: Examiner, what: []const u8, amount: f32, limit: f32, at: V3) void {
+        const seen = self.watch.look(.{ .what = what, .amount = amount, .limit = limit, .at = at, .who = self.look.key });
+        if (seen) |fault| self.sketch(fault);
+    }
+
+    /// The bones, as lines between the joints that every person has.
+    fn sketch(self: Examiner, fault: *Fault) void {
+        const chains = [_][]const Bone{
+            &.{ .head, .neck, .chest, .spine, .hips },
+            &.{ .leftHand, .leftLowerArm, .leftUpperArm, .chest },
+            &.{ .rightHand, .rightLowerArm, .rightUpperArm, .chest },
+            &.{ .leftFoot, .leftLowerLeg, .leftUpperLeg, .hips },
+            &.{ .rightFoot, .rightLowerLeg, .rightUpperLeg, .hips },
+        };
+        for (chains) |chain| {
+            for (chain[0 .. chain.len - 1], chain[1..]) |from, to| {
+                if (self.body.model.node(from) == null or self.body.model.node(to) == null) continue;
+                fault.line(self.bone(from), self.bone(to));
+            }
+        }
+    }
+
+    fn bone(self: Examiner, which: Bone) V3 {
+        return self.body.toWorld(self.body.places[self.body.model.node(which).?].p);
+    }
+
+    fn hasPlaces(self: Examiner) bool {
+        const nowhere = for (self.body.places[0..self.body.model.parts.nodes.len]) |place| {
+            if (!std.math.isFinite(math.length(place.p))) break true;
+        } else false;
+        self.tell("a body is nowhere", if (nowhere) 1 else 0, 0, self.look.feet);
+        return !nowhere;
+    }
+
+    fn foot(self: Examiner, world: anytype, side: Side) void {
+        const body = self.body;
+        const ankle = self.bone(side.leg().end);
+        const stands = self.look.grounded and body.gait.steps.feet.get(side).swing == null;
+        if (stands) self.tell("a standing foot is not where it was put down", math.length(ankle - body.gait.steps.ankle(body, side)), 0.06, ankle);
+
+        const node = body.model.node(side.leg().end).?;
+        const rest = body.model.rest[node];
+        const turn = rotation.mul(rotation.mul(rotation.ry(body.yaw), body.places[node].q), rotation.back(rest.q));
+        const high = rest.p[1] * body.model.scale;
+
+        var gap: f32 = std.math.inf(f32);
+        var is_over_ground = true;
+        for ([_]f32{ heel, -steps.ball }) |along| {
+            const point = ankle + rotation.turn(turn, .{ 0, -high, along });
+            const ground = steps.groundUnder(world, body, point) orelse {
+                is_over_ground = false;
+                continue;
+            };
+            gap = @min(gap, point[1] - ground);
+            self.tell("a foot is inside the ground", @min(ground - point[1], self.besides(world, point)), 0.05, point);
+        }
+        if (stands and is_over_ground) self.tell("a standing foot is above the ground", gap, 0.06, ankle);
+    }
+
+    /// How far a point is behind the side of something, seen from the middle of the body.
+    fn besides(self: Examiner, world: anytype, point: V3) f32 {
+        const middle = V3{ self.body.feet[0], point[1], self.body.feet[2] };
+        const far = math.length(point - middle);
+        return far - physics.ray(world, middle, math.normalize(point - middle), far);
+    }
+
+    fn knee(self: Examiner, side: Side) void {
+        const leg = side.leg();
+        const middle = (self.bone(leg.upper) + self.bone(leg.end)) * splat(0.5);
+        const toes = math.aim(self.body.gait.steps.feet.get(side).yaw, 0);
+        const bent_back = -math.dot(self.bone(leg.lower) - middle, toes);
+        self.tell("a knee bends the wrong way", bent_back, 0.04, self.bone(leg.lower));
+    }
+
+    fn hand(self: Examiner, world: anytype, side: Side) void {
+        const body = self.body;
+        const at = self.bone(gait.armOf(side).limb.end);
+        const chest = self.bone(.chest);
+        const far = math.length(at - chest);
+        const free = physics.ray(world, chest, math.normalize(at - chest), far);
+        // Whoever leans against a wall presses the hands flat, which nobody can do here yet.
+        self.tell("a hand is inside a wall", far - free, 0.2, at);
+
+        if (!self.look.holds_bar or body.gait.holding < 0.99) return;
+        const wanted = body.toWorld(body.gait.grip(body, side));
+        self.tell("a hand does not reach what it holds", math.length(at - wanted), 0.05, at);
+    }
+};

@@ -61,6 +61,7 @@ fn holdStick(shared: *Shared, body: *DrawBody) void {
     const right = math.cross(ahead, .{ 0, 1, 0 });
     const begin = @as(V3, body.feet) + V3{ 0, 1.41 - 0.6 * body.bent, 0 } + right * splat(0.13);
     body.bar = begin;
+    body.bar_yaw = body.yaw;
     body.right_hand = 0.22;
     body.left_hand = 0.5;
     shared.box(begin + ahead * splat(0.45), .{ 0.04, 0.06, 0.9 }, body.yaw, 0, .{ 0.25, 0.13, 0.06 });

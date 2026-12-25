@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // Builds a game with the engine and runs it. While playing, saved game code and shaders show up in the running match.
 //   engine/kengi play|serve|join|check|build <game folder> [options]     add --help for all options
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+//   engine/kengi check <game folder> <game folder> ...                   checks them all at the same time
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { spawn, type Subprocess } from "bun";
 
@@ -9,6 +10,8 @@ const [mode = "", folder = "", ...options] = process.argv.slice(2);
 const engine = import.meta.dir;
 const kaflang = `${engine}/../kaflang`;
 const made = `${folder}/.made`;
+const firstOption = options.findIndex(option => option.startsWith("--"));
+const others = mode === "check" ? options.slice(0, firstOption < 0 ? options.length : firstOption) : [];
 const inherit = { stdin: "ignore", stdout: "inherit", stderr: "inherit" } as const;
 
 function stop(why: string): never {
@@ -18,6 +21,8 @@ function stop(why: string): never {
 
 if (!["play", "serve", "join", "check", "build"].includes(mode)) stop("engine/kengi play|serve|join|check|build <game folder> [options]");
 if (!existsSync(folder) || !readdirSync(folder).some(file => file.endsWith(".kf"))) stop(`there is no game in "${folder}"`);
+
+if (others.length > 0) process.exit(await checkAll([folder, ...others], options.slice(others.length)));
 
 const live = mode !== "check" || options.includes("--live");
 const engineOptions = options.filter(option => option !== "--live");
@@ -49,10 +54,30 @@ if (live) {
   running.push(spawn([...zigBuild, "shaders", ...watching], { ...inherit, detached: true }));
 }
 
+const problems = `${made}/problems`;
+if (mode === "check") {
+  rmSync(problems, { recursive: true, force: true });
+  mkdirSync(problems);
+  engineOptions.unshift("--problems", problems);
+}
+
 const files = ["--game", `${made}/bin/game`, "--shaders", `${engine}/zig-out/shaders`, ...foundMap(), ...foundCharacters()];
 const match = spawn([`${engine}/zig-out/bin/kengi`, mode, ...files, ...engineOptions], { ...inherit, stdin: "inherit" });
 running.push(match);
 process.exit(await match.exited);
+
+/** Each on a port of its own. What one says is shown when it is done, so that nothing is mixed. */
+async function checkAll(folders: string[], options: string[]): Promise<number> {
+  const firstPort = 30000 + (process.pid % 20000);
+  const results = folders.map(async (game, i) => {
+    const command = [import.meta.path, "check", game, ...options, "--port", `${firstPort + i}`];
+    const check = spawn(command, { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const [said, complained] = await Promise.all([new Response(check.stdout).text(), new Response(check.stderr).text()]);
+    console.log(`== ${game}\n${said}${complained}`);
+    return check.exited;
+  });
+  return Math.max(...(await Promise.all(results)));
+}
 
 /** Runs one after the other, and stops everything when one of them fails. */
 async function need(...commands: string[][]): Promise<void> {

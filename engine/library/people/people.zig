@@ -30,6 +30,8 @@ pub fn drawPerson(person: anytype) void {
     if (person.holds) |bar| {
         body.holds_bar = true;
         body.bar = near(bar.shoulder);
+        body.bar_yaw = @floatCast(bar.along.yaw);
+        body.bar_pitch = @floatCast(bar.along.pitch);
         body.right_hand = @floatCast(bar.right);
         body.left_hand = @floatCast(bar.left);
     }

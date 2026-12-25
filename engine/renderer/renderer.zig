@@ -4,6 +4,7 @@ const std = @import("std");
 const math = @import("math");
 const shaders = @import("shaders");
 const bridge = @import("bridge");
+const Watch = @import("watch").Watch;
 const vk = @import("vulkan");
 const drawing = @import("drawing");
 const noise = @import("noise.zig");
@@ -115,6 +116,8 @@ pub const Renderer = struct {
     drawn: [2]u32 = .{ 0, 0 },
     /// Of the newest finished picture.
     times: Times = .{},
+    /// Looks for mistakes in what is drawn.
+    watch: ?*Watch = null,
 
     pub fn init(gpa: std.mem.Allocator, io: std.Io, settings: Settings) !Renderer {
         var gpu: vk.Gpu = try .init(settings.window, settings.gpu);
@@ -273,6 +276,7 @@ pub const Renderer = struct {
             .bindings = &self.bindings,
             .frame = &frame,
             .plan = &plan,
+            .watch = self.watch,
         };
         inline for (piece_names, 0..) |name, place| {
             const piece = &@field(self.pieces, name);

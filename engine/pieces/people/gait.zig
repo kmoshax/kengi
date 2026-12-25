@@ -36,6 +36,10 @@ const right: Arm = .{
     .first_finger = .rightThumbMetacarpal,
 };
 
+pub fn armOf(side: Side) Arm {
+    return if (side == .left) left else right;
+}
+
 /// Everything here follows what the game says a little later, so that nothing snaps.
 pub const Gait = struct {
     steps: Steps = .{},
@@ -52,7 +56,7 @@ pub const Gait = struct {
     lean: struct { aside: Spring = .{ .stiffness = 15, .damping = 0.5 }, back: Spring = .{ .stiffness = 15, .damping = 0.5 } } = .{},
     falls: f32 = 0,
 
-    const Bar = struct { begin: V3 = @splat(0), right_hand: f32 = 0, left_hand: f32 = 0 };
+    const Bar = struct { begin: V3 = @splat(0), along: rotation.Q = rotation.none, right_hand: f32 = 0, left_hand: f32 = 0 };
 
     pub fn walk(self: *Gait, body: *Body, look: DrawBody, world: anytype, dt: f32) void {
         self.approach(look, dt);
@@ -75,6 +79,7 @@ pub const Gait = struct {
         self.holding += (asNumber(look.holds_bar) - self.holding) * (1 - @exp(-dt * 10));
         if (look.holds_bar) self.bar = .{
             .begin = rotation.turn(facing, @as(V3, look.bar) - @as(V3, look.feet)),
+            .along = mul(ry(look.bar_yaw - look.yaw), rx(look.bar_pitch)),
             .right_hand = look.right_hand,
             .left_hand = look.left_hand,
         };
@@ -142,14 +147,16 @@ pub const Gait = struct {
         const drift = @sin(body.clock * 0.6) * 0.015;
 
         // The chest turns against the hips, so that shoulders and head stay where they look.
-        const against = ry(-step.twist * 0.75);
+        // Whoever holds something brings the left shoulder forward.
+        const aside = 0.5 * self.holding;
+        const against = ry(-step.twist * 0.75 - aside * 0.5);
         const pushed = mul(rz(-self.lean.aside.at), rx(self.lean.back.at));
 
         body.turnBone(.spine, mul(mul(against, pushed), rx(-lean * 0.6 + pitch * 0.25 + step.breath * 0.008)));
         body.turnBone(.chest, mul(mul(against, pushed), rx(-lean * 0.4 + pitch * 0.25 + step.breath * 0.012)));
-        const steady = mul(ry(step.twist * 0.25), back(pushed));
+        const steady = mul(ry(step.twist * 0.25 + aside * 0.5), back(pushed));
         body.turnBone(.neck, mul(steady, rx(lean * 0.5 + pitch * 0.2)));
-        body.turnBone(.head, rx(lean * 0.5 + pitch * 0.3 + drift));
+        body.turnBone(.head, mul(ry(aside * 0.5), rx(lean * 0.5 + pitch * 0.3 + drift)));
     }
 
     /// The hips carry everything. In a walk they are highest over the standing leg, in a run lowest.
@@ -181,34 +188,47 @@ pub const Gait = struct {
     }
 
     /// Brings the feet to the ground and both hands to what they hold.
-    pub fn reach(self: *Gait, body: *Body, look: DrawBody, dt: f32) void {
+    pub fn reach(self: *Gait, body: *Body, dt: f32) void {
         self.steps.reach(body, 1 - self.lying, dt);
         if (self.holding <= 0.01) return;
-        const way = rx(look.pitch);
-        const ahead = rotation.turn(way, .{ 0, 0, -1 });
-        const below = rotation.turn(way, .{ 0, -1, 0 });
-        const size = splat(1 / body.model.scale);
-        const right_hand = self.bar.begin + ahead * splat(self.bar.right_hand) + below * splat(0.07);
-        const left_hand = self.bar.begin + ahead * splat(self.bar.left_hand) + below * splat(0.075);
+        const way = self.bar.along;
 
         // From arms out and palms down to: right palm turned left, left palm turned up.
         const right_palm = mul(way, mul(rz(-half_turn * 0.85), ry(half_turn * 0.9)));
         const left_palm = mul(way, mul(rz(2.5), ry(-half_turn * 0.75)));
 
         limbs.bend(body, right.limb, .{
-            .place = right_hand * size,
+            .place = self.grip(body, .right),
             .turn = right_palm,
             .bends_toward = .{ 0.75, -1, 0.35 },
             .amount = self.holding,
         });
         limbs.bend(body, left.limb, .{
-            .place = left_hand * size,
+            .place = self.grip(body, .left),
             .turn = left_palm,
             .bends_toward = .{ -0.45, -1, 0 },
             .amount = self.holding,
         });
     }
+
+    /// Where a hand holds the bar, in the space of the model.
+    pub fn grip(self: *const Gait, body: *const Body, side: Side) V3 {
+        const below: f32 = if (side == .left) 0.075 else 0.07;
+        const begin = (self.bar.begin + rotation.turn(self.bar.along, .{ 0, -below, 0 })) / splat(body.model.scale);
+        const ahead = rotation.turn(self.bar.along, .{ 0, 0, -1 });
+        const wanted = (if (side == .left) self.bar.left_hand else self.bar.right_hand) / body.model.scale;
+        return begin + ahead * splat(@min(wanted, farthest(body, armOf(side).limb, begin, ahead)));
+    }
 };
+
+/// How far along a line an arm reaches. A short arm holds something long further back.
+fn farthest(body: *const Body, arm: limbs.Limb, begin: V3, ahead: V3) f32 {
+    const shoulder = body.places[body.model.node(arm.upper).?].p - begin;
+    const nearest = math.dot(shoulder, ahead);
+    const aside = math.length(shoulder - ahead * splat(nearest));
+    const reach = limbs.length(body, arm) * 0.98;
+    return nearest + @sqrt(@max(0, reach * reach - aside * aside));
+}
 
 /// Follows something, swings a little past it, and comes to rest there.
 const Spring = struct {
