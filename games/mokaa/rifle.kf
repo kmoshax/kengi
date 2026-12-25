@@ -1,11 +1,16 @@
 import engine.*
 import math.*
+import people
 
 const wood = rgb(0x5e3a20)
 const steel = rgb(0x26272a)
 
 /// Where the bullets come out.
 const muzzle: vec3<m> = (0, 0.022, 1.03)m
+
+/// Where hands close around it.
+const rightHand = people.Grip(0.26m, up: -0.03m, thick: 0.045m)
+const leftHand = people.Grip(0.55m, up: -0.012m, thick: 0.048m)
 
 /// Where it is when the eye looks along its sights, and when it is only held.
 const atEye: vec3<m> = (0, -0.0555, 0.1)m

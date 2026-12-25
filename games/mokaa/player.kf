@@ -195,7 +195,7 @@ entity Player(max: 64) {
             bent: isCrouching ? 1 : 0,
             limp: isDead,
             pushed: push,
-            holds: isDead ? null : people.Bar(stock(shoulder), along: aim, right: 0.22m, left: 0.5m),
+            holds: isDead ? null : people.Bar(stock(shoulder), along: aim, right: rightHand, left: leftHand),
         ).draw()
         if !isDead { drawRifle(at: shoulder) }
     }

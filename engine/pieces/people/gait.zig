@@ -2,6 +2,8 @@
 const std = @import("std");
 const math = @import("math");
 const DrawBody = @import("share.zig").DrawBody;
+const Grasp = @import("grasp.zig").Grasp;
+const Grip = @import("share.zig").Grip;
 const Body = @import("body.zig").Body;
 const Bone = @import("parts.zig").Bone;
 const limbs = @import("limbs.zig");
@@ -16,8 +18,6 @@ const rx = rotation.rx;
 const ry = rotation.ry;
 const rz = rotation.rz;
 const splat = math.splat;
-
-const half_turn = std.math.pi / 2.0;
 
 /// The arm of each side.
 const Arm = struct {
@@ -55,7 +55,7 @@ pub const Gait = struct {
     lean: struct { aside: Spring = .{ .stiffness = 15, .damping = 0.5 }, back: Spring = .{ .stiffness = 15, .damping = 0.5 } } = .{},
     falls: f32 = 0,
 
-    const Bar = struct { begin: V3 = @splat(0), along: rotation.Q = rotation.none, right_hand: f32 = 0, left_hand: f32 = 0 };
+    const Bar = struct { begin: V3 = @splat(0), along: rotation.Q = rotation.none, right_hand: Grip = .{}, left_hand: Grip = .{} };
 
     pub fn walk(self: *Gait, body: *Body, look: DrawBody, world: anytype, dt: f32) void {
         self.approach(look, dt);
@@ -68,6 +68,14 @@ pub const Gait = struct {
         }
         self.moveBack(body, look, step);
         self.moveHips(body, step);
+    }
+
+    /// Whoever appears is bent already, and holds what they hold.
+    pub fn arrive(self: *Gait, look: DrawBody) void {
+        self.steps.forget();
+        self.bent = look.bent;
+        self.airborne = asNumber(!look.grounded);
+        self.holding = asNumber(look.holds_bar);
     }
 
     fn approach(self: *Gait, look: DrawBody, dt: f32) void {
@@ -188,43 +196,45 @@ pub const Gait = struct {
     pub fn reach(self: *Gait, body: *Body, dt: f32) void {
         self.steps.reach(body, dt);
         if (self.holding <= 0.01) return;
-        const way = self.bar.along;
 
-        // From arms out and palms down to: right palm turned left, left palm turned up.
-        const right_palm = mul(way, mul(rz(-half_turn * 0.85), ry(half_turn * 0.9)));
-        const left_palm = mul(way, mul(rz(2.5), ry(-half_turn * 0.75)));
-
-        limbs.bend(body, right.limb, .{
-            .place = self.grip(body, .right),
-            .turn = right_palm,
-            .bends_toward = .{ 0.75, -1, 0.35 },
-            .amount = self.holding,
-        });
-        limbs.bend(body, left.limb, .{
-            .place = self.grip(body, .left),
-            .turn = left_palm,
-            .bends_toward = .{ -0.45, -1, 0 },
-            .amount = self.holding,
-        });
+        const elbows = std.EnumArray(Side, V3).init(.{ .right = .{ 0.75, -1, 0.35 }, .left = .{ -0.45, -1, 0 } });
+        for ([_]Arm{ right, left }) |arm| {
+            const grasp = self.graspOf(body, arm.side);
+            limbs.bend(body, arm.limb, .{
+                .place = grasp.wrist(body),
+                .turn = grasp.turn(),
+                .bends_toward = elbows.get(arm.side),
+                .amount = self.holding,
+            });
+            grasp.close(body, self.holding);
+        }
     }
 
-    /// Where a hand holds the bar, in the space of the model.
-    pub fn grip(self: *const Gait, body: *const Body, side: Side) V3 {
-        const below: f32 = if (side == .left) 0.075 else 0.07;
-        const begin = (self.bar.begin + rotation.turn(self.bar.along, .{ 0, -below, 0 })) / splat(body.model.scale);
+    /// The left palm is under the bar, and the right one more to its side.
+    pub fn graspOf(self: *const Gait, body: *const Body, side: Side) Grasp {
+        const grip, const facing: V3, const tilt: f32 = switch (side) {
+            .right => .{ self.bar.right_hand, .{ -0.6, 0.8, 0 }, 0.8 },
+            .left => .{ self.bar.left_hand, .{ 0, 1, 0 }, 0.5 },
+        };
+        const metre = 1 / body.model.scale;
+        const middle = (self.bar.begin + rotation.turn(self.bar.along, .{ 0, grip.up, -grip.far })) * splat(metre);
         const ahead = rotation.turn(self.bar.along, .{ 0, 0, -1 });
-        const wanted = (if (side == .left) self.bar.left_hand else self.bar.right_hand) / body.model.scale;
-        return begin + ahead * splat(@min(wanted, farthest(body, armOf(side).limb, begin, ahead)));
+        var grasp: Grasp = .init(side, middle, ahead, grip.thick * 0.5 * metre, rotation.turn(self.bar.along, facing), tilt, metre);
+
+        // A short arm holds something long further back.
+        const missing = beyond(body, armOf(side).limb, grasp.wrist(body), ahead);
+        grasp.middle -= ahead * splat(missing);
+        return grasp;
     }
 };
 
-/// How far along a line an arm reaches. A short arm holds something long further back.
-fn farthest(body: *const Body, arm: limbs.Limb, begin: V3, ahead: V3) f32 {
-    const shoulder = body.places[body.model.node(arm.upper).?].p - begin;
-    const nearest = math.dot(shoulder, ahead);
-    const aside = math.length(shoulder - ahead * splat(nearest));
+/// How far something has to come back along a line until an arm reaches it.
+fn beyond(body: *const Body, arm: limbs.Limb, wrist: V3, ahead: V3) f32 {
+    const from_shoulder = wrist - body.places[body.model.node(arm.upper).?].p;
+    const along = math.dot(from_shoulder, ahead);
+    const aside = math.length(from_shoulder - ahead * splat(along));
     const reach = limbs.length(body, arm) * 0.98;
-    return nearest + @sqrt(@max(0, reach * reach - aside * aside));
+    return @max(0, along - @sqrt(@max(0, reach * reach - aside * aside)));
 }
 
 /// Follows something, swings a little past it, and comes to rest there.

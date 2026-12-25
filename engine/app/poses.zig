@@ -21,11 +21,17 @@ pub fn lineUp(shared: *Shared, eye: bridge.Camera, pose: []const u8) void {
         const aside = (@as(f32, @floatFromInt(i)) - @as(f32, @floatFromInt(people.model_count - 1)) * 0.5) * gap;
         body.* = posed(pose, eye.yaw);
         body.feet = @as(V3, eye.position) + forward * splat(near) + right * splat(aside) - V3{ 0, 1.45, 0 };
-        body.key = 1 << 24 | @as(u32, @intCast(i));
+        body.key = keyOf(pose, i);
         body.model = @intCast(i);
         if (mood) |expression| body.mood = @backingInt(expression);
         if (body.holds_bar) holdStick(shared, body);
     }
+}
+
+/// Nobody goes from one pose to the next, each has people of its own.
+fn keyOf(pose: []const u8, number: usize) u32 {
+    const of_pose: u16 = @truncate(std.hash.Wyhash.hash(0, pose));
+    return 1 << 24 | @as(u32, of_pose) << 8 | @as(u32, @intCast(number));
 }
 
 /// Facing the camera, unless the pose is better seen from another side.
@@ -62,7 +68,7 @@ fn holdStick(shared: *Shared, body: *DrawBody) void {
     const begin = @as(V3, body.feet) + V3{ 0, 1.41 - 0.6 * body.bent, 0 } + right * splat(0.13);
     body.bar = begin;
     body.bar_yaw = body.yaw;
-    body.right_hand = 0.22;
-    body.left_hand = 0.5;
+    body.right_hand = .{ .far = 0.22, .thick = 0.05 };
+    body.left_hand = .{ .far = 0.5, .thick = 0.05 };
     shared.box(begin + ahead * splat(0.45), .{ 0.04, 0.06, 0.9 }, .{ .yaw = body.yaw }, .{ 0.25, 0.13, 0.06 });
 }

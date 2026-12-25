@@ -96,7 +96,7 @@ entity Walker(max: 64) {
             velocity,
             grounded: isGrounded,
             limp: isDown,
-            holds: holds && !isDown ? people.Bar(shoulder, along: look, right: 0.22m, left: 0.5m) : null,
+            holds: holds && !isDown ? people.Bar(shoulder, along: look, right: people.Grip(0.22m, thick: 0.05m), left: people.Grip(0.5m, thick: 0.05m)) : null,
         ).draw()
         if holds && !isDown { box(shoulder + look.forward * 0.45m, size: (0.04, 0.06, 0.9)m, rgb(0x3b1f0f), look) }
     }

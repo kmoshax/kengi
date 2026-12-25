@@ -19,6 +19,9 @@ pub const Share = extern struct {
     }
 };
 
+/// A place on something long, in metres: how far along it and how far up its middle is, and how thick it is there.
+pub const Grip = extern struct { far: f32 = 0, up: f32 = 0, thick: f32 = 0 };
+
 /// One character to draw. The engine moves its bones, hair and face.
 pub const DrawBody = extern struct {
     feet: [3]f32,
@@ -34,12 +37,12 @@ pub const DrawBody = extern struct {
     mouth: [5]f32 = @splat(0),
     /// How far the knees are bent, from 0 to 1.
     bent: f32 = 0,
-    /// Something long in both hands: where it begins, where it points, and how far along it each hand is.
+    /// Something long in both hands: where it begins, where it points, and what each hand closes around.
     bar: [3]f32 = @splat(0),
     bar_yaw: f32 = 0,
     bar_pitch: f32 = 0,
-    right_hand: f32 = 0,
-    left_hand: f32 = 0,
+    right_hand: Grip = .{},
+    left_hand: Grip = .{},
     /// Something that pushes the upper body right now, and which way. A blow is about as long as 1.
     push: [3]f32 = @splat(0),
     holds_bar: bool = false,

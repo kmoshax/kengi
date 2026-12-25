@@ -32,9 +32,13 @@ pub fn drawPerson(person: anytype) void {
         body.bar = near(bar.shoulder);
         body.bar_yaw = @floatCast(bar.along.yaw);
         body.bar_pitch = @floatCast(bar.along.pitch);
-        body.right_hand = @floatCast(bar.right);
-        body.left_hand = @floatCast(bar.left);
+        body.right_hand = grip(bar.right);
+        body.left_hand = grip(bar.left);
     }
+}
+
+fn grip(from: anytype) @FieldType(@TypeOf(shared.*.pieces.people.bodies[0]), "right_hand") {
+    return .{ .far = @floatCast(from.far), .up = @floatCast(from.up), .thick = @floatCast(from.thick) };
 }
 
 fn near(place: @Vector(3, f64)) [3]f32 {

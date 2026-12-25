@@ -26,12 +26,21 @@ pub struct Person {
     }
 }
 
-/// Something long in both hands. It begins at the shoulder, and the hands are so far away from there.
+/// Something long in both hands. It begins at the shoulder.
 pub struct Bar {
     pub shoulder: vec3<m>
     pub along: Look
-    pub right: m
-    pub left: m
+    pub right: Grip
+    pub left: Grip
+}
+
+/// Where a hand closes around something, whatever shape that has elsewhere.
+pub struct Grip {
+    /// From the shoulder along the bar.
+    pub far: m
+    /// From there up to the middle of what is in the hand.
+    pub up: m = 0
+    pub thick: m
 }
 
 native fn drawPerson(_ person: Person)

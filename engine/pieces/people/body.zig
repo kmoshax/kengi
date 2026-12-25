@@ -69,7 +69,7 @@ pub const Body = struct {
         if (look.limp and self.limp == null and has_a_pose) self.limp = .begin(pile, self);
 
         const feet: V3 = look.feet;
-        if (math.length(feet - self.feet) > longest_step) self.arrive();
+        if (!has_a_pose or math.length(feet - self.feet) > longest_step) self.arrive(look);
         self.feet = feet;
         self.yaw = look.yaw;
         self.clock += dt;
@@ -93,9 +93,9 @@ pub const Body = struct {
     }
 
     /// It was put somewhere else, so nothing goes on from where it was.
-    fn arrive(self: *Body) void {
+    fn arrive(self: *Body, look: DrawBody) void {
         self.sway.settled = false;
-        self.gait.steps.forget();
+        self.gait.arrive(look);
         self.motion.has_places = false;
         self.examination = .{};
     }

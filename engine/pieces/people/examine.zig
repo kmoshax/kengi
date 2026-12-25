@@ -198,7 +198,7 @@ const Examiner = struct {
         self.tell("a hand is inside a wall", far - free, 0.2, at);
 
         if (!self.look.holds_bar or body.gait.holding < 0.99) return;
-        const wanted = body.toWorld(body.gait.grip(body, side));
+        const wanted = body.toWorld(body.gait.graspOf(body, side).wrist(body));
         self.tell("a hand does not reach what it holds", math.length(at - wanted), 0.05, at);
     }
 };
