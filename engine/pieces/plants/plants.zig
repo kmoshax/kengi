@@ -123,7 +123,7 @@ pub const most_kinds = layout.most_kinds;
 /// In `Square.tree`.
 pub const first_stone = most_kinds + 1;
 
-pub const most_placed = 8192;
+pub const most_placed = 16384;
 
 /// A plant that a map puts somewhere.
 pub const Placed = extern struct {

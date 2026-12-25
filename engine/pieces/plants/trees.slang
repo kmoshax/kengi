@@ -68,11 +68,12 @@ float3 placeOn(Tree tree, float3 at) {
 }
 
 float3 turnedWith(Tree tree, float3 way) {
+    way.x *= tree.mirrored;
     return float3(way.x * tree.turn.x - way.z * tree.turn.y, way.y, way.x * tree.turn.y + way.z * tree.turn.x);
 }
 
 float3 turnedBack(Tree tree, float3 way) {
-    return float3(way.x * tree.turn.x + way.z * tree.turn.y, way.y, way.z * tree.turn.x - way.x * tree.turn.y);
+    return float3((way.x * tree.turn.x + way.z * tree.turn.y) * tree.mirrored, way.y, way.z * tree.turn.x - way.x * tree.turn.y);
 }
 
 /// How much of the sun its own leaves let through. Shadow maps know it near the eye. Farther away they are too coarse for a crown, and

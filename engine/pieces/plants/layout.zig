@@ -155,7 +155,8 @@ pub const Tree = extern struct {
     /// How wide it is, compared with one that stands alone.
     wide: f32,
     far: f32,
-    unused: u32 = 0,
+    /// -1 for a mirrored one, so that each model looks like two, and otherwise 1.
+    mirrored: f32,
 };
 
 /// One kind of tree or bush, or whatever else has branches.

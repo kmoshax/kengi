@@ -217,7 +217,9 @@ Standing standingAmong(Neighbours neighbours) {
 /// Picks a model that grew where it was as crowded, and turns its open side toward the light.
 Model modelFor(Planted planted, Kind kind, Standing standing, inout Tree tree) {
     uint stand = standing.stand;
-    tree.model = stand * kind.models_each + uint(planted.pick * kind.models_each);
+    uint looks = uint(planted.pick * kind.models_each * 2);
+    tree.model = stand * kind.models_each + looks / 2;
+    tree.mirrored = looks % 2 == 0 ? 1 : -1;
     tree.wide = stand == alone ? 1 : stand == edge ? 0.85 : 0.7;
     if (stand == edge) {
         float2 aside = planted.turn * 0.3;
@@ -359,8 +361,10 @@ void chooseTree(int2 at) {
 /// Plant `number` of those that a map puts somewhere.
 void choosePlaced(uint number) {
     Placed placed = plants.placed[number];
-    float3 own = uneven(uint3(number, 0, 22));
-    Planted planted = { placed.foot.xz, placed.foot, placed.turn, placed.size, placed.kind, own.x, own.y };
+    // Neighbours come one after the other, and with steps of the golden ratio none looks like the one before it.
+    float pick = frac(number * 0.618034);
+    float rank = uneven(uint3(number, 0, 22)).x;
+    Planted planted = { placed.foot.xz, placed.foot, placed.turn, placed.size, placed.kind, pick, rank };
     if (!isPlantedSeen(planted)) return;
     chooseGrown(planted, { placed.stand, placed.room });
 }

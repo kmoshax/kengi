@@ -219,9 +219,11 @@ const Growing = struct {
         var grown: Grown = .{ .sticks = sticks, .sprays = undefined, .height = 0, .reach = 0, .leaves_from = std.math.inf(f32), .middle = splat(0), .body = undefined };
         for (self.leaves.items) |leaf| {
             grown.middle += leaf.at / splat(@floatFromInt(self.leaves.items.len));
-            grown.height = @max(grown.height, leaf.at[1]);
-            grown.reach = @max(grown.reach, @sqrt(leaf.at[0] * leaf.at[0] + leaf.at[2] * leaf.at[2]));
-            grown.leaves_from = @min(grown.leaves_from, leaf.at[1]);
+            for ([_]V3{ leaf.at, leaf.at + leaf.way * splat(self.plant.leaf.length) }) |end| {
+                grown.height = @max(grown.height, end[1]);
+                grown.reach = @max(grown.reach, @sqrt(end[0] * end[0] + end[2] * end[2]));
+                grown.leaves_from = @min(grown.leaves_from, end[1]);
+            }
         }
         try self.finishLeaves(&grown);
         return grown;
@@ -276,14 +278,19 @@ const Growing = struct {
         for (grown.sprays, self.leaves.items) |*spray, place| spray.* = .{
             .at = place.at,
             .way = packing.direction(place.way),
-            .light = crown.lightAt(place.at),
+            .light = crown.lightAt(self.middleOf(place)),
         };
+    }
+
+    /// Where a leaf catches its light. Blades of grass all begin in one spot, and only there they are in each other's shade.
+    fn middleOf(self: *const Growing, leaf: LeafPlace) V3 {
+        return leaf.at + leaf.way * splat(self.plant.leaf.length * 0.5);
     }
 
     fn crownOfLeaves(self: *const Growing) !Crown {
         const places = try self.gpa.alloc(V3, self.leaves.items.len);
         defer self.gpa.free(places);
-        for (places, self.leaves.items) |*place, leaf| place.* = leaf.at;
+        for (places, self.leaves.items) |*place, leaf| place.* = self.middleOf(leaf);
 
         const leaf = &self.plant.leaf;
         const area = leaf.length * leaf.width * layout.leaf_fills * @as(f32, @floatFromInt(leaf.together));
@@ -295,7 +302,7 @@ const Growing = struct {
         const least = 0.05;
         var kept: usize = 0;
         for (self.leaves.items) |leaf| {
-            if (crown.skyAt(leaf.at) < least) continue;
+            if (crown.skyAt(self.middleOf(leaf)) < least) continue;
             self.leaves.items[kept] = leaf;
             kept += 1;
         }

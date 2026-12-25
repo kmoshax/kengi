@@ -21,7 +21,7 @@ pub const max_boxes = 131_072;
 pub const max_message = 128 * 1024;
 pub const max_solids = 131_072;
 /// That a map can have.
-pub const max_plants = 8192;
+pub const max_plants = 16384;
 /// Things in one picture that move and that nobody walks through.
 pub const max_things = 1024;
 pub const max_flats = 4096;
