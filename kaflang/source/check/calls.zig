@@ -2,6 +2,7 @@
 const std = @import("std");
 const tree = @import("../tree.zig");
 const arguments = @import("arguments.zig");
+const callable = @import("callable.zig");
 const changes = @import("changes.zig");
 const close = @import("close.zig");
 const constants = @import("constants.zig");
@@ -10,6 +11,7 @@ const functions = @import("functions.zig");
 const generics = @import("generics.zig");
 const members = @import("members.zig");
 const names = @import("names.zig");
+const nested = @import("nested.zig");
 const offers = @import("offers.zig");
 const program = @import("program.zig");
 const things = @import("things.zig");
@@ -18,6 +20,7 @@ const values = @import("values.zig");
 const Body = @import("body.zig").Body;
 const Error = @import("checker.zig").Error;
 const Expr = @import("code.zig").Expr;
+const Function = program.Function;
 const Module = @import("modules.zig").Module;
 const Number = @import("number.zig").Number;
 const Place = arguments.Place;
@@ -27,6 +30,8 @@ const Type = @import("types.zig").Type;
 
 const Call = @FieldType(tree.Expr.Is, "call");
 const Arguments = []const tree.Argument;
+/// One for each place that a call fills.
+const Ordered = []const ?*const tree.Argument;
 
 pub fn call(body: *Body, written: Call, wanted: ?*const Type, span: Span) Error!*const Expr {
     if (written.contents != null) return body.fail(span, "the compiler cannot give contents to a call yet", .{});
@@ -40,7 +45,10 @@ pub fn call(body: *Body, written: Call, wanted: ?*const Type, span: Span) Error!
 
 fn byName(body: *Body, written: @FieldType(tree.Expr.Is, "name"), given: Arguments, wanted: ?*const Type, name_span: Span, span: Span) Error!*const Expr {
     const name = written.text;
-    if (body.canCall(name)) return onFunctionValue(body, try values.named(body, name, name_span), given, span);
+    if (body.known(name)) |local| {
+        if (local.function) |function| return onNested(body, function, given, span);
+        if (callable.isFunction(local.type)) return onFunctionValue(body, try values.named(body, name, name_span), given, span);
+    }
     if (try values.ofSelf(body, name, .called, name_span)) |found| return onMember(body, found.of, found.member, name, given, wanted, name_span, span);
     if (try values.ofUsed(body, name, .called, name_span)) |found| return onMember(body, found.of, found.member, name, given, wanted, name_span, span);
     if (names.builtIn(name)) |is| return converted(body, is, given, span);
@@ -179,13 +187,31 @@ fn onDeclared(body: *Body, written: *const tree.Function, scope: Scope, self: ?S
     const with = try generics.scopeWith(body, scope, written, ordered, checked, wanted, span);
     const function = try functions.functionOf(checker, .{ .function = written }, with, if (self) |of| of.value.type else null);
 
+    return callOf(body, function, self, places, ordered, checked, span);
+}
+
+/// It is written inside of this function, or around it.
+fn onNested(body: *Body, function: *Function, given: Arguments, span: Span) Error!*const Expr {
+    if (function.progress == .started) return body.fail(span, "say what {s} gives, because it needs itself", .{function.name});
+    const places = try placesOf(body, function.declared.function.receives);
+    const ordered = try arguments.order(body, places, given, span);
+    const checked = try body.checker.arena.alloc(?*const Expr, places.len);
+    @memset(checked, null);
+    const self: ?Self = if (function.self == null) null else .{ .value = try values.selfValue(body, span), .span = span };
+    return callOf(body, function, self, places, ordered, checked, span);
+}
+
+/// `checked` has those that were looked at already, to find out which function this is.
+fn callOf(body: *Body, function: *Function, self: ?Self, places: []const Place, ordered: Ordered, checked: []const ?*const Expr, span: Span) Error!*const Expr {
+    const checker = body.checker;
+    const receives = function.receives[0..places.len];
     const types = try checker.arena.alloc(*const Type, places.len);
-    for (function.receives, types) |received, *type_| type_.* = received.local.type;
+    for (receives, types) |received, *type_| type_.* = received.local.type;
     try arguments.needNames(body, places, types, ordered);
 
     const call_id = checker.newId();
     const found = try checker.arena.alloc(*const Expr, places.len);
-    for (function.receives, ordered, checked, found) |received, argument, already, *to| {
+    for (receives, ordered, checked, found) |received, argument, already, *to| {
         const type_ = received.local.type;
         const value = argument orelse {
             to.* = try constants.inScope(checker, function.scope, received.default.?, type_);
@@ -197,7 +223,8 @@ fn onDeclared(body: *Body, written: *const tree.Function, scope: Scope, self: ?S
     }
     if (self) |of| try changes.need(body, of.value, call_id, function, of.span);
     try changes.needCall(body, function, span);
-    return body.expr(function.gives, .{ .call = .{ .function = function, .self = if (self) |of| of.value else null, .values = found } });
+    const all = try std.mem.concat(checker.arena, *const Expr, &.{ found, try nested.given(body, function) });
+    return body.expr(function.gives, .{ .call = .{ .function = function, .self = if (self) |of| of.value else null, .values = all } });
 }
 
 fn placesOf(body: *Body, receives: []const tree.Field) Error![]const Place {

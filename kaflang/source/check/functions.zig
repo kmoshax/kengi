@@ -5,6 +5,7 @@ const constants = @import("constants.zig");
 const declarations = @import("declarations.zig");
 const handlers = @import("handlers.zig");
 const names = @import("names.zig");
+const nested = @import("nested.zig");
 const program = @import("program.zig");
 const statements = @import("statements.zig");
 const values = @import("values.zig");
@@ -53,13 +54,32 @@ pub fn functionOf(checker: *Checker, declared: Function.Declared, scope: Scope, 
             try readGives(checker, function, field.type, if (field.worked_out) |value| .{ .value = value } else null);
         },
     }
-    function.progress = .ready;
-    try checker.program.functions.append(checker.arena, function);
-    if (function.body == null and !function.native) try checker.waiting.append(checker.arena, function);
+    try finish(checker, function);
 
     const is_main = owner == null and std.mem.eql(u8, name.text, "main") and std.mem.eql(u8, scope.module.name, "main");
     if (is_main) try takeMain(checker, function, name.span);
     return function;
+}
+
+/// Everything is known that others need to call it.
+pub fn finish(checker: *Checker, function: *Function) Error!void {
+    function.progress = .ready;
+    try checker.program.functions.append(checker.arena, function);
+    if (function.body == null and !function.native) try checker.waiting.append(checker.arena, function);
+}
+
+/// What it is when it is used as a value.
+pub fn typeOf(checker: *Checker, function: *const Function) Error!*const Type {
+    const received = receivedInBrackets(function);
+    const receives = try checker.arena.alloc(*const Type, received.len);
+    for (received, receives) |each, *to| to.* = each.local.type;
+    return checker.types.of(.{ .function = .{ .receives = receives, .gives = function.gives } });
+}
+
+/// What stands in its brackets, without what it takes from the function around it.
+fn receivedInBrackets(function: *const Function) []const Function.Received {
+    const from_around = if (function.around) |around| around.receives.len else 0;
+    return function.receives[0 .. function.receives.len - from_around];
 }
 
 /// The program begins here.
@@ -80,7 +100,7 @@ pub fn takeMain(checker: *Checker, main: *Function, span: Span) Error!void {
     checker.program.main = main;
 }
 
-fn readSignature(checker: *Checker, function: *Function, written: *const tree.Function) Error!void {
+pub fn readSignature(checker: *Checker, function: *Function, written: *const tree.Function) Error!void {
     const scope = function.scope;
     function.native = written.native;
     function.changes_self = written.changes_self;
@@ -101,7 +121,8 @@ fn readSignature(checker: *Checker, function: *Function, written: *const tree.Fu
         });
         to.* = .{ .local = local, .default = field.value, .unnamed = field.unnamed };
     }
-    function.receives = receives;
+    const from_around = if (function.around) |around| around.receives else &.{};
+    function.receives = try std.mem.concat(checker.arena, Function.Received, &.{ receives, from_around });
     try readGives(checker, function, written.gives, written.body);
 }
 
@@ -125,7 +146,8 @@ fn readGives(checker: *Checker, function: *Function, written: ?*const tree.Type,
 
 pub fn enter(checker: *Checker, function: *Function) Error!Body {
     var body: Body = .{ .checker = checker, .scope = function.scope, .function = function };
-    for (function.receives) |received| {
+    if (function.around) |around| try nested.enter(&body, around);
+    for (receivedInBrackets(function)) |received| {
         const has_name = received.local.name.len > 0;
         if (has_name) try body.addLocal(received.local);
         if (received.local.using) try body.used.append(checker.arena, received.local);

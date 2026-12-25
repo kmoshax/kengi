@@ -1,7 +1,6 @@
 //! Where the checker is inside a function: what has a name there, and what must be given.
 const std = @import("std");
 const tree = @import("../tree.zig");
-const callable = @import("callable.zig");
 const names = @import("names.zig");
 const program = @import("program.zig");
 const Checker = @import("checker.zig").Checker;
@@ -76,8 +75,16 @@ pub const Body = struct {
 
     pub fn addLocal(self: *Body, local: *Local) Error!void {
         const is_own_name = self.scope.module.names.contains(local.name);
-        if (is_own_name or self.find(local.name) != null) return self.fail(local.span, "there is already a {s}", .{local.name});
+        const is_taken = is_own_name or self.find(local.name) != null or self.isAround(local.name);
+        if (is_taken) return self.fail(local.span, "there is already a {s}", .{local.name});
         try self.locals.append(self.checker.arena, local);
+    }
+
+    fn isAround(self: *const Body, name: []const u8) bool {
+        const function = self.function orelse return false;
+        const around = function.around orelse return false;
+        for (around.names) |each| if (std.mem.eql(u8, each, name)) return true;
+        return false;
     }
 
     fn find(self: *const Body, name: []const u8) ?usize {
@@ -85,15 +92,15 @@ pub const Body = struct {
         return null;
     }
 
-    pub fn canCall(self: *const Body, name: []const u8) bool {
-        return callable.isFunction(self.locals.items[self.find(name) orelse return false].type);
+    pub fn known(self: *const Body, name: []const u8) ?*Local {
+        return self.locals.items[self.find(name) orelse return null];
     }
 
     /// Inner functions remember what they use from outside.
     pub fn use(self: *Body, name: []const u8) Error!?*Local {
         const index = self.find(name) orelse return null;
         const local = self.locals.items[index];
-        try self.remember(local, index);
+        if (local.function == null) try self.remember(local, index);
         return local;
     }
 

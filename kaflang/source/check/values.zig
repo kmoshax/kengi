@@ -14,6 +14,7 @@ const literals = @import("literals.zig");
 const matches = @import("matches.zig");
 const members = @import("members.zig");
 const names = @import("names.zig");
+const nested = @import("nested.zig");
 const offers = @import("offers.zig");
 const operators = @import("operators.zig");
 const program = @import("program.zig");
@@ -153,13 +154,16 @@ fn understood(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Erro
     };
 }
 
-fn selfValue(body: *Body, span: Span) Error!*const Expr {
+pub fn selfValue(body: *Body, span: Span) Error!*const Expr {
     const local = try body.useSelf() orelse return body.fail(span, "there is no self here", .{});
     return body.expr(local.type, .{ .local = local });
 }
 
 pub fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
-    if (try body.use(name)) |local| return body.expr(local.type, .{ .local = local });
+    if (try body.use(name)) |local| {
+        if (local.function) |function| return nested.asValue(body, function, span);
+        return body.expr(local.type, .{ .local = local });
+    }
     if (try ofSelf(body, name, .read, span)) |found| return ofValue(body, found.of, found.member, name, span);
     if (try ofUsed(body, name, .read, span)) |found| return ofValue(body, found.of, found.member, name, span);
 
@@ -230,16 +234,11 @@ fn valueOfItem(body: *Body, declared: Module.Declared) Error!?*const Expr {
         .function => |*function| {
             if (function.generics.len > 0) return null;
             const scope: program.Scope = .{ .module = declared.module, .file = declared.file };
-            return try functionValue(body, try functions.functionOf(checker, .{ .function = function }, scope, null));
+            const known = try functions.functionOf(checker, .{ .function = function }, scope, null);
+            return try body.expr(try functions.typeOf(checker, known), .{ .named = known });
         },
         else => return null,
     }
-}
-
-fn functionValue(body: *Body, function: *program.Function) Error!*const Expr {
-    const receives = try body.checker.arena.alloc(*const Type, function.receives.len);
-    for (function.receives, receives) |received, *to| to.* = received.local.type;
-    return body.expr(try body.plain(.{ .function = .{ .receives = receives, .gives = function.gives } }), .{ .named = function });
 }
 
 fn memberOf(body: *Body, written: *const tree.Expr) Error!*const Expr {

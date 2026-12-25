@@ -131,8 +131,9 @@ fn needOthers(body: *Body, others: Others, span: Span) Error!void {
 }
 
 fn isOutside(body: *const Body, place: *const Expr) bool {
-    const inner = body.inner orelse return false;
     const local = rootOf(place) orelse return false;
+    if (local.outside and !local.lent) return true;
+    const inner = body.inner orelse return false;
     return std.mem.indexOfScalar(*const Local, inner.uses.items, local) != null;
 }
 

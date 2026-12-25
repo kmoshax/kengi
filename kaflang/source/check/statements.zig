@@ -6,6 +6,7 @@ const code = @import("code.zig");
 const handlers = @import("handlers.zig");
 const interfaces = @import("interfaces.zig");
 const names = @import("names.zig");
+const nested = @import("nested.zig");
 const operators = @import("operators.zig");
 const values = @import("values.zig");
 const Body = @import("body.zig").Body;
@@ -21,9 +22,13 @@ pub fn block(body: *Body, written: []const tree.Statement) Error!code.Block {
 
     var list: std.ArrayList(code.Statement) = .empty;
     var leaves = false;
-    for (written) |each| {
+    for (written) |*each| {
+        if (each.is == .function) {
+            try nested.declare(body, &each.is.function);
+            continue;
+        }
         if (leaves) return body.fail(each.span, "nothing gets here", .{});
-        const found = try statement(body, each);
+        const found = try statement(body, each.*);
         leaves = alwaysLeaves(found);
         try list.append(body.checker.arena, found);
     }
@@ -68,7 +73,7 @@ fn statement(body: *Body, written: tree.Statement) Error!code.Statement {
         .later => |value| .{ .later = try atTheEnd(body, value) },
         .do => |value| .{ .do = try values.done(body, value) },
         .change => |change| makeChange(body, change, written.span),
-        .function => body.fail(written.span, "the compiler cannot do functions inside functions yet. Write let name = (a) => ...", .{}),
+        .function => unreachable,
         .send => |call| handlers.send(body, call),
         .handler => body.fail(written.span, "the compiler cannot give contents to a call yet", .{}),
     };

@@ -2,8 +2,8 @@
 
 A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Files end in `.kf`.
 
-`examples/` holds small programs: `kaf run examples/words.kf DESIGN.md`. What the compiler cannot do yet, it says: contents given to a call,
-functions inside functions, and `wait` for something slow. So far it only waits for other things.
+`examples/` holds small programs: `kaf run examples/words.kf DESIGN.md`. What the compiler cannot do yet, it says: contents given to a call
+and `wait` for something slow. So far it only waits for other things.
 
 ## The look
 - Braces, four spaces, no semicolons, no brackets around conditions. A line ends where it ends, except inside `( )` and `[ ]`.
@@ -42,6 +42,8 @@ functions inside functions, and `wait` for something slow. So far it only waits 
 - `&buffer` lends something to be changed for the length of a call, and `for &item in items` for one round. It cannot be kept, and nothing
   can be lent twice at once. There are no other pointers.
 - A function that is passed down may use what is around it. One that is kept takes copies.
+- A function may stand inside another one, and is known from there to the end of the block. It sees what is around it as that is when it is
+  called. It changes none of that except what `self` holds, because a change shows where the call is: `add(&total)`.
 
 ## Missing, failing, waiting
 | Written | Means |

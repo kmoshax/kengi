@@ -1187,3 +1187,86 @@ fn local(width: int) -> int => width(2)
 -- 6:28 fn(int) -> int? cannot be called
 -- 5:26 int cannot be called
 -- 11:32 int cannot be called
+
+== mistakes with functions inside functions
+fn hiding(total: int) -> int {
+    fn one(total: int) -> int => total + 1
+    return one(total)
+}
+
+fn hidingUnused(total: int) -> int {
+    fn one(total: int) -> int => 1
+    return one(total)
+}
+
+fn changing() -> int {
+    var total = 0
+    fn one() { total += 1 }
+    one()
+    return total
+}
+
+fn before() -> int {
+    let a = one()
+    fn one() -> int => 1
+    return a
+}
+
+fn laterVariable() -> int {
+    fn one() -> int => later
+    let later = 3
+    return one() + later
+}
+
+fn twice() {
+    fn one() -> int => 1
+    fn one() -> int => 2
+}
+
+fn generic() {
+    fn same<T>(value: T) -> T => value
+}
+
+fn needsItself() {
+    fn down(from: int) => from == 0 ? 0 : down(from - 1)
+}
+
+fn sameNameLater() {
+    fn one() {}
+    let one = 3
+}
+
+fn hiddenDeeper(total: int) {
+    fn one() {
+        fn two() { let total = 1 }
+    }
+}
+
+fn changedWhenPassed(words: [string]) -> [int] {
+    var count = 0
+    fn next(word: string) -> int {
+        count += 1
+        return count
+    }
+    return words.map(next)
+}
+
+struct Box {
+    size = 1
+
+    fn grow() {
+        fn size() -> int => 3
+        fn grow() {}
+    }
+}
+-- 2:12 there is already a total
+-- 7:12 there is already a total
+-- 19:13 there is no one here
+-- 25:24 there is no later here
+-- 32:8 there is already a one
+-- 36:8 a function inside of another one has no types of its own, so write this one outside
+-- 40:43 say what down gives, because it needs itself
+-- 45:9 there is already a one
+-- 50:24 there is already a total
+-- 13:16 total belongs to the outside, and in here is only a copy of it
+-- 57:9 count belongs to the outside, and in here is only a copy of it

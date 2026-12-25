@@ -2018,3 +2018,192 @@ fn main() {
 -- 9 no crash
 -- 7 5 700
 -- 30 34
+
+== functions inside functions
+struct Point {
+    x: int
+    y = 2
+}
+
+struct Counter {
+    count = 0
+    names: [string] = []
+
+    fn add(words: [string]) {
+        fn one(word: string) {
+            count += word.letters.count
+            names.append(word)
+        }
+
+        for word in words { one(word) }
+        one("last")
+    }
+}
+
+fn sum(using point: Point, by: int) -> int {
+    fn scaled(value: int, more: int = 1) -> int => value * by + more
+
+    fn both() -> int => scaled(x) + scaled(y, more: 10)
+
+    return both()
+}
+
+fn factorial(of: int) -> int {
+    fn next(value: int, result: int) -> int {
+        if value <= 1 { return result }
+        return next(value - 1, result: result * value)
+    }
+
+    return next(of, result: 1)
+}
+
+fn risky(words: [string]) -> [int]! {
+    fn read(word: string) -> int! {
+        return word.toInt() ?? fail Failure("no number")
+    }
+
+    var found: [int] = []
+    for word in words { found.append(try read(word)) }
+    return found
+}
+
+fn main() {
+    var counter = Counter()
+    counter.add(["a", "bc"])
+    print(counter)
+    print(sum(Point(x: 3), by: 5))
+    print(factorial(5))
+
+    var prefix = "x"
+    fn shout(word: string) -> string => "{prefix}{word}!"
+
+    print(shout("one"))
+    prefix = "y"
+    print(["a", "b"].map(shout))
+    print(shout("two"))
+
+    if prefix == "y" {
+        fn deep(word: string) -> string => shout(shout(word))
+        print(deep("z"))
+    }
+
+    let kept = shout
+    prefix = "w"
+    print(kept("k"))
+    print(shout("k"))
+    print(risky(["1", "2"]) catch [0])
+    print(risky(["1", "a"]) catch [0])
+}
+-- Counter(count: 7, names: ["a", "bc", "last"])
+-- 36
+-- 120
+-- xone!
+-- ["ya!", "yb!"]
+-- ytwo!
+-- yyz!!
+-- yk!
+-- wk!
+-- [1, 2]
+-- [0]
+
+== functions inside functions that use a page, or change what they are lent
+struct Page {
+    title: string
+    fn shown(word: string) -> string => "{title}: {word}"
+}
+
+struct Tone {
+    loud: bool
+    fn said(word: string) -> string => loud ? "{word}!" : word
+}
+
+fn show(using page: Page, words: [string]) -> [string] {
+    fn one(using tone: Tone, word: string, times: int) -> string {
+        if times == 0 { return shown(said(word)) }
+        fn again() -> string => one(tone, word: word, times: times - 1)
+        return again() + title
+    }
+
+    fn all(tone: Tone) -> [string] => words.map(word => one(tone, word: word, times: 1))
+
+    return all(Tone(loud: true))
+}
+
+fn grow(list: [int]) -> [int] {
+    var numbers = list
+    fn total(others: &[int]) -> int {
+        others.append(1)
+        var sum = 0
+        for number in numbers { sum += number }
+        return sum + others.count
+    }
+    print(total(&numbers))
+    print(total(&numbers))
+    return numbers
+}
+
+fn main() {
+    print(show(Page(title: "news"), words: ["a", "b"]))
+    print(grow([5, 6]))
+}
+-- ["news: a!news", "news: b!news"]
+-- 14
+-- 16
+-- [5, 6, 1, 1]
+
+== functions inside handlers, loops, and functions for any type
+kind actor(max: int = 8) {
+    on ask -> int
+}
+
+actor Slow {
+    parts = [1, 2]
+
+    on ask {
+        fn grow(by: int) { parts.append(by) }
+
+        grow(3)
+        return parts.count
+    }
+}
+
+actor Fast {
+    on ask {
+        fn both(one: Slow) -> int => wait one.ask() + wait one.ask()
+
+        let slow = Slow()
+        return both(slow)
+    }
+}
+
+fn pairs<T>(items: [T]) -> [(T, T)] {
+    fn pair(item: T) -> (T, T) => (item, item)
+    return items.map(pair)
+}
+
+fn main() {
+    let fast = Fast()
+    print(wait fast.ask())
+    print(pairs([1, 2]))
+    print(pairs(["a"]))
+
+    var texts: [string] = []
+    for word in ["a", "b"] {
+        fn twice() -> string => word + word
+        texts.append(twice())
+        let later = [1].map(_ => twice())
+        texts.append(later[0])
+    }
+    print(texts)
+
+    let outer = ["x"].map(letter => {
+        fn more(count: int) -> string => count == 0 ? letter : more(count - 1) + letter
+        return more(2)
+    })
+    print(outer)
+}
+-- 7
+-- [(1, 1), (2, 2)]
+-- [("a", "a")]
+-- ["aa", "aa", "bb", "bb"]
+-- ["xxx"]
