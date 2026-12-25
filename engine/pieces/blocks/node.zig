@@ -1,7 +1,6 @@
 const std = @import("std");
 const math = @import("math");
 const blocks = @import("blocks");
-const Range = @import("heap.zig").Range;
 const Key = blocks.Key;
 const V3 = math.V3;
 
@@ -11,6 +10,16 @@ const change_time = 0.45;
 /// Seconds that lie at least between two times that a part is made, for each level. Far away changes may show a little later, so that
 /// many who dig do not keep everybody busy with parts that hardly change.
 const rest_per_level = 0.5;
+
+/// Where something lies in the memory on the GPU, counted in faces.
+pub const Range = struct {
+    first: u32 = 0,
+    count: u32 = 0,
+
+    pub fn end(self: Range) u32 {
+        return self.first + self.count;
+    }
+};
 
 /// A part of the land, as far as whoever draws it knows it.
 pub const Node = struct {

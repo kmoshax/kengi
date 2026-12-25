@@ -1,21 +1,12 @@
 const std = @import("std");
 const vk = @import("vulkan");
 const Face = @import("blocks").layout.Face;
+const Range = @import("block_choice").Range;
 
 /// Pictures until the GPU has surely stopped reading something.
 const rest = 3;
 /// Rooms of similar sizes can take each other's place.
 const smallest = 64;
-
-/// Some faces, or as much of something else.
-pub const Range = struct {
-    first: u32 = 0,
-    count: u32 = 0,
-
-    fn end(self: Range) u32 {
-        return self.first + self.count;
-    }
-};
 
 /// Memory on the GPU for what comes and goes.
 pub const Heap = struct {

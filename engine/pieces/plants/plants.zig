@@ -1,4 +1,5 @@
-//! Plants on the hills: grass, herbs, bushes and trees. A game describes them, and says what grows in every square of 4 metres.
+//! Grass, herbs, bushes and trees. A game describes them. On its hills it says what grows in every square of 4 metres, and in a map each
+//! stands where the map puts it.
 const std = @import("std");
 const Material = @import("shaders").Material;
 
@@ -6,6 +7,7 @@ pub const layout = @import("layout.zig");
 pub const Grown = @import("growth.zig").Grown;
 pub const grow = @import("growth.zig").grow;
 pub const Stand = @import("crown.zig").Stand;
+pub const packedRoof = @import("packing.zig").roof;
 pub const leaves_hide = @import("crown.zig").leaves_hide;
 pub const sphere = @import("sphere.zig");
 pub const Trunks = @import("trunks.zig").Trunks;
@@ -119,9 +121,21 @@ pub const most_kinds = layout.most_kinds;
 /// In `Square.tree`.
 pub const first_stone = most_kinds + 1;
 
+pub const most_placed = 8192;
+
+/// A plant that a map puts somewhere.
+pub const Placed = extern struct {
+    /// Where it comes out of the ground.
+    foot: [3]f32,
+    yaw: f32,
+    /// Compared with a grown one.
+    size: f32,
+    kind: u32,
+};
+
 /// What a game says about its plants, in the memory that it shares with the engine.
 pub const Share = extern struct {
-    /// Squares along each side. Zero when nothing grows.
+    /// Squares along each side. Zero when nothing grows on hills.
     side: u32,
     /// Goes up when they were made again.
     version: u32,
@@ -134,6 +148,8 @@ pub const Share = extern struct {
     herbs: [layout.most_herbs]layout.Herb,
     swards: [layout.most_swards]layout.Sward,
     squares: [most_squares * most_squares]Square,
+    placed_count: u32,
+    placed: [most_placed]Placed,
 
     /// Plants stay from one picture to the next.
     pub fn clear(_: *Share) void {}
@@ -141,6 +157,7 @@ pub const Share = extern struct {
     /// What the same game would only make again.
     pub fn lasting(self: *Share) [2][]u8 {
         const before_squares = std.mem.asBytes(self)[0..@offsetOf(Share, "squares")];
+        // What a map puts somewhere is not among them, because the next match may have another map.
         return .{ before_squares, std.mem.sliceAsBytes(self.squares[0 .. @as(usize, self.side) * self.side]) };
     }
 

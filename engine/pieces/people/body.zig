@@ -1,6 +1,7 @@
 //! One character in the world. A step sets the turn of every node, from the legs up to the last strand of hair.
 //! Everything is in the space of the model: feet at zero, looking along -z.
 const std = @import("std");
+const hot = @import("hot");
 const math = @import("math");
 const layout = @import("layout.zig");
 const DrawBody = @import("share.zig").DrawBody;
@@ -237,7 +238,9 @@ pub const Body = struct {
     }
 
     /// For each joint, what brings a point from the resting body to the world.
-    pub fn writeJoints(self: *const Body, out: []layout.Bone) void {
+    pub const writeJoints = hot.function("Body.writeJoints", writeJointsNow);
+
+    fn writeJointsNow(self: *const Body, out: []layout.Bone) void {
         const facing = rotation.ry(self.yaw);
         for (self.model.parts.joints, out) |joint, *bone| {
             const place = self.places[joint.node];

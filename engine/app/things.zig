@@ -65,7 +65,7 @@ const Examiner = struct {
     fn hasPlace(self: Examiner) bool {
         const middle = self.thing.middle();
         const is_somewhere = std.math.isFinite(math.length(middle)) and
-            physics.ray(self.shared.wallsThatStay(), middle, .{ 0, -1, 0 }, deepest) < deepest;
+            self.shared.rayToWhatStays(middle, .{ 0, -1, 0 }, deepest) < deepest;
         self.tell("a thing is outside of the world", if (is_somewhere) 0 else 1, 0);
         return is_somewhere;
     }
@@ -76,7 +76,7 @@ const Examiner = struct {
         var deep: f32 = 0;
         for (self.thing.corners()) |corner| {
             const far = math.length(corner - middle);
-            deep = @max(deep, far - physics.ray(self.shared.wallsThatStay(), middle, math.normalize(corner - middle), far));
+            deep = @max(deep, far - self.shared.rayToWhatStays(middle, math.normalize(corner - middle), far));
         }
         self.tell("a thing is inside a wall", deep, 0.06);
     }

@@ -3,6 +3,7 @@
 const std = @import("std");
 const math = @import("math");
 const Around = @import("around.zig").Around;
+const hot = @import("hot");
 const flight = @import("flight.zig");
 const Ear = @import("mixer.zig").Ear;
 const Mixer = @import("mixer.zig").Mixer;
@@ -12,8 +13,9 @@ const Way = @import("mixer.zig").Way;
 const Ways = @import("mixer.zig").Ways;
 const Said = @import("share.zig").Said;
 const max_said = @import("share.zig").max_said;
-const Shelf = @import("shelf.zig").Shelf;
-const Take = @import("shelf.zig").Take;
+const max_sounds = @import("share.zig").max_sounds;
+const Sound = @import("takes.zig").Sound;
+const Take = @import("takes.zig").Take;
 const units = @import("units.zig");
 const V3 = math.V3;
 
@@ -78,7 +80,7 @@ const Known = struct {
 };
 
 pub const Stage = struct {
-    shelf: *const Shelf,
+    sounds: *const [max_sounds]Sound,
     mixer: *Mixer,
     around: *Around,
     ear: Ear = .{},
@@ -94,7 +96,9 @@ pub const Stage = struct {
     /// Those that were still heard long after their end.
     endless: u32 = 0,
 
-    pub fn show(self: *Stage, picture: *const Picture) void {
+    pub const show = hot.function("Stage.show", showNow);
+
+    fn showNow(self: *Stage, picture: *const Picture) void {
         self.ear = picture.ear;
         _ = self.tell(.{ .ear = picture.ear });
         if (self.around.stand(picture.ear.at, picture.at)) |answer| {
@@ -107,7 +111,7 @@ pub const Stage = struct {
     }
 
     fn hear(self: *Stage, said: Said, now: i96) void {
-        if (said.sound >= self.shelf.sounds.len) return;
+        if (said.sound >= self.sounds.len) return;
         for (&self.known) |*place| {
             const known = if (place.*) |*known| known else continue;
             if (known.isSame(said)) return self.follow(known, said, now);
@@ -116,7 +120,7 @@ pub const Stage = struct {
     }
 
     fn begin(self: *Stage, said: Said, now: i96) void {
-        const sound = &self.shelf.sounds[said.sound];
+        const sound = &self.sounds[said.sound];
         const take = sound.take(self.turn) orelse return;
         const heard = self.heardOf(said) orelse return;
         const pressure = units.pressureOf(sound.loudness + said.louder) * heard.louder;
@@ -181,7 +185,7 @@ pub const Stage = struct {
         if (said.where == .way or !has_changed and !goes_on) return;
 
         known.said = said;
-        known.pressure = units.pressureOf(self.shelf.sounds[said.sound].loudness + said.louder);
+        known.pressure = units.pressureOf(self.sounds[said.sound].loudness + said.louder);
         if (said.where == .place) self.look(known, said.from, now);
         const is_told = self.tell(.{ .move = .{ .voice = voice, .pressure = known.pressure, .goes_on = goes_on, .ways = known.ways, .open = known.open } });
         if (is_told and goes_on) known.is_stopping = false;

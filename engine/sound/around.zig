@@ -1,6 +1,7 @@
 //! How everything sounds from where the ear is now: what the place answers, and the ways of each sound.
 const std = @import("std");
 const math = @import("math");
+const hot = @import("hot");
 const answer = @import("answer.zig");
 const Echoes = answer.Echoes;
 const Finder = @import("ways.zig").Finder;
@@ -62,7 +63,9 @@ pub const Around = struct {
     searches: f32 = most_searches,
 
     /// It must stay where it is.
-    pub fn start(self: *Around, world: World, room: *Room) void {
+    pub const start = hot.function("Around.start", startNow);
+
+    fn startNow(self: *Around, world: World, room: *Room) void {
         self.* = .{ .finder = .{ .world = world }, .room = room, .noise = undefined };
         self.noise.fill();
     }

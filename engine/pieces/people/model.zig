@@ -1,5 +1,6 @@
 //! A character that is ready to move: its parts, and what follows from them.
 const std = @import("std");
+const hot = @import("hot");
 const parts = @import("parts.zig");
 const Eyes = @import("eyes.zig").Eyes;
 const Level = @import("levels.zig").Level;
@@ -27,6 +28,8 @@ const needed = [_]Bone{
     .rightUpperArm, .rightLowerArm, .rightHand,
 };
 
+pub const Mistake = std.mem.Allocator.Error || error{ TooManyNodes, MissingBone, StrangeSize, TooManyFaces, TooManyPoints };
+
 pub const Model = struct {
     parts: Parts,
     /// Where everything is in the resting pose, already turned to look along -z.
@@ -53,7 +56,9 @@ pub const Model = struct {
     sees_from: V3,
 
     /// Everything it needs lives in `arena`, for as long as the model.
-    pub fn init(arena: std.mem.Allocator, gpa: std.mem.Allocator, from: Parts) !Model {
+    pub const init = hot.function("Model.init", initNow);
+
+    fn initNow(arena: std.mem.Allocator, gpa: std.mem.Allocator, from: Parts) Mistake!Model {
         if (from.nodes.len > parts.max_nodes) return error.TooManyNodes;
         for (needed) |bone| if (from.bones.get(bone) == null) return error.MissingBone;
 

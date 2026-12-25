@@ -2,6 +2,7 @@
 // a field that is missing, unknown or of the wrong size stops the conversion.
 import { Bytes } from "./bytes.ts";
 import { constant, sections, type BitField, type Field, type Type } from "./layout.ts";
+import type { Vector3 } from "./vectors.ts";
 
 type Value = number | string | boolean | readonly number[] | Row;
 
@@ -20,6 +21,7 @@ interface Section {
 export class Pack {
   private sections: Map<string, Section>;
   private scans = new Map<string, number>();
+  private kinds = new Map<string, number>();
 
   constructor() {
     this.sections = new Map(sections("Map").map(field => [field.name, { field, bytes: new Bytes(), count: 0 }]));
@@ -44,6 +46,18 @@ export class Pack {
     const kind = constant("shaders/layout.zig", "first_scan") + this.add("scans", { name, wide, colors });
     this.scans.set(key, kind);
     return kind;
+  }
+
+  /** Names something that is not in the file but that the game knows, and returns the number of its kind. */
+  kind(name: string): number {
+    if (!this.kinds.has(name)) this.kinds.set(name, this.add("kinds", { name, first: 0, count: 0 }));
+    return this.kinds.get(name)!;
+  }
+
+  /** Puts something of a kind upright onto a place. It is `size` times as large as it was made. */
+  stand(kind: number, position: Vector3, yaw: number, size: number): void {
+    const [right, back] = [Math.cos(yaw) * size, Math.sin(yaw) * size];
+    this.add("copies", { position, right: [right, 0, -back], up: [0, size, 0], back: [back, 0, right], kind });
   }
 
   count(name: string): number {
