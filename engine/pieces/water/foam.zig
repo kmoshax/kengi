@@ -2,6 +2,7 @@
 //! bright a place is says how long foam stays there, so whoever knows how much is left finds it by asking for all that is brighter
 //! than the rest.
 const std = @import("std");
+const hot = @import("hot");
 
 pub const size = 1024;
 /// All levels together are never more than this.
@@ -13,8 +14,12 @@ const hole_count = 1100;
 const smallest_hole = 14;
 const largest_hole = 150;
 
+pub const Made = struct { levels: u32, bytes: usize };
+
 /// Fills `out` with the picture in full size, then half, and so on.
-pub fn make(gpa: std.mem.Allocator, out: []u8) !struct { levels: u32, bytes: usize } {
+pub const make = hot.function("foam.make", makeNow);
+
+fn makeNow(gpa: std.mem.Allocator, out: []u8) std.mem.Allocator.Error!Made {
     const picture = try gpa.alloc(f32, size * size);
     defer gpa.free(picture);
     var random: std.Random.DefaultPrng = .init(23);

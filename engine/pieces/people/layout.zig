@@ -8,11 +8,16 @@ pub const Cast = extern struct {
     toons: At(Toon),
     parts: At(Part),
     joints: At(Bone),
+    /// Where they were in the last picture.
+    joints_before: At(Bone),
     soft: At(Soft),
     /// Nowhere when nobody can see so well.
     wet: At(Wet),
     soft_first: u32,
     soft_count: u32,
+    /// The points from `own_first` on are where this person has them, and no longer among `vertices`.
+    own: At(gpu.Vertex),
+    own_first: u32,
     /// The first of its own pictures.
     picture: u32,
     /// How far the mouth is open, from 0 to 1.
@@ -21,9 +26,10 @@ pub const Cast = extern struct {
     pupil: f32 = 0.35,
     /// How many times as wide as in the file each hair is, because it stands for others that are left out.
     hair_width: f32 = 1,
+    /// 1 for arms that somebody sees as their own.
+    is_in_front: u32 = 0,
     /// Where the scans of this character begin among those of everything.
     first_scan: u32 = 0,
-    unused: f32 = 0,
     features: Features = .{},
 };
 
@@ -44,7 +50,12 @@ pub const Features = extern struct {
     iris: [3]f32 = .{ 0.075, 0.095, 0.11 },
     unused0: f32 = 0,
     hair: [3]f32 = .{ 0.075, 0.04, 0.022 },
-    unused1: f32 = 0,
+    /// From just shaved to a dark stubble.
+    beard: f32 = 0,
+    /// How deep the skin is folded where age folds it.
+    age: f32 = 0,
+    dirt: f32 = 0,
+    unused1: [2]f32 = .{ 0, 0 },
 };
 
 /// Three rows: from the resting body to the world.

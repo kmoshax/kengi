@@ -4,10 +4,11 @@ const builtin = @import("builtin");
 const std = @import("std");
 const math = @import("math");
 const head = @import("head.zig");
+const hot = @import("hot");
 const lanes = @import("lanes.zig");
 const Ring = @import("ring.zig").Ring;
 const Room = @import("room.zig").Room;
-const Take = @import("shelf.zig").Take;
+const Take = @import("takes.zig").Take;
 const units = @import("units.zig");
 const Window = @import("window.zig").Window;
 const block = units.block;
@@ -178,7 +179,9 @@ pub const Mixer = struct {
     has_beginning: bool = false,
 
     /// `now` is in nanoseconds.
-    pub fn mix(self: *Mixer, now: i96, out: *[block][2]f32) void {
+    pub const mix = hot.function("Mixer.mix", mixNow);
+
+    fn mixNow(self: *Mixer, now: i96, out: *[block][2]f32) void {
         forgetTinyNumbers();
         while (self.orders.oldest()) |order| {
             self.obey(order.*, now);

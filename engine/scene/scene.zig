@@ -11,7 +11,10 @@ pub const Solids = solids.Solids;
 pub const Map = File(struct {
     vertices: gpu.Vertex,
     indices: u32,
+    /// Those of `kinds` come last, and all before them are the map itself.
     parts: Part,
+    kinds: Kind,
+    copies: Copy,
     /// Its kind is a surface that is made from numbers, or `gpu.first_scan` and the number of one of the scans below.
     material: gpu.Material,
     scans: Scan,
@@ -24,6 +27,23 @@ pub const Map = File(struct {
 
 /// Triangles that share a material.
 pub const Part = extern struct { first: u32, count: u32, material: u32, unused: u32 };
+
+/// Something that is seen wherever there is a copy of it. Its corners follow each other, and nobody else has them. With `count` 0 none
+/// of its parts are here, and the game knows by its name what it looks like.
+pub const Kind = extern struct { name: [12]u8, first: u32, count: u32 };
+
+/// Where the middle of a kind is, and where its x, y and z go: right, up and back. Those three are at right angles and as long as each
+/// other, longer than 1 for a copy that is larger.
+pub const Copy = extern struct { position: [3]f32, right: [3]f32, up: [3]f32, back: [3]f32, kind: u32 };
+/// So many copies can be drawn from the file.
+pub const max_copies = (1 << 16) - 1;
+
+/// The parts of a map that are not of a kind.
+pub fn ownParts(map: Map) []const Part {
+    const parts = map.list(.parts);
+    for (map.list(.kinds)) |kind| if (kind.count > 0) return parts[0..kind.first];
+    return parts;
+}
 
 /// Pictures of something real, in a folder of that name. A game says it in the same way.
 pub const Scan = extern struct {
@@ -106,6 +126,18 @@ pub fn readMap(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Map {
     for (map.list(.waters)) |*water| {
         if (!water.isFine()) return error.BrokenFile;
     }
+
+    const kinds = map.list(.kinds);
+    const own = ownParts(map).len;
+    for (kinds) |kind| {
+        if (kind.count > 0 and (kind.first < own or !within(kind.first, kind.count, map.list(.parts).len))) return error.BrokenFile;
+    }
+    var drawn: usize = 0;
+    for (map.list(.copies)) |copy| {
+        if (copy.kind >= kinds.len) return error.BrokenFile;
+        if (kinds[copy.kind].count > 0) drawn += 1;
+    }
+    if (drawn > max_copies) return error.TooManyCopies;
 
     const face_count = map.list(.faces).len;
     for (map.list(.solids)) |solid| {

@@ -15,6 +15,8 @@ const rotation = math.rotation;
 const V3 = math.V3;
 const splat = math.splat;
 
+/// From the eyes of somebody to where nothing of their head can be any more.
+const widest_head = 0.25;
 /// How far the heel is behind the ankle.
 const heel = 0.04;
 /// A picture that took longer says nothing about how something moves.
@@ -37,13 +39,14 @@ pub const Examination = struct {
     /// Where things were in the last picture. Nothing for somebody who just appeared.
     last: ?struct { feet: V3, bones: [movers.len]V3, places: [movers.len]V3 } = null,
 
-    pub fn look(self: *Examination, body: *const Body, wanted: DrawBody, world: anytype, watch: *Watch, dt: f32) void {
+    pub fn look(self: *Examination, body: *const Body, wanted: DrawBody, world: anytype, watch: *Watch, dt: f32, eye: V3) void {
         const examiner: Examiner = .{ .body = body, .look = wanted, .watch = watch };
         if (!examiner.hasPlaces()) return;
         if (wanted.only_arms) {
             for (std.enums.values(Side)) |side| examiner.grip(side);
             return;
         }
+        examiner.tell("the picture is taken inside a head", widest_head - math.length(body.eyes() - eye), 0, body.eyes());
         self.compareWithLast(examiner, dt);
 
         if (body.limp != null) return examiner.fallen(world);

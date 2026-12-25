@@ -4,7 +4,7 @@ const shaders = @import("shaders");
 const drawing = @import("drawing");
 const blocks = @import("blocks");
 const layout = blocks.layout;
-const Node = @import("node.zig").Node;
+const Node = @import("block_choice").Node;
 const Key = blocks.Key;
 const V3 = math.V3;
 

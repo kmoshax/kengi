@@ -64,9 +64,12 @@ struct Walker {
         dip *= exp(-dt / 0.07s)
     }
 
-    /// The feet stay where they are.
+    /// The feet stay where they are. Under something low, or beside a wall that leans, nobody gets up.
     fn stand(wanted: m) {
-        position += up * (wanted - height) / 2
+        let middle = position + up * (wanted - height) / 2
+        if wanted > height && !hasRoom(at: middle, size: (wide, wanted, wide)) { return }
+
+        position = middle
         dip += (wanted - height) * eyes
         height = wanted
     }

@@ -89,7 +89,7 @@ const PEBBLES: Scan = { name: "gravelly_sand", wide: 2.48, stuff: "earth" };
 const EARTH: Scan = { name: "brown_mud_03", wide: 1.3, stuff: "earth" };
 const SHORT_GRASS: Scan = { name: "sparse_grass", wide: 2, stuff: "grass" };
 const BEACH: Scan = { name: "damp_beach_sand", wide: 2, stuff: "sand" };
-const FRESH_SNOW: Scan = { name: WITHOUT_TWIGS, wide: 2, stuff: "snow" };
+export const FRESH_SNOW: Scan = { name: WITHOUT_TWIGS, wide: 2, stuff: "snow" };
 
 /** Only where the picture of the original shows one whole thing. */
 const FITTED: [RegExp, string][] = [

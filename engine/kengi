@@ -168,15 +168,19 @@ function foundMap(): string[] {
   return first ? ["--map", mapFile(first)] : [];
 }
 
-function foundCharacters(): string[] {
-  const characters = `${folder}/characters`;
-  if (!existsSync(characters)) return [];
-
-  const models = readdirSync(characters)
+/** The files of people, in the order in which the engine reads them. */
+function characters(): string[] {
+  const from = `${folder}/characters`;
+  if (!existsSync(from)) return [];
+  return readdirSync(from)
     .filter(file => file.endsWith(".vrm"))
     .sort()
-    .map(file => `${characters}/${file}`);
-  return models.length > 0 ? ["--characters", models.join(",")] : [];
+    .map(file => `${from}/${file}`);
+}
+
+function foundCharacters(): string[] {
+  const files = characters();
+  return files.length > 0 ? ["--characters", files.join(",")] : [];
 }
 
 /** Libraries with a name for every file that lies beside the game, so that a wrong name is found while compiling. */
@@ -194,6 +198,7 @@ function libraryOfFiles(): string[] {
   const countAll = () => shapes().map(({ name }, number) => [name, `Shape(number: ${number})`]);
   if (imports("materials")) write("materials", describeAll());
   if (imports("shapes")) write("shapes", countAll());
+  if (imports("characters")) write("characters", characters().map((file, number) => [basename(file, ".vrm"), `Model(number: ${number})`]), "people");
   if (imports("fonts")) write("fonts", describeFonts(), "screen");
   if (imports("pictures")) write("pictures", describePictures(), "screen");
   return existsSync(library) ? ["--library", library] : [];

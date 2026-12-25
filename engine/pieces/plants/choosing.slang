@@ -8,19 +8,24 @@ void addBunches(uint drawn, uint of, uint count) {
     if (count == 0) return;
     uint first;
     InterlockedAdd(chosen.draws[drawn].count, count, first);
-    for (uint i = 0; i < count && first + i < chosen.bunch_room; i++) chosen.bunches[drawn * chosen.bunch_room + first + i] = of | i << 20;
+    uint begin = chosen.parts[drawn];
+    uint room = chosen.parts[drawn + 1] - begin;
+    for (uint i = 0; i < count && first + i < room; i++) chosen.bunches[begin + first + i] = of | i << 20;
 }
 
 /// Before the list of tiles are the groups to run for them, and how many trees were chosen.
 static const uint trees_chosen = 3;
 static const uint first_tile = 4;
 
+/// They are only in the picture.
+static bool has_blades = !is_shadow && plants.side > 0;
+
 void forgetChosen() {
     chosen.tiles[0] = 0;
     chosen.tiles[1] = 1;
     chosen.tiles[2] = 1;
     chosen.tiles[trees_chosen] = 0;
-    if (!is_shadow) {
+    if (has_blades) {
         plants.sown[0] = 0;
         plants.sown[1] = 1;
         plants.sown[2] = 1;
@@ -30,7 +35,7 @@ void forgetChosen() {
     }
     for (uint i = 0; i < drawn_count; i++) {
         chosen.draws[i].count = 0;
-        chosen.draws[i].first = i * chosen.bunch_room;
+        chosen.draws[i].first = chosen.parts[i];
     }
 }
 
@@ -42,15 +47,13 @@ void limitSown() {
 
 /// No more is drawn than there was room for.
 void limitChosen() {
-    if (!is_shadow) {
+    if (has_blades) {
         chosen.draws[blades_near].count = (min(plants.sown[near_blades], most_near_blades) + bunch - 1) / bunch;
         chosen.draws[blades_far].count = (min(plants.sown[far_blades], most_far_blades) + bunch - 1) / bunch;
         chosen.draws[stalks].count = (min(plants.sown[near_stalks], most_stalks) + bunch - 1) / bunch;
-        chosen.draws[blades_far].first = 0;
-        chosen.draws[stalks].first = 0;
         shareRoom();
     }
-    for (uint i = 0; i < drawn_count; i++) chosen.draws[i].count = min(chosen.draws[i].count, chosen.bunch_room);
+    for (uint i = leaves_near; i < drawn_count; i++) chosen.draws[i].count = min(chosen.draws[i].count, chosen.parts[i + 1] - chosen.parts[i]);
 }
 
 static const uint most_far_blades = most_blades - most_near_blades - most_stalks;
@@ -169,7 +172,7 @@ Neighbours neighboursOf(int2 at, float height) {
     return { saturate(count / 11), -toward / max(count, 1) };
 }
 
-/// All crowns that reach over a square, as one box.
+/// All crowns that reach over a square, as one box, in metres above its ground.
 Roof crownsOver(int2 at) {
     float2 middle = (at + 0.5) * square;
     Roof roof = { 1e9, 0, 0, 0 };
@@ -199,16 +202,26 @@ Roof crownsOver(int2 at) {
     return roof;
 }
 
-/// Picks a model that grew where it was as crowded, and turns its open side toward the light.
-Model modelFor(Planted planted, Kind kind, Neighbours neighbours, inout Tree tree) {
-    static const uint alone = 0, edge = 1, inside = 2;
+/// The numbers of `Stand`.
+static const uint alone = 0, edge = 1, inside = 2;
 
-    uint stand = neighbours.crowded < 0.4 ? alone : length(neighbours.room) > 0.28 ? edge : inside;
+struct Standing {
+    uint stand;
+    float2 room;
+};
+
+Standing standingAmong(Neighbours neighbours) {
+    return { neighbours.crowded < 0.4 ? alone : length(neighbours.room) > 0.28 ? edge : inside, neighbours.room };
+}
+
+/// Picks a model that grew where it was as crowded, and turns its open side toward the light.
+Model modelFor(Planted planted, Kind kind, Standing standing, inout Tree tree) {
+    uint stand = standing.stand;
     tree.model = stand * kind.models_each + uint(planted.pick * kind.models_each);
     tree.wide = stand == alone ? 1 : stand == edge ? 0.85 : 0.7;
     if (stand == edge) {
         float2 aside = planted.turn * 0.3;
-        tree.turn = normalize(normalize(neighbours.room) + aside);
+        tree.turn = normalize(normalize(standing.room) + aside);
     }
     return kind.models[tree.model];
 }
@@ -282,25 +295,32 @@ void chooseStone(int2 at, uint4 grows, uint counted) {
     addBunches(pixels > 90 && !is_shadow ? stones_near : stones_far, number, 1);
 }
 
-void chooseTree(int2 at) {
-    uint4 grows = squareAt(at);
-    if (grows.x > most_kinds) return chooseStone(at, grows, grows.x - most_kinds - 1);
-    if (grows.x == 0) return;
+struct Extent {
+    float3 middle;
+    float radius;
+};
 
-    Planted planted = plantedIn(at, grows);
+Extent extentOf(Planted planted) {
+    Kind kind = plants.kinds[planted.kind];
+    return { planted.foot + float3(0, kind.height * 0.5 * planted.size, 0), length(float2(kind.reach, kind.height * 0.5)) * planted.size };
+}
+
+bool isPlantedSeen(Planted planted) {
+    Extent extent = extentOf(planted);
+    return isSeen(extent.middle, extent.radius);
+}
+
+void chooseGrown(Planted planted, Standing standing) {
     Kind kind = plants.kinds[planted.kind];
     Tree tree;
-    tree.at = float3(planted.at.x, groundAt(planted.at).height - 0.05, planted.at.y);
-    float3 middle = tree.at + float3(0, kind.height * 0.5 * planted.size, 0);
-    float radius = length(float2(kind.reach, kind.height * 0.5)) * planted.size;
-    if (!isSeen(middle, radius)) return;
-
+    tree.at = planted.foot;
     tree.size = planted.size;
     tree.turn = planted.turn;
     tree.kind = planted.kind;
-    Model model = modelFor(planted, kind, neighboursOf(at, kind.height * planted.size), tree);
+    Model model = modelFor(planted, kind, standing, tree);
 
-    tree.far = max(length(middle - frame.eye) - radius * 0.3, 0.3);
+    Extent extent = extentOf(planted);
+    tree.far = max(length(extent.middle - frame.eye) - extent.radius * 0.3, 0.3);
     float pixel = pixelAt(tree.far) / planted.size;
     float crown_pixels = model.reach * 2 / pixel;
     if (!staysAfar(tree, planted.rank, crown_pixels)) return;
@@ -320,7 +340,27 @@ void chooseTree(int2 at) {
     if (crown_pixels < 12) return;
     uint sticks = sticksOver(pixel * (is_shadow ? 1 : 0.5), model);
     bool is_near = tree.far < 25 && !is_shadow;
-    uint round = is_near ? min(sticks, 64) : 0;
+    uint round = is_near ? min(sticks, most_round_sticks) : 0;
     addBunches(sticks_round, number, (round + round_sticks - 1) / round_sticks);
     if (sticks > round) addBunches(sticks_thin, number, (sticks + thin_sticks - 1) / thin_sticks);
+}
+
+void chooseTree(int2 at) {
+    uint4 grows = squareAt(at);
+    if (grows.x > most_kinds) return chooseStone(at, grows, grows.x - most_kinds - 1);
+    if (grows.x == 0) return;
+
+    Planted planted = plantedIn(at, grows);
+    planted.foot = float3(planted.at.x, groundAt(planted.at).height - 0.05, planted.at.y);
+    if (!isPlantedSeen(planted)) return;
+    chooseGrown(planted, standingAmong(neighboursOf(at, plants.kinds[planted.kind].height * planted.size)));
+}
+
+/// Plant `number` of those that a map puts somewhere.
+void choosePlaced(uint number) {
+    Placed placed = plants.placed[number];
+    float3 own = uneven(uint3(number, 0, 22));
+    Planted planted = { placed.foot.xz, placed.foot, placed.turn, placed.size, placed.kind, own.x, own.y };
+    if (!isPlantedSeen(planted)) return;
+    chooseGrown(planted, { placed.stand, placed.room });
 }

@@ -10,14 +10,16 @@ struct Deed {
     force: float = 1
 }
 
-enum Act { step, land, load, ping, raise, takeOut }
+enum Act { step, land, load, close, ping, raise, takeOut }
 
 /// Notices what a body and its hands do.
 struct Noises {
     deeds = Moments<Deed>()
     strides = 0
     fell: m/s = 0
-    wasLoading = false
+    /// How many rounds the gun had when loading was last heard, and nothing while nobody loads.
+    loaded: int? = null
+    wasClosing = false
     wasRaised = false
     hadSide = false
 
@@ -31,11 +33,15 @@ struct Noises {
         if body.isGrounded && fell > 2.5m/s { deeds.add(Deed(.land, stuffUnder(body.feet), force: clamp(fell / 8m/s, 0, 1))) }
         fell = body.isGrounded ? 0m/s : -body.velocity.y
 
-        if held.isLoading && !wasLoading {
+        let now = held.isLoading ? held.rounds : null
+        if now != null && now != loaded {
             if held.gun == .garand { deeds.add(Deed(.ping)) }
             deeds.add(Deed(.load))
         }
-        wasLoading = held.isLoading
+        loaded = now
+        let isClosing = !held.closing.isOver
+        if isClosing && !wasClosing { deeds.add(Deed(.close)) }
+        wasClosing = isClosing
         if isRaised && !wasRaised { deeds.add(Deed(.raise)) }
         wasRaised = isRaised
         if hasSide != hadSide { deeds.add(Deed(.takeOut)) }
@@ -56,6 +62,7 @@ struct Noises {
                 }
                 land => play(landingOn(what.stuff), at: feet, age, louder: (what.force - 1) * 14dB)
                 load => play(loadingOf(gun), at: hands, age)
+                close => play(pump, at: hands, age)
                 raise => play(raising, at: hands, age)
                 takeOut => play(takingOut, at: hands, age)
                 ping => play(ping, at: hands, age)

@@ -1,6 +1,7 @@
 //! One character in the world. A step sets the turn of every node, from the legs up to the last strand of hair.
 //! Everything is in the space of the model: feet at zero, looking along -z.
 const std = @import("std");
+const hot = @import("hot");
 const math = @import("math");
 const layout = @import("layout.zig");
 const DrawBody = @import("share.zig").DrawBody;
@@ -48,18 +49,27 @@ pub const Body = struct {
     limp: ?Limp = null,
     gaze: Gaze,
     face: Face = .{},
+    /// Nobody in particular when the file has only one.
+    somebody: ?usize = null,
     sway: Sway,
     examination: Examination = .{},
     last_used: u64 = 0,
+    /// Whether the last picture showed it too.
+    was_there: bool = false,
+    /// As they were written for the last picture.
+    joints: []layout.Bone,
 
     /// Two with different keys never look around in the same way.
     pub fn init(gpa: std.mem.Allocator, model: *const Model, key: u32) !Body {
-        var self: Body = .{ .model = model, .gaze = .init(key), .sway = try .init(gpa, model.link_count) };
+        const joints = try gpa.alloc(layout.Bone, model.parts.joints.len);
+        errdefer gpa.free(joints);
+        var self: Body = .{ .model = model, .gaze = .init(key), .sway = try .init(gpa, model.link_count), .joints = joints };
         @memcpy(self.places[0..model.rest.len], model.rest);
         return self;
     }
 
     pub fn free(self: *Body, gpa: std.mem.Allocator) void {
+        gpa.free(self.joints);
         self.sway.free(gpa);
     }
 
@@ -67,6 +77,7 @@ pub const Body = struct {
     /// `world` is what the feet stand on, and `pile` has moved already.
     pub fn step(self: *Body, look: DrawBody, around: Around, world: anytype, pile: *Pile, seconds: f32) void {
         const dt = @min(seconds, 0.1);
+        self.somebody = self.model.somebody(look.somebody);
         if (look.only_arms) return self.raiseArms(look, pile, dt);
         const has_a_pose = self.motion.has_places;
         if (!look.limp) self.rise(pile);
@@ -227,7 +238,9 @@ pub const Body = struct {
     }
 
     /// For each joint, what brings a point from the resting body to the world.
-    pub fn writeJoints(self: *const Body, out: []layout.Bone) void {
+    pub const writeJoints = hot.function("Body.writeJoints", writeJointsNow);
+
+    fn writeJointsNow(self: *const Body, out: []layout.Bone) void {
         const facing = rotation.ry(self.yaw);
         for (self.model.parts.joints, out) |joint, *bone| {
             const place = self.places[joint.node];

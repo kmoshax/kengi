@@ -63,7 +63,7 @@ pub const Host = struct {
         return self;
     }
 
-    /// Gives the game what it can bump into.
+    /// Gives the game what it can bump into, and what it may ask for.
     fn giveMap(shared: *Shared, map: pack.Map) !void {
         const solids = map.list(.solids);
         const planes = map.list(.faces);
@@ -81,6 +81,25 @@ pub const Host = struct {
         shared.plane_count = @intCast(planes.len);
         shared.place_count = @intCast(place_count);
         shared.water_count = @intCast(waters.len);
+        try givePlants(shared, map);
+    }
+
+    /// What has no shape in the file is for the game to grow.
+    fn givePlants(shared: *Shared, map: pack.Map) !void {
+        const kinds = map.list(.kinds);
+        for (map.list(.copies)) |one| {
+            const kind = kinds[one.kind];
+            if (kind.count > 0) continue;
+            if (shared.plant_count == shared.plants.len) return error.MapTooBig;
+
+            shared.plants[shared.plant_count] = .{
+                .position = one.position,
+                .yaw = std.math.atan2(-one.right[2], one.right[0]),
+                .size = @sqrt(one.right[0] * one.right[0] + one.right[2] * one.right[2]),
+                .kind = kind.name,
+            };
+            shared.plant_count += 1;
+        }
     }
 
     pub fn deinit(self: *Host) void {

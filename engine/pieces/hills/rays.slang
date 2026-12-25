@@ -37,7 +37,7 @@ float3 soilColor(Hills hills, int2 at) {
 
 /// Goes from tile to tile, and through the cells of those that it does not pass over.
 void traceHills(Ray ray, inout Hit hit) {
-    if (ray.only_changing) return;
+    if (ray.only_changing || ray.only_exact) return;
 
     static const int most_steps = 160;
     /// The ground is drawn round where this goes straight, so nothing on it begins more than this below.

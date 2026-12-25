@@ -17,7 +17,7 @@ interface Description {
   shaders: Map<string, string>;
 }
 
-type Quaternion = [number, number, number, number];
+export type Quaternion = [number, number, number, number];
 
 interface Bone {
   name: string;
@@ -34,8 +34,9 @@ const POSE_VERSION = 13;
 /** Shapes are drawn lying down, and nearly all of them stand up like this. */
 const UPRIGHT: Quaternion = [0.5, 0.5, 0.5, -0.5];
 
-/** Nothing for a thing that has no shape, such as the shine around a lamp. */
-export async function shapeOf(packs: Packs, model: string): Promise<Shape | undefined> {
+/** Nothing for a thing that has no shape, such as the shine around a lamp. `packed` is how all bones are turned when the file that says it
+ * is of the packed kind. */
+export async function shapeOf(packs: Packs, model: string, packed?: Quaternion): Promise<Shape | undefined> {
   const path = model.startsWith("models/") ? model : `models/${model}`;
   if (!packs.has(path)) return undefined;
 
@@ -43,7 +44,7 @@ export async function shapeOf(packs: Packs, model: string): Promise<Shape | unde
   if (!description || !packs.has(description.shape) || !packs.has(description.pose)) return undefined;
 
   const pose = poseIn(viewOf(await packs.bytes(description.pose)));
-  return readShape(viewOf(await packs.bytes(description.shape)), pose, description);
+  return readShape(viewOf(await packs.bytes(description.shape)), pose, description, packed);
 }
 
 function describe(tik: string): Description | undefined {
@@ -77,13 +78,19 @@ function poseIn(data: DataView): Map<string, Quaternion> | undefined {
   );
 }
 
-function readShape(data: DataView, pose: Map<string, Quaternion> | undefined, description: Description): Shape | undefined {
+function readShape(
+  data: DataView,
+  pose: Map<string, Quaternion> | undefined,
+  description: Description,
+  packed?: Quaternion,
+): Shape | undefined {
   if (text(data, 0, 4) !== SHAPE) return undefined;
 
   const [surfaceCount, boneCount] = [int(data, 72), int(data, 76)];
-  if (!pose && boneCount > 1) return undefined;
+  if (!pose && !packed && boneCount > 1) return undefined;
 
-  const bones = pose ? readBones(data, int(data, 80), boneCount, pose) : [turned("", UPRIGHT)];
+  const [first, turn] = [int(data, 80), packed ?? UPRIGHT];
+  const bones = pose ? readBones(data, first, boneCount, pose) : boneNames(data, first, boneCount).map(name => turned(name, turn));
   if (!bones) return undefined;
 
   const surfaces: Shape["surfaces"] = [];
@@ -119,6 +126,12 @@ function readBones(data: DataView, start: number, count: number, pose: Map<strin
     at += int(data, at + 80);
   }
   return bones;
+}
+
+function boneNames(data: DataView, start: number, count: number): string[] {
+  const names: string[] = [];
+  for (let at = start; names.length < count; at += int(data, at + 80)) names.push(text(data, at, 32).trim());
+  return names;
 }
 
 /** They write the angle the other way round. */

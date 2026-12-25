@@ -2,7 +2,7 @@
 const std = @import("std");
 const blocks = @import("blocks");
 const Heap = @import("heap.zig").Heap;
-const Nodes = @import("choice.zig").Nodes;
+const Nodes = @import("block_choice").Nodes;
 const Watch = @import("watch").Watch;
 
 /// Counts real time, because threads need just as long when the time of the match stands still.

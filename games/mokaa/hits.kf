@@ -44,13 +44,18 @@ const shellOnEarth = recorded("shell-soft", 54dB, orElse: [hiss(from: 300Hz, to:
 fn hearShot(_ shot: Shot, _ age: s, ground: vec3<m>, isMine: bool) {
     let whole = (shot.place - shot.from).length
     let speed = speedOf(shot.gun)
-    if isFresh(age) { hearGun(shot, age, speed, isMine) }
+    if shot.isFirst && isFresh(age) { hearGun(shot, age, speed, isMine) }
+    if isMine && shot.isFelt && isFresh(age) { tell(shot.spot == .head ? headMark : hitMark, age) }
 
-    let drawn = age - 0.35s
-    if shot.gun == .kar98 && isFresh(drawn) { play(bolt, at: shot.from + shot.way * 0.35m - up * 0.15m, drawn) }
+    let drawn = age - (shot.gun.isPumped ? 0.17s : 0.35s)
+    if shot.isFirst && isFresh(drawn) {
+        let hands = shot.from + shot.way * 0.35m - up * 0.15m
+        if shot.gun.isBolted { play(bolt, at: hands, drawn) }
+        if shot.gun.isPumped { play(pump, at: hands, drawn) }
+    }
 
     let fallen = age - shot.gun.ejects - 0.62s
-    if isFresh(fallen) { play(shellOn(stuffUnder(ground)), at: ground + shot.way.cross(up).direction * 1.6m, fallen) }
+    if shot.isFirst && isFresh(fallen) { play(shellOn(stuffUnder(ground)), at: ground + shot.way.cross(up).direction * 1.6m, fallen) }
 
     /// Beyond the end of the level there is nothing to hit.
     let landed = age - whole / speed
@@ -66,7 +71,6 @@ fn hearGun(_ shot: Shot, _ age: s, _ speed: m/s, isMine: bool) {
         return
     }
     if shot.isAimed { tell(stock, age) }
-    if shot.victim != null { tell(shot.spot == .head ? headMark : hitMark, age) }
 }
 
 fn hearHit(_ shot: Shot, _ age: s) {

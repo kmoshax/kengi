@@ -6,7 +6,7 @@ const vk = @import("vulkan");
 const drawing = @import("drawing");
 const layout = @import("water").layout;
 const Share = @import("water").Share;
-const foam = @import("foam.zig");
+const foam = @import("foam");
 const Look = @import("water").Look;
 const inPeriod = @import("water").inPeriod;
 const Shared = @import("bridge").Shared;
@@ -29,6 +29,9 @@ const Pipelines = drawing.Pipelines("water", .{
     .surface = Drawing{
         .vertex = "waterVertex",
         .pixel = "waterPixel",
+        .clear = true,
+        .moves = true,
+        .hides_itself = true,
     },
 });
 

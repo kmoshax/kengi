@@ -112,6 +112,10 @@ pub fn slide(from: Place, speed: Place, dt: f64, size: Place, highest_step: f64)
     return .{ @as(V3, moved.position), velocity, moved.grounded };
 }
 
+pub fn hasRoom(at: Place, size: Place) bool {
+    return physics.hasRoom(worldOf(solid), @floatCast(at), @floatCast(size));
+}
+
 pub fn distanceToWall(from: Place, along: Place, reach: f64) f64 {
     return physics.ray(worldOf(solid), @floatCast(from), @floatCast(along), @floatCast(reach));
 }

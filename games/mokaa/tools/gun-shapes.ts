@@ -5,7 +5,7 @@
 import { $ } from "bun";
 import type { Point } from "./cells.ts";
 import { Packs } from "./packs.ts";
-import { shapeOf, type Shape } from "./shape.ts";
+import { shapeOf, type Quaternion, type Shape } from "./shape.ts";
 
 interface Picture {
   width: number;
@@ -14,7 +14,7 @@ interface Picture {
 }
 
 /** What moves while somebody shoots and loads. Rounds are only seen while they go in. */
-type Piece = "body" | "bolt" | "magazine" | "rounds";
+type Piece = "body" | "bolt" | "pump" | "magazine" | "rounds";
 
 interface Gun {
   points: number[][];
@@ -35,6 +35,10 @@ interface Source {
   grip?: Grip;
   /** The surfaces and bones of the original that are something else than the body. */
   pieces?: Record<string, Piece>;
+  /** Surfaces with a picture of their own, which have no wood on them. */
+  steel?: string[];
+  /** How its bones are turned, where the original only has that packed. */
+  turn?: Quaternion;
 }
 
 /** By their names in games/mokaa/gun.kf. */
@@ -46,6 +50,9 @@ const GUNS: Record<string, Source> = {
   kar98: { model: "kar98", picture: "kar98/kar98", pieces: { chamber: "bolt", material7: "rounds", material8: "rounds" } },
   mp40: { model: "mp40", picture: "mp40/mp40", pieces: { clip: "magazine" } },
   mp44: { model: "mp44", picture: "mp44/mp44", pieces: { cock: "bolt", mp44clip: "magazine" } },
+  springfield: { model: "springfield", picture: "springfield/springfield", pieces: { object02: "bolt" }, steel: ["lens"] },
+  kar98sniper: { model: "kar98sniper", picture: "kar98/kar98", pieces: { chamber: "bolt" }, steel: ["scope", "lens"] },
+  shotgun: { model: "shotgun", picture: "winchester/winchester", pieces: { object01: "pump" }, turn: [0, Math.SQRT1_2, 0, -Math.SQRT1_2] },
   p38: { model: "p38", picture: "p38/p38", grip: { ahead: 0.33, below: 0.17 }, pieces: { clip: "magazine" } },
 };
 
@@ -62,17 +69,17 @@ if (!game || !output) {
 
 const packs = await Packs.open(game);
 const guns: Record<string, Gun> = {};
-for (const [name, { model, picture, grip, pieces }] of Object.entries(GUNS)) {
-  const shape = await shapeOf(packs, `models/weapons/${model}.tik`);
+for (const [name, { model, picture, grip, pieces, steel, turn }] of Object.entries(GUNS)) {
+  const shape = await shapeOf(packs, `models/weapons/${model}.tik`, turn);
   if (!shape) throw new Error(`the original game has no ${model}`);
 
-  guns[name] = gunOf(shape, await readPicture(`textures/models/weapons/${picture}.tga`), pieces ?? {}, grip);
+  guns[name] = gunOf(shape, await readPicture(`textures/models/weapons/${picture}.tga`), pieces ?? {}, steel ?? [], grip);
   const wooden = guns[name].triangles.filter(triangle => triangle.isWood).length;
   console.log(`${name}: ${guns[name].triangles.length} triangles, ${wooden} of them wood`);
 }
 await Bun.write(output, JSON.stringify(guns));
 
-function gunOf(shape: Shape, picture: Picture, pieces: Record<string, Piece>, grip?: Grip): Gun {
+function gunOf(shape: Shape, picture: Picture, pieces: Record<string, Piece>, steel: string[], grip?: Grip): Gun {
   const gun: Gun = { points: [], triangles: [] };
   for (const { name, points, bones, indices } of shape.surfaces) {
     const first = gun.points.length;
@@ -81,17 +88,19 @@ function gunOf(shape: Shape, picture: Picture, pieces: Record<string, Piece>, gr
       const corners = indices.slice(i, i + 3);
       gun.triangles.push({
         corners: corners.map(corner => first + corner),
-        isWood: isWood(
-          corners.map(corner => points[corner]!),
-          picture,
-        ),
+        isWood:
+          !steel.includes(name) &&
+          isWood(
+            corners.map(corner => points[corner]!),
+            picture,
+          ),
         piece: pieces[name] ?? pieces[bones[corners[0]!]!.toLowerCase()] ?? "body",
       });
     }
   }
   for (let round = 0; round < ROUNDS; round++) agree(gun);
   if (grip) for (const triangle of gun.triangles) triangle.isWood = triangle.piece === "body" && isIn(grip, gun, triangle.corners);
-  for (const triangle of gun.triangles) if (triangle.piece !== "body") triangle.isWood = false;
+  for (const triangle of gun.triangles) if (triangle.piece !== "body") triangle.isWood = triangle.piece === "pump";
   return gun;
 }
 

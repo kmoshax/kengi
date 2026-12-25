@@ -19,8 +19,10 @@ pub const Surroundings = @import("surroundings.zig").Surroundings;
 pub const Room = @import("room.zig").Room;
 pub const rounded_from = @import("window.zig").rounded_from;
 pub const World = @import("world.zig").World;
+pub const Ray = @import("world.zig").Ray;
 pub const Ring = @import("ring.zig").Ring;
 
 pub const units = @import("units.zig");
 pub const stuffs = @import("stuffs.zig");
 pub const wave = @import("wave.zig");
+pub const takes = @import("takes.zig");

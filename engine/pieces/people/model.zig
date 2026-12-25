@@ -1,5 +1,6 @@
 //! A character that is ready to move: its parts, and what follows from them.
 const std = @import("std");
+const hot = @import("hot");
 const parts = @import("parts.zig");
 const Eyes = @import("eyes.zig").Eyes;
 const Level = @import("levels.zig").Level;
@@ -27,6 +28,8 @@ const needed = [_]Bone{
     .rightUpperArm, .rightLowerArm, .rightHand,
 };
 
+pub const Mistake = std.mem.Allocator.Error || error{ TooManyNodes, MissingBone, StrangeSize, TooManyFaces, TooManyPoints };
+
 pub const Model = struct {
     parts: Parts,
     /// Where everything is in the resting pose, already turned to look along -z.
@@ -44,14 +47,17 @@ pub const Model = struct {
     arms: Level,
     /// The corners of the eyes of all levels.
     wet: []const Wet,
-    /// The points that faces can move begin here.
+    /// The points begin here that are elsewhere for each of the people who can wear this body, and then those that faces can move.
+    first_own: u32,
     first_soft: u32,
     link_count: u32,
     /// Between the eyes, from the joint of the head and turned with it.
     sees_from: V3,
 
     /// Everything it needs lives in `arena`, for as long as the model.
-    pub fn init(arena: std.mem.Allocator, gpa: std.mem.Allocator, from: Parts) !Model {
+    pub const init = hot.function("Model.init", initNow);
+
+    fn initNow(arena: std.mem.Allocator, gpa: std.mem.Allocator, from: Parts) Mistake!Model {
         if (from.nodes.len > parts.max_nodes) return error.TooManyNodes;
         for (needed) |bone| if (from.bones.get(bone) == null) return error.MissingBone;
 
@@ -76,6 +82,7 @@ pub const Model = struct {
             .levels = all.levels,
             .arms = all.arms,
             .wet = all.wet,
+            .first_own = all.first_own,
             .first_soft = all.first_soft,
             .link_count = linkCount(from.springs),
             .sees_from = seesFrom(from, rest, eyes),
@@ -95,6 +102,12 @@ pub const Model = struct {
             if (self.pixelFor(level) <= pixel) chosen = level;
         }
         return chosen;
+    }
+
+    /// The number of somebody among those who can wear this body. After the last one comes the first again.
+    pub fn somebody(self: *const Model, wanted: u32) ?usize {
+        const people = self.parts.people;
+        return if (people.len > 0) wanted % people.len else null;
     }
 
     pub fn node(self: *const Model, bone: Bone) ?u16 {

@@ -3,8 +3,10 @@ import behind;
 import heights;
 import lit;
 import mirror;
+import moving;
 import murk;
 import noise;
+import seen;
 import water.calm;
 import water.coast;
 import water.foam;
@@ -149,12 +151,12 @@ Mirrored mirroredBy(float3 world, float2 pixel, float3 normal, float3 to_eye, fl
     static const float brightest = 3;
     static const float worth_a_look = 0.05;
     way = normalize(way);
-    Seen seen = { Met.unknown, float3(0) };
-    if (share > worth_a_look) seen = seenInPicture(world + normal * 0.02, way, hash(float3(pixel, 0)));
-    if (seen.met == Met.something) return { min(seen.color, brightest), true };
+    Found found = { Met.unknown, float3(0) };
+    if (share > worth_a_look) found = seenInPicture(world + normal * 0.02, way, hash(float3(pixel, 0)));
+    if (found.met == Met.something) return { min(found.color, brightest), true };
 
     float3 sky = heaven(way);
-    return { min(seen.met == Met.nothing ? sky : lookedUp(sea, way, sky), brightest), false };
+    return { min(found.met == Met.nothing ? sky : lookedUp(sea, way, sky), brightest), false };
 }
 
 /// The way from one pixel to another, shorter where it would leave the picture.
@@ -296,13 +298,13 @@ float4 seenFromBelow(Body body, WaterPoint input, float3 to_eye, float far) {
 }
 
 [shader("fragment")]
-float4 waterPixel(WaterPoint input) : SV_Target {
+Clear waterPixel(WaterPoint input) {
     Body body = sea.bodies[input.body];
     if (isDry(float3(input.world.x, body.level - 0.01, input.world.z))) discard;
 
     float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);
     to_eye /= far;
-    if (isInMurk(-to_eye)) return seenFromBelow(body, input, to_eye, far);
-    return seenFromAbove(body, input, to_eye, far);
+    float4 light = isInMurk(-to_eye) ? seenFromBelow(body, input, to_eye, far) : seenFromAbove(body, input, to_eye, far);
+    return clearOf(light, changing);
 }

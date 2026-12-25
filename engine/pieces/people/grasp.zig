@@ -16,6 +16,11 @@ const finger = 0.008;
 const on_palm = 0.85;
 /// How far each bone of a finger bends from the one before it.
 const most_bent = [3]f32{ 1.5, 1.8, 1.2 };
+/// How each bone of a finger is turned from the palm when only the tips hold something, and those of fingers that do not take part.
+const at_tips = [3]f32{ 0.65, 1.25, 1.6 };
+const folded = [3]f32{ 0.95, 1.9, 2.5 };
+/// The first two fingers and the thumb hold it.
+const holding_tips = 2;
 
 /// All in the space of the model.
 pub const Grasp = struct {
@@ -32,6 +37,9 @@ pub const Grasp = struct {
     points_at: ?V3 = null,
     /// How each bone of the thumb lies: toward where the fingers point, the palm faces, and its own side.
     thumb_ways: ThumbWays,
+    tilt: f32,
+    /// From 0, where it lies in the palm, to 1, where only the tips of the fingers hold it.
+    tips: f32 = 0,
     /// Metres of the world in the space of the model.
     metre: f32,
 
@@ -49,8 +57,22 @@ pub const Grasp = struct {
             .facing = facing,
             .thumb = along * splat(@cos(tilt)) - across * splat(@sin(tilt)),
             .thumb_ways = thumb_ways,
+            .tilt = tilt,
             .metre = metre,
         };
+    }
+
+    /// The hand on its way to another place around the same thing.
+    pub fn toward(self: Grasp, other: Grasp, part: f32) Grasp {
+        const turned = rotation.mix(self.turn(), other.turn(), part);
+        var now = self;
+        now.tilt = std.math.lerp(self.tilt, other.tilt, part);
+        now.fingers = rotation.turn(turned, .{ -self.side.sign(), 0, 0 });
+        now.facing = rotation.turn(turned, .{ 0, -1, 0 });
+        now.thumb = rotation.turn(turned, .{ 0, 0, -1 });
+        now.along = now.fingers * splat(@sin(now.tilt)) + now.thumb * splat(@cos(now.tilt));
+        for (&now.thumb_ways, other.thumb_ways) |*way, wanted| way.* += (wanted - way.*) * splat(part);
+        return now;
     }
 
     /// How the hand is turned from arms out and palms down.
@@ -63,13 +85,40 @@ pub const Grasp = struct {
         const hand = body.model.node(self.boneOf(.hand)).?;
         const knuckle = body.model.node(self.boneOf(.{ .finger = .{ 1, 0 } })) orelse hand;
         const to_knuckles = math.length(rest[knuckle].p - rest[hand].p);
-        return self.middle - self.fingers * splat(to_knuckles * on_palm) - self.facing * splat(self.radius + palm * self.metre);
+        const in_palm: V3 = .{ to_knuckles * on_palm, self.radius + palm * self.metre, 0 };
+        const held = in_palm + (self.betweenTips(body) - in_palm) * splat(self.tips);
+        return self.middle - self.fingers * splat(held[0]) - self.facing * splat(held[1]) - self.thumb * splat(held[2]);
+    }
+
+    /// Where something is that the tips hold, seen from the wrist: toward the fingers, where the palm faces, and the side of the thumb.
+    fn betweenTips(self: Grasp, body: *const Body) V3 {
+        const model = body.model;
+        const wrist_at = model.rest[model.node(self.boneOf(.hand)).?].p;
+        var middle: V3 = @splat(0);
+        for (0..holding_tips) |number| {
+            var from = wrist_at;
+            for (0..at_tips.len) |part| {
+                const node = model.node(self.boneOf(.{ .finger = .{ @intCast(number), @intCast(part) } })) orelse return middle;
+                const way = model.rest[node].p - from;
+                middle += if (part == 0) self.fromRest(way) else bentBy(at_tips[part - 1]) * splat(math.length(way));
+                from = model.rest[node].p;
+            }
+        }
+        const inside = bentBy(at_tips[2] + std.math.pi / 2.0) * splat(self.radius + finger * self.metre);
+        const half_of_tip = bentBy(at_tips[2]) * splat(finger * self.metre);
+        return middle / splat(holding_tips) + inside + half_of_tip;
+    }
+
+    /// At rest the arms are out and the palms down.
+    fn fromRest(self: Grasp, way: V3) V3 {
+        return .{ -self.side.sign() * way[0], -way[1], -way[2] };
     }
 
     /// After the hand has come to its place.
     pub fn close(self: Grasp, body: *Body, amount: f32) void {
         for (0..4) |number| self.closeFinger(body, @intCast(number), amount);
         self.closeThumb(body, amount);
+        if (self.tips > 0) self.closeTips(body, amount * self.tips);
         body.placeFrom(body.model.node(self.boneOf(.hand)).?);
     }
 
@@ -111,6 +160,28 @@ pub const Grasp = struct {
         }
     }
 
+    fn closeTips(self: Grasp, body: *Body, amount: f32) void {
+        for (0..4) |number| {
+            for (if (number < holding_tips) at_tips else folded, 0..) |angle, part| {
+                const way = self.fingers * splat(@cos(angle)) + self.facing * splat(@sin(angle));
+                _ = aim(body, self.boneOf(.{ .finger = .{ @intCast(number), @intCast(part) } }), part == 2, way, amount) orelse break;
+            }
+        }
+
+        // The thumb stands beside the palm, and its tip meets the others from the side of the wrist.
+        const stands = math.normalize(self.fingers * splat(0.5) + self.facing * splat(0.65) + self.thumb * splat(0.45));
+        _ = aim(body, self.boneOf(.{ .thumb = 0 }), false, stands, amount) orelse return;
+        const from = body.model.node(self.boneOf(.{ .thumb = 1 })) orelse return;
+        body.placeNode(from);
+        const touches = self.middle - self.fingers * splat(self.radius + finger * self.metre);
+        const way = math.normalize(touches - body.places[from].p);
+        const outside = math.normalize(self.fingers - way * splat(math.dot(self.fingers, way)));
+        for ([_]f32{ -0.2, 0.25 }, 1..) |bend, part| {
+            const wanted = way * splat(@cos(bend)) + outside * splat(@sin(bend));
+            _ = aim(body, self.boneOf(.{ .thumb = @intCast(part) }), part == 2, wanted, amount) orelse return;
+        }
+    }
+
     fn inPlane(self: Grasp, way: V3) [2]f32 {
         return .{ math.dot(way, self.fingers), math.dot(way, self.facing) };
     }
@@ -127,6 +198,11 @@ pub const Grasp = struct {
         return @fromBackingInt(@intCast(@backingInt(thumb) + further));
     }
 };
+
+/// A bone that is turned so far from the palm, in the same three directions as `betweenTips`.
+fn bentBy(angle: f32) V3 {
+    return .{ @cos(angle), @sin(angle), 0 };
+}
 
 /// The direction in which a line passes something round, whose middle is there, so that it just touches.
 fn touching(middle: [2]f32, radius: f32) f32 {

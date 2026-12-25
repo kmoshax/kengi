@@ -3,11 +3,12 @@
 // A square holds the same blades from near and from far, scattered by a sequence in which any first part covers the whole square evenly (Martin
 // Roberts, "The Unreasonable Effectiveness of Quasirandom Sequences", 2018). Farther away only a first part of them is drawn, and each is
 // wider for it. So nothing jumps while the eye moves.
-import plants.leaf;
-import light;
+import meadow;
+import moving;
 import noise;
 import plants.wind;
 __exported import plants.patches;
+__exported import plants.small;
 __exported import plants.squares;
 __exported import plants.strips;
 __exported import materials;
@@ -134,18 +135,6 @@ Sprout sproutAt(int2 at, uint index) {
     return blade;
 }
 
-/// The light from around, above the grass.
-float3 lightAround(float2 place) {
-    float2 in_squares = place / square - plants.corner;
-    int2 first = clamp(int2(floor(in_squares)), 0, near_squares - 1);
-    float2 part = saturate(in_squares - first);
-    int row = near_squares + 1;
-    int at = first.y * row + first.x;
-    float3 front = lerp(plants.lights[at].color, plants.lights[at + 1].color, part.x);
-    float3 back = lerp(plants.lights[at + row].color, plants.lights[at + row + 1].color, part.x);
-    return lerp(front, back, part.y);
-}
-
 uint packedPair(float2 pair) {
     uint2 halves = f32tof16(pair);
     return halves.x | halves.y << 16;
@@ -155,43 +144,23 @@ float2 unpackedPair(uint packed) {
     return f16tof32(uint2(packed & 65535, packed >> 16));
 }
 
-/// The wind bends it, and light falls on it.
-Blade bladeOf(Sprout sprout) {
-    float gust = gustAt(sprout.root.xz);
+Stands standsAt(Sprout sprout, float time) {
+    float gust = gustAt(sprout.root.xz, time);
     float2 way = sprout.way + wind_way * gust * 0.6;
-    float lean = clamp(length(way) + trembling(sprout.own, 5) * (0.04 + 0.12 * gust), 0.02, 1.3);
-    float3 light = lightAround(sprout.root.xz);
-    float sun = sunlit(sprout.root + float3(0, sprout.around, 0), float3(0, 1, 0), 0);
-
-    Blade blade;
-    blade.root = sprout.root;
-    blade.length_and_turn = packedPair(float2(sprout.length, atan2(way.y, way.x)));
-    blade.lean_and_bend = packedPair(float2(lean, sprout.bend * (1 + 0.5 * gust)));
-    blade.wider_and_around = packedPair(float2(sprout.wider, sprout.around));
-    blade.leaf_turn_and_herb = f32tof16(sprout.leaf_turn) | sprout.herb << 16;
-    blade.color_and_sun = uint2(packedPair(sprout.color.rg), packedPair(float2(sprout.color.b, sun)));
-    blade.light = uint2(packedPair(light.rg), packedPair(float2(light.b, 0)));
-    return blade;
+    float lean = clamp(length(way) + trembling(sprout.own, 5, time) * (0.04 + 0.12 * gust), 0.02, 1.3);
+    return { packedPair(float2(atan2(way.y, way.x), lean)), packedPair(float2(sprout.bend * (1 + 0.5 * gust), 0)) };
 }
 
-struct BladePoint {
-    float4 place : SV_Position;
-    float3 world : WORLD;
-    float3 normal : NORMAL;
-    float3 color : COLOR;
-    float3 through : THROUGH;
-    float3 around : AROUND;
-    float sun : SUN;
-    nointerpolation float rough : ROUGH;
-};
-
-/// How much of the sun comes down between the blades. Neighbours lie in the same spots of light.
-float sunBetween(float3 position, float deep, float around) {
-    float3 sun = frame.sun_direction;
-    float2 enters = position.xz + sun.xz / max(sun.y, 0.15) * deep * around;
-    float gaps = softNoise(enters * 9, 0.03) * 0.6 + softNoise(enters * 31, 0.1) * 0.4;
-    float slanted = min(1 / max(sun.y, 0.25), 1.6);
-    return smoothstep(0, 0.45, gaps - 0.5 * deep * slanted) * lerp(1, 0.6, deep);
+Blade bladeOf(Sprout sprout) {
+    Blade blade;
+    blade.root = sprout.root;
+    blade.stands = standsAt(sprout, frame.time);
+    blade.stood = standsAt(sprout, frame.before.time);
+    blade.length_and_blue = packedPair(float2(sprout.length, sprout.color.b));
+    blade.red_and_green = packedPair(sprout.color.rg);
+    blade.wider_and_around = packedPair(float2(sprout.wider, sprout.around));
+    blade.leaf_turn_and_herb = f32tof16(sprout.leaf_turn) | sprout.herb << 16;
+    return blade;
 }
 
 /// Where a strip of this length is after a part of its way, when it is bent like a piece of a circle: how far forward and how far up.
@@ -242,20 +211,24 @@ Shape shapeOf(Herb herb, float length, float lean, float bend, float along) {
     return shape;
 }
 
-/// A scanned stalk always faces the eye.
-BladePoint pointOf(Blade blade, OnStrip on, bool is_stalk) {
-    Herb herb = plants.herbs[blade.leaf_turn_and_herb >> 16];
-    float2 length_and_turn = unpackedPair(blade.length_and_turn);
-    float2 lean_and_bend = unpackedPair(blade.lean_and_bend);
-    float2 wider_and_around = unpackedPair(blade.wider_and_around);
-    float2 rest = unpackedPair(blade.color_and_sun.y);
-    float3 plain = float3(unpackedPair(blade.color_and_sun.x), rest.x);
-    float length = length_and_turn.x;
-    float2 way = turned(length_and_turn.y);
-    float2 leaf_way = turned(f16tof32(blade.leaf_turn_and_herb & 65535));
+/// One place on a blade.
+struct OnBlade {
+    float3 position;
+    float3 normal;
+    float is_head;
+};
 
-    Shape shape = shapeOf(herb, length, lean_and_bend.x, lean_and_bend.y, on.along);
-    if (is_stalk) shape.width = length / herb.stalks / wider_and_around.x;
+/// A scanned stalk always faces the eye.
+OnBlade onBlade(Blade blade, Stands stands, OnStrip on, bool is_stalk) {
+    Herb herb = plants.herbs[blade.leaf_turn_and_herb >> 16];
+    float2 turn_and_lean = unpackedPair(stands.turn_and_lean);
+    float2 way = turned(turn_and_lean.x);
+    float2 leaf_way = turned(f16tof32(blade.leaf_turn_and_herb & 65535));
+    float length = unpackedPair(blade.length_and_blue).x;
+    float wider = unpackedPair(blade.wider_and_around).x;
+
+    Shape shape = shapeOf(herb, length, turn_and_lean.y, unpackedPair(stands.bend).x, on.along);
+    if (is_stalk) shape.width = length / herb.stalks / wider;
     bool is_leaf = herb.form >= leafy && shape.is_head > 0;
     float3 position = blade.root + float3(way.x, 0, way.y) * shape.reached.x + float3(0, shape.reached.y, 0);
     if (herb.form == umbel) position += float3(leaf_way.x, 0.4, leaf_way.y) * herb.head * 2.5 * on.along * on.along;
@@ -274,27 +247,37 @@ BladePoint pointOf(Blade blade, OnStrip on, bool is_stalk) {
         aside = normalize(lerp(aside, across, is_stalk ? 1 : 0.35));
     }
     float3 normal = normalize(cross(aside, tangent));
-    position += aside * on.side * shape.width * wider_and_around.x * 0.5;
 
-    float around = wider_and_around.y;
-    float high = saturate((position.y - blade.root.y) / max(around, 0.01));
-    float3 color = lerp(plain, herb.head_color, herb.form == leafy || is_stalk ? 0 : shape.is_head);
-
-    BladePoint output;
-    output.world = position;
-    output.place = mul(frame.view, float4(position, 1));
+    OnBlade output;
+    output.position = position + aside * on.side * shape.width * wider * 0.5;
     // Folded along the middle.
     output.normal = normalize(normal + aside * on.side * 0.45);
+    output.is_head = shape.is_head;
+    return output;
+}
+
+SmallPoint pointOf(Blade blade, OnStrip on, bool is_stalk) {
+    Herb herb = plants.herbs[blade.leaf_turn_and_herb >> 16];
+    OnBlade here = onBlade(blade, blade.stands, on, is_stalk);
+    float around = unpackedPair(blade.wider_and_around).y;
+    float high = saturate((here.position.y - blade.root.y) / max(around, 0.01));
+    float3 plain = float3(unpackedPair(blade.red_and_green), unpackedPair(blade.length_and_blue).y);
+    float3 color = lerp(plain, herb.head_color, herb.form == leafy || is_stalk ? 0 : here.is_head);
+
+    SmallPoint output;
+    output.place = mul(frame.view, float4(here.position, 1));
+    output.normal = here.normal;
     output.color = color * lerp(0.55, 1.1, high);
-    output.through = throughLeaf(output.color);
+    output.open = lerp(open_between, 1, high * sqrt(high));
+    output.sun = sunBetween(here.position, 1 - high, around);
+    output.moved = movedFrom(onBlade(blade, blade.stood, on, is_stalk).position, here.position);
     output.rough = herb.rough;
-    output.around = float3(unpackedPair(blade.light.x), unpackedPair(blade.light.y).x) * lerp(0.15, 1, high * sqrt(high));
-    output.sun = sunBetween(position, 1 - high, around) * rest.y;
+    output.nature = thin;
     return output;
 }
 
 struct StalkPoint {
-    BladePoint blade;
+    SmallPoint small;
     float2 uv : ON_SHEET;
     nointerpolation uint herb : HERB;
 };
@@ -305,32 +288,20 @@ StalkPoint stalkPoint(Blade blade, OnStrip corner) {
     output.herb = blade.leaf_turn_and_herb >> 16;
     Herb herb = plants.herbs[output.herb];
     uint which = (blade.leaf_turn_and_herb & 65535) % herb.stalks;
-    output.blade = pointOf(blade, on, true);
+    output.small = pointOf(blade, on, true);
     output.uv = float2((which + 0.5 + on.side * 0.5) / herb.stalks, 1 - on.along);
     return output;
 }
 
-float4 stalkColor(StalkPoint input, out uint samples) {
+Seen stalkSeen(StalkPoint input) {
     Material sheet = plants.herbs[input.herb].sheet;
     Leaf scanned = leafAt(sheet, input.uv);
-    samples = samplesOf(scanned.cover, input.uv);
-    if (samples == 0) discard;
+    if (!isCovered(scanned.cover, input.uv, frame.turn)) discard;
 
     // The game says which colour it has, and the picture what is lighter and darker on it.
-    float3 differs = clamp(scanned.color / scanOf(sheet).average, 0.3, 2.5);
-    input.blade.color *= differs;
+    Seen seen = seenSmall(input.small);
+    seen.color *= clamp(scanned.color / scanOf(sheet).average, 0.3, 2.5);
     // Seeds are thick, so little light comes through them.
-    input.blade.through = throughLeaf(input.blade.color) * 0.25;
-    return bladeColor(input.blade);
-}
-
-float4 bladeColor(BladePoint input) {
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
-    // At the edge of a blade these are read a little outside of it.
-    float sun = saturate(input.sun);
-    float3 around = max(input.around, 0);
-    Tissue leaf = { max(input.color, 0), max(input.through, 0), input.rough };
-    return float4(hazy(lightOn(leaf, normalize(input.normal), to_eye, sun, around), -to_eye, far), 1);
+    seen.share = 0.25;
+    return seen;
 }

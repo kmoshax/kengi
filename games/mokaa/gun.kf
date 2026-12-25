@@ -8,9 +8,13 @@ enum Gun(clip: int, load: s, rest: s, damage: int, spread: Spread, pace: float, 
     bar(20, 3.23s, 0.12s, 30, Spread(12, moving: 52, perShot: 0.35, cooling: 0.65, patience: 0.7s), 0.89, 0.02rad)
     colt(7, 2.43s, 0.14s, 30, Spread(60, moving: 130, perShot: 0.58, cooling: 0.5, patience: 0.6s), 1, 0.03rad)
 
+    springfield(5, 2.93s, 1.6s, 100, Spread(59, moving: 300), 0.9, 0.06rad)
+
     kar98(5, 2.93s, 1.1s, 90, Spread(2, moving: 65), 0.94, 0.055rad)
     mp40(32, 3.03s, 0.086s, 25, Spread(38, moving: 50, perShot: 0.3, cooling: 0.6, patience: 0.25s), 0.96, 0.011rad)
     mp44(30, 2.77s, 0.086s, 27, Spread(10, moving: 53, perShot: 0.475, cooling: 0.5, patience: 0.8s), 0.89, 0.015rad)
+    kar98sniper(5, 2.93s, 1.6s, 100, Spread(59, moving: 300), 0.9, 0.06rad)
+    shotgun(5, 0.55s, 0.85s, 34, Spread(150, moving: 170), 0.99, 0.08rad)
     p38(8, 2.43s, 0.16s, 35, Spread(70, moving: 130, perShot: 0.58, cooling: 0.5, patience: 0.6s), 1, 0.026rad)
 
     /// Goes on for as long as the trigger is held.
@@ -26,7 +30,19 @@ enum Gun(clip: int, load: s, rest: s, damage: int, spread: Spread, pace: float, 
     }
 
     /// Some throw out the empty shell at once, and the bolt of others has to be pulled first.
-    ejects: s => self == .kar98 ? 0.45s : 0.01s
+    ejects: s => isBolted ? 0.45s : isPumped ? 0.28s : 0.01s
+    /// A hand works the bolt after every shot.
+    isBolted: bool => self == .kar98 || hasScope
+    /// The left hand works it, and puts one round after another into it.
+    isPumped: bool => self == .shotgun
+    /// How many bullets leave it at once.
+    pellets: int => self == .shotgun ? 8 : 1
+
+    /// Whoever aims looks through a glass, and hits where it points.
+    hasScope: bool => self == .springfield || self == .kar98sniper
+    /// How much of the picture is seen by whoever aims, and how much of the spread is left to them.
+    view: rad => hasScope ? 0.24rad : 0.86rad
+    steadied: float => hasScope ? 0.02 : isPumped ? 0.85 : 0.3
 
     /// The clip of a Garand leaves it only when it is empty.
     canLoadEarly: bool => self != .garand
@@ -51,6 +67,9 @@ struct Held {
     rest = Timer()
     grasp = Timer()
     isLoading = false
+    /// Nothing was left in it when loading began, so it has to be pumped at the end.
+    wasEmpty = false
+    closing = Timer()
     heat = 0.0
     calm = Timer()
     wasPulled = false
@@ -59,7 +78,9 @@ struct Held {
     isComing: bool => grasp.left > 0.32s
 
     /// The clip goes out, another one in, and the bolt closes. Each of them shakes the gun for a moment.
-    knock: float => knockOf(done ?? return 0)
+    knock: float => knockOf(done ?? return 0, moments: gun.isPumped ? [0.5] : [0.22, 0.58, 0.86])
+    /// How long ago it was closed after loading, counted like the time after a shot.
+    closed: s => closing.isOver ? 9s : 0.65s - closing.left
     /// How much of the loading is over, from 0 to 1.
     done: float? => isLoading ? 1 - rest.left / gun.load : null
 
@@ -71,11 +92,21 @@ struct Held {
         if !rest.isOver { return null }
 
         if isLoading {
-            isLoading = false
-            rounds = gun.clip
+            rounds = gun.isPumped ? rounds + 1 : gun.clip
+            isLoading = rounds < gun.clip && !isPulled
+            if isLoading {
+                rest = after(gun.load)
+                return null
+            }
+            if gun.isPumped && wasEmpty {
+                closing = after(0.75s)
+                rest = closing
+                return null
+            }
         }
         if rounds == 0 || wantsLoad && gun.canLoadEarly && rounds < gun.clip {
             isLoading = true
+            wasEmpty = rounds == 0
             rest = after(gun.load)
             return null
         }
@@ -98,9 +129,9 @@ struct Held {
 }
 
 /// `done` is how much of the loading is over, from 0 to 1.
-fn knockOf(_ done: float) -> float {
+fn knockOf(_ done: float, moments: [float]) -> float {
     var sum = 0.0
-    for moment in [0.22, 0.58, 0.86] {
+    for moment in moments {
         let away = (done - moment) / 0.025
         sum += exp(-away * away)
     }
