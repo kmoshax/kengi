@@ -85,11 +85,12 @@ pub const Crowd = struct {
         return casts.address;
     }
 
-    /// Whoever was not in the last picture leaves the pile, so that there is always a place for everyone who is.
+    /// Whoever was not in the last picture leaves the pile, so that there is always a place for everyone who is. They may be
+    /// anywhere when they are seen again.
     fn leaveUnseen(self: *Crowd, count: u64) void {
         var each = self.bodies.valueIterator();
         while (each.next()) |body| {
-            if (body.*.last_used + 1 < count) body.*.rise(self.pile);
+            if (body.*.last_used + 1 < count) body.*.vanish(self.pile);
         }
     }
 

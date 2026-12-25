@@ -67,10 +67,11 @@ pub const Motion = struct {
     speeds: [part_count]V3 = @splat(@splat(0)),
     has_places: bool = false,
 
-    pub fn follow(self: *Motion, body: *const Body, seconds: f32) void {
+    /// Whoever was not seen before goes as fast as `velocity` says.
+    pub fn follow(self: *Motion, body: *const Body, velocity: V3, seconds: f32) void {
         for (solid.bones, &self.places, &self.speeds) |bone, *place, *speed| {
             const now = body.toWorld(body.places[body.model.node(bone).?].p);
-            if (self.has_places and seconds > 0) speed.* = (now - place.*) / splat(seconds);
+            if (!self.has_places) speed.* = velocity else if (seconds > 0) speed.* = (now - place.*) / splat(seconds);
             if (math.length(speed.*) > fastest) speed.* = @splat(0);
             place.* = now;
         }

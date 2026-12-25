@@ -79,7 +79,7 @@ pub const Body = struct {
             self.face.step(self, look, eye, dt);
             self.placeFrom(0);
             self.gait.reach(self, dt);
-            self.motion.follow(self, dt);
+            self.motion.follow(self, look.velocity, dt);
         }
         for (self.model.parts.followers) |follower| self.follow(follower);
         self.sway.step(self, dt);
@@ -93,8 +93,14 @@ pub const Body = struct {
         self.examination = .{};
     }
 
-    /// Something holds it up again, or nobody sees it any more.
-    pub fn rise(self: *Body, pile: *Pile) void {
+    /// Nobody sees it any more.
+    pub fn vanish(self: *Body, pile: *Pile) void {
+        self.rise(pile);
+        self.motion.has_places = false;
+    }
+
+    /// Something holds it up again.
+    fn rise(self: *Body, pile: *Pile) void {
         const limp = self.limp orelse return;
         limp.end(pile);
         self.limp = null;
