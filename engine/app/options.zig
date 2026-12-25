@@ -158,6 +158,10 @@ pub const Options = struct {
         var texts = std.mem.splitScalar(u8, value, ',');
         for (&numbers) |*number| number.* = try std.fmt.parseFloat(f32, texts.next() orelse break);
         const x, const y, const z, const yaw, const pitch, const view = numbers;
+        if (view <= 0 or view >= std.math.pi) {
+            std.log.err("nobody can look with a view of {d}: it is an angle in radians, and 1.2 is a usual one", .{view});
+            return error.ImpossibleView;
+        }
         self.all_eyes[self.eye_count] = .{ .position = .{ x, y, z }, .yaw = yaw, .pitch = pitch, .view = view };
         self.eye_count += 1;
     }
