@@ -13,20 +13,17 @@ struct HillPoint {
     float3 world : WORLD;
 };
 
-/// How much larger than the smallest patch this one is, as a power of two. `numbers` say which one of that size.
-static uint level = thing;
-
 /// The corners of a patch lie row by row. With the distance every second one moves to the one before it. When all have, the patch
 /// looks exactly like a part of the next larger one.
-float3 hillPoint(uint vertex) {
+float3 hillPoint(uint vertex, Patch patch) {
     static const int row = patch_cells + 1;
     static const float moves_from = 0.72;
     static const float moves_to = 0.97;
 
-    float cell = smallest_cell << level;
+    float cell = smallest_cell << level(patch);
     float width = cell * patch_cells;
     float2 corner = float2(vertex % row, vertex / row);
-    float2 place = float2(numbers) * width - int(frame.heights_side * heights_apart / 2) + corner * cell;
+    float2 place = float2(x(patch), z(patch)) * width - int(frame.heights_side * heights_apart / 2) + corner * cell;
 
     float far = length(float3(place.x, groundAt(place).height, place.y) - frame.eye);
     float moved = saturate((far / (width * reach_of_width) - moves_from) / (moves_to - moves_from));
@@ -35,16 +32,16 @@ float3 hillPoint(uint vertex) {
 }
 
 [shader("vertex")]
-HillPoint hillVertex(uint vertex : SV_VertexID) {
+HillPoint hillVertex(uint vertex : SV_VertexID, uint number : SV_VulkanInstanceID) {
     HillPoint output;
-    output.world = hillPoint(vertex);
+    output.world = hillPoint(vertex, { number });
     output.place = mul(frame.view, float4(output.world, 1));
     return output;
 }
 
 [shader("vertex")]
-float4 hillShadowVertex(uint vertex : SV_VertexID) : SV_Position {
-    return inShadowMap(hillPoint(vertex));
+float4 hillShadowVertex(uint vertex : SV_VertexID, uint number : SV_VulkanInstanceID) : SV_Position {
+    return inShadowMap(hillPoint(vertex, { number }));
 }
 
 /// How much of each soil but the first lies there, before the edges between them are made rough.

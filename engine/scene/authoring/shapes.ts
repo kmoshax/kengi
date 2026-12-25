@@ -1,7 +1,7 @@
 // Builds maps from code: every shape is drawn, stops movement and rays, and catches light.
 import { corner, repeatingUv } from "./corner.ts";
 import { Pack } from "./pack.ts";
-import { cross, dot, subtract, unit, type Vector2, type Vector3 } from "./vectors.ts";
+import { add, cross, dot, scale, subtract, unit, type Vector2, type Vector3 } from "./vectors.ts";
 
 /** `kind` is one of `Surface` in engine/shaders/layout.zig, or a scanned material. */
 export interface Look {
@@ -140,6 +140,36 @@ export class Level {
           end.map((value, axis) => value + ((side[axis]! * sideways + up[axis]! * upwards) * thickness) / 2) as Vector3,
       );
     this.shape(sidesBetween(outlineAt(from), outlineAt(to)), look);
+  }
+
+  /** Something round, as if made on a lathe. `profile` says how far along and how thick it is there, from one end to the other, and may
+   * come back inside of it. It is round to the eye, and nobody bumps into it. */
+  turned(begin: Vector3, along: Vector3, profile: Vector2[], look: Look, sides = 16): void {
+    const side = unit(cross(along, Math.abs(along[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]));
+    const up = cross(side, along);
+    const indices = this.indicesOf(look);
+
+    for (let i = 1; i < profile.length; i++) {
+      const [start, end] = [profile[i - 1]!, profile[i]!];
+      const slope = Math.hypot(end[0] - start[0], end[1] - start[1]);
+      const [outwards, onwards] = [(end[0] - start[0]) / slope, (start[1] - end[1]) / slope];
+      const first = this.pack.count("vertices");
+
+      for (let turn = 0; turn <= sides; turn++) {
+        const angle = (turn / sides) * 2 * Math.PI;
+        const out = add(scale(side, Math.cos(angle)), scale(up, Math.sin(angle)));
+        const normal = add(scale(out, outwards), scale(along, onwards));
+
+        for (const [far, radius] of [start, end]) {
+          const position = add(begin, add(scale(along, far), scale(out, radius)));
+          this.pack.add("vertices", corner(position, normal, [angle * radius, far]));
+        }
+        if (turn < sides) {
+          const near = first + turn * 2;
+          indices.push(near, near + 1, near + 3, near, near + 3, near + 2);
+        }
+      }
+    }
   }
 
   /** Steps from `foot`, going up along x or z. `run` is how far each step goes, and its sign is the direction. */

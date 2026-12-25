@@ -6,6 +6,7 @@ const At = gpu.At;
 pub const Cast = extern struct {
     vertices: At(gpu.Vertex),
     toons: At(Toon),
+    parts: At(Part),
     joints: At(Bone),
     soft: At(Soft),
     /// Nowhere when nobody can see so well.
@@ -23,6 +24,11 @@ pub const Cast = extern struct {
     unused: [2]f32 = @splat(0),
     features: Features = .{},
 };
+
+/// Triangles that share a material. Their points count joints from `first_joint` on. The number of an instance says whose they are,
+/// and with its last `part_bits` bits which.
+pub const Part = extern struct { first_joint: u32, toon: u32 };
+pub const part_bits = 16;
 
 /// What one person has and another one has not. Each number is from 0 to 1.
 pub const Features = extern struct {
