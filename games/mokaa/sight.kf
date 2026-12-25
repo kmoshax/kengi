@@ -5,6 +5,9 @@ import screen.*
 /// How large something is in the picture that is seen under an angle of 1, near the middle. The camera sees 1.2 from top to bottom.
 const perAngle = 0.731 / 1rad
 
+const black: vec3 = 0
+const post = Outline([.move((0, 1)), .line((0.014, 0.93)), .line((0.014, 0)), .line((-0.014, 0)), .line((-0.014, 0.93))])
+
 /// Four short lines around the middle. A bullet lands somewhere between them.
 struct Sight {
     gap = Spring()
@@ -16,7 +19,8 @@ struct Sight {
         let miss = held.gun.spread.angle(player.flat.length / run, held.heat)
         gap.follow(0.0045 + miss * perAngle, half: 0.03s, dt: dt)
         // Whoever looks along the barrel needs no other marks.
-        if player.raised < 0.3 { drawLines(pane) }
+        if player.raised < 0.3 && !held.gun.hasScope { drawLines(pane) }
+        if player.isInGlass { drawGlass(pane, held.gun) }
 
         for shot in player.shots.all() {
             if shot.what.victim != null { drawHit(pane, shot.age, isHead: shot.what.spot == .head) }
@@ -33,6 +37,21 @@ struct Sight {
         let mark = pane.turned(by: angle((way.dot(look.flat), -way.dot(look.right)))).faded(to: left)
         mark.arc(0, radius: radius, width: 0.010, soot, toward: 90deg, open: 32deg, strength: 0.5, soft: 0.007)
         mark.arc(0, radius: radius, width: 0.0058, alarm, toward: 90deg, open: 30deg, strength: 0.95)
+    }
+
+    /// Black all around, a soft edge that the eye never quite loses, and what is scratched into the glass.
+    fn drawGlass(_ pane: Pane, _ gun: Gun) {
+        pane.arc(0, radius: 1.21, width: 1.6, black)
+        pane.arc(0, radius: 0.41, width: 0.05, black, strength: 0.8, soft: 0.05)
+        if gun == .springfield {
+            pane.box(0, size: (0.8, 0.0012), black)
+            pane.box(0, size: (0.0012, 0.8), black)
+            return
+        }
+
+        // A post with a point, and a bar on either side.
+        pane.shape(post, at: (0, -0.41), size: 0.41, black)
+        for way in [-1, 1] { pane.box((way * 0.235, 0), size: (0.35, 0.009), black) }
     }
 
     fn drawLines(_ pane: Pane) {

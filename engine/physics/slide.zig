@@ -10,19 +10,35 @@ const step_depth = 0.1;
 /// No floor comes up by more than this at once. What is deeper in somebody came from the side.
 const floor_rise = 0.1;
 
+/// Whoever is no deeper in something than this comes out while they walk.
+const shallow = 0.03;
+/// Eight, along the ground.
+const ways_out = [_]V3{
+    .{ 1, 0, 0 },     .{ -1, 0, 0 },     .{ 0, 0, 1 },      .{ 0, 0, -1 },
+    .{ 0.7, 0, 0.7 }, .{ -0.7, 0, 0.7 }, .{ 0.7, 0, -0.7 }, .{ -0.7, 0, -0.7 },
+};
+
 pub const Moved = extern struct {
     position: [3]f32 = @splat(0),
     velocity: [3]f32 = @splat(0),
     grounded: bool = false,
 };
 
+/// Whether an upright box touches nothing there.
+pub fn hasRoom(world: anytype, position: V3, size: V3) bool {
+    var near: Near = .{};
+    near.find(world, position - size, position + size);
+    return !near.touches(position, size);
+}
+
 /// Moves an upright box through the world. It slides along what it touches and climbs steps up to `step_up`.
 pub fn slide(world: anytype, from: V3, velocity: V3, size: V3, step_up: f32, dt: f32) Moved {
-    const reach = @abs(velocity) * splat(dt) + size * splat(0.5) + V3{ 0.05 + step_depth, @max(step_up, floor_rise) + 0.05, 0.05 + step_depth };
+    const beside = @max(step_depth, size[0] * 0.5) + 0.05;
+    const reach = @abs(velocity) * splat(dt) + size * splat(0.5) + V3{ beside, @max(step_up, floor_rise) + 0.05, beside };
     var near: Near = .{};
     near.find(world, from - reach, from + reach);
 
-    const position = risen(&near, from, size, dt);
+    const position = freed(&near, risen(&near, from, size, dt), size);
     const on_ground = near.touches(position - V3{ 0, ground_gap, 0 }, size);
 
     var flat = push(&near, position, velocity, size, dt);
@@ -42,6 +58,21 @@ fn risen(near: *const Near, position: V3, size: V3, dt: f32) V3 {
     const lifted = position + V3{ 0, floor_rise, 0 };
     if (near.touches(lifted, size)) return position;
     return push(near, lifted, .{ 0, -floor_rise / dt, 0 }, size, dt).position;
+}
+
+/// Whoever stands deep in something, because it moved or the game put them there, comes out on the nearest side. The middle stays on
+/// its own side of a wall, so nobody gets through one.
+fn freed(near: *const Near, position: V3, size: V3) V3 {
+    if (!near.touches(position, size - splat(2 * shallow))) return position;
+
+    var far: f32 = shallow;
+    while (far < size[0] * 0.5) : (far += shallow) {
+        for (ways_out) |way| {
+            const beside = position + way * splat(far);
+            if (!near.touches(beside, size)) return beside;
+        }
+    }
+    return position;
 }
 
 /// Down stairs or off a kerb: stays on the ground instead of flying off every step.
