@@ -1,0 +1,52 @@
+//! Cuts the surface into patches that are small near the eye and large far away (Strugar, "Continuous Distance-Dependent Level of
+//! Detail"). In the outer part of each the shader makes the quads twice as large, so that they fit to those of the next one.
+const std = @import("std");
+const math = @import("math");
+const drawing = @import("drawing");
+const layout = @import("water").layout;
+const Patch = layout.Patch;
+const V3 = math.V3;
+
+pub const most = 1024;
+
+const smallest = 1;
+const largest = 65536;
+
+pub const Patches = struct {
+    out: []Patch,
+    count: usize = 0,
+    view: drawing.View,
+    level: f32,
+    /// How far waves go up, down and aside.
+    margin: f32,
+
+    pub fn addAll(self: *Patches) void {
+        for ([_]f32{ -largest, 0 }) |x| for ([_]f32{ -largest, 0 }) |z| self.add(.{ .corner = .{ x, z }, .side = largest });
+    }
+
+    fn add(self: *Patches, patch: Patch) void {
+        const half = patch.side * 0.5;
+        const middle: V3 = .{ patch.corner[0] + half, self.level, patch.corner[1] + half };
+        if (self.view.sees(middle, half * std.math.sqrt2 + self.margin) == null) return;
+
+        const is_far = self.distanceTo(patch) >= layout.patch_distance * patch.side;
+        if (!is_far and patch.side > smallest) return self.addQuarters(patch);
+        if (self.count == self.out.len) return;
+        self.out[self.count] = patch;
+        self.count += 1;
+    }
+
+    fn addQuarters(self: *Patches, patch: Patch) void {
+        const half = patch.side * 0.5;
+        for ([_]f32{ 0, half }) |x| for ([_]f32{ 0, half }) |z| {
+            self.add(.{ .corner = .{ patch.corner[0] + x, patch.corner[1] + z }, .side = half });
+        };
+    }
+
+    fn distanceTo(self: *const Patches, patch: Patch) f32 {
+        const low: V3 = .{ patch.corner[0], self.level, patch.corner[1] };
+        const high = low + V3{ patch.side, 0, patch.side };
+        const eye: V3 = self.view.frame.eye;
+        return math.length(eye - @min(@max(eye, low), high));
+    }
+};

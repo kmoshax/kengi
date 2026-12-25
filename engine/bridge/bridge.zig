@@ -175,6 +175,15 @@ pub const Shared = extern struct {
         return all;
     }
 
+    /// Whether something keeps water out of a place that is lower than the water around it.
+    pub fn isDry(self: *Shared, place: V3) bool {
+        inline for (names_with_walls) |name| {
+            const walls_of = @field(self.pieces, name).walls(&self.ledger.bytes);
+            if (@hasDecl(@TypeOf(walls_of), "isDry") and walls_of.isDry(place)) return true;
+        }
+        return false;
+    }
+
     /// Changes one byte of the ledger, in a way that others can follow.
     pub fn change(self: *Shared, at: u32, now: u8) void {
         self.ledger.set(at, now) catch {

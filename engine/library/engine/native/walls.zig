@@ -2,11 +2,11 @@
 //!
 //! A library puts something into the world with a struct `PartOfWorld`:
 //!
-//!   now()                  what of it is there, as `physics` wants to ask it
 //!   begin(is_new)          the match is new, or goes on with what the program before this one had
 //!
 //! and, when it needs them:
 //!
+//!   now()                  what of it stops others, as `physics` wants to ask it
 //!   is_entities            what is there are entities
 //!   walked(Walk) V3        somebody has moved among all this. Gives how fast that goes on which was in their way
 //!   changed(low, high)     something was put there or taken away between these corners
@@ -30,16 +30,22 @@ const libraries = @import("root").libraries;
 /// What the libraries of this game have put into the world.
 const added = partsOfWorld(.all);
 
-/// The same without entities.
+/// What of it stops others, and what of that is no entity.
+const solid = partsOfWorld(.solid);
 const lasting = partsOfWorld(.lasting);
 
-fn partsOfWorld(comptime which: enum { all, lasting }) []const type {
+fn partsOfWorld(comptime which: enum { all, solid, lasting }) []const type {
     var found: []const type = &.{};
     for (libraries) |library| {
         if (!@hasDecl(library, "PartOfWorld")) continue;
         const Part = library.PartOfWorld;
         const is_entities = @hasDecl(Part, "is_entities") and Part.is_entities;
-        if (which == .all or !is_entities) found = found ++ .{Part};
+        const is_wanted = switch (which) {
+            .all => true,
+            .solid => @hasDecl(Part, "now"),
+            .lasting => @hasDecl(Part, "now") and !is_entities,
+        };
+        if (is_wanted) found = found ++ .{Part};
     }
     return found;
 }
@@ -87,7 +93,7 @@ fn tell(comptime what: []const u8, given: anytype) void {
 
 pub fn slide(from: Place, speed: Place, dt: f64, size: Place, highest_step: f64) struct { Place, Place, bool } {
     const wanted: V3 = @floatCast(speed);
-    const moved = physics.slide(worldOf(added), @floatCast(from), wanted, @floatCast(size), @floatCast(highest_step), @floatCast(dt));
+    const moved = physics.slide(worldOf(solid), @floatCast(from), wanted, @floatCast(size), @floatCast(highest_step), @floatCast(dt));
     const walk: Walk = .{ .to = moved.position, .size = @floatCast(size), .wanted = wanted, .got = moved.velocity, .seconds = @floatCast(dt) };
     var velocity: V3 = moved.velocity;
     inline for (added) |Part| if (@hasDecl(Part, "walked")) {
@@ -97,7 +103,7 @@ pub fn slide(from: Place, speed: Place, dt: f64, size: Place, highest_step: f64)
 }
 
 pub fn distanceToWall(from: Place, along: Place, reach: f64) f64 {
-    return physics.ray(worldOf(added), @floatCast(from), @floatCast(along), @floatCast(reach));
+    return physics.ray(worldOf(solid), @floatCast(from), @floatCast(along), @floatCast(reach));
 }
 
 pub fn distanceToMap(from: Place, along: Place, reach: f64) f64 {

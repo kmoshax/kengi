@@ -37,8 +37,6 @@ pub const Land = struct {
     parts: []Part,
     /// How many parts there are in each direction.
     counts: [3]usize,
-    /// The water beyond the edge of the world.
-    sea: ?Page = null,
 
     version: ?u32 = null,
     /// How many of the changes were taken over.
@@ -88,7 +86,6 @@ pub const Land = struct {
             self.version = ledger.version;
             @memcpy(self.cells.items, ledger.bytes[0..ledger.size]);
             for (self.parts) |*part| part.outdated = true;
-            try self.makeSea(world, count);
         } else {
             for (ledger.changes[self.changes..change_count]) |change| self.take(world, change);
         }
@@ -137,7 +134,8 @@ pub const Land = struct {
 
     fn addBlock(self: *Land, world: Cells, part: *Part, place: Place) !void {
         const kind = world.at[world.index(place[0], place[1], place[2])];
-        if (kind == 0) return;
+        // Water only says where it can be. How it looks is not known here.
+        if (kind == 0 or world.kinds[kind].surface == .water) return;
         if (world.kinds[kind].glow > 0) try part.lamps.append(self.gpa, world.middle(place));
 
         const pages = if (faces.isClear(world, kind)) &part.clear else &part.solid;
@@ -154,21 +152,6 @@ pub const Land = struct {
         return &pages.items[pages.items.len - 1];
     }
 
-    /// If there is water at the corner of the world, it goes on forever.
-    fn makeSea(self: *Land, world: Cells, count: u64) !void {
-        if (self.sea) |old| try self.pages.giveBack(self.gpa, old, count);
-        self.sea = null;
-
-        var y = world.size[1] - 1;
-        while (y >= 0 and world.get(0, y, 0) == 0) y -= 1;
-        const kind = world.get(0, y, 0);
-        if (kind == 0 or world.kinds[kind].surface != .water) return;
-
-        var page = self.pages.take() orelse return;
-        for (0..4) |piece| self.pages.write(&page, faces.seaFace(piece, y, kind));
-        self.sea = page;
-    }
-
     pub fn describe(self: *const Land) layout.Land {
         return .{
             .cells = self.cells.address.as(u32),
@@ -182,7 +165,6 @@ pub const Land = struct {
     pub fn draw(self: *const Land, canvas: *const drawing.Canvas, stage: drawing.Stage) void {
         const commands = canvas.commands;
         const clear = stage == .clear;
-        if (clear) if (self.sea) |page| Pages.draw(commands, page);
 
         var order: [max_seen]Seen = undefined;
         const view: drawing.View = .{ .frame = canvas.frame, .shadow = stage == .shadow };

@@ -73,3 +73,11 @@ void traceBlocks(Ray ray, inout Hit hit) {
         if (far >= leave) return;
     }
 }
+
+/// Water stays out of blocks of air.
+bool isDryInBlocks(float3 place) {
+    Land land = readLand();
+    int3 cell = int3(floor(place - landCorner(land)));
+    bool is_inside = all(cell >= 0) && all(cell < land.size);
+    return is_inside && cellAt(land, cell) == 0;
+}

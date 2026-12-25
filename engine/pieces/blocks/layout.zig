@@ -2,6 +2,9 @@
 const gpu = @import("shaders");
 const At = gpu.At;
 
+/// Below the water there are caves, and holes that somebody dug.
+pub const has_dry_places = true;
+
 /// A world of blocks, for its own shaders.
 pub const Land = extern struct {
     /// The kind of every block, four in each number.
@@ -36,7 +39,4 @@ pub const Face = extern struct {
     place: u32,
     /// The kind, then how open each corner is with 2 bits each, then which edges are round.
     look: u32,
-
-    /// Instead of one of the six sides: a large piece of the water around the world.
-    pub const sea = 7;
 };
