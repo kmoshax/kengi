@@ -127,6 +127,8 @@ pub const Renderer = struct {
     adapted: vk.Buffer(f32),
 
     pieces: Pieces,
+    /// Which of them are in the world, and have everything that it takes to draw them.
+    present: [piece_names.len]bool = @splat(false),
     scans: Scans,
     light: Light,
 
@@ -181,6 +183,7 @@ pub const Renderer = struct {
     pub fn deinit(self: *Renderer) void {
         const gpu = &self.gpu;
         gpu.waitUntilIdle();
+        self.keepPipelines() catch |reason| std.log.warn("the next start will have to make its pipelines again ({t})", .{reason});
         if (self.window) |*window| window.free(gpu);
         inline for (piece_names) |name| @field(self.pieces, name).free(gpu);
         self.scans.free(self.gpa);
@@ -199,9 +202,20 @@ pub const Renderer = struct {
         gpu.deinit();
     }
 
-    /// Makes the pipelines, and makes them again when their shaders were compiled or another piece is in the world. Whoever calls it
-    /// before the first picture does not have to wait for them while playing.
-    pub fn refreshPipelines(self: *Renderer, shared: *const Shared) !void {
+    /// Returns when all of them are made. It must be called before the first picture.
+    pub fn waitForPipelines(self: *Renderer, shared: *const Shared) !void {
+        while (try self.refreshPipelines(shared) > 0) try std.Io.sleep(self.io, .fromMilliseconds(1), .awake);
+        try self.keepPipelines();
+    }
+
+    fn keepPipelines(self: *Renderer) !void {
+        if (self.kept.is_new) try self.kept.save(self.gpa, self.io, &self.gpu);
+    }
+
+    /// Has pipelines made again when their shaders were compiled or another piece is in the world. Nobody waits for them: the old
+    /// ones stay in use, and a new piece comes into the picture when its own are done. Gives how many are not.
+    fn refreshPipelines(self: *Renderer, shared: *const Shared) !usize {
+        var progress: drawing.Progress = .{};
         var workshop: Workshop = .{
             .gpa = self.gpa,
             .io = self.io,
@@ -209,6 +223,7 @@ pub const Renderer = struct {
             .gpu = &self.gpu,
             .layout = self.bindings.layout,
             .kept = &self.kept,
+            .progress = &progress,
             .samples = self.quality.samples,
             .constants = .{ .is_strong = @intFromBool(self.gpu.strong) },
         };
@@ -222,11 +237,13 @@ pub const Renderer = struct {
         try self.marks.refresh(&workshop);
         try self.puffs.refresh(&workshop);
         try self.finish.refresh(&workshop);
-        inline for (piece_names) |name| {
+        inline for (piece_names, &self.present) |name, *is_present| {
             const piece = &@field(self.pieces, name);
+            const missing_before = progress.missing;
             if (piece.isUsed(shared)) try piece.refresh(&workshop);
+            is_present.* = piece.isUsed(shared) and progress.missing == missing_before;
         }
-        if (self.kept.is_new) try self.kept.save(self.gpa, self.io, &self.gpu);
+        return progress.making;
     }
 
     /// Makes the images anew when the window has another size, or when the world begins or ends to need what is behind clear things.
@@ -276,8 +293,8 @@ pub const Renderer = struct {
         turn.began_at = self.now();
 
         const size = if (self.window) |window| .{ window.width, window.height } else .{ self.targets.width, self.targets.height };
-        try self.fitTargets(size[0], size[1], self.looksBehind(shared));
-        try self.refreshPipelines(shared);
+        _ = try self.refreshPipelines(shared);
+        try self.fitTargets(size[0], size[1], self.looksBehind());
         self.count += 1;
 
         const boxes = shared.boxes[0..@min(shared.box_count, bridge.max_boxes)];
@@ -352,10 +369,9 @@ pub const Renderer = struct {
         defer gpu.who = "core";
         gpu.who = "scans";
         frame.scans = try self.scans.prepare(&shot);
-        inline for (piece_names, 0..) |name, place| {
-            const piece = &@field(self.pieces, name);
+        inline for (piece_names, self.present, 0..) |name, is_present, place| {
             gpu.who = name;
-            if (piece.isUsed(shared)) frame.pieces[place] = try piece.prepare(&shot);
+            if (is_present) frame.pieces[place] = try @field(self.pieces, name).prepare(&shot);
         }
         gpu.who = "probes";
         try self.light.describe(gpu, &frame, plan);
@@ -459,10 +475,9 @@ pub const Renderer = struct {
     }
 
     /// Whether a piece in the world reads what was drawn before it.
-    fn looksBehind(self: *const Renderer, shared: *const Shared) bool {
-        inline for (piece_names) |name| {
-            const Piece = @FieldType(Pieces, name);
-            if (@hasDecl(Piece, "looks_behind") and @field(self.pieces, name).isUsed(shared)) return true;
+    fn looksBehind(self: *const Renderer) bool {
+        inline for (piece_names, self.present) |name, is_present| {
+            if (@hasDecl(@FieldType(Pieces, name), "looks_behind") and is_present) return true;
         }
         return false;
     }

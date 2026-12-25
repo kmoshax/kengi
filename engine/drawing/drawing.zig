@@ -19,6 +19,7 @@ const Watch = @import("watch").Watch;
 pub const Computing = @import("pipelines.zig").Computing;
 pub const Drawing = @import("pipelines.zig").Drawing;
 pub const Pipelines = @import("pipelines.zig").Pipelines;
+pub const Progress = @import("pipelines.zig").Progress;
 pub const Workshop = @import("pipelines.zig").Workshop;
 pub const depth_format = @import("pipelines.zig").depth_format;
 pub const hdr_format = @import("pipelines.zig").hdr_format;
