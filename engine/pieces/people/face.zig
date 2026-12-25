@@ -5,12 +5,18 @@ const layout = @import("layout.zig");
 const DrawBody = @import("share.zig").DrawBody;
 const Body = @import("body.zig").Body;
 const parts = @import("parts.zig");
+const Angles = @import("gaze.zig").Angles;
+const Gaze = @import("gaze.zig").Gaze;
 const Expression = parts.Expression;
 const Reach = parts.Gaze.Reach;
 const rotation = math.rotation;
-const V3 = math.V3;
 
-const blink_seconds = 0.14;
+const blink_seconds = 0.2;
+/// Whoever looks somewhere else entirely blinks on the way, in radians.
+const jump_with_blink = 0.45;
+/// Files say how far eyes turn for something right beside the head. By then people have turned the head, so eyes are at their end
+/// sooner, in degrees.
+const eyes_widest = 40;
 /// Nobody sees less of a face than this.
 const least = 0.004;
 
@@ -22,68 +28,60 @@ pub const Face = struct {
     shown: [parts.max_faces]f32 = @splat(0),
     next_blink: f32 = 2,
 
-    pub fn step(self: *Face, body: *Body, look: DrawBody, eye: V3, dt: f32) void {
+    pub fn step(self: *Face, body: *Body, look: DrawBody, dt: f32) void {
         var wanted: Wanted = .initFill(0);
-        const asleep = look.limp;
-        if (asleep) {
+        if (look.limp) {
             wanted.set(.blink, 1);
+            turnEyes(body, .{ 0, 0 }, &wanted);
         } else {
-            wanted.set(.blink, self.blink(body.clock));
             if (std.enums.fromInt(Expression, look.mood)) |mood| wanted.set(mood, 1);
-            wanted.set(.aa, @max(wanted.get(.aa), look.talk));
+            for (Expression.mouths, look.mouth) |mouth, amount| wanted.set(mouth, @max(wanted.get(mouth), amount));
+
+            const gaze = &body.gaze;
+            if (gaze.jumped > jump_with_blink) self.next_blink = @min(self.next_blink, body.clock);
+            wanted.set(.blink, @max(wanted.get(.blink), self.blink(body.clock), lids(gaze)));
+            wanted.set(.narrow, gaze.dazzled * 1.6 - 0.6);
+            turnEyes(body, gaze.eyes, &wanted);
         }
-        turnEyes(body, if (asleep) ahead(body.clock) else lookAt(body, look, eye), &wanted);
 
         const faces = body.model.parts.faces;
         self.approach(faces, wanted, dt);
         self.share(faces);
     }
 
-    /// Blinks come at uneven times.
+    /// Blinks come at uneven times. Lids fall faster than they rise.
     fn blink(self: *Face, clock: f32) f32 {
-        if (clock > self.next_blink + blink_seconds) self.next_blink = clock + 1.5 + 3.5 * @abs(@sin(clock * 12.9898));
+        if (clock > self.next_blink + blink_seconds) self.next_blink = clock + 1.2 + 4 * @abs(@sin(clock * 12.9898));
         const through = (clock - self.next_blink) / blink_seconds;
         if (through <= 0 or through >= 1) return 0;
-        return @min(1, 2.4 * (1 - @abs(2 * through - 1)));
+        return if (through < 0.35) through / 0.35 else math.clamp((1 - through) / 0.5, 0, 1);
     }
 
-    /// Radians to the left and up.
-    const Gaze = struct { side: f32, up: f32 };
-
-    fn ahead(clock: f32) Gaze {
-        return .{ .side = @sin(clock * 0.45) * 0.10, .up = 0 };
+    /// They follow the eyes down, and come together against the sun.
+    fn lids(gaze: *const Gaze) f32 {
+        const down = math.clamp(-gaze.eyes[1] / 0.45, 0, 1);
+        const against_sun = math.clamp((gaze.dazzled - 0.6) / 0.4, 0, 1);
+        return down * 0.22 + against_sun * 0.16;
     }
 
-    /// At whoever is watching, if they are in front and near.
-    fn lookAt(body: *const Body, look: DrawBody, eye: V3) Gaze {
-        const head: V3 = .{ 0, body.model.tall * body.model.scale * 0.93, 0 };
-        const to = rotation.turn(rotation.ry(-body.yaw), eye - (body.feet + head));
-        const in_front = math.length(to) < 7 and to[2] < -0.3;
-        if (!in_front) return ahead(body.clock);
-
-        const height = std.math.atan2(to[1], @sqrt(to[0] * to[0] + to[2] * to[2]));
-        return .{
-            .side = math.clamp(std.math.atan2(-to[0], -to[2]), -0.6, 0.6),
-            .up = math.clamp(height - look.pitch * 0.9, -0.4, 0.4),
-        };
-    }
-
-    fn turnEyes(body: *Body, gaze: Gaze, wanted: *Wanted) void {
+    /// `gaze` is to the left and up.
+    fn turnEyes(body: *Body, gaze: Angles, wanted: *Wanted) void {
         const reach = body.model.parts.gaze;
-        const to_left = gaze.side > 0;
-        const upward = gaze.up > 0;
-        const vertical = if (upward) becomes(gaze.up, reach.up) else becomes(gaze.up, reach.down);
+        const side, const up = gaze;
+        const to_left = side > 0;
+        const upward = up > 0;
+        const vertical = if (upward) becomes(up, reach.up) else becomes(up, reach.down);
 
         switch (reach.moves) {
             .faces => {
-                wanted.set(if (to_left) .lookLeft else .lookRight, becomes(gaze.side, reach.outward));
+                wanted.set(if (to_left) .lookLeft else .lookRight, becomes(side, reach.outward));
                 wanted.set(if (upward) .lookUp else .lookDown, vertical);
             },
             .bones => {
                 const tilt = std.math.degreesToRadians(if (upward) vertical else -vertical);
                 const sign: f32 = if (to_left) 1 else -1;
-                const outward = std.math.degreesToRadians(becomes(gaze.side, reach.outward)) * sign;
-                const inward = std.math.degreesToRadians(becomes(gaze.side, reach.inward)) * sign;
+                const outward = std.math.degreesToRadians(becomes(side, reach.outward)) * sign;
+                const inward = std.math.degreesToRadians(becomes(side, reach.inward)) * sign;
                 body.turnBone(.leftEye, rotation.mul(rotation.ry(if (to_left) outward else inward), rotation.rx(tilt)));
                 body.turnBone(.rightEye, rotation.mul(rotation.ry(if (to_left) inward else outward), rotation.rx(tilt)));
             },
@@ -91,15 +89,21 @@ pub const Face = struct {
     }
 
     fn becomes(angle: f32, reach: Reach) f32 {
-        return @min(1, std.math.radiansToDegrees(@abs(angle)) / @max(reach.angle, 0.01)) * reach.becomes;
+        const widest = math.clamp(reach.angle, 0.01, eyes_widest);
+        return @min(1, std.math.radiansToDegrees(@abs(angle)) / widest) * reach.becomes;
     }
 
     fn approach(self: *Face, faces: []const parts.Face, wanted: Wanted, dt: f32) void {
         const soon = 1 - @exp(-dt * 25);
+        const slowly = 1 - @exp(-dt * 2.5);
         for (faces, self.weights[0..faces.len]) |face, *weight| {
             const goal = if (face.expression) |expression| wanted.get(expression) else 0;
-            const at_once = face.expression == .blink;
-            weight.* += (goal - weight.*) * (if (at_once) 1 else soon);
+            weight.* += (goal - weight.*) * switch (face.expression orelse .neutral) {
+                .blink => 1,
+                .lookUp, .lookDown, .lookLeft, .lookRight => 1,
+                .narrow => slowly,
+                else => soon,
+            };
         }
     }
 
@@ -136,7 +140,7 @@ pub const Face = struct {
         const materials = body.model.parts.materials;
         @memcpy(out, materials);
         for (body.model.parts.faces, 0..) |face, i| {
-            if (self.shown[i] < least) continue;
+            if (@abs(self.shown[i]) < least) continue;
             for (face.changes) |change| {
                 const from = materials[change.material];
                 const material = &out[change.material];
@@ -153,11 +157,11 @@ pub const Face = struct {
     }
 
     /// How far each point in the soft range has moved.
-    pub fn writePoints(self: *const Face, body: *const Body, out: []layout.Soft) void {
+    pub fn addPoints(self: *const Face, body: *const Body, out: []layout.Soft) void {
         @memset(out, std.mem.zeroes(layout.Soft));
         for (body.model.parts.faces, 0..) |face, i| {
             const weight = self.shown[i];
-            if (weight < least) continue;
+            if (@abs(weight) < least) continue;
             for (face.moves) |point| {
                 const soft = &out[point.vertex - body.model.first_soft];
                 inline for (0..3) |k| {

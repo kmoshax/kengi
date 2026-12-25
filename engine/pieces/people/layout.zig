@@ -8,6 +8,8 @@ pub const Cast = extern struct {
     toons: At(Toon),
     joints: At(Bone),
     soft: At(Soft),
+    /// Nowhere when nobody can see so well.
+    wet: At(Wet),
     soft_first: u32,
     soft_count: u32,
     /// The first of its own pictures.
@@ -20,6 +22,17 @@ pub const Bone = extern struct { x: [4]f32, y: [4]f32, z: [4]f32 };
 
 /// How far an expression moves one point.
 pub const Soft = extern struct { position: [3]f32, unused0: f32 = 0, normal: [3]f32, unused1: f32 = 0 };
+
+/// One corner of a triangle of an eye. It is wet and round, however flat the eye is drawn.
+pub const Wet = extern struct {
+    normal: [3]f32,
+    /// Its number among the vertices.
+    point: u32,
+    /// From the middle of the eye, to the side and up, with 1 at the edge.
+    place: [2]f32,
+    first_joint: u32,
+    material: u32,
+};
 
 /// A material as MToon 1.0 describes it. Each `_map` is the number of a picture, or -1.
 pub const Toon = extern struct {

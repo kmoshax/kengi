@@ -3,9 +3,11 @@ const math = @import("math");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
 const drawing = @import("drawing");
+const Around = @import("people").Around;
 const Body = @import("people").Body;
 const Model = @import("people").Model;
 const Pile = @import("people").Pile;
+const Sight = @import("people").Sight;
 const layout = @import("people").layout;
 const Doll = @import("doll.zig").Doll;
 const Bindings = drawing.Bindings;
@@ -18,11 +20,16 @@ const device = vk.device;
 
 /// Faces only move this near, in metres. Further away nobody can tell.
 const face_reach = 14;
+/// What eyes mirror is seen this near, where the picture is as high as it is far away. A closer look sees it from further.
+const wet_reach = 3.6;
 /// A body that was not drawn for so many pictures is forgotten.
 const patience = 600;
 
 /// What of a body is drawn at once.
 const What = enum { shadow, solid, line, clear };
+
+/// The eye that sees this picture. Nobody in it has this key.
+const viewer = std.math.maxInt(u32);
 
 /// Everyone in the picture: the models on the GPU, and where each body is right now.
 pub const Crowd = struct {
@@ -31,8 +38,12 @@ pub const Crowd = struct {
     /// Everyone who was drawn lately.
     bodies: std.AutoHashMapUnmanaged(Key, *Body) = .empty,
     pile: *Pile,
+    /// Where the points of one face are added up. The memory of the graphics card is slow to read, so it only gets the sums.
+    sums: []layout.Soft,
     /// Whose models to draw now.
     shown: [max_bodies]*const Doll = undefined,
+    /// Whether what their eyes mirror can be seen.
+    are_wet: [max_bodies]bool = undefined,
     shown_count: usize = 0,
 
     const Key = struct { model: u32, key: u32 };
@@ -41,14 +52,19 @@ pub const Crowd = struct {
     pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model) !Crowd {
         const pile: *Pile = try .create(gpa);
         errdefer gpa.destroy(pile);
+        var most_soft: usize = 0;
+        for (models) |model| most_soft = @max(most_soft, model.soft_count);
+        const sums = try gpa.alloc(layout.Soft, most_soft);
+        errdefer gpa.free(sums);
         const dolls = try gpa.alloc(Doll, models.len);
         for (models, dolls) |*model, *doll| doll.* = try .init(gpa, gpu, bindings, model);
-        return .{ .gpa = gpa, .dolls = dolls, .pile = pile };
+        return .{ .gpa = gpa, .dolls = dolls, .pile = pile, .sums = sums };
     }
 
     pub fn free(self: *Crowd, gpu: *vk.Gpu) void {
         for (self.dolls) |doll| doll.free(gpu);
         self.gpa.free(self.dolls);
+        self.gpa.free(self.sums);
         var each = self.bodies.valueIterator();
         while (each.next()) |body| self.freeBody(body.*);
         self.bodies.deinit(self.gpa);
@@ -62,27 +78,48 @@ pub const Crowd = struct {
 
     /// Moves everyone and writes their bones for the GPU. Gives one `Cast` for each who is shown.
     pub fn animate(self: *Crowd, shot: *const drawing.Shot, looks: []const DrawBody) !shaders.At(layout.Cast) {
-        const eye = shot.frame.eye;
+        const eye: V3 = shot.frame.eye;
         const casts = shot.room.take(layout.Cast, looks.len) orelse return error.NoRoom;
         self.shown_count = 0;
         self.leaveUnseen(shot.count);
         self.pile.notice(shot.shared.movingThings());
         self.pile.step(shot.shared.walls(), shot.dt);
+
+        var sights: [max_bodies + 1]Sight = undefined;
+        const around: Around = .{
+            .sights = self.findSights(&sights, eye, looks),
+            .light = shot.frame.sun_direction,
+            .day = shot.frame.day,
+        };
         for (looks) |look| {
             if (look.model >= self.dolls.len) continue;
             const doll = &self.dolls[look.model];
             const body = try self.bodyOf(.{ .model = look.model, .key = look.key }, doll.model);
             body.last_used = shot.count;
-            body.step(look, eye, shot.shared.walls(), self.pile, shot.dt);
+            body.step(look, around, shot.shared.walls(), self.pile, shot.dt);
             if (shot.watch) |watch| body.examination.look(body, look, shot.shared.walls(), watch, shot.dt);
 
             const is_near = math.length(@as(V3, look.feet) - eye) < face_reach;
-            casts.items[self.shown_count] = describe(shot.room, doll, body, is_near) orelse break;
+            casts.items[self.shown_count] = self.describe(shot.room, doll, body, is_near) orelse break;
             self.shown[self.shown_count] = doll;
+            self.are_wet[self.shown_count] = math.length(body.eyes() - eye) * shot.frame.tan_y < wet_reach;
             self.shown_count += 1;
         }
         if (shot.count % 256 == 0) self.forgetOld(shot.count);
         return casts.address;
+    }
+
+    /// What everybody can look at: who watches, and the faces of all others, above all of those who talk or run.
+    fn findSights(self: *const Crowd, out: []Sight, eye: V3, looks: []const DrawBody) []const Sight {
+        out[0] = .{ .who = viewer, .at = eye, .pull = 1.3 };
+        var count: usize = 1;
+        for (looks) |look| {
+            const body = self.bodies.get(.{ .model = look.model, .key = look.key }) orelse continue;
+            const talks: f32 = @reduce(.Max, @as(@Vector(5, f32), look.mouth));
+            out[count] = .{ .who = look.key, .at = body.eyes(), .pull = 1 + 3 * talks + 0.25 * @min(math.length(@as(V3, look.velocity)), 6) };
+            count += 1;
+        }
+        return out[0..count];
     }
 
     /// Whoever was not in the last picture leaves the pile, so that there is always a place for everyone who is. They may be
@@ -99,13 +136,13 @@ pub const Crowd = struct {
         try self.bodies.ensureUnusedCapacity(self.gpa, 1);
         const body = try self.gpa.create(Body);
         errdefer self.gpa.destroy(body);
-        body.* = try .init(self.gpa, model);
+        body.* = try .init(self.gpa, model, key.key);
         self.bodies.putAssumeCapacity(key, body);
         return body;
     }
 
     /// Nothing when there is no room left.
-    fn describe(room: *Room, doll: *const Doll, body: *const Body, is_near: bool) ?layout.Cast {
+    fn describe(self: *Crowd, room: *Room, doll: *const Doll, body: *const Body, is_near: bool) ?layout.Cast {
         const model = doll.model;
         const has_face = is_near and model.soft_count > 0;
         const joints = room.take(layout.Bone, model.parts.joints.len) orelse return null;
@@ -116,13 +153,16 @@ pub const Crowd = struct {
         body.writeJoints(joints.items);
         if (has_face) {
             body.face.writeMaterials(body, toons.items);
-            body.face.writePoints(body, soft.items);
+            const sums = self.sums[0..model.soft_count];
+            body.face.addPoints(body, sums);
+            @memcpy(soft.items, sums);
         }
         return .{
             .vertices = doll.vertices.address,
             .toons = if (has_face) toons.address else doll.toons.address,
             .joints = joints.address,
             .soft = soft.address,
+            .wet = doll.wet.address,
             .soft_first = model.first_soft,
             .soft_count = @intCast(soft.items.len),
             .picture = doll.picture,
@@ -140,6 +180,16 @@ pub const Crowd = struct {
             old_count += 1;
         }
         for (old[0..old_count]) |key| self.freeBody(self.bodies.fetchRemove(key).?.value);
+    }
+
+    /// Over the eyes that are drawn already.
+    pub fn drawWet(self: *const Crowd, canvas: *const drawing.Canvas) void {
+        for (self.shown[0..self.shown_count], self.are_wet[0..self.shown_count], 0..) |doll, is_wet, who| {
+            if (!is_wet) continue;
+            device.CmdSetCullMode(canvas.commands, c.VK_CULL_MODE_NONE);
+            canvas.say(@intCast(who), .{ 0, 0 });
+            device.CmdDraw(canvas.commands, @intCast(doll.model.eyes.wet.len), 1, 0, 0);
+        }
     }
 
     pub fn draw(self: *const Crowd, canvas: *const drawing.Canvas, what: What) void {

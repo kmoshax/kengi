@@ -182,4 +182,9 @@ pub const Expression = enum(u8) {
     lookLeft,
     lookRight,
     neutral,
+    /// Small pupils. No file has it: eyes.zig makes it.
+    narrow,
+
+    /// What a mouth does while it talks.
+    pub const mouths = [_]Expression{ .aa, .ih, .ou, .ee, .oh };
 };

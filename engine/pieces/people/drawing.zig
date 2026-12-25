@@ -11,6 +11,7 @@ const Pipelines = drawing.Pipelines("people", .{
     .shadow = Drawing{ .vertex = "dollShadowVertex", .picks_sides = true, .shadow = true },
     .solid = Drawing{ .vertex = "dollVertex", .pixel = "dollPixel", .picks_sides = true },
     .line = Drawing{ .vertex = "dollLineVertex", .pixel = "dollLinePixel", .picks_sides = true },
+    .wet = Drawing{ .vertex = "wetVertex", .pixel = "wetPixel", .picks_sides = true, .clear = true },
     .clear = Drawing{ .vertex = "dollVertex", .pixel = "dollClearPixel", .picks_sides = true, .clear = true },
 });
 
@@ -43,24 +44,24 @@ pub const Piece = struct {
     pub fn compute(_: *Piece, _: *const drawing.Canvas) void {}
 
     pub fn draw(self: *const Piece, canvas: *const drawing.Canvas, stage: drawing.Stage) void {
-        switch (stage) {
-            .shadow => self.drawEveryone(canvas, .shadow),
-            .solid => {
-                self.drawEveryone(canvas, .solid);
-                self.drawEveryone(canvas, .line);
-            },
-            .clear => self.drawEveryone(canvas, .clear),
-        }
-    }
-
-    fn drawEveryone(self: *const Piece, canvas: *const drawing.Canvas, way: Pipelines.Way) void {
         const crowd = if (self.crowd) |*crowd| crowd else return;
-        vk.use(canvas.commands, self.pipelines.get(way));
-        crowd.draw(canvas, switch (way) {
-            .shadow => .shadow,
-            .solid => .solid,
-            .line => .line,
-            .clear => .clear,
-        });
+        switch (stage) {
+            .shadow => {
+                vk.use(canvas.commands, self.pipelines.get(.shadow));
+                crowd.draw(canvas, .shadow);
+            },
+            .solid => {
+                vk.use(canvas.commands, self.pipelines.get(.solid));
+                crowd.draw(canvas, .solid);
+                vk.use(canvas.commands, self.pipelines.get(.line));
+                crowd.draw(canvas, .line);
+            },
+            .clear => {
+                vk.use(canvas.commands, self.pipelines.get(.wet));
+                crowd.drawWet(canvas);
+                vk.use(canvas.commands, self.pipelines.get(.clear));
+                crowd.draw(canvas, .clear);
+            },
+        }
     }
 };
