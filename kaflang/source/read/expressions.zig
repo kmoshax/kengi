@@ -12,6 +12,10 @@ const Operator = tree.Operator;
 
 /// Anything that has a value.
 pub fn expression(reader: *Reader) Error!*const Expr {
+    const depth = reader.depth;
+    defer reader.depth = depth;
+    try reader.goDeeper();
+
     const from = reader.now().span.from;
     if (try function(reader)) |found| return found;
 
@@ -72,8 +76,12 @@ fn isFunction(reader: *const Reader) bool {
 
 /// `a ?? b`, `a ?? { ... }`, `a catch b` and `a catch error { ... }`, any number of them.
 pub fn rest(reader: *Reader, first: *const Expr) Error!*const Expr {
+    const depth = reader.depth;
+    defer reader.depth = depth;
+
     var value = first;
     while (reader.follows(.@"??") or reader.follows(.@"catch")) {
+        try reader.goDeeper();
         const is_missing = reader.take().tag == .@"??";
         const names_mistake = !is_missing and !reader.in_head and reader.at(.name) and reader.next().tag == .@"{";
         const mistake = if (names_mistake) try reader.name() else null;
@@ -118,11 +126,15 @@ pub fn operation(reader: *Reader) Error!*const Expr {
 fn operationOf(reader: *Reader, level: usize) Error!*const Expr {
     if (level == levels.len) return single(reader);
 
+    const depth = reader.depth;
+    defer reader.depth = depth;
+
     const from = reader.now().span.from;
     var left = try operationOf(reader, level + 1);
     var count: usize = 0;
     while (atOperator(reader)) |operator| {
         if (std.mem.indexOfScalar(Operator, levels[level], operator) == null) break;
+        try reader.goDeeper();
         count += 1;
         if (count > 1 and level == comparing) return reader.fail("two comparisons in a row. Join them with &&");
         if (count > 1 and level == ranging) return reader.fail("a range has one beginning and one end");
@@ -152,6 +164,10 @@ pub fn atOperator(reader: *const Reader) ?Operator {
 
 /// A value with everything that hangs on it: `!list[3].isEmpty`.
 pub fn single(reader: *Reader) Error!*const Expr {
+    const depth = reader.depth;
+    defer reader.depth = depth;
+    try reader.goDeeper();
+
     const from = reader.now().span.from;
     switch (reader.now().tag) {
         inline .@"!", .@"-", .@"~", .@"&", .wait => |tag| {
@@ -168,7 +184,10 @@ pub fn single(reader: *Reader) Error!*const Expr {
     }
 
     var value = try simple.value(reader);
-    while (try hanging(reader, value)) |is| value = try node(reader, from, is);
+    while (try hanging(reader, value)) |is| {
+        try reader.goDeeper();
+        value = try node(reader, from, is);
+    }
     return value;
 }
 

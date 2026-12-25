@@ -15,6 +15,10 @@ pub fn body(reader: *Reader) Error![]const Statement {
 }
 
 pub fn statement(reader: *Reader) Error!Statement {
+    const depth = reader.depth;
+    defer reader.depth = depth;
+    try reader.goDeeper();
+
     const from = reader.now().span.from;
     const is = try withoutSpan(reader);
     return .{ .span = reader.since(from), .is = is };

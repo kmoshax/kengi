@@ -90,6 +90,7 @@ fn pastEdge(reader: *Reader, start: u32, end: u32, edge: []const u8) Error!u32 {
 /// The value between the `{` at `from` and the `}` before `to`.
 fn codeInside(reader: *Reader, from: u32, to: u32) Error!*const Expr {
     var inner = try Reader.init(reader.arena, reader.source, .{ .from = from + 1, .to = to - 1 }, reader.mistakes);
+    inner.depth = reader.depth;
     if (inner.at(.end)) return reader.mistakes.fail(reader.source, .{ .from = from, .to = to }, "nothing between {{ }}. Write \\{{ for the sign itself", .{});
 
     const value = try expressions.expression(&inner);

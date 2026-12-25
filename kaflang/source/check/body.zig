@@ -35,6 +35,11 @@ pub const Body = struct {
         first_local: usize,
         uses: std.ArrayList(*Local) = .empty,
         outside: ?*Inner,
+
+        /// How many functions it is inside of.
+        pub fn depth(self: *const Inner) usize {
+            return if (self.outside) |outside| outside.depth() + 1 else 0;
+        }
     };
 
     pub fn fail(self: *const Body, span: Span, comptime what: []const u8, args: anytype) Error {

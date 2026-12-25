@@ -5,6 +5,7 @@ const declarations = @import("declarations.zig");
 const names = @import("names.zig");
 const values = @import("values.zig");
 const Body = @import("body.zig").Body;
+const Expr = @import("code.zig").Expr;
 const Error = @import("checker.zig").Error;
 const Given = @import("program.zig").Given;
 const Scope = @import("program.zig").Scope;
@@ -124,18 +125,20 @@ const Search = struct {
         };
     }
 
-    fn look(self: *Search, field: tree.Field, value: *const tree.Expr) Error!void {
-        const written = field.type orelse return;
-        if (!self.mentionsUnknown(written)) return;
+    /// Gives the value when it had to be checked for that.
+    fn look(self: *Search, field: tree.Field, value: *const tree.Expr) Error!?*const Expr {
+        const written = field.type orelse return null;
+        if (!self.mentionsUnknown(written)) return null;
 
         if (value.is == .function and written.is == .function) return self.lookInside(written.is.function, value);
         const inside = if (value.is == .lend) value.is.lend else value;
         const actual = try values.settled(self.body, inside, null);
         if (actual.type.is != .null) try self.compare(written, actual.type);
+        return if (value.is == .lend) null else actual;
     }
 
     /// What a function gives shows once it is known what it receives.
-    fn lookInside(self: *Search, wanted: @FieldType(tree.Type.Is, "function"), value: *const tree.Expr) Error!void {
+    fn lookInside(self: *Search, wanted: @FieldType(tree.Type.Is, "function"), value: *const tree.Expr) Error!*const Expr {
         const scope = try self.scopeSoFar();
         const receives = try self.body.checker.arena.alloc(*const Type, wanted.receives.len);
         for (wanted.receives, receives) |received, *to| to.* = try names.typeOf(self.body.checker, scope, received);
@@ -143,6 +146,7 @@ const Search = struct {
         const function = value.is.function;
         const found = try values.innerFunction(self.body, function.receives, function.body, receives, null, value.span);
         if (wanted.gives) |gives| try self.compare(gives, found.type.is.function.gives);
+        return found;
     }
 };
 
@@ -153,12 +157,21 @@ fn givenOf(type_: *const Type) ?[]const Given {
     };
 }
 
-/// The scope of the function, with everything it is given.
-pub fn scopeWith(body: *Body, scope: Scope, function: *const tree.Function, ordered: []const ?*const tree.Argument, wanted: ?*const Type, span: Span) Error!Scope {
+/// The scope of the function, with everything it is given. Arguments that had to be checked for that are left in `checked`:
+/// doing it again would double the work with every call inside of a call.
+pub fn scopeWith(
+    body: *Body,
+    scope: Scope,
+    function: *const tree.Function,
+    ordered: []const ?*const tree.Argument,
+    checked: []?*const Expr,
+    wanted: ?*const Type,
+    span: Span,
+) Error!Scope {
     if (function.generics.len == 0) return scope;
 
     const checker = body.checker;
-    const own = try search(body, scope, function, ordered, wanted, span);
+    const own = try search(body, scope, function, ordered, checked, wanted, span);
 
     var with = scope;
     with.given = try std.mem.concat(checker.arena, Given, &.{ scope.given, own });
@@ -167,7 +180,15 @@ pub fn scopeWith(body: *Body, scope: Scope, function: *const tree.Function, orde
     return with;
 }
 
-fn search(body: *Body, scope: Scope, function: *const tree.Function, ordered: []const ?*const tree.Argument, wanted: ?*const Type, span: Span) Error![]Given {
+fn search(
+    body: *Body,
+    scope: Scope,
+    function: *const tree.Function,
+    ordered: []const ?*const tree.Argument,
+    checked: []?*const Expr,
+    wanted: ?*const Type,
+    span: Span,
+) Error![]Given {
     const arena = body.checker.arena;
     const found = try arena.alloc(?Is, function.generics.len);
     @memset(found, null);
@@ -175,9 +196,9 @@ fn search(body: *Body, scope: Scope, function: *const tree.Function, ordered: []
 
     // A bare number takes the type of the others, so it is asked last.
     for ([_]bool{ false, true }) |bare| {
-        for (function.receives, ordered) |field, argument| {
+        for (function.receives, ordered, checked) |field, argument, *value| {
             const given = argument orelse continue;
-            if (values.isBareNumber(given.value) == bare) try searching.look(field, given.value);
+            if (values.isBareNumber(given.value) == bare) value.* = try searching.look(field, given.value);
         }
     }
 

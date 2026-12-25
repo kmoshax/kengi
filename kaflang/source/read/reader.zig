@@ -20,6 +20,8 @@ pub const Reader = struct {
     open_brackets: u32 = 0,
     /// Between `if` and its `{`, which belongs to the `if` and to nothing else.
     in_head: bool = false,
+    /// How far inside of other things this is.
+    depth: u32 = 0,
     /// Where the declaration or statement that is being read begins.
     start: usize = 0,
 
@@ -135,6 +137,13 @@ pub const Reader = struct {
 
     fn nameOf(self: *const Reader, token: Token) tree.Name {
         return .{ .text = self.textOf(token), .span = token.span };
+    }
+
+    /// Everything that works on the tree calls itself for each level of it, and has only so much room for that.
+    /// Whoever calls this puts `depth` back.
+    pub fn goDeeper(self: *Reader) Error!void {
+        self.depth += 1;
+        if (self.depth > 1000) return self.mistakes.fail(self.source, self.now().span, "this is nested too deep", .{});
     }
 
     /// `one, two, three)`, after the opening bracket. The last comma may stay.

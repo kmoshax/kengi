@@ -13,6 +13,7 @@ const names = @import("names.zig");
 const offers = @import("offers.zig");
 const program = @import("program.zig");
 const things = @import("things.zig");
+const tryFit = @import("fit.zig").tryFit;
 const values = @import("values.zig");
 const Body = @import("body.zig").Body;
 const Error = @import("checker.zig").Error;
@@ -175,7 +176,9 @@ fn onDeclared(body: *Body, written: *const tree.Function, scope: Scope, self: ?S
     const checker = body.checker;
     const places = try placesOf(body, written.receives);
     const ordered = try arguments.order(body, places, given, span);
-    const with = try generics.scopeWith(body, scope, written, ordered, wanted, span);
+    const checked = try checker.arena.alloc(?*const Expr, places.len);
+    @memset(checked, null);
+    const with = try generics.scopeWith(body, scope, written, ordered, checked, wanted, span);
     const function = try functions.functionOf(checker, .{ .function = written }, with, if (self) |of| of.value.type else null);
 
     const types = try checker.arena.alloc(*const Type, places.len);
@@ -184,10 +187,16 @@ fn onDeclared(body: *Body, written: *const tree.Function, scope: Scope, self: ?S
 
     const call_id = checker.newId();
     const found = try checker.arena.alloc(*const Expr, places.len);
-    for (function.receives, ordered, found) |received, argument, *to| to.* = if (argument) |value|
-        try arguments.value(body, call_id, value.value, received.local.type, received.local.lent)
-    else
-        try constants.inScope(checker, function.scope, received.default.?, received.local.type);
+    for (function.receives, ordered, checked, found) |received, argument, already, *to| {
+        const type_ = received.local.type;
+        const value = argument orelse {
+            to.* = try constants.inScope(checker, function.scope, received.default.?, type_);
+            continue;
+        };
+        const is_lent = received.local.lent;
+        const fitting = if (already != null and !is_lent) try tryFit(body, already.?, type_, value.value.span) else null;
+        to.* = fitting orelse try arguments.value(body, call_id, value.value, type_, is_lent);
+    }
     if (self) |of| try changes.need(body, of.value, call_id, function, of.span);
     try changes.needCall(body, function, span);
     return body.expr(function.gives, .{ .call = .{ .function = function, .self = if (self) |of| of.value else null, .values = found } });

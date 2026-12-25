@@ -28,6 +28,10 @@ pub fn full(reader: *Reader) Error!*const Type {
 }
 
 pub fn plain(reader: *Reader) Error!*const Type {
+    const depth = reader.depth;
+    defer reader.depth = depth;
+    try reader.goDeeper();
+
     const from = reader.now().span.from;
     const is: Type.Is = switch (reader.now().tag) {
         .@"[" => try listMapOrArray(reader),

@@ -1654,3 +1654,11 @@ fn main() {
     send hall.hear(["a", "b"])
 }
 -- ["a!", "b!"]
+
+== functions inside of functions are looked at once
+fn main() {
+    let words = ["a"]
+    let word = "b"
+    print((words.map(h => h + (words.map(g => g + (words.map(f => f + (words.map(e => e + (words.map(d => d + (words.map(c => c + (words.map(b => b + (words.map(a => a + word).last ?? word)).last ?? word)).last ?? word)).last ?? word)).last ?? word)).last ?? word)).last ?? word)).last ?? word))
+}
+-- aaaaaaaab

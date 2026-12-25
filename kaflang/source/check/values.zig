@@ -536,6 +536,9 @@ pub fn innerFunction(body: *Body, receives: []const tree.Name, inside: tree.Body
 
     var outside = body.*;
     var inner: Body.Inner = .{ .first_local = body.mark(), .outside = body.inner };
+    // It may be checked twice to find its type, and then everything inside of it is as well.
+    if (inner.depth() > 12) return body.fail(span, "this is a function inside of too many others", .{});
+
     body.inner = &inner;
     body.gives = gives;
     body.loops = 0;

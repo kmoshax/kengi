@@ -1165,3 +1165,9 @@ fn c(x: Range<string>) {}
 -- 2:20 Pay.all cannot know what .card carries
 -- 3:9 Range takes the type of its ends, as in Range<int>
 -- 4:15 a range goes from one number or letter to another, not over string
+
+== functions inside of functions inside of functions
+fn show(words: [string], word: string) {
+    print(words.map(a => words.map(b => words.map(c => words.map(d => words.map(e => words.map(f => words.map(g => words.map(h => words.map(i => words.map(j => words.map(k => words.map(l => words.map(m => words.map(n => word)))))))))))))))
+}
+-- 2:216 this is a function inside of too many others
