@@ -7,6 +7,8 @@ struct PuffPoint {
     float3 world : WORLD;
     /// Across it from -1 to 1, and along it in the same measure. It ends at `length`.
     float2 inside : INSIDE;
+    /// The light that comes from above and below.
+    float3 everywhere : EVERYWHERE;
     nointerpolation float length : LENGTH;
     nointerpolation uint which : WHICH;
 };
@@ -32,6 +34,7 @@ PuffPoint puffVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID
     PuffPoint output;
     output.world = at + aside * (corner.x * radius) + way * ((corner.y * 2 - 1) * radius);
     output.place = mul(frame.view, float4(output.world, 1));
+    output.everywhere = puff.kind == smoke ? (bounced(output.world, float3(0, 1, 0)) + bounced(output.world, float3(0, -1, 0))) * 0.5 : 0;
     output.length = far / radius;
     output.inside = float2(corner.x, corner.y == 0 ? -1 : output.length + 1);
     output.which = which;
@@ -48,10 +51,9 @@ float softness(PuffPoint input) {
 }
 
 /// Smoke is a ball with a rough skin. Much of the light goes on inside it, so its dark side is never black.
-float3 lightInside(float3 position, float3 outward, float2 pixel) {
+float3 lightInside(float3 position, float3 everywhere, float3 outward, float2 pixel) {
     static const float goes_on = 0.45;
 
-    float3 everywhere = (bounced(position, float3(0, 1, 0)) + bounced(position, float3(0, -1, 0))) * 0.5;
     float3 room = lerp(bounced(position, outward), everywhere, goes_on);
     float towards_sun = lerp(saturate(dot(outward, frame.sun_direction) * 0.6 + 0.4), 1, goes_on * 0.5);
     return room + frame.sun_light * 0.5 * towards_sun * sunlit(position, float3(0, 1, 0), pixel);
@@ -98,6 +100,9 @@ float4 puffPixel(PuffPoint input) : SV_Target {
     // Thin places open first, so that it comes apart in shreds instead of fading like a spot.
     float left = saturate((soft * 1.5 + uneven - 0.75) * 1.6);
     float hides = puff.thickness * left * saturate(far * 2 - 0.5);
-    float3 color = puff.color * lightInside(input.world, outwardOf(input, -from_eye / far, uneven), input.place.xy);
+    // Most of a puff is so thin that nobody would see how it is lit.
+    if (hides < 0.002) discard;
+
+    float3 color = puff.color * lightInside(input.world, input.everywhere, outwardOf(input, -from_eye / far, uneven), input.place.xy);
     return float4(hazy(color, from_eye / far, far), hides);
 }
