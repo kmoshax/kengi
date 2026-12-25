@@ -31,7 +31,7 @@ pub fn begin() void {
     shared.puff_count = 0;
     shared.flash_count = 0;
     shared.sky = .{ 0, 9, 0.1 };
-    shared.ground = .{ 0.62, 0.54, 0.43 };
+    shared.ground = .{ 0.17, 0.16, 0.12 };
     shared.film = .natural;
 }
 

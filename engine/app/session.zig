@@ -149,7 +149,9 @@ pub const Session = struct {
         const shared = self.players[0].host.shared;
         if (look.pose.len > 0) if (look.eye) |eye| lineUp(shared, eye, look.pose);
         self.watch.second = self.time();
-        try self.players[0].draw(&self.renderer, ready, look.eye, self.time());
+        var eye = look.eye;
+        if (eye) |*camera| camera.yaw += self.options.swing(self.time());
+        try self.players[0].draw(&self.renderer, ready, eye, self.time());
 
         self.lookForJumps();
         try self.things.look(shared, &self.watch, dt);
@@ -177,7 +179,8 @@ pub const Session = struct {
     fn walk(self: *Session, player: *Player, number: usize) void {
         const shared = player.host.shared;
         const from: V3 = shared.camera.position;
-        const stand = if (number == 0) self.options.stand else null;
+        var stand = if (number == 0) self.options.stand else null;
+        if (stand) |*hands| hands.yaw += self.options.swing(self.time());
         const hands = if (stand) |hands| pressedAgain(hands, self.time()) else net.bots.circle(number, from, self.time(), shared.asked_keys);
         player.advance(hands, dt);
 
