@@ -4,8 +4,11 @@ const math = @import("math");
 const net = @import("network");
 const Shared = @import("bridge").Shared;
 const png = @import("images").png;
+const units = @import("sound").units;
 const Watch = @import("watch").Watch;
 const Evidence = @import("evidence.zig").Evidence;
+const Hearing = @import("hearing.zig").Hearing;
+const Recorder = @import("recorder.zig").Recorder;
 const Things = @import("things.zig").Things;
 const Sheet = @import("film.zig").Sheet;
 const draw = @import("renderer");
@@ -43,14 +46,27 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: Options) !u8 {
     renderer.resolution.steady = renderer.gpu.strong;
     try renderer.refreshPipelines(players[0].host.shared);
 
+    const hearing = try gpa.create(Hearing);
+    defer gpa.destroy(hearing);
+    try hearing.start(gpa, io, players[0].host.shared, options.sounds);
+    defer hearing.end();
+    var recorder: Recorder = .{ .gpa = gpa, .hearing = hearing };
+    defer recorder.free();
+
     var watch: Watch = .{};
     renderer.watch = &watch;
-    var session: Session = .{ .gpa = gpa, .io = io, .options = options, .match = &match, .players = &players, .renderer = &renderer, .evidence = .{ .gpa = gpa }, .things = .{ .gpa = gpa } };
+    var session: Session = .{ .gpa = gpa, .io = io, .options = options, .match = &match, .players = &players, .renderer = &renderer, .recorder = &recorder, .evidence = .{ .gpa = gpa }, .things = .{ .gpa = gpa } };
     defer session.evidence.free();
     defer session.things.free();
-    try session.play();
-    try session.film();
+    try recorder.start();
+    {
+        defer recorder.stop();
+        try session.play();
+        try session.film();
+    }
     match.rests.store(true, .release);
+    recorder.examine(&watch);
+    if (options.heard.len > 0) try recorder.save(options.heard);
     if (options.problems.len > 0) try session.evidence.save(io, options.problems, renderer.targets.width, renderer.targets.height);
 
     var text: [8192]u8 = undefined;
@@ -68,6 +84,7 @@ const Session = struct {
     match: *Match,
     players: *[2]Player,
     renderer: *draw.Renderer,
+    recorder: *Recorder,
     evidence: Evidence,
     things: Things,
 
@@ -137,6 +154,7 @@ const Session = struct {
         if (pose.len > 0) if (self.options.eye) |eye| lineUp(self.players[0].host.shared, eye, pose);
         const time_now = self.time();
         self.renderer.watch.?.second = time_now;
+        self.recorder.hearing.show(self.options.eye orelse self.players[0].host.shared.camera);
         try self.players[0].draw(self.renderer, self.options.eye, time_now);
         self.lookForJumps(dt);
         try self.things.look(self.players[0].host.shared, self.renderer.watch.?, dt);
@@ -206,6 +224,7 @@ const Session = struct {
     /// Nothing that is done until `goOn` counts as playing.
     fn stopTime(self: *Session) i96 {
         self.match.rests.store(true, .release);
+        self.recorder.rests.store(true, .release);
         return net.now(self.io);
     }
 
@@ -213,6 +232,8 @@ const Session = struct {
         const spent = net.now(self.io) - stopped;
         self.began += spent;
         self.last += spent;
+        self.recorder.hearing.rest(spent);
+        self.recorder.rests.store(false, .release);
         self.match.rests.store(false, .release);
     }
 };
@@ -227,6 +248,7 @@ const Report = struct {
         for (self.session.players, self.session.walked, 0..) |*player, walked, i| try self.writePlayer(player, walked, i);
         try self.writeServer();
         try self.writeDrawing();
+        try self.writeSound();
         if (self.match.host.shared.ledger.change_count > 0) {
             for (self.session.players, 0..) |*player, i| try self.compareChanges(player.host.shared, i);
         }
@@ -274,6 +296,27 @@ const Report = struct {
         });
         try self.out.print("GPU {d:.2} ms average, worst gap between pictures {d:.1} ms\n", .{
             self.session.gpu_ms / atLeastOne(self.session.timed_pictures), self.session.longest_gap_ms,
+        });
+    }
+
+    fn writeSound(self: *Report) !void {
+        const recorder = self.session.recorder;
+        const hearing = recorder.hearing;
+        const mixer = &hearing.mixer;
+        if (hearing.shared.sounds.recipe_count == 0) return;
+
+        try self.out.print("sound: {d} began, {d} found no voice, {d:.1} ways to the ear on average and {d} at most, ", .{
+            hearing.stage.begun, hearing.stage.lost, @as(f32, @floatFromInt(mixer.all_ways)) / atLeastOne(mixer.blocks), mixer.most,
+        });
+        const heard = @as(f64, @floatFromInt(mixer.blocks)) * units.block / units.rate * std.time.ns_per_s;
+        try self.out.print("{d:.2} % of a thread to mix and {d:.2} % to look around, ", .{
+            @as(f64, @floatFromInt(hearing.mixing)) * 100 / @max(1, heard), @as(f64, @floatFromInt(hearing.looking)) * 100 / @max(1, heard),
+        });
+        try self.out.print("half are heard within {d} ms and 99 % within {d}, loudest {d:.1} dB, ", .{
+            recorder.waitOf(0.5), recorder.waitOf(0.99), units.decibels(recorder.loudest()),
+        });
+        try self.out.print("{d} sounds of {d:.1} MB made in {d:.2} s, {d} recordings are missing\n", .{
+            hearing.shared.sounds.recipe_count, @as(f32, @floatFromInt(hearing.shelf.bytes())) / 1e6, hearing.made_in, hearing.shelf.missing,
         });
     }
 

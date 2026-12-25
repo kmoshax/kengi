@@ -63,7 +63,7 @@ if (mode === "check") {
   engineOptions.unshift("--problems", problems);
 }
 
-const files = ["--game", `${made}/bin/game`, "--shaders", `${engine}/zig-out/shaders`, ...foundMap(), ...foundCharacters(), ...foundMaterials()];
+const files = ["--game", `${made}/bin/game`, "--shaders", `${engine}/zig-out/shaders`, ...foundMap(), ...foundCharacters(), ...foundMaterials(), ...foundSounds()];
 const match = spawn([`${engine}/zig-out/bin/kengi`, mode, ...files, ...engineOptions], { ...inherit, stdin: "inherit" });
 running.push(match);
 process.exit(await match.exited);
@@ -157,4 +157,9 @@ function describeScan(name: string): string {
 
 function foundMaterials(): string[] {
   return existsSync(materials) ? ["--materials", materials, "--packed", `${made}/materials`] : [];
+}
+
+function foundSounds(): string[] {
+  const sounds = `${folder}/sounds`;
+  return existsSync(sounds) ? ["--sounds", sounds] : [];
 }

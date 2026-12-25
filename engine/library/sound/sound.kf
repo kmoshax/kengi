@@ -1,0 +1,71 @@
+//! What one hears. The engine finds the way from every sound to whoever listens: how far it is, what stands between, and what the place
+//! around answers. So a sound is described as it is one metre away, in the open, and with nothing after it.
+import engine.*
+import math.*
+
+/// How loud something is one metre away, as a meter on "fast" shows it: a breath 20dB, a step 55dB, a voice 65dB, a hammer 100dB, a rifle
+/// 140dB. As a difference, 6dB more is twice the pressure, and 10dB more sounds twice as loud.
+pub unit dB
+/// Times in a second.
+pub unit Hz
+pub unit ms = 0.001s
+
+/// Something that can be heard, and ends by itself.
+pub native struct Sound {}
+
+/// Something that goes on for as long as it is said.
+pub native struct Steady {}
+
+/// Several layers over each other. They are made when the game begins, so a sound belongs into a `const`. Each is made a few times, and no
+/// two are quite the same.
+pub native fn sound(_ loudness: dB, _ layers: [Layer]) -> Sound
+pub native fn steady(_ loudness: dB, _ layers: [Layer]) -> Steady
+
+/// The functions below make these. `louder` compares a layer with the others, and `after` is how much later it begins.
+pub struct Layer {
+    kind: Kind
+    louder: dB
+    after: s
+    rises: s = 0s
+    fades: s = 0s
+    low: Hz = 0Hz
+    high: Hz = 0Hz
+    count: int = 0
+    name: string = ""
+}
+
+enum Kind { blast, crack, ring, hiss, grains, recording }
+
+/// Gas that is let go at once. It pushes for so long, and then pulls: 0.5ms for a gun, 5ms for a cannon.
+pub fn blast(_ push: s, louder: dB = 0dB, after: s = 0s) -> Layer => Layer(.blast, louder, after: after, fades: push)
+
+/// What something faster than sound drags behind it.
+pub fn crack(_ length: s, louder: dB = 0dB, after: s = 0s) -> Layer => Layer(.crack, louder, after: after, fades: length)
+
+/// A piece of metal, wood or stone that is struck. Its lowest pitch says how large it is. After `fades` it is 60dB quieter.
+pub fn ring(_ pitch: Hz, fades: s, louder: dB = 0dB, after: s = 0s) -> Layer => Layer(.ring, louder, after: after, fades: fades, low: pitch)
+
+/// Air that rushes, or cloth, or a brush. What is steady has gusts, and `rises` is how long one takes.
+pub fn hiss(from: Hz, to: Hz, rises: s = 0s, fades: s = 0s, louder: dB = 0dB, after: s = 0s) -> Layer {
+    return Layer(.hiss, louder, after: after, rises: rises, fades: fades, low: from, high: to)
+}
+
+/// Many small things that hit each other within a time: gravel, splinters, leaves, sparks. Each has a pitch between two others.
+pub fn grains(_ count: int, within: s, from: Hz, to: Hz, fades: s, louder: dB = 0dB, after: s = 0s) -> Layer {
+    return Layer(.grains, louder, after: after, rises: within, fades: fades, low: from, high: to, count: count)
+}
+
+/// Files in the folder `sounds` beside the game: `name.wav`, or `name-1.wav` and so on for several of the same thing. Without them the other
+/// layers are heard alone.
+pub fn recording(_ name: string, louder: dB = 0dB, after: s = 0s) -> Layer => Layer(.recording, louder, after: after, name: name)
+
+/// These are said in `on view`, in every picture for as long as something may be heard, and `age` is how long ago it began. It begins only
+/// once. `playing` may move.
+pub native fn play(_ sound: Sound, at: vec3<m>, _ age: s, louder: dB = 0dB)
+pub native fn goOn(_ sound: Steady, at: vec3<m>, louder: dB = 0dB)
+
+/// Something flew past in a straight line. What is faster than sound is heard only by those that its cone reaches.
+pub native fn fly(_ sound: Sound, from: vec3<m>, to: vec3<m>, speed: m/s, _ age: s)
+
+/// Has no place, and nothing around answers.
+pub native fn tell(_ sound: Sound, _ age: s, louder: dB = 0dB)

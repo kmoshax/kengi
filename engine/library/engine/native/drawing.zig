@@ -26,6 +26,7 @@ pub fn begin() void {
     const shared = work.shared;
     shared.box_count = 0;
     shared.clearPieces();
+    shared.sounds.clear();
     shared.panel_count = 0;
     shared.puff_count = 0;
     shared.flash_count = 0;

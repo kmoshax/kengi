@@ -3,7 +3,9 @@ const std = @import("std");
 const net = @import("network");
 const Renderer = @import("renderer").Renderer;
 const c = @import("vulkan").c;
+const Speakers = @import("speakers.zig").Speakers;
 const Hands = @import("hands.zig").Hands;
+const Hearing = @import("hearing.zig").Hearing;
 const Options = @import("options.zig").Options;
 const Player = @import("player.zig").Player;
 const startRenderer = @import("picture.zig").startRenderer;
@@ -21,6 +23,13 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
     try player.start(gpa, io, options);
     defer player.end();
     try renderer.refreshPipelines(player.host.shared);
+
+    const hearing = try gpa.create(Hearing);
+    defer gpa.destroy(hearing);
+    try hearing.start(gpa, io, player.host.shared, options.sounds);
+    defer hearing.end();
+    const speakers: ?Speakers = .open(hearing);
+    defer if (speakers) |opened| opened.close();
 
     var hands: Hands = .{ .window = window };
     hands.hold(true);
@@ -42,6 +51,7 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
         player.advance(hands.input, seconds(time - last));
         last = time;
         if (player.client.state == .refused or player.client.state == .lost) return error.NoConnection;
+        hearing.show(player.host.shared.camera);
         try player.draw(&renderer, null, seconds(time - began));
         try title.count(&renderer, time);
     }
