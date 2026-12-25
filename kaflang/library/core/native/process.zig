@@ -21,13 +21,18 @@ var out: std.Io.File.Writer = undefined;
 /// Somebody reads along, so nothing may wait in the buffer.
 var is_read_now = false;
 
-pub fn start(init: std.process.Init) List(Text) {
-    io = init.io;
+/// Zig would bring its own, and with it an allocator that keeps stack traces: more code than most programs have.
+var threaded: std.Io.Threaded = undefined;
+
+pub fn start(init: std.process.Init.Minimal) List(Text) {
+    threaded = .init(lasting, .{ .argv0 = .init(init.args), .environ = init.environ });
+    io = threaded.io();
     const stdout = std.Io.File.stdout();
     out = stdout.writerStreaming(io, &out_buffer);
     is_read_now = stdout.isTty(io) catch false;
 
-    const all = init.minimal.args.toSlice(init.arena.allocator()) catch return .{};
+    // They are there until the program ends, so nobody watches whether they are given back.
+    const all = init.args.toSlice(std.heap.smp_allocator) catch return .{};
     var given: List(Text) = .{};
     for (all[1..]) |argument| given.append(.fixed(argument));
     return given;
@@ -77,7 +82,7 @@ pub fn more(comptime Item: type, items: []Item, count: usize) []Item {
 }
 
 pub fn giveBack(comptime Item: type, items: []const Item) void {
-    giveBytesBack(@constCast(@ptrCast(items)), .of(Item));
+    giveBytesBack(@ptrCast(@constCast(items)), .of(Item));
 }
 
 // The rest is the same for all types, so that Zig makes it only once.
