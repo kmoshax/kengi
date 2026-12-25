@@ -17,6 +17,8 @@ const bent = 0.6
 const gravity = 800 * unit / 1s / 1s
 /// Lifts the feet by 56 units.
 const leap = 299.3 * unit / 1s
+/// Nobody lives through a fall this fast, from 30 m or off the end of the world.
+const deadly = 25m/s
 
 /// Below this speed whoever stops slows down as if they were this fast.
 const slowest = 100 * unit / 1s

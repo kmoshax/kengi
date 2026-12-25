@@ -24,7 +24,7 @@ pub const Doll = struct {
             .vertices = try .with(gpu, model.parts.vertices),
             .indices = try .with(gpu, model.parts.indices),
             .toons = try .with(gpu, model.parts.materials),
-            .wet = try .with(gpu, model.eyes.wet),
+            .wet = try .with(gpu, model.wet),
             .picture = @intCast(first_picture),
         };
     }

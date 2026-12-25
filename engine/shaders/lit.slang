@@ -15,26 +15,6 @@ float3 bumped(float3 world, float3 normal, float height) {
     return normalize(abs(determinant) * normal - slope);
 }
 
-/// Everything mirrors more when seen from the side (Schlick): 0 from straight ahead, 1 along the surface.
-float grazing(float3 normal, float3 to_eye) {
-    return pow(1 - saturate(dot(normal, to_eye)), 5);
-}
-
-/// Shiny reflection of one light, the way most engines do it (GGX). `straight` is what is mirrored from straight ahead.
-float3 shine(float3 normal, float3 to_eye, float3 to_light, float rough, float3 straight) {
-    float3 halfway = normalize(to_eye + to_light);
-    float alpha = rough * rough;
-    float normal_halfway = saturate(dot(normal, halfway));
-    float normal_light = saturate(dot(normal, to_light));
-    float normal_eye = max(dot(normal, to_eye), 1e-3);
-
-    float spread = normal_halfway * normal_halfway * (alpha * alpha - 1) + 1;
-    float shadowing = alpha * 0.5;
-    float3 mirror_share = straight + (1 - straight) * grazing(halfway, to_eye);
-    return mirror_share * (alpha * alpha / (3.14159 * spread * spread)) * 0.25
-        / ((normal_light * (1 - shadowing) + shadowing) * (normal_eye * (1 - shadowing) + shadowing));
-}
-
 /// All light on a surface. `flat_normal` is the real side, `normal` the one with bumps, and `open` how little is in the
 /// way of the sky.
 float3 lit(float3 world, float3 flat_normal, float3 normal, float3 to_eye, Surface surface, float2 pixel, float open) {
@@ -47,7 +27,8 @@ float3 lit(float3 world, float3 flat_normal, float3 normal, float3 to_eye, Surfa
         float3 shining = 3.14159 * shine(normal, to_eye, frame.sun_direction, surface.rough, straight);
         color += (body + shining) * frame.sun_light * light * sunlit(world, flat_normal, pixel);
     }
-    color += body * lamplight(world, normal);
+    FromLamps lamps = lightOfLamps(world, normal, to_eye, surface.rough, straight, frame.lamp_count);
+    color += body * lamps.arriving + lamps.shining;
 
     // Around corners and inside joints less light arrives.
     float3 arriving = bounced(world, normal);

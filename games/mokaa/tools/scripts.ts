@@ -8,6 +8,10 @@ export interface Script {
   /** It adds light to what is behind it: the glow around a lamp, a ray of light. */
   onlyShines: boolean;
   flags: number;
+  /** What the clear parts of its picture are: nothing, a pane that mirrors and hides what is behind it, or a pane to look through. */
+  clear?: "hole" | "mirror" | "pane";
+  /** A picture of the light that comes out of it. */
+  glow?: string;
 }
 
 /** What is drawn over each other to make the surface. */
@@ -15,8 +19,11 @@ interface Layer {
   picture: string | undefined;
   isMirrored: boolean;
   shines: boolean;
+  blends: boolean;
+  isCut: boolean;
 }
 
+const BLENDS = new Set(["blend", "gl_src_alpha gl_one_minus_src_alpha"]);
 const ADDS_LIGHT = new Set(["add", "gl_one gl_one", "gl_src_alpha gl_one"]);
 
 /** By the name of the surface, which stands outside of all brackets. Its own words are inside of one, those of a layer inside of two. */
@@ -33,7 +40,7 @@ export async function readScripts(packs: Packs): Promise<Map<string, Script>> {
       const [first = "", ...rest] = words;
       if (first === "{") {
         depth++;
-        if (depth === 2) layers.push({ picture: undefined, isMirrored: false, shines: false });
+        if (depth === 2) layers.push({ picture: undefined, isMirrored: false, shines: false, blends: false, isCut: false });
       } else if (first === "}") {
         depth--;
         if (depth === 0) {
@@ -67,10 +74,28 @@ function readLayer(layer: Layer, word: string, rest: string[]): void {
   if ((word === "map" || word === "clampmap") && !rest[0]?.startsWith("$")) layer.picture ??= rest[0];
   if (word === "animmap") layer.picture ??= rest[1];
   if (word === "tcgen" && rest[0] === "environment") layer.isMirrored = true;
-  if (word === "blendfunc") layer.shines = ADDS_LIGHT.has(rest.join(" "));
+  if (word === "blendfunc") {
+    layer.shines = ADDS_LIGHT.has(rest.join(" "));
+    layer.blends = BLENDS.has(rest.join(" "));
+  }
+  if (word === "alphafunc") layer.isCut = true;
 }
 
 function scriptOf(layers: Layer[], flags: number): Script {
   const shown = layers.filter(layer => layer.picture && !layer.isMirrored);
-  return { picture: shown[0]?.picture, onlyShines: shown.length > 0 && shown.every(layer => layer.shines), flags };
+  return {
+    picture: shown[0]?.picture,
+    onlyShines: shown.length > 0 && shown.every(layer => layer.shines),
+    flags,
+    clear: clearPartsOf(layers, shown[0]),
+    glow: shown.slice(1).find(layer => layer.shines)?.picture,
+  };
+}
+
+function clearPartsOf(layers: Layer[], shown: Layer | undefined): Script["clear"] {
+  if (!shown?.isCut && !shown?.blends) return undefined;
+
+  const mirrored = layers.find(layer => layer.isMirrored);
+  if (!mirrored) return "hole";
+  return mirrored === layers[0] && !mirrored.blends ? "mirror" : "pane";
 }

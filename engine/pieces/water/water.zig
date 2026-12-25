@@ -7,6 +7,10 @@ const V3 = math.V3;
 pub const layout = @import("layout.zig");
 pub const Breakers = @import("breakers.zig").Breakers;
 pub const Coast = @import("coast.zig").Coast;
+pub const Push = @import("pushes.zig").Push;
+pub const Pushes = @import("pushes.zig").Pushes;
+pub const Trail = @import("pushes.zig").Trail;
+pub const Rings = @import("rings.zig").Rings;
 pub const Waves = @import("waves.zig").Waves;
 pub const inPeriod = @import("waves.zig").inPeriod;
 const period = @import("waves.zig").period;
@@ -42,6 +46,8 @@ pub const Share = extern struct {
     waves: Waves,
     breakers: Breakers,
     coast: Coast,
+    rings: Rings,
+    pushes: Pushes,
 
     /// The water stays from one picture to the next.
     pub fn clear(_: *Share) void {}
@@ -56,6 +62,8 @@ pub const Share = extern struct {
         self.waves = .init(look.height);
         self.breakers = breakersFor(look.height);
         self.coast.make(look.level, ground, .{ .wind = wind, .period = self.breakers.pause() });
+        self.rings.make();
+        self.pushes.clear();
         self.is_there = true;
         self.version += 1;
     }
@@ -68,6 +76,26 @@ pub const Share = extern struct {
 
     /// The surface over a place at some moment, whether there is water or not.
     pub fn surface(self: *const Share, place: V3, clock: f64) Surface {
+        const depth = self.coast.at(.{ place[0], place[2] }).point.depth;
+        const wake = self.pushes.at(&self.rings, .{ place[0], place[2] }, inPeriod(clock));
+        const share = wakeShare(depth);
+
+        var here = self.surfaceOfWaves(place, clock);
+        const flat = here.away / math.splat(here.away[1]);
+        here.height += wake.height * share;
+        here.away = math.normalize(flat - V3{ wake.slope[0] * share, 0, wake.slope[1] * share });
+        here.flow[1] += wake.rising * share;
+        return here;
+    }
+
+    /// Wakes end at the shore, and there is little of them where the water is shallow.
+    fn wakeShare(depth: f32) f32 {
+        const deep = @max(depth, 0) / (@as(f32, layout.wake_needs_cm) / 100);
+        return 1 - @exp(-deep * deep);
+    }
+
+    /// The same without the wakes of whatever moves in it.
+    pub fn surfaceOfWaves(self: *const Share, place: V3, clock: f64) Surface {
         const on_map: V2 = .{ place[0], place[2] };
         const time = inPeriod(clock);
         const here = self.coast.at(on_map);

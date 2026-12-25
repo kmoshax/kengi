@@ -33,18 +33,18 @@ const stock = sound(124dB, [
 const ping = recorded("garand-ping", 92dB, orElse: [ring(3150Hz, fades: 700ms), ring(4870Hz, fades: 420ms, louder: -5dB)])
 const bolt = recorded("kar98-bolt", 78dB, orElse: [click(0s), click(0.14s), click(0.42s), click(0.56s)])
 
-const garandLoad = loadOf("garand-load", ends: 1.5s)
-const thompsonLoad = loadOf("thompson-load", ends: 1.9s)
-const barLoad = loadOf("bar-load", ends: 2.6s)
-const coltLoad = loadOf("colt-load", ends: 1.6s)
-const kar98Load = loadOf("kar98-load", ends: 2.5s)
-const mp40Load = loadOf("mp40-load", ends: 2.2s)
-const mp44Load = loadOf("mp44-load", ends: 2.2s)
-const p38Load = loadOf("p38-load", ends: 1.6s)
+const garandLoad = loadOf("garand-load", 2s)
+const thompsonLoad = loadOf("thompson-load", 2.37s)
+const barLoad = loadOf("bar-load", 3.23s)
+const coltLoad = loadOf("colt-load", 2.43s)
+const kar98Load = loadOf("kar98-load", 2.93s)
+const mp40Load = loadOf("mp40-load", 3.03s)
+const mp44Load = loadOf("mp44-load", 2.77s)
+const p38Load = loadOf("p38-load", 2.43s)
 
-/// Out with the old clip, in with the new one, and the bolt goes forward.
-fn loadOf(_ name: string, ends: s) -> Sound {
-    return recorded(name, 78dB, orElse: [click(0.15s), click(ends * 0.5), click(ends * 0.55), click(ends), click(ends + 0.09s)])
+/// The clip goes out, another one in, and the bolt closes, when the hands do it.
+fn loadOf(_ name: string, _ whole: s) -> Sound {
+    return recorded(name, 78dB, orElse: [click(whole * 0.22), click(whole * 0.58), click(whole * 0.86), click(whole * 0.86 + 0.08s)])
 }
 
 fn click(_ after: s) -> Layer => ring(1900Hz, fades: 60ms, after: after)

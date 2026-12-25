@@ -1,0 +1,36 @@
+//! An old pier of planks that leads from the beach out into the bay.
+import engine.*
+import math.*
+import physics.*
+
+const length = 34m
+const top = 1.35m
+const gap = 2.8m
+const plank = rgb(0x8f8578)
+const post = rgb(0x5f564c)
+
+entity Pier(max: 1) {
+    using body = Body(size: (2.4m, 0.2m, length), mass: 9000kg, isFixed: true)
+    /// Where it leaves the beach, just above the level of the sea.
+    start: vec3<m> => position - facing.flat * length / 2 - up * (top - 0.1m)
+
+    on start {
+        facing = Look(yaw: 0.12rad)
+        position = (-26, 0, -48)m + facing.flat * length / 2 + up * (top - 0.1m)
+    }
+
+    on view {
+        for i in 0..<68 {
+            let along = (i + 0.5) * 0.5m
+            let uneven = noise((i * 0.71, 0.5, 3)) - 0.5
+            let at = start + facing.flat * along + up * (top - 0.04m + uneven * 0.03m)
+            box(at, size: (2.4m + uneven * 0.24m, 0.07m, 0.46m), color: plank * (0.9 + uneven * 0.5), facing)
+        }
+        for i in 0..=12 {
+            for side in [-1, 1] {
+                let foot = start + facing.flat * i * gap + facing.right * side * 1.05m
+                box(at: foot + up * (top - 3.3m), size: (0.22, 7, 0.22)m, color: post, facing)
+            }
+        }
+    }
+}

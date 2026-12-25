@@ -32,7 +32,7 @@ pub fn begin() void {
     shared.puff_count = 0;
     shared.flash_count = 0;
     shared.sky = .{ 0, 9, 0.1 };
-    shared.ground = .{ 0.62, 0.54, 0.43 };
+    shared.ground = .{ 0.17, 0.16, 0.12 };
     shared.film = .natural;
 }
 
@@ -58,12 +58,16 @@ pub fn panel(at: Vec2, size: Vec2, color: Vec3) void {
 }
 
 pub fn glow(from: Vec3, to: Vec3, width: f64, color: Vec3) void {
-    puff(.{ .begin = near(from), .end = near(to), .width = @floatCast(width), .color = near(color), .thickness = 0, .shines = 1 });
+    puff(.{ .begin = near(from), .end = near(to), .width = @floatCast(width), .color = near(color), .thickness = 0, .kind = .glow });
+}
+
+pub fn flame(from: Vec3, to: Vec3, width: f64, color: Vec3) void {
+    puff(.{ .begin = near(from), .end = near(to), .width = @floatCast(width), .color = near(color), .thickness = 0, .kind = .flame });
 }
 
 pub fn smoke(at: Vec3, width: f64, color: Vec3, thickness: f64) void {
     const hides: f32 = @floatCast(std.math.clamp(thickness, 0, 1));
-    puff(.{ .begin = near(at), .end = near(at), .width = @floatCast(width), .color = near(color), .thickness = hides, .shines = 0 });
+    puff(.{ .begin = near(at), .end = near(at), .width = @floatCast(width), .color = near(color), .thickness = hides, .kind = .smoke });
 }
 
 fn puff(new: gpu.Puff) void {

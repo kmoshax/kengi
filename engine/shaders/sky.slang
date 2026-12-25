@@ -7,7 +7,9 @@ float3 sky(float3 direction) {
     if (direction.y >= 0) return airColor(direction);
 
     static const float3 up = float3(0, 1, 0);
-    float height = max(frame.eye.y, 1);
+    // It only shows where the world ends, which is far away, however low the eye is.
+    static const float lowest_eye = 20;
+    float height = max(frame.eye.y, lowest_eye);
     float3 ground = frame.ground * (frame.sun_light * frame.sun_direction.y + lightOfProbe(*frame.open, up));
     return behindAir(ground, direction, height / max(-direction.y, 1e-5));
 }
@@ -23,18 +25,27 @@ float3 moonDisc(float3 direction, float toward_moon) {
     return disc + glow_around;
 }
 
+/// Stars are points. For each one there are about three that shine half as bright, so most of them can hardly be seen, and where lamps
+/// blind the eye only the few bright ones are left.
 void addStars(float3 direction, float night, inout float3 shining) {
     // A few of many small cells hold a star.
-    static const float star_starts_at = 0.985;
+    static const float cells = 110;
+    static const float share = 0.038;
+    static const float faintest = 0.012;
+    static const float brightest = 22;
 
-    float3 position = direction * 170;
-    float3 cell = floor(position);
-    float bright = hash(cell);
-    if (bright > star_starts_at) {
-        float round = smoothstep(0.42, 0.10, length(frac(position) - 0.5));
-        float3 color = lerp(float3(1, 0.8, 0.6), float3(0.7, 0.85, 1), hash(cell + 7));
-        shining += (bright - star_starts_at) * 70 * night * round * color * saturate(direction.y * 4);
-    }
+    float3 cell = floor(direction * cells);
+    float chosen = hash(cell);
+    if (chosen > share) return;
+
+    float3 own = float3(hash(cell + 7), hash(cell + 19), hash(cell + 31));
+    float3 middle = normalize(cell + 0.25 + 0.5 * own);
+    float pixel = 2 * frame.tan_y / frame.drawn.y;
+    float bright = min(pow(chosen / share + 1e-4, -0.8), brightest);
+    float away = length(direction - middle) / max(pixel, 0.0008);
+
+    float3 color = lerp(float3(1, 0.86, 0.72), float3(0.78, 0.88, 1), own.x);
+    shining += faintest * bright * night * exp(-1.8 * away * away) * color * saturate(direction.y * 4);
 }
 
 float cloudCover(float2 position, float pixel_size) {

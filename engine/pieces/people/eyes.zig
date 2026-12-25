@@ -19,7 +19,7 @@ const narrowed = 0.4;
 const Side = enum { left, right };
 
 pub const Eyes = struct {
-    /// Three corners for each triangle of both eyes.
+    /// Three corners for each triangle of both eyes, unless they are made of what eyes are made of and mirror by themselves.
     wet: []const layout.Wet = &.{},
     /// Makes both pupils small.
     narrow: []const Move = &.{},
@@ -115,6 +115,7 @@ const Finding = struct {
 
         var each: Triangles = .{ .finding = self, .side = side };
         while (each.next()) |triangle| {
+            if (self.model.materials[triangle.piece.material].mode.tissue != .none) continue;
             for (triangle.points) |point| {
                 const place = plate.placeOf(self.model.vertices[point].position);
                 try self.wet.append(self.arena, .{

@@ -13,7 +13,7 @@ const World = @import("world.zig").World;
 const V3 = math.V3;
 
 /// Nanoseconds between two steps of looking around.
-const step_time = std.time.ns_per_s / 20;
+const step_time = std.time.ns_per_s / 15;
 /// What was found for one place is good for others beside it for so long. When no way around a corner was found, the search goes on
 /// sooner.
 const good_for = std.time.ns_per_s;
@@ -21,7 +21,7 @@ const good_for_if_lost = std.time.ns_per_s / 10;
 
 /// So many places can be looked at thoroughly in a second, and so many at once after a rest. The others ask what is known about their
 /// neighbours.
-const searches_in_second = 60;
+const searches_in_second = 40;
 const most_searches = 12;
 /// Something that is heard already can wait until so many are left.
 const for_new_ones = 6;

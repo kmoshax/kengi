@@ -47,6 +47,8 @@ pub const Surface = enum(u32) {
     leaves = 16,
     glass = 17,
     water = 18,
+    /// Metal that somebody looks after, so it never rusts.
+    steel = 19,
     _,
 
     pub fn hasHoles(self: Surface) bool {
@@ -73,7 +75,7 @@ pub const Order = enum(u32) {
 /// scans that say everything small.
 pub const Scan = extern struct {
     /// Colour, and how high it is there. Where there can be holes, whether there is something at all. For a painted picture, whether
-    /// its second scan is there.
+    /// its second scan is there, or its glass.
     color: u32,
     /// Which way it looks, to the right and up. A painted picture may have none, and then it is `no_picture`.
     normal: u32,
@@ -82,7 +84,8 @@ pub const Scan = extern struct {
     order: Order,
     /// Of all its colours, after they were dyed.
     average: [3]f32,
-    /// By their places in `Frame.scans`: what lies under a painted picture, or `no_scan`, and under its second thing.
+    /// By their places in `Frame.scans`: what lies under a painted picture, or `no_scan`, and under its second thing, which can
+    /// also be `old_glass`.
     over: u32 = no_scan,
     /// What each colour of its pictures is multiplied with.
     dye: [3]f32,
@@ -91,9 +94,11 @@ pub const Scan = extern struct {
     per_metre: [2]f32,
     /// Whether there is nothing in some places.
     has_holes: u32 = 0,
-    unused: u32 = 0,
+    /// How many times as bright as its picture its glass is, because there is light behind it.
+    shining: f32 = 0,
 };
 pub const no_scan = 0xffffffff;
+pub const old_glass = 0xfffffffe;
 pub const no_picture = 0xffffffff;
 
 /// One box to draw.
@@ -132,8 +137,9 @@ pub const Puff = extern struct {
     /// How much of what is behind it cannot be seen, from 0 to 1. What shines hides nothing.
     thickness: f32,
     color: [3]f32,
-    shines: u32,
+    kind: PuffKind,
 };
+pub const PuffKind = enum(u32) { smoke, glow, flame };
 
 /// Where something went into a wall. `away` points out of the wall.
 pub const Mark = extern struct { at: [3]f32, width: f32, away: [3]f32, unused: u32 = 0 };
@@ -161,11 +167,29 @@ pub const Lamp = extern struct {
     /// From its middle to its own farthest corner. Nothing this near stands in its way.
     radius: f32 = 0,
     /// How far it sees in every direction, when neither it nor the walls around it ever move. Without this, rays find out.
-    sights: At(f32) = .nowhere,
+    /// Four directions share a number, and each has 255 steps to `reach`.
+    sights: At(u32) = .nowhere,
+    /// Where it shines to, and the cosine of how far to the side. With -1 it shines everywhere.
+    ahead: [3]f32 = .{ 0, -1, 0 },
+    narrow: f32 = -1,
 };
 
 /// A lamp remembers so many directions along each side of a square.
 pub const sight_size = 128;
+
+/// Around the eye the world is cut into cells, and each knows the lamps that reach into it. There are a few sizes of cells, and each one
+/// is twice as large as the one before.
+pub const lamp_cell_sizes = 4;
+pub const smallest_lamp_cell = 1.5;
+/// Cells of each size, along the ground and up.
+pub const lamp_cells_wide = 32;
+pub const lamp_cells_high = 16;
+pub const lamp_cells = lamp_cell_sizes * lamp_cells_wide * lamp_cells_high * lamp_cells_wide;
+/// All lamps of all cells together. The first place stands for the end of a list.
+pub const lamp_nodes = 1 << 19;
+
+/// One lamp in the list of a cell, and the place of the next one.
+pub const LampNode = extern struct { lamp: u32, next: u32 };
 
 /// Something less clear than air, such as water, with a surface that is nearly flat around the eye. The eye may be in it, above it,
 /// or see both at once.
@@ -255,6 +279,9 @@ pub const Frame = extern struct {
     lamps: At(Lamp) = .nowhere,
     lamp_count: u32 = 0,
     lasting_lamps: u32 = 0,
+    /// Where the list of each cell begins, and after them how many places of `lamp_nodes` are taken.
+    lamp_lists: At(u32) = .nowhere,
+    lamp_nodes: At(LampNode) = .nowhere,
 
     /// What each piece of the world wants its own shaders to read, by its place in the list.
     pieces: [piece_places]At(u32) = @splat(.nowhere),

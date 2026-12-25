@@ -19,6 +19,7 @@ const Pipelines = drawing.Pipelines("map", .{
     .depth = Drawing{ .vertex = "meshVertex" },
     .solid = Drawing{ .vertex = "meshVertex", .pixel = "meshPixel" },
     .holes = Drawing{ .vertex = "meshVertex", .pixel = "holePixel" },
+    .clear = Drawing{ .vertex = "meshVertex", .pixel = "clearPixel", .clear = true },
     .shadow_of_holes = Drawing{ .vertex = "holeShadowVertex", .pixel = "holeShadowPixel", .shadow = true },
 });
 
@@ -63,7 +64,7 @@ pub const Piece = struct {
     pub fn compute(self: *Piece, canvas: *const drawing.Canvas) void {
         if (self.lamps_have_looked) return;
         canvas.say(self.first_lamp, .{ 0, 0 });
-        vk.compute(canvas.commands, self.pipelines.get(.look), shaders.sight_size * shaders.sight_size / 64, @intCast(self.mesh.?.lamps.len));
+        vk.compute(canvas.commands, self.pipelines.get(.look), shaders.sight_size * shaders.sight_size / 4 / 64, @intCast(self.mesh.?.lamps.len));
         self.lamps_have_looked = true;
     }
 
@@ -72,20 +73,23 @@ pub const Piece = struct {
         switch (stage) {
             .shadow => {
                 vk.use(canvas.commands, self.pipelines.get(.shadow));
-                mesh.draw(canvas.commands, .without_holes);
+                mesh.draw(canvas.commands, .whole);
                 vk.use(canvas.commands, self.pipelines.get(.shadow_of_holes));
                 mesh.draw(canvas.commands, .with_holes);
             },
             .solid => {
                 // Depth first, so the costly part runs only for what can be seen.
                 vk.use(canvas.commands, self.pipelines.get(.depth));
-                mesh.draw(canvas.commands, .without_holes);
+                mesh.draw(canvas.commands, .whole);
                 vk.use(canvas.commands, self.pipelines.get(.solid));
-                mesh.draw(canvas.commands, .without_holes);
+                mesh.draw(canvas.commands, .whole);
                 vk.use(canvas.commands, self.pipelines.get(.holes));
                 mesh.draw(canvas.commands, .with_holes);
             },
-            .clear => {},
+            .clear => {
+                vk.use(canvas.commands, self.pipelines.get(.clear));
+                mesh.draw(canvas.commands, .clear);
+            },
         }
     }
 };

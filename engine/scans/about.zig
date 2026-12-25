@@ -20,6 +20,8 @@ pub const Painted = struct {
     soft: f32,
     /// So many metres deep is what is narrow and dark in the picture.
     seams: f32,
+    /// How many times as bright as in the picture its glass is, because there is light behind it.
+    shining: f32,
     second: ?Second,
 
     /// Whether anything in it is higher than the rest.
@@ -49,6 +51,7 @@ const Written = struct {
     over: []const u8 = "",
     soft: f32 = 0,
     seams: f32 = 0,
+    shining: f32 = 0,
     second: ?struct {
         over: []const u8,
         like: []const u8 = "",
@@ -81,11 +84,11 @@ fn understand(gpa: std.mem.Allocator, text: []const u8) !About {
 
     var about: About = .{ .wide = written.wide, .order = if (written.rows) .rows else if (written.grain) .grain else .none };
     if (written.over.len == 0) {
-        if (written.second != null or written.soft != 0 or written.seams != 0) return error.OnlyWithOver;
+        if (written.second != null or written.soft != 0 or written.seams != 0 or written.shining != 0) return error.OnlyWithOver;
         return about;
     }
     if (written.wide == 0) return error.WideIsMissing;
-    about.painted = .{ .over = try nameOf(written.over), .soft = written.soft, .seams = written.seams, .second = null };
+    about.painted = .{ .over = try nameOf(written.over), .soft = written.soft, .seams = written.seams, .shining = written.shining, .second = null };
 
     const second = written.second orelse return about;
     if ((second.like.len > 0) == (second.below > 0)) return error.SecondNeedsLikeOrBelow;

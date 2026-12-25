@@ -5,22 +5,38 @@
 // wider for it. So nothing jumps while the eye moves.
 import plants.leaf;
 import light;
-import meadow;
 import noise;
 import plants.wind;
+__exported import plants.patches;
 __exported import plants.squares;
 __exported import plants.strips;
 
-/// How many of the blades of a whole square are drawn at this distance.
-float bladesAt(float far) {
+/// Less than 1 while there are more blades than room for them, so that all the grass gets thinner and no part of it is missing.
+float shareOfBlades() {
+    return clamp(asfloat(plants.sown[blades_share]), 0.1, 1);
+}
+
+/// How many of the blades of a whole square are drawn at this distance. More are needed where they stand up against what lies behind a hill.
+float bladesAt(float far, float ridge) {
     // Up to there a blade is wider than a pixel.
-    static const float thinning = 2.4;
-    return plants.dense * square * square * min(1, thinning / max(far, 0.01)) / (1 + far / 70);
+    static const float thinning = 4;
+    float usual = min(1, thinning / max(far, 0.01)) / (1 + far / 30);
+    return plants.dense * square * square * usual * lerp(1, 3, ridge * smoothstep(10, 40, far)) * shareOfBlades();
+}
+
+/// 1 where the ground ends for the eye, because it falls away behind that place.
+float ridgeAt(float3 place) {
+    static const float behind = 5;
+    float2 way = place.xz - frame.eye.xz;
+    float far = max(length(way), 0.1);
+    float rises = (place.y - frame.eye.y) / far;
+    float rises_behind = (groundAt(place.xz + way / far * behind).height - frame.eye.y) / (far + behind);
+    return smoothstep(-0.001, 0.004, rises - rises_behind);
 }
 
 /// 1 where blades are as high as they grow, and 0 where the last ones end.
-float heightAt(float far) {
-    return smoothstep(1, 0.6, far / frame.blades_end);
+float heightAt(float far, float ridge) {
+    return smoothstep(1, lerp(0.6, 0.92, ridge), far / frame.blades_end);
 }
 
 /// Four blades in a row belong together where leaves and flowers grow: these are how many stand on one stem.
@@ -32,65 +48,36 @@ float2 bladePlace(int2 at, uint index) {
     return (at + frac(first + (index + 1) * float2(0.7548776662, 0.5698402910))) * square;
 }
 
-/// Grass stands in tufts. The nearest one to a place: where its middle is, and three numbers of its own.
+/// Grass stands in tufts: where the middle of one is, and three numbers of its own.
 struct Tuft {
     float2 middle;
     float3 own;
 };
 
-Tuft tuftAt(float2 place) {
-    static const float wide = 0.38;
-    int2 cell = int2(floor(place / wide));
-    Tuft nearest;
-    float shortest = 1e9;
-    for (int i = 0; i < 9; i++) {
-        int2 here = cell + int2(i % 3, i / 3) - 1;
-        float3 own = uneven(uint3(here, 77));
-        float2 middle = (here + own.xy) * wide;
-        float2 way = middle - place;
-        float squared = dot(way, way);
-        if (squared < shortest) {
-            shortest = squared;
-            nearest.middle = middle;
-            nearest.own = frac(own * 31.7 + 0.2);
-        }
-    }
-    return nearest;
+/// Tufts reach into each other. `own` is two numbers of a blade from 0 to 1.
+Tuft tuftAt(float2 place, float2 own) {
+    static const float wide = 0.36;
+    int2 cell = int2(floor(place / wide + (own - 0.5) * 0.9));
+    float3 of_tuft = uneven(uint3(cell, 77));
+    return { (cell + of_tuft.xy) * wide, frac(of_tuft * 31.7 + 0.2) };
 }
 
-/// Which herb of the sward stands there. Some do well only in patches.
-Herb chooseHerb(Sward sward, float2 place, float chance) {
-    Herb chosen = plants.herbs[sward.first];
-    float before = 0;
-    for (uint i = 0; i < sward.count; i++) {
-        Herb herb = plants.herbs[sward.first + i];
-        float place_in_share = (chance - before) / max(herb.until - before, 1e-6);
-        before = herb.until;
-        if (place_in_share < 0 || place_in_share >= 1) continue;
-
-        float patch = smoothstep(0.42, 0.60, softNoise(place / 6 + i * 13.7, 0.03));
-        // Outside of its patches the first herb of the sward takes its place.
-        if (place_in_share < lerp(1, patch, herb.patchy)) chosen = herb;
-        break;
-    }
-    return chosen;
-}
-
-struct Blade {
-    Herb herb;
+/// A blade before the wind bends it.
+struct Sprout {
+    uint herb;
     float3 root;
-    /// Which way it leans, and a way for the leaf on top.
+    /// Which way it leans, as long as the angle, and a way for the leaf on top.
     float2 way;
-    float2 leaf_way;
+    float leaf_turn;
+    float bend;
     float length;
     /// How much wider than it is, to make up for those that are left out.
     float wider;
     float3 color;
     /// How high the grass is around it.
     float around;
-    float3 own;
-    /// Which one it is of its family.
-    uint part;
+    /// Its own number from 0 to 1.
+    float own;
 };
 
 float2 turned(float angle) {
@@ -98,55 +85,53 @@ float2 turned(float angle) {
 }
 
 /// Blade number `index` of a square. It has no length when none grows there.
-Blade bladeAt(int2 at, uint index) {
-    Blade blade;
-    blade.part = index % family;
-    uint first = index - blade.part;
+Sprout sproutAt(int2 at, uint index) {
+    Sprout blade;
+    uint part = index % family;
+    uint first = index - part;
     float3 shared = uneven(uint3(at * 2 + 1, first));
 
     float2 place = bladePlace(at, first);
-    Growing growing = growingAt(place, shared.y);
-    blade.herb = chooseHerb(plants.swards[growing.sward], place, shared.x);
-    bool is_family = blade.herb.form >= leafy;
+    Patch patch = patchAt(place, shared.yz);
+    float3 growth = growthOf(patch);
+    float thick = growth.x;
+    float high = growth.y * 1.3;
+    float pressed = growth.z;
+    blade.herb = herbIn(patch, shared.x);
+    Herb herb = plants.herbs[blade.herb];
+    bool is_family = herb.form >= leafy;
     if (!is_family) place = bladePlace(at, index);
-    blade.own = uneven(uint3(at * 2, is_family ? first : index));
+    float3 own = uneven(uint3(at * 2, is_family ? first : index));
 
-    Tuft tuft = tuftAt(place);
-    if (!is_family) place = lerp(place, tuft.middle, 0.45 * blade.own.y);
+    Tuft tuft = tuftAt(place, own.xz);
+    if (!is_family) place = lerp(place, tuft.middle, 0.7 * own.y);
     Ground ground = groundAt(place);
     blade.root = float3(place.x, ground.height - 0.02, place.y);
     float far = length(blade.root - frame.eye);
-    float count = bladesAt(far);
-
-    // Some grow higher where the soil is good. Where grass is thin, it is also short.
-    float lush = softNoise(place / 13 + 31, 0.02);
-    float high = (0.6 + 0.4 * lush) * (0.65 + 0.5 * tuft.own.x) * lerp(0.4, 1, growing.thick);
-    // Bent blades reach only so far up.
-    blade.around = high * plants.herbs[plants.swards[growing.sward].first].length * 0.6;
+    float ridge = ridgeAt(blade.root);
+    float count = bladesAt(far, ridge);
 
     // The last ones are only just growing.
-    float grown = saturate((count - index) / (0.12 * count + 1)) * smoothstep(0, 0.12, growing.thick - blade.own.z * 0.8);
-    blade.length = blade.herb.length * high * (0.65 + 0.5 * blade.own.x) * grown * heightAt(far);
-    blade.wider = plants.dense * square * square / count * (0.35 + 0.65 * grown);
+    float grown = saturate((count - index) / (0.12 * count + 1)) * smoothstep(0, 0.12, thick - own.z * 0.8);
+    float in_tuft = 0.6 + 0.6 * tuft.own.x;
+    blade.length = herb.length * high * in_tuft * (0.55 + 0.55 * own.x) * grown * heightAt(far, ridge);
+    // Fewer blades hide each other less, so they need not make up for all that are left out.
+    blade.wider = pow(plants.dense * square * square / count, 0.72) * (0.35 + 0.65 * grown);
+    // Bent blades reach only so far up.
+    blade.around = plants.herbs[plants.swards[patch.growth & 255].first].length * high * lerp(0.6, 0.35, pressed);
 
     float away = atan2(place.y - tuft.middle.y, place.x - tuft.middle.x);
-    blade.way = turned(lerp(away, blade.own.x * 6.283, 0.55));
-    blade.leaf_way = turned(blade.own.z * 6.283 + blade.part * 1.5708);
+    float2 falls = turned(place.x * 0.21 + sin(place.y * 0.17) * 2);
+    float lean = herb.lean * (0.3 + 1.4 * own.z);
+    blade.way = turned(lerp(away, own.x * 6.283, 0.4)) * lean + falls * pressed * (0.5 + own.y);
+    blade.leaf_turn = own.z * 6.283 + part * 1.5708;
+    blade.bend = herb.bend * (0.45 + 0.9 * own.x);
+    blade.own = frac(own.x + own.y);
 
-    blade.color = meadowColor(blade.herb.color, place, 0.02);
-    blade.color *= lerp(float3(0.80, 0.92, 1.05), float3(1.22, 1.08, 0.8), tuft.own.y) * (0.75 + 0.5 * blade.own.y);
+    blade.color = herb.color * tintOf(patch);
+    blade.color *= lerp(float3(0.80, 0.92, 1.05), float3(1.22, 1.08, 0.8), tuft.own.y) * (0.7 + 0.6 * own.y);
     return blade;
 }
-
-struct BladePoint {
-    float4 place : SV_Position;
-    float3 world : WORLD;
-    float3 normal : NORMAL;
-    float3 color : COLOR;
-    float3 through : THROUGH;
-    float3 around : AROUND;
-    float sun : SUN;
-};
 
 /// The light from around, above the grass.
 float3 lightAround(float2 place) {
@@ -160,13 +145,52 @@ float3 lightAround(float2 place) {
     return lerp(front, back, part.y);
 }
 
+uint packedPair(float2 pair) {
+    uint2 halves = f32tof16(pair);
+    return halves.x | halves.y << 16;
+}
+
+float2 unpackedPair(uint packed) {
+    return f16tof32(uint2(packed & 65535, packed >> 16));
+}
+
+/// The wind bends it, and light falls on it.
+Blade bladeOf(Sprout sprout) {
+    float gust = gustAt(sprout.root.xz);
+    float2 way = sprout.way + wind_way * gust * 0.6;
+    float lean = clamp(length(way) + trembling(sprout.own, 5) * (0.04 + 0.12 * gust), 0.02, 1.3);
+    float3 light = lightAround(sprout.root.xz);
+    float sun = sunlit(sprout.root + float3(0, sprout.around, 0), float3(0, 1, 0), 0);
+
+    Blade blade;
+    blade.root = sprout.root;
+    blade.length_and_turn = packedPair(float2(sprout.length, atan2(way.y, way.x)));
+    blade.lean_and_bend = packedPair(float2(lean, sprout.bend * (1 + 0.5 * gust)));
+    blade.wider_and_around = packedPair(float2(sprout.wider, sprout.around));
+    blade.leaf_turn_and_herb = f32tof16(sprout.leaf_turn) | sprout.herb << 16;
+    blade.color_and_sun = uint2(packedPair(sprout.color.rg), packedPair(float2(sprout.color.b, sun)));
+    blade.light = uint2(packedPair(light.rg), packedPair(float2(light.b, 0)));
+    return blade;
+}
+
+struct BladePoint {
+    float4 place : SV_Position;
+    float3 world : WORLD;
+    float3 normal : NORMAL;
+    float3 color : COLOR;
+    float3 through : THROUGH;
+    float3 around : AROUND;
+    float sun : SUN;
+    nointerpolation float rough : ROUGH;
+};
+
 /// How much of the sun comes down between the blades. Neighbours lie in the same spots of light.
 float sunBetween(float3 position, float deep, float around) {
     float3 sun = frame.sun_direction;
     float2 enters = position.xz + sun.xz / max(sun.y, 0.15) * deep * around;
     float gaps = softNoise(enters * 9, 0.03) * 0.6 + softNoise(enters * 31, 0.1) * 0.4;
     float slanted = min(1 / max(sun.y, 0.25), 1.6);
-    return smoothstep(0, 0.35, gaps - 0.62 * deep * slanted) * lerp(1, 0.6, deep);
+    return smoothstep(0, 0.45, gaps - 0.5 * deep * slanted) * lerp(1, 0.6, deep);
 }
 
 /// Where a strip of this length is after a part of its way, when it is bent like a piece of a circle: how far forward and how far up.
@@ -185,48 +209,50 @@ struct Shape {
     float is_head;
 };
 
-Shape shapeOf(Blade blade, float lean, float bend, float along) {
-    Herb herb = blade.herb;
+Shape shapeOf(Herb herb, float length, float lean, float bend, float along) {
     Shape shape;
     shape.is_head = 0;
-    if (herb.form == bare) {
-        shape.reached = alongArc(blade.length, lean, bend, along);
+    if (herb.form <= broad) {
+        shape.reached = alongArc(length, lean, bend, along);
         shape.angle = lean + bend * along;
-        shape.width = herb.width * (1 - along * along);
+        shape.width = herb.width * (herb.form == bare ? 1 - along * along : sqrt(along + 0.02) * (1 - along) * 2.6);
     } else if (herb.form == seeded) {
-        shape.reached = alongArc(blade.length, lean, bend, along);
+        shape.reached = alongArc(length, lean, bend, along);
         shape.angle = lean + bend * along;
         shape.is_head = along > 0.7 ? 1 : 0;
         shape.width = along > 0.7 ? herb.head * min(1, (1 - along) * 4) : herb.width;
     } else {
         // A stem up to the middle of the strip. From there on it is a leaf, or one of a few petals, and lies nearly flat.
         float on_stem = min(along * 2, 1);
-        shape.reached = alongArc(blade.length, lean, bend, on_stem);
+        shape.reached = alongArc(length, lean, bend, on_stem);
         bool is_stem = along < 0.5;
         shape.is_head = is_stem ? 0 : 1;
         shape.angle = is_stem ? lean + bend * on_stem : 1.3;
-        shape.width = is_stem ? herb.width : herb.head * 0.8;
-        float grown = min(1, blade.length * 20);
+        shape.width = is_stem ? herb.width : herb.head * (herb.form == leafy ? 0.8 : 0.45);
+        float grown = min(1, length * 20);
         shape.width *= grown;
     }
     return shape;
 }
 
 BladePoint pointOf(Blade blade, OnStrip on) {
-    Herb herb = blade.herb;
-    // Gusts press it down along the wind.
-    float gust = gustAt(blade.root.xz);
-    float2 way = blade.way * (herb.lean * (0.3 + 1.4 * blade.own.z) + 0.2) + wind_way * gust * 0.75;
-    float lean = length(way) - 0.2 + trembling(blade.own.x + blade.own.y, 5) * (0.04 + 0.12 * gust);
-    float bend = herb.bend * (0.45 + 0.9 * blade.own.x) * (1 + 0.5 * gust);
-    way = normalize(way);
+    Herb herb = plants.herbs[blade.leaf_turn_and_herb >> 16];
+    float2 length_and_turn = unpackedPair(blade.length_and_turn);
+    float2 lean_and_bend = unpackedPair(blade.lean_and_bend);
+    float2 wider_and_around = unpackedPair(blade.wider_and_around);
+    float2 rest = unpackedPair(blade.color_and_sun.y);
+    float3 plain = float3(unpackedPair(blade.color_and_sun.x), rest.x);
+    float length = length_and_turn.x;
+    float2 way = turned(length_and_turn.y);
+    float2 leaf_way = turned(f16tof32(blade.leaf_turn_and_herb & 65535));
 
-    Shape shape = shapeOf(blade, clamp(lean, 0.02, 1.3), bend, on.along);
+    Shape shape = shapeOf(herb, length, lean_and_bend.x, lean_and_bend.y, on.along);
     bool is_leaf = herb.form >= leafy && shape.is_head > 0;
     float3 position = blade.root + float3(way.x, 0, way.y) * shape.reached.x + float3(0, shape.reached.y, 0);
+    if (herb.form == umbel) position += float3(leaf_way.x, 0.4, leaf_way.y) * herb.head * 2.5 * on.along * on.along;
     if (is_leaf) {
-        way = blade.leaf_way;
-        float outward = (on.along * 2 - 1) * herb.head * 1.4 * min(1, blade.length * 20);
+        way = leaf_way;
+        float outward = (on.along * 2 - 1) * herb.head * (herb.form == leafy ? 1.4 : 0.6) * min(1, length * 20);
         position += float3(way.x, 0.3, way.y) * outward;
     }
 
@@ -239,10 +265,11 @@ BladePoint pointOf(Blade blade, OnStrip on) {
         aside = normalize(lerp(aside, across, 0.35));
     }
     float3 normal = normalize(cross(aside, tangent));
-    position += aside * on.side * shape.width * blade.wider * 0.5;
+    position += aside * on.side * shape.width * wider_and_around.x * 0.5;
 
-    float high = saturate((position.y - blade.root.y) / max(blade.around, 0.01));
-    float3 color = lerp(blade.color, herb.head_color, herb.form == leafy ? 0 : shape.is_head);
+    float around = wider_and_around.y;
+    float high = saturate((position.y - blade.root.y) / max(around, 0.01));
+    float3 color = lerp(plain, herb.head_color, herb.form == leafy ? 0 : shape.is_head);
 
     BladePoint output;
     output.world = position;
@@ -251,8 +278,9 @@ BladePoint pointOf(Blade blade, OnStrip on) {
     output.normal = normalize(normal + aside * on.side * 0.45);
     output.color = color * lerp(0.55, 1.1, high);
     output.through = throughLeaf(output.color);
-    output.around = lightAround(blade.root.xz) * lerp(0.10, 1, high * high);
-    output.sun = sunBetween(position, 1 - high, blade.around) * sunlit(position, float3(0, 1, 0), 0);
+    output.rough = herb.rough;
+    output.around = float3(unpackedPair(blade.light.x), unpackedPair(blade.light.y).x) * lerp(0.15, 1, high * sqrt(high));
+    output.sun = sunBetween(position, 1 - high, around) * rest.y;
     return output;
 }
 
@@ -260,6 +288,9 @@ float4 bladeColor(BladePoint input) {
     float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);
     to_eye /= far;
-    Leaf leaf = { input.color, input.through, 0.42 };
-    return float4(hazy(lightOn(leaf, normalize(input.normal), to_eye, input.sun, input.around), -to_eye, far), 1);
+    // At the edge of a blade these are read a little outside of it.
+    float sun = saturate(input.sun);
+    float3 around = max(input.around, 0);
+    Tissue leaf = { max(input.color, 0), max(input.through, 0), input.rough };
+    return float4(hazy(lightOn(leaf, normalize(input.normal), to_eye, sun, around), -to_eye, far), 1);
 }

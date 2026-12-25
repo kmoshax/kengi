@@ -22,7 +22,7 @@ pub const Player = struct {
             .client = undefined,
         };
         errdefer self.host.deinit();
-        self.host.shared.pieces.people.model_count = options.characterCount();
+        options.describe(&self.host.shared.pieces);
         if (!options.blind) try prepareScans(gpa, clock.io, options, self.host.shared);
 
         self.client = try .init(gpa, &self.host, clock, try .parse(options.address, options.port));
