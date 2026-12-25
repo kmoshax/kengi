@@ -49,6 +49,8 @@ pub const Surface = enum(u32) {
     water = 18,
     /// Metal that somebody looks after, so it never rusts.
     steel = 19,
+    /// Milk glass with light behind it. Its tint is the light that comes out, and can be more than 1.
+    lamp = 20,
     _,
 
     pub fn hasHoles(self: Surface) bool {

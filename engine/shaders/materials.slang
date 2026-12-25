@@ -295,7 +295,7 @@ Look numbersAlong(Material material, Place place, float2 uv, float pixel_size) {
     Surface surface = surfaceOf(material, uv, pixel_size);
     float far = length(frame.eye - place.world);
     float3 normal = normalize(lerp(bumped(place.world, place.normal, surface.height), place.normal, saturate(far / 45)));
-    return { surface, normal, 1, 0.5 };
+    return { surface, normal, 1, 0.5, 0, material.kind == lamp ? material.tint : float3(0) };
 }
 
 /// Which way in the world a picture goes on to its right and up. Their lengths say how much of it fits into a metre.

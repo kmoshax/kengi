@@ -31,5 +31,6 @@ bool isClear(uint kind) {
 
 /// How much of each colour of light it sends on, all of it together. It is what a ray needs.
 float3 plainColor(Material material) {
+    if (material.kind == lamp) return 0.8;
     return material.tint * (isScan(material.kind) ? scanOf(material).average : float3(0.85));
 }
