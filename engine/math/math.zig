@@ -3,6 +3,8 @@ const std = @import("std");
 
 pub const rotation = @import("rotation.zig");
 pub const noise = @import("noise.zig").noise;
+pub const Square = @import("squares.zig").Square;
+pub const Squares = @import("squares.zig").Squares;
 
 pub const V2 = @Vector(2, f32);
 pub const V3 = @Vector(3, f32);

@@ -15,6 +15,7 @@ pub const Image = @import("memory.zig").Image;
 
 pub const barrier = @import("commands.zig").barrier;
 pub const compute = @import("commands.zig").compute;
+pub const computeCounted = @import("commands.zig").computeCounted;
 pub const discard = @import("commands.zig").discard;
 pub const finishWriting = @import("commands.zig").finishWriting;
 pub const use = @import("commands.zig").use;

@@ -2,22 +2,22 @@ const std = @import("std");
 const math = @import("math");
 const physics = @import("physics.zig");
 const Box = physics.Box;
+const Plane = physics.Plane;
 const Shape = physics.Shape;
 const V3 = math.V3;
 const splat = math.splat;
 
-/// What is near a moving box, picked once per move.
+/// What is near a moving box, picked once per move. It must stay where it is, because shapes point into it.
 pub const Near = struct {
     boxes: [256]Box = undefined,
     box_count: usize = 0,
-    shapes: [96]Shape = undefined,
+    shapes: [most_shapes]Shape = undefined,
     shape_count: usize = 0,
+    /// Of shapes that are worked out only now, and stand nowhere else.
+    planes: [most_shapes * planes_each]Plane = undefined,
 
-    pub fn between(world: anytype, low: V3, high: V3) Near {
-        var near: Near = .{};
-        near.find(world, low, high);
-        return near;
-    }
+    const most_shapes = 96;
+    pub const planes_each = 5;
 
     /// Forgets what it knew and looks around again.
     pub fn find(self: *Near, world: anytype, low: V3, high: V3) void {
@@ -36,6 +36,14 @@ pub const Near = struct {
         if (self.shape_count == self.shapes.len) return;
         self.shapes[self.shape_count] = shape;
         self.shape_count += 1;
+    }
+
+    /// The same for one whose planes nobody else keeps.
+    pub fn addMadeShape(self: *Near, low: V3, high: V3, planes: [planes_each]Plane) void {
+        if (self.shape_count == self.shapes.len) return;
+        const room = self.planes[self.shape_count * planes_each ..][0..planes_each];
+        room.* = planes;
+        self.addShape(.{ .low = low, .high = high, .planes = room });
     }
 
     pub fn touches(self: *const Near, position: V3, size: V3) bool {

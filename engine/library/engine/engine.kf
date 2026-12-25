@@ -2,6 +2,8 @@
 import math.*
 
 pub unit m
+pub unit cm = 0.01m
+pub unit mm = 0.001m
 pub unit s
 
 /// Something in the match. What it holds is sent to everybody, so all of them see the same.

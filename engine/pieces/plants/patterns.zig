@@ -1,0 +1,52 @@
+//! The triangles of everything that plants are made of. Each pattern has many blades, leaves or sticks at once.
+const std = @import("std");
+const layout = @import("plants").layout;
+const Draw = layout.Draw;
+const Drawn = layout.Drawn;
+
+/// One after the other, in the order of `Drawn`.
+pub const Patterns = struct {
+    indices: []u32,
+    draws: [layout.drawn_count]Draw,
+
+    pub fn init(gpa: std.mem.Allocator) !Patterns {
+        var indices: std.ArrayList(u32) = .empty;
+        errdefer indices.deinit(gpa);
+
+        var draws: [layout.drawn_count]Draw = undefined;
+        for (&draws, 0..) |*draw, number| {
+            const first = indices.items.len;
+            switch (@as(Drawn, @fromBackingInt(@as(u32, @intCast(number))))) {
+                .blades_near, .leaves_near => try addStrips(gpa, &indices, layout.bunch, layout.pieces_near),
+                .blades_far, .leaves_middle => try addStrips(gpa, &indices, layout.bunch, layout.pieces_far),
+                .leaves_far => try addStrips(gpa, &indices, layout.small_bunch, layout.pieces_far),
+                .sticks_round => try addTubes(gpa, &indices, layout.round_sticks, layout.round_sides),
+                .sticks_thin => try addTubes(gpa, &indices, layout.thin_sticks, layout.thin_sides),
+            }
+            draw.* = .{ .indices = @intCast(indices.items.len - first), .first_index = @intCast(first) };
+        }
+        return .{ .indices = try indices.toOwnedSlice(gpa), .draws = draws };
+    }
+
+    pub fn free(self: Patterns, gpa: std.mem.Allocator) void {
+        gpa.free(self.indices);
+    }
+
+    /// Corners go left and right up the strip, and end with the point.
+    fn addStrips(gpa: std.mem.Allocator, out: *std.ArrayList(u32), count: u32, pieces: u32) !void {
+        for (0..count) |strip| for (0..pieces * 2 - 1) |number| {
+            const corner: u32 = @intCast(strip * (pieces * 2 + 1) + number);
+            const is_turned = number % 2 == 1;
+            try out.appendSlice(gpa, &if (is_turned) .{ corner + 1, corner, corner + 2 } else .{ corner, corner + 1, corner + 2 });
+        };
+    }
+
+    /// Corners go around the lower end, and then around the upper one. The last of each lies on the first.
+    fn addTubes(gpa: std.mem.Allocator, out: *std.ArrayList(u32), count: u32, sides: u32) !void {
+        for (0..count) |tube| for (0..sides) |side| {
+            const low: u32 = @intCast(tube * (sides + 1) * 2 + side);
+            const high = low + sides + 1;
+            try out.appendSlice(gpa, &.{ low, low + 1, high + 1, low, high + 1, high });
+        };
+    }
+};

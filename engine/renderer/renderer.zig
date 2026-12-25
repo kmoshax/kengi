@@ -141,7 +141,7 @@ pub const Renderer = struct {
         // It must come first, because the shaders look for it at picture 0.
         try addNoise(gpa, &gpu, &bindings);
         const shadows: Shadows = try .init(&gpu, quality.shadow_size);
-        const images: Targets = try .init(&gpu, settings.width, settings.height, quality.samples);
+        const images: Targets = try .init(&gpu, settings.width, settings.height, quality.samples, false);
         images.bind(&gpu, &bindings, shadows.image);
         const adapted: vk.Buffer(f32) = try .init(&gpu, 2, .gpu);
         @memset(adapted.items, 0);
@@ -211,10 +211,12 @@ pub const Renderer = struct {
         }
     }
 
-    fn resize(self: *Renderer, width: u32, height: u32) !void {
-        if (width == self.targets.width and height == self.targets.height) return;
+    /// Makes the images anew when the window has another size, or when the world begins or ends to need what is behind clear things.
+    fn fitTargets(self: *Renderer, width: u32, height: u32, looks_behind: bool) !void {
+        const old = &self.targets;
+        if (width == old.width and height == old.height and looks_behind == (old.behind != null)) return;
         self.gpu.waitUntilIdle();
-        const new: Targets = try .init(&self.gpu, width, height, self.quality.samples);
+        const new: Targets = try .init(&self.gpu, width, height, self.quality.samples, looks_behind);
         self.targets.free(&self.gpu);
         self.targets = new;
         self.targets.bind(&self.gpu, &self.bindings, self.shadows.image);
@@ -223,12 +225,14 @@ pub const Renderer = struct {
     /// Draws what the game put into `shared`.
     pub fn draw(self: *Renderer, camera: Camera, shared: *Shared, time: f32) !void {
         const gpu = &self.gpu;
+        var size: [2]u32 = .{ self.targets.width, self.targets.height };
         if (self.window) |*window| {
             if (window.old) try window.make(gpu);
             const is_hidden = window.chain == null;
             if (is_hidden) return;
-            try self.resize(window.width, window.height);
+            size = .{ window.width, window.height };
         }
+        try self.fitTargets(size[0], size[1], self.looksBehind(shared));
         try self.refreshPipelines(shared);
 
         const turn = &self.turns[self.count % ahead];
@@ -360,9 +364,7 @@ pub const Renderer = struct {
         self.light.compute(commands, frame.updates);
         clock.finish(commands, .light);
 
-        pass.beginWorld(commands, &self.targets, self.drawn);
         self.drawWorld(&canvas, counts);
-        pass.end(commands, &.{ self.targets.hdr, self.targets.far });
         clock.finish(commands, .world);
 
         self.finishPicture(commands, turn);
@@ -390,7 +392,29 @@ pub const Renderer = struct {
         }
     }
 
+    /// What lets something shine through comes last. If it wants to read what is behind it, everything else has to be finished first.
     fn drawWorld(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
+        const images = &self.targets;
+        pass.beginWorld(canvas.commands, images, self.drawn, if (images.behind) |behind| .{ .first = behind } else .whole);
+        self.drawSolid(canvas, counts);
+        if (images.behind) |behind| {
+            pass.end(canvas.commands, &.{ images.color, images.depth, behind.hdr, behind.far });
+            pass.beginWorld(canvas.commands, images, self.drawn, .second);
+        }
+        self.drawClear(canvas, counts);
+        pass.end(canvas.commands, &.{ images.hdr, images.far });
+    }
+
+    /// Whether a piece in the world reads what was drawn before it.
+    fn looksBehind(self: *const Renderer, shared: *const Shared) bool {
+        inline for (piece_names) |name| {
+            const Piece = @FieldType(Pieces, name);
+            if (@hasDecl(Piece, "looks_behind") and @field(self.pieces, name).isUsed(shared)) return true;
+        }
+        return false;
+    }
+
+    fn drawSolid(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
         drawBoxes(canvas.commands, self.boxes.get(.solid), counts.boxes);
         self.drawPieces(canvas, .solid);
 
@@ -400,7 +424,9 @@ pub const Renderer = struct {
 
         vk.use(canvas.commands, self.background.get(.sky));
         device.CmdDraw(canvas.commands, 3, 1, 0, 0);
+    }
 
+    fn drawClear(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
         self.drawPieces(canvas, .clear);
 
         canvas.say(0, .{ 0, 0 });
