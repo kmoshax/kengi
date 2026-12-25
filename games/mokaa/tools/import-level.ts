@@ -5,6 +5,8 @@
 // chosen by what they are made of, and their average colour, which colours.ts has measured.
 import { corner, repeatingUv } from "../../../engine/scene/authoring/corner.ts";
 import { Pack } from "../../../engine/scene/authoring/pack.ts";
+import type { Look } from "../../../engine/scene/authoring/shapes.ts";
+import { placed as placedIn, type Frame, type Thing } from "../../../engine/scene/authoring/thing.ts";
 import { add, cross, dot, scale, subtract, unit, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
 import { readBsp, type Brush, type Entity, type Model, type Prop, type Side, type Surface } from "./bsp.ts";
 import { trianglesOf, type Net, type Point } from "./cells.ts";
@@ -16,6 +18,7 @@ import { isWater, materialOf, type Material } from "./materials.ts";
 import { Packs, plain } from "./packs.ts";
 import type { Paintings } from "./paint.ts";
 import { shapeOf, type Shape } from "./shape.ts";
+import { crateOf, isCrate, isPartOf, thingFor, type Crate } from "./things.ts";
 
 const [game, input, measured, painted, output] = process.argv.slice(2);
 if (!game || !input || !measured || !painted || !output) {
@@ -63,6 +66,7 @@ const pack = new Pack();
 const groups = new Map<string, { material: Material; indices: number[] }>();
 let skippedSurfaces = 0;
 const skippedProps = new Set<string>();
+const crates: Crate[] = [];
 
 importModels();
 importGrounds();
@@ -85,6 +89,13 @@ function importModels(): void {
 }
 
 function importModel(model: Model, origin: Vector3): void {
+  for (const brush of level.brushes.slice(model.firstBrush, model.firstBrush + model.brushes)) {
+    const found = crateOf(level, brush, plane => planeOf(plane, origin), crates.length);
+    if (!found) continue;
+    crates.push(found);
+    stand(found.thing, found.frame);
+  }
+
   for (const surface of level.surfaces.slice(model.firstSurface, model.firstSurface + model.surfaces)) {
     importSurface(surface, origin);
   }
@@ -110,11 +121,16 @@ function stopsPlayers(shader: number): boolean {
 
 function importSurface(surface: Surface, origin: Vector3): void {
   const points = level.vertices.slice(surface.firstVertex, surface.firstVertex + surface.vertices);
+  if (isCrate(level.shaders[surface.shader]!.name) && isReplaced(placed(points, origin))) return;
   if (surface.kind === CURVED_SURFACE) importNet(flatten(points, surface.wide), surface.shader, origin);
   if (surface.kind === FLAT_SURFACE) {
     const indices = level.indices.slice(surface.firstIndex, surface.firstIndex + surface.indices);
     importSurfaces(placed(points, origin), indices, surface.shader);
   }
+}
+
+function isReplaced(points: Point[]): boolean {
+  return crates.some(crate => points.every(({ position }) => isPartOf(crate, position)));
 }
 
 function importNet(net: Net, shader: number, origin: Vector3): void {
@@ -176,6 +192,30 @@ function indicesOf(material: Material): number[] {
   return groups.get(key)!.indices;
 }
 
+function planeOf(plane: number, origin: Vector3): { normal: Vector3; far: number } {
+  const { normal, far } = level.planes[plane]!;
+  return { normal: turn(normal), far: (far + dot(normal, origin)) * METRES };
+}
+
+/** The ways of the frame can be longer than 1, for a thing that is larger. */
+function stand(thing: Thing, frame: Frame): void {
+  for (const { look, corners, indices } of thing.parts) {
+    const start = pack.count("vertices");
+    for (const { position, normal, uv, dye } of corners) {
+      const [x, y, z] = position;
+      const way = placedIn({ ...frame, at: [0, 0, 0] }, [normal[0], normal[1], -normal[2]]);
+      pack.add("vertices", corner(placedIn(frame, [x, y, -z]), unit(way), [uv[0], -uv[1]], dye));
+    }
+    const group = indicesOf(ofLook(look));
+    for (const index of indices) group.push(start + index);
+  }
+}
+
+function ofLook({ kind, tint, stuff }: Look): Material {
+  if (typeof kind === "string") return { kind, tint, fitted: false, stuff, hasPane: false };
+  return { kind: { name: kind.name, wide: kind.wide, stuff }, tint, fitted: kind.colors === "dyed", stuff, hasPane: false };
+}
+
 function importBrush(brush: Brush, origin: Vector3): void {
   const low: Vector3 = [-Infinity, -Infinity, -Infinity];
   const high: Vector3 = [Infinity, Infinity, Infinity];
@@ -183,9 +223,7 @@ function importBrush(brush: Brush, origin: Vector3): void {
 
   const sides = level.sides.slice(brush.firstSide, brush.firstSide + brush.sides);
   for (const side of sides) {
-    const plane = level.planes[side.plane]!;
-    const normal = turn(plane.normal);
-    const far = (plane.far + dot(plane.normal, origin)) * METRES;
+    const { normal, far } = planeOf(side.plane, origin);
     pack.add("faces", { normal, far });
 
     normal.forEach((value, axis) => {
@@ -269,9 +307,18 @@ function importSun({ sundirection, suncolor }: Entity): void {
 /** What stands around: furniture, lamps, vehicles. Bushes and trees are left out, because ours are grown. */
 async function importProps(packs: Packs): Promise<void> {
   const shapes = new Map<string, Shape | undefined>();
+  const counts = new Map<string, number>();
   for (const prop of level.props) {
     const model = plain(prop.model);
     if (/\/(tree|bush)_/.test(model)) continue;
+
+    const count = counts.get(model) ?? 0;
+    const thing = thingFor(model, count);
+    if (thing) {
+      counts.set(model, count + 1);
+      stand(thing, frameOf(prop));
+      continue;
+    }
 
     if (!shapes.has(model)) shapes.set(model, await shapeOf(packs, model));
     const shape = shapes.get(model);
@@ -281,6 +328,11 @@ async function importProps(packs: Packs): Promise<void> {
       importTriangles(stood(points, prop), indices, materialOf(shader, colours, paintings));
     }
   }
+}
+
+function frameOf({ origin, angles, scale: size }: Prop): Frame {
+  const [ahead, left, up] = axesOf(angles).map(way => scale(turn(way), size)) as [Vector3, Vector3, Vector3];
+  return { at: toMetres(origin), right: scale(left, -1), up, ahead };
 }
 
 /** Turned and moved to where the level wants it. */
