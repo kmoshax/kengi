@@ -77,10 +77,10 @@ enum Green(plant: Plant): Kind {
         stem: Stem(reaches: 0.98, wander: 0.03),
         crown: .cone,
         branches: [
-            Branch(count: 80, from: 0.05, angle: 1.65rad, topAngle: 0.7rad, length: 0.24, droop: -0.35rad, wander: 0.1),
-            Branch(count: 22, from: 0.12, angle: 0.9rad, length: 0.34, droop: 0.4rad, wander: 0.15, inRows: true),
+            Branch(count: 60, from: 0.05, angle: 1.65rad, topAngle: 0.7rad, length: 0.24, droop: -0.35rad, wander: 0.1),
+            Branch(count: 16, from: 0.12, angle: 0.9rad, length: 0.34, droop: 0.4rad, wander: 0.15, inRows: true),
         ],
-        leaf: Leaf(form: .needle, color: rgb(0x26382a), length: 6cm, width: 7mm, apart: 1.6cm, together: 3, from: 0.05, angle: 0.7rad, droop: 0.1rad),
+        leaf: Leaf(form: .pointed, color: rgb(0x26382a), length: 30cm, width: 10cm, apart: 20cm, together: 2, from: 0.05, angle: 0.7rad, droop: 0.1rad, sheet: leafSet019, across: 1, down: 3, liesOnSheet: true),
         bark: bark_brown_02,
         sways: 0.25,
     ))
@@ -94,7 +94,7 @@ enum Green(plant: Plant): Kind {
             Branch(count: 28, from: 0.45, angle: 1.6rad, topAngle: 0.9rad, length: 0.13, wander: 0.3),
             Branch(count: 9, from: 0.2, angle: 0.8rad, length: 0.4),
         ],
-        leaf: Leaf(form: .needle, color: rgb(0x2b3c2b), length: 7cm, width: 7mm, apart: 3cm, together: 3, withers: 0.2, withered: rgb(0x5a4a38)),
+        leaf: Leaf(form: .pointed, color: rgb(0x2b3c2b), length: 30cm, width: 10cm, apart: 22cm, together: 2, from: 0.05, angle: 0.7rad, droop: 0.1rad, withers: 0.2, withered: rgb(0x5a4a38), sheet: leafSet019, across: 1, down: 3, liesOnSheet: true),
         bark: bark_brown_02,
         sways: 0.2,
     ))
@@ -117,6 +117,17 @@ enum Green(plant: Plant): Kind {
         leaf: Leaf(form: .long, color: rgb(0x4b5d3a), length: 55cm, width: 3.5cm, apart: 1.2cm, together: 2, from: 0.55, angle: 1.1rad, droop: 0.2rad, limp: 0.15, withers: 0.2),
         bark: palm_tree_bark,
         sways: 0.15,
+    ))
+    /// Grass that nobody mows, beside a road.
+    tuft(Plant(
+        height: 0.4m,
+        girth: 4mm,
+        stem: Stem(count: 14, lean: 1rad, reaches: 0.5, droop: -0.3rad),
+        crown: .even,
+        branches: [],
+        leaf: Leaf(form: .long, color: rgb(0x4a5a2c), length: 28cm, width: 7mm, apart: 2cm, from: 0, angle: 0.5rad, droop: 0.1rad, limp: 0.5, withers: 0.06, withered: rgb(0x6f6540)),
+        bark: bark_brown_02,
+        sways: 0.6,
     ))
 }
 

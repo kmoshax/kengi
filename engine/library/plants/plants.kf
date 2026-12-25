@@ -104,13 +104,16 @@ pub struct Leaf {
     /// Dead leaves stay on the lowest branches, up to such a part of the crown.
     pub withers = 0.0
     pub withered: vec3 = rgb(0x8a7350)
-    /// Leaves that were scanned, each with its tip up, in `across` columns and `down` rows. They are seen from close by, in `color`.
+    /// Leaves or whole twigs that were scanned, each with its tip up, in `across` columns and `down` rows. They are seen from close by, in
+    /// `color`.
     pub sheet: Sheet? = null
     pub across = 1
     pub down = 1
+    /// Their tips point to the left on the sheet, and not up.
+    pub liesOnSheet = false
 }
 
-pub enum LeafForm { oval, pointed, lobed, long, needle }
+pub enum LeafForm { oval, pointed, lobed, long }
 
 /// Which branches are the longest. A flame is narrow at both ends, and even is for a stem with leaves only on top.
 pub enum Crown { round, dome, cone, flame, flat, even }
