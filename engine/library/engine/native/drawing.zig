@@ -1,6 +1,7 @@
 //! Writes down what the engine should draw.
 const std = @import("std");
 const math = @import("math");
+const gpu = @import("shaders");
 const Shared = @import("bridge").Shared;
 const work = @import("work.zig");
 
@@ -25,6 +26,8 @@ pub fn begin() void {
     shared.box_count = 0;
     shared.body_count = 0;
     shared.panel_count = 0;
+    shared.puff_count = 0;
+    shared.flash_count = 0;
     shared.sky = .{ 0, 9, 1 };
     shared.ground = .{ 0.62, 0.54, 0.43 };
 }
@@ -48,6 +51,33 @@ pub fn panel(at: Vec2, size: Vec2, color: Vec3) void {
         .color = @as(math.V3, @floatCast(color)),
     };
     shared.panel_count += 1;
+}
+
+pub fn glow(from: Vec3, to: Vec3, width: f64, color: Vec3) void {
+    puff(.{ .begin = near(from), .end = near(to), .width = @floatCast(width), .color = near(color), .thickness = 0, .shines = 1 });
+}
+
+pub fn smoke(at: Vec3, width: f64, color: Vec3, thickness: f64) void {
+    const hides: f32 = @floatCast(std.math.clamp(thickness, 0, 1));
+    puff(.{ .begin = near(at), .end = near(at), .width = @floatCast(width), .color = near(color), .thickness = hides, .shines = 0 });
+}
+
+fn puff(new: gpu.Puff) void {
+    const shared = (canvas() orelse return).shared;
+    if (shared.puff_count == shared.puffs.len) return;
+    shared.puffs[shared.puff_count] = new;
+    shared.puff_count += 1;
+}
+
+pub fn light(at: Vec3, reach: f64, color: Vec3) void {
+    const shared = (canvas() orelse return).shared;
+    if (shared.flash_count == shared.flashes.len) return;
+    shared.flashes[shared.flash_count] = .{ .position = near(at), .reach = @floatCast(reach), .color = near(color) };
+    shared.flash_count += 1;
+}
+
+fn near(place: Vec3) [3]f32 {
+    return @as(math.V3, @floatCast(place));
 }
 
 pub fn sky(sun: anytype, dust: f64) void {

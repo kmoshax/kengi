@@ -31,7 +31,7 @@ const Package = std.meta.FieldEnum(@TypeOf(packages));
 /// What a game can import from library/, and the packages that the Zig in there may use. Each may also use kaflang's `core`, and
 /// the libraries before it.
 const libraries = .{
-    .engine = .{ .math, .input, .physics, .scene, .bridge },
+    .engine = .{ .math, .input, .physics, .scene, .shaders, .bridge },
     .people = .{.math},
     .blocks = .{ .math, .shaders, .blocks },
 };
@@ -160,7 +160,7 @@ fn buildGame(settings: Maker, code: []const u8, kaflang: []const u8) void {
 
 /// The core's own shaders. Each file is compiled by itself, so a mistake in one holds up no other, and only what changed is
 /// made again.
-const shader_files = [_][]const u8{ "probes", "boxes", "background", "finish" };
+const shader_files = [_][]const u8{ "probes", "boxes", "puffs", "background", "finish" };
 
 fn buildShaders(b: *std.Build) void {
     const step = b.step("shaders", "Compile the shaders");

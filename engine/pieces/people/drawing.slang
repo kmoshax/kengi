@@ -166,7 +166,7 @@ float4 toonColor(DollPoint input, bool front) {
     // The sun gives the lit colour. What is left comes from the room, evened out so faces stay smooth.
     float3 even_light = (bounced(input.world, float3(0, 1, 0)) + bounced(input.world, float3(0, -1, 0))) * 0.5;
     float3 room_light = lerp(bounced(input.world, normal), even_light, toon.even);
-    room_light += lamplight(input.world, flat_normal);
+    room_light += lamplight(input.world, flat_normal) + flashlight(input.world, flat_normal);
     float3 color = base.rgb * frame.sun_light * toon_sun * light + lerp(shade, base.rgb, 0.35 + 0.65 * light) * room_light;
 
     float3 all_light = frame.sun_light * toon_sun * light + room_light;

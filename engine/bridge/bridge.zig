@@ -23,6 +23,8 @@ pub const max_bodies = 128;
 /// As many as a byte can name, so no byte is a wrong kind.
 pub const max_kinds = 256;
 pub const max_panels = 64;
+pub const max_puffs = 512;
+pub const max_flashes = 16;
 
 /// One character to draw. The engine moves its bones, hair and face.
 pub const DrawBody = extern struct {
@@ -117,6 +119,10 @@ pub const Shared = extern struct {
     ground: [3]f32,
     panel_count: u32,
     panels: [max_panels]gpu.Panel,
+    puff_count: u32,
+    puffs: [max_puffs]gpu.Puff,
+    flash_count: u32,
+    flashes: [max_flashes]gpu.Flash,
     /// Boxes [0..level_count] never change.
     level_count: u32,
     /// A world from the server.

@@ -1,4 +1,5 @@
 import engine.*
+import math.*
 import people
 
 enum Team(coat: vec3) {
@@ -11,6 +12,14 @@ entity Player(max: 64) {
     team: Team = .allies
     kills = 0
     deaths = 0
+    /// Where the last shot ended.
+    shot: Moment<vec3<m>>? = null
+
+    kick: float => kickOf(shot?.age ?? 1s)
+    /// How much of the gun has no room, because a wall is near.
+    tight: m => long - distanceToWall(eye, look.forward, reach: long)
+    /// The gun jumps up and back, and is held down in front of a wall.
+    aim: Look => look.tilted(kick * 0.05rad - tight / long * 0.6rad)
 
     bounds => alive == null ? null : Box(center: position, size)
 
@@ -57,15 +66,16 @@ entity Player(max: 64) {
     }
 
     fn shoot() {
-        let hit = ray(eye, look.forward, reach: 200m, past: self) ?? return
-        let victim = hit.entity as? Player ?? return
+        let hit = ray(eye, look.forward, reach: 200m, past: self)
+        shot = now(hit?.place ?? eye + look.forward * 200m)
+        let victim = hit?.entity as? Player ?? return
         send victim.hurt(40, from: self)
     }
 
     on view {
         if isLocal {
-            camera(eye, look)
-            draw(rifle, at: eye + look * (0.17, 0, 0.12)m - up * 0.17m, facing: look)
+            camera(eye, look.tilted(kick * 0.02rad))
+            drawRifle(at: eye + look * (0.17, 0, 0.12)m - up * 0.17m)
         } else if people.count > 0 {
             drawPerson()
         } else if alive != null {
@@ -86,7 +96,18 @@ entity Player(max: 64) {
             lying: isDead ? 1 : 0,
             holds: isDead ? null : people.Bar(shoulder, right: 0.22m, left: 0.5m),
         ).draw()
-        if !isDead { draw(rifle, at: shoulder, facing: look) }
+        if !isDead { drawRifle(at: shoulder) }
+    }
+
+    fn drawRifle(at: vec3<m>) {
+        let stock = at - aim.forward * (kick * 0.06m + tight * 0.45)
+        draw(rifle, at: stock, facing: aim)
+        if let shot = shot { drawShot(from: inFrontOfWalls(stock + aim * muzzle), to: shot.what, shot.age) }
+    }
+
+    fn inFrontOfWalls(place: vec3<m>) -> vec3<m> {
+        let way = (place - eye).direction
+        return eye + way * (distanceToWall(eye, way, reach: (place - eye).length + 0.05m) - 0.05m)
     }
 
     fn drawBoxes() {

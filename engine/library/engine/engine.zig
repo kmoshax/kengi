@@ -22,6 +22,9 @@ pub const noise = walls.noise;
 pub const camera = drawing.camera;
 pub const box = drawing.box;
 pub const panel = drawing.panel;
+pub const glow = drawing.glow;
+pub const smoke = drawing.smoke;
+pub const light = drawing.light;
 pub const sky = drawing.sky;
 pub const ground = drawing.ground;
 

@@ -4,6 +4,12 @@ import math.*
 const wood = rgb(0x3b1f0f)
 const steel = rgb(0x0d0d0e)
 
+/// Where the bullets come out.
+const muzzle: vec3<m> = (0, 0.022, 1.03)m
+
+/// From the eye to a little past its end.
+const long = 1.25m
+
 /// It begins where the end of the stock is.
 const rifle = [
     Part((0, -0.045, 0.10)m, size: (0.042, 0.115, 0.22)m, wood),

@@ -11,7 +11,7 @@ pub fn wander(who: u32, time: f32, keys: u64) Input {
         .move = .{ @sin(own_time * 0.9) * 0.6, 1 },
         .yaw = own_time * 0.9 + @sin(own_time * 0.7) * 1.5,
         .pitch = @sin(own_time * 0.3) * 0.15,
-        .pick = @intCast(who % 9),
+        .pick = @intFromFloat(@mod(own_time / 2, 9)),
     };
     var pause: f32 = 1.7;
     for (std.enums.values(input.Key)) |key| {

@@ -74,6 +74,20 @@ pub const Vertex = extern struct {
 /// A flat rectangle on the screen. The middle is 0, and the screen is 1 high with up as plus.
 pub const Panel = extern struct { center: [2]f32, size: [2]f32, color: [3]f32, unused: u32 = 0 };
 
+/// Something soft in the air, from `begin` to `end`, where it comes to a point: smoke, fire, or the way of something very fast.
+pub const Puff = extern struct {
+    begin: [3]f32,
+    width: f32,
+    end: [3]f32,
+    /// How much of what is behind it cannot be seen, from 0 to 1. What shines hides nothing.
+    thickness: f32,
+    color: [3]f32,
+    shines: u32,
+};
+
+/// Lights up what is around it, in one picture only.
+pub const Flash = extern struct { position: [3]f32, reach: f32, color: [3]f32, unused: u32 = 0 };
+
 /// Light arriving at one point. `side` holds how it changes with direction: x, y, z. The w parts hold the usual
 /// distance to a wall the same way. `ahead` and `back` are the exact distances to the level along x, y and z.
 /// Together they stop light from leaking through walls.
@@ -169,6 +183,11 @@ pub const Frame = extern struct {
     guess_above: [3]f32 = @splat(0),
     lamp_count: u32 = 0,
     murk: Murk = .{},
+
+    puffs: At(Puff) = .nowhere,
+    flashes: At(Flash) = .nowhere,
+    flash_count: u32 = 0,
+    unused: [3]u32 = @splat(0),
 };
 
 /// What changes from one thing to the next while drawing.

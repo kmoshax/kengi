@@ -34,5 +34,16 @@ pub struct Timer {
     pub isOver: bool => clock >= end
 }
 
+/// Something that happened once, and when. Everybody sees it from that time on.
+pub struct Moment<T> {
+    pub what: T
+    began: s
+
+    pub age: s => max(clock - began, 0s)
+}
+
+/// `shot = now(place)`
+pub fn now<T>(_ what: T) -> Moment<T> => Moment(what: what, began: clock)
+
 /// `rest = after(3s)`
 pub fn after(_ time: s) -> Timer => Timer(end: clock + time)

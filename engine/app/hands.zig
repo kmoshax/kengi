@@ -31,7 +31,7 @@ pub const Hands = struct {
             },
             c.SDL_EVENT_MOUSE_BUTTON_DOWN => if (!self.held) self.hold(true),
             c.SDL_EVENT_WINDOW_FOCUS_LOST => self.hold(false),
-            c.SDL_EVENT_MOUSE_WHEEL => self.input.pick = nextPick(self.input.pick, event.wheel.y),
+            c.SDL_EVENT_MOUSE_WHEEL => self.input.pick = nextPick(self.input.pick, event.wheel.integer_y),
             c.SDL_EVENT_MOUSE_MOTION => if (self.held) {
                 self.input.yaw -= event.motion.xrel * mouse_speed;
                 self.input.pitch = std.math.clamp(self.input.pitch - event.motion.yrel * mouse_speed, -1.5, 1.5);
@@ -42,8 +42,8 @@ pub const Hands = struct {
         return if (resized) .resized else .play;
     }
 
-    fn nextPick(pick: u8, turned: f32) u8 {
-        const steps: i32 = std.math.sign(turned);
+    /// A touchpad turns by small parts of a step, and SDL counts them together.
+    fn nextPick(pick: u8, steps: i32) u8 {
         return @intCast(@mod(pick - steps, 9));
     }
 

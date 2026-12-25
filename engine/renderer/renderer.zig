@@ -1,6 +1,7 @@
 //! Draws one picture: light, shadows, the world, then the finished colours, to a window or to an image.
 //! `record` holds the order.
 const std = @import("std");
+const math = @import("math");
 const shaders = @import("shaders");
 const bridge = @import("bridge");
 const vk = @import("vulkan");
@@ -24,6 +25,7 @@ const Room = drawing.Room;
 const Workshop = drawing.Workshop;
 const Camera = bridge.Camera;
 const Shared = bridge.Shared;
+const V3 = math.V3;
 const c = vk.c;
 const device = vk.device;
 
@@ -47,12 +49,19 @@ const Background = drawing.Pipelines("background", .{
     .sky = Drawing{ .vertex = "skyVertex", .pixel = "skyPixel", .writes_depth = false },
 });
 
+const Puffs = drawing.Pipelines("puffs", .{
+    .soft = Drawing{ .vertex = "puffVertex", .pixel = "puffPixel", .clear = true },
+});
+
 const Finish = drawing.Pipelines("finish", .{
     .air = Computing{ .shader = "air" },
     .glow = Computing{ .shader = "glow" },
     .adapt = Computing{ .shader = "adapt" },
     .finish = Computing{ .shader = "finish" },
 });
+
+/// How many there are in this picture of what the game draws itself.
+const Counts = struct { boxes: u32, puffs: u32 };
 
 pub const Settings = struct {
     window: ?*c.SDL_Window = null,
@@ -92,6 +101,7 @@ pub const Renderer = struct {
     bindings: Bindings,
     boxes: Boxes = .{},
     background: Background = .{},
+    puffs: Puffs = .{},
     finish: Finish = .{},
     shadow: vk.Image,
     targets: Targets,
@@ -149,6 +159,7 @@ pub const Renderer = struct {
         self.shadow.free(gpu);
         self.boxes.free(gpu);
         self.background.free(gpu);
+        self.puffs.free(gpu);
         self.finish.free(gpu);
         self.bindings.free(self.gpa, gpu);
         for (self.turns) |turn| turn.free(gpu);
@@ -173,6 +184,7 @@ pub const Renderer = struct {
         try self.light.pipelines.refresh(&workshop);
         try self.boxes.refresh(&workshop);
         try self.background.refresh(&workshop);
+        try self.puffs.refresh(&workshop);
         try self.finish.refresh(&workshop);
         inline for (piece_names) |name| {
             const piece = &@field(self.pieces, name);
@@ -215,7 +227,7 @@ pub const Renderer = struct {
         self.drawn_at = time;
 
         const commands = try turn.list.begin(gpu);
-        self.record(commands, turn, &frame, @intCast(boxes.len));
+        self.record(commands, turn, &frame, .{ .boxes = @intCast(boxes.len), .puffs = @min(shared.puff_count, bridge.max_puffs) });
         if (self.window) |*window| window.copy(commands, self.targets.screen, target);
         turn.clock.finish(commands, .finish);
         try turn.list.end();
@@ -244,6 +256,8 @@ pub const Renderer = struct {
         frame.adapted = self.adapted.address;
         frame.boxes = turn.boxes.address;
         describePanels(&frame, turn, shared.panels[0..@min(shared.panel_count, bridge.max_panels)]);
+        try describePuffs(&frame, room, shared.puffs[0..@min(shared.puff_count, bridge.max_puffs)]);
+        try describeFlashes(&frame, room, shared.flashes[0..@min(shared.flash_count, bridge.max_flashes)]);
 
         frame.level = @intCast(@min(level.len, max_traced));
         frame.traced = @intCast(@min(if (strong) boxes.len else level.len, max_traced));
@@ -275,6 +289,25 @@ pub const Renderer = struct {
         for (panels) |panel| frame.panel_top = @max(frame.panel_top, panel.center[1] + panel.size[1] * 0.5);
     }
 
+    /// The farthest is drawn first, because the others let it shine through.
+    fn describePuffs(frame: *shaders.Frame, room: *Room, puffs: []const shaders.Puff) !void {
+        const places = room.take(shaders.Puff, puffs.len) orelse return error.NoRoom;
+        @memcpy(places.items, puffs);
+        std.mem.sort(shaders.Puff, places.items, @as(V3, frame.eye), isFarther);
+        frame.puffs = places.address;
+    }
+
+    fn isFarther(eye: V3, a: shaders.Puff, b: shaders.Puff) bool {
+        return math.length(@as(V3, a.begin) - eye) > math.length(@as(V3, b.begin) - eye);
+    }
+
+    fn describeFlashes(frame: *shaders.Frame, room: *Room, flashes: []const shaders.Flash) !void {
+        const places = room.take(shaders.Flash, flashes.len) orelse return error.NoRoom;
+        @memcpy(places.items, flashes);
+        frame.flashes = places.address;
+        frame.flash_count = @intCast(flashes.len);
+    }
+
     fn planFor(self: *const Renderer, level: []const shaders.Box) Plan {
         const number = std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(level));
         const grid: Grid = if (number == self.light.grid.level) self.light.grid else .overBoxes(level, number);
@@ -282,7 +315,7 @@ pub const Renderer = struct {
     }
 
     /// Tells the GPU what to draw, in this order.
-    fn record(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, box_count: u32) void {
+    fn record(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, counts: Counts) void {
         const clock = turn.clock;
         const canvas: drawing.Canvas = .{ .commands = commands, .bindings = &self.bindings, .frame = frame, .frame_at = turn.frame.address };
         clock.start(commands);
@@ -296,27 +329,31 @@ pub const Renderer = struct {
         vk.discard(commands, self.shadow);
         self.targets.discard(commands);
         pass.beginShadows(commands, self.shadow);
-        drawBoxes(commands, self.boxes.get(.shadow), box_count);
+        drawBoxes(commands, self.boxes.get(.shadow), counts.boxes);
         self.drawPieces(&canvas, .shadow);
         pass.end(commands, &.{self.shadow});
         clock.finish(commands, .shadows);
 
         pass.beginWorld(commands, &self.targets, self.drawn);
-        self.drawWorld(&canvas, box_count);
+        self.drawWorld(&canvas, counts);
         pass.end(commands, &.{ self.targets.hdr, self.targets.far });
         clock.finish(commands, .world);
 
         self.finishPicture(commands, turn);
     }
 
-    fn drawWorld(self: *Renderer, canvas: *const drawing.Canvas, box_count: u32) void {
-        drawBoxes(canvas.commands, self.boxes.get(.solid), box_count);
+    fn drawWorld(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
+        drawBoxes(canvas.commands, self.boxes.get(.solid), counts.boxes);
         self.drawPieces(canvas, .solid);
 
         vk.use(canvas.commands, self.background.get(.sky));
         device.CmdDraw(canvas.commands, 3, 1, 0, 0);
 
         self.drawPieces(canvas, .clear);
+
+        canvas.say(0, .{ 0, 0 });
+        vk.use(canvas.commands, self.puffs.get(.soft));
+        device.CmdDraw(canvas.commands, 6, counts.puffs, 0, 0);
     }
 
     fn computePieces(self: *Renderer, canvas: *const drawing.Canvas) void {

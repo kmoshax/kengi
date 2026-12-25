@@ -242,6 +242,9 @@ fn shownNow(comptime Known: type, slot: usize) worlds.Pool(Known).Place {
 
     var place = later.*;
     const was_there = earlier.isThere() and earlier.life == later.life;
-    if (was_there) place.data = between(earlier.data, later.data, if (is_told) shared.blend_others else shared.blend);
+    if (was_there) place.data = if (is_told)
+        between(earlier.data, later.data, shared.blend_others, shared.clock)
+    else
+        between(earlier.data, later.data, shared.blend, shared.clock_ahead);
     return place;
 }

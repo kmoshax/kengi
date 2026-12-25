@@ -68,7 +68,7 @@ float4 boxPixel(BoxPoint input) : SV_Target {
     float light = saturate(dot(normal, frame.sun_direction));
     float3 color = 0;
     if (light > 0) color += surface_color * frame.sun_light * light * sunlit(input.world, normal, input.place.xy);
-    color += surface_color * bounced(input.world, normal);
+    color += surface_color * (bounced(input.world, normal) + lamplight(input.world, normal) + flashlight(input.world, normal));
 
     float3 from_eye = input.world - frame.eye;
     float far = length(from_eye);

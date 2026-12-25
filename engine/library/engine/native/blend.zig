@@ -7,9 +7,11 @@ const Look = @FieldType(Input, "look");
 /// Whoever jumps further than this, such as somebody who starts again elsewhere, does not glide there.
 const longest_glide = 3;
 
-/// `part` is 0 at the first and 1 at the second. What cannot glide is as in the second.
-pub fn between(before: anytype, after: @TypeOf(before), part: f64) @TypeOf(before) {
+/// `part` is 0 at the first and 1 at the second. What cannot glide is as in the second. `clock` says when that is.
+pub fn between(before: anytype, after: @TypeOf(before), part: f64, clock: f64) @TypeOf(before) {
     const T = @TypeOf(before);
+    if (comptime isNamed(T, "Timer")) return after;
+    if (comptime isNamed(T, "Moment")) return if (after.began <= clock) after else before;
     if (T == Look) return .{ .yaw = turned(before.yaw, after.yaw, part), .pitch = turned(before.pitch, after.pitch, part) };
 
     switch (@typeInfo(T)) {
@@ -20,21 +22,30 @@ pub fn between(before: anytype, after: @TypeOf(before), part: f64) @TypeOf(befor
             const is_near = @reduce(.Add, way * way) < longest_glide * longest_glide;
             return if (is_near) before + way * @as(T, @splat(@floatCast(part))) else after;
         },
-        .optional => return between(before orelse return after, after orelse return after, part),
+        .optional => |info| {
+            const later = after orelse return after;
+            if (comptime isNamed(info.child, "Moment")) return if (later.began <= clock) after else before;
+            return between(before orelse return after, later, part, clock);
+        },
         .@"union" => switch (after) {
             inline else => |inside, case| {
                 if (std.meta.activeTag(before) != case) return after;
-                return @unionInit(T, @tagName(case), between(@field(before, @tagName(case)), inside, part));
+                return @unionInit(T, @tagName(case), between(@field(before, @tagName(case)), inside, part, clock));
             },
         },
         .@"struct" => |info| {
             if (@hasDecl(T, "is_thing")) return after;
             var value = after;
-            inline for (info.field_names) |name| @field(value, name) = between(@field(before, name), @field(after, name), part);
+            inline for (info.field_names) |name| @field(value, name) = between(@field(before, name), @field(after, name), part, clock);
             return value;
         },
         else => return after,
     }
+}
+
+/// Whether it is this struct of our own library.
+fn isNamed(comptime T: type, comptime name: []const u8) bool {
+    return @typeInfo(T) == .@"struct" and @hasDecl(T, "kaf_name") and std.mem.eql(u8, T.kaf_name, name);
 }
 
 /// The short way round.

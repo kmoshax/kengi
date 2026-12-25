@@ -23,6 +23,15 @@ pub fn draw(_ parts: [Part], at: vec3<m>, facing: Look) {
 /// Lies flat on the picture. The middle is (0, 0), and the picture is 1 high.
 pub native fn panel(at: vec2, size: vec2, color: vec3)
 
+/// Something soft that shines and comes to a point: fire, a spark, or a bullet with its trail. Colours above 1 dazzle.
+pub native fn glow(from: vec3<m>, to: vec3<m>, width: m, color: vec3)
+
+/// Something soft that hides what is behind it. How much is its thickness, from 0 to 1.
+pub native fn smoke(at: vec3<m>, width: m, color: vec3, thickness: float)
+
+/// Lights up what is around, in this picture only.
+pub native fn light(at: vec3<m>, reach: m, color: vec3)
+
 /// Where the sun is, and how much dust there is in the air, from 0 to 1.
 pub native fn sky(sun: Look, dust: float)
 
