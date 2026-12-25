@@ -42,7 +42,7 @@ pub const Share = extern struct {
         return .{ before_heights, std.mem.sliceAsBytes(self.heights[0..count]), std.mem.sliceAsBytes(self.covers[0..count]) };
     }
 
-    pub fn walls(self: *const Share, _: [*]u8) Hills {
+    pub fn walls(self: *const Share) Hills {
         return .{ .side = @intCast(self.side), .heights = &self.heights };
     }
 };

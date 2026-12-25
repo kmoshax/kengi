@@ -52,6 +52,7 @@ const Report = struct {
         if (self.session.match.host.shared.ledger.change_count > 0) {
             for (&self.session.players, 0..) |*player, i| try self.compareChanges(player.host.shared, i);
         }
+        for (self.session.watch.notes()) |*note| try self.out.print("{s}: {s}\n", .{ note.about, note.read() });
         try self.writeFaults();
         try self.out.writeAll(if (self.fine) "all fine\n" else "SOMETHING IS WRONG\n");
     }

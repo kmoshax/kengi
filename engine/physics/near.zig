@@ -72,20 +72,22 @@ pub const Near = struct {
     /// Where along `axis` something in the way leaves a box that has just moved there by `step`, or null when the way is free.
     pub fn stop(self: *const Near, moved_to: V3, size: V3, axis: usize, step: f32) ?f32 {
         const back: f32 = if (step > 0) -1 else 1;
+        // Never thrown further than this step went: anything more was already stuck before it.
+        const furthest = @abs(step) + 0.02;
         var position: [3]f32 = moved_to;
         var stopped = false;
 
         for (self.shapes[0..self.shape_count]) |shape| {
             const out = wayOut(shape, position, size, axis, back) orelse continue;
-            // Never thrown further than this step went: anything more was already stuck before it.
-            position[axis] += back * @min(out, @abs(step) + 0.02);
+            position[axis] += back * @min(out, furthest);
             stopped = true;
         }
 
         for (self.boxes[0..self.box_count]) |box| {
             if (!overlaps(box, position, size)) continue;
             const reach = (box.size[axis] + @as([3]f32, size)[axis]) * 0.5;
-            position[axis] = box.center[axis] + back * reach;
+            const out = (box.center[axis] - position[axis]) * back + reach;
+            position[axis] += back * @min(out, furthest);
             stopped = true;
         }
         return if (stopped) position[axis] else null;

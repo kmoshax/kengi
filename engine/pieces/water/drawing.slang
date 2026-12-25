@@ -81,11 +81,12 @@ WaterPoint waterVertex(uint vertex : SV_VulkanVertexID, uint which : SV_VulkanIn
     float4 moved = movedBy(sea, output.rest, quad) * openShare(sea, coast.point);
     output.open = moved.yw;
     output.world = float3(output.rest.x, sea.level + breakerHeight(breakerAt(sea, coast.point)), output.rest.y) + moved.xyz;
-    if (isBeach(coast.point.depth)) output.world = onGround(output.world);
+    bool is_beach = isBeach(coast.point.depth);
+    if (is_beach) output.world = onGround(output.world);
 
     output.place = mul(frame.view, float4(output.world, 1));
     // A little nearer than it is, so that it lies over the sand and not in it.
-    output.place.z *= 1.002 + 0.015 / output.place.w;
+    if (is_beach) output.place.z *= 1.002 + 0.015 / output.place.w;
     return output;
 }
 

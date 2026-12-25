@@ -46,7 +46,7 @@ pub const Looks = struct {
             .eye = if (eyes.len > 0) eyes[self.place] else null,
             .pose = pose,
             .place = if (eyes.len > 1) self.place + 1 else 0,
-            .has_name = std.mem.containsAtLeastScalar(u8, self.options.pose, 1, ','),
+            .has_name = std.mem.containsAtLeastScalar(u8, self.options.pose, ',', 1),
         };
     }
 };

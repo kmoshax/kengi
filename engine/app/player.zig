@@ -25,7 +25,7 @@ pub const Player = struct {
             .size = .{ @floatFromInt(options.width), @floatFromInt(options.height) },
         };
         errdefer self.host.deinit();
-        self.host.shared.pieces.people.model_count = options.characterCount();
+        options.describe(&self.host.shared.pieces);
         options.lettering.tell(self.host.shared);
         options.album.tell(self.host.shared);
         try prepareScans(gpa, clock.io, options, self.host.shared);

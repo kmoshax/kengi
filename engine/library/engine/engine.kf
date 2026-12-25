@@ -36,6 +36,7 @@ pub struct Timer {
     end: s = 0
 
     pub isOver: bool => clock >= end
+    pub left: s => max(end - clock, 0s)
 }
 
 /// Something that happened once, and when. Everybody sees it from that time on.
