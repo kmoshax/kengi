@@ -11,7 +11,12 @@ void growPatches(uint3 id : SV_DispatchThreadID) {
 [shader("compute")] [numthreads(8, 8, 1)]
 void coverSquares(uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= plants.side)) return;
-    plants.roofs[id.y * plants.side + id.x] = packedRoof(crownsOver(int2(id.xy) - int(plants.side / 2)));
+    int2 at = int2(id.xy) - int(plants.side / 2);
+    Roof roof = crownsOver(at);
+    float ground = groundAt((at + 0.5) * square).height;
+    roof.low += ground;
+    roof.high += ground;
+    plants.roofs[id.y * plants.side + id.x] = packedRoof(roof);
 }
 
 [shader("compute")] [numthreads(1, 1, 1)]
@@ -44,6 +49,11 @@ void chooseTrees(uint3 group : SV_GroupID, uint3 id : SV_GroupThreadID) {
     uint packed = chosen.tiles[first_tile + group.x];
     int2 tile = int2(packed & 65535, packed >> 16) - int(plants.side / tile_squares / 2);
     chooseTree(tile * tile_squares + int2(id.xy));
+}
+
+[shader("compute")] [numthreads(64, 1, 1)]
+void choosePlacedOnes(uint3 id : SV_DispatchThreadID) {
+    if (id.x < numbers.x) choosePlaced(id.x);
 }
 
 [shader("compute")] [numthreads(1, 1, 1)]
