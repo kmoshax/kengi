@@ -234,7 +234,7 @@ pub const Gait = struct {
             const lengths = limbs.lengths(body, arm.limb);
 
             // The nearer the lower arm comes to where the fingers point, the less the wrist bends.
-            const lower = math.normalize(from_below + grasp.fingers * splat(0.6));
+            const lower = math.normalize(from_below + grasp.fingers * splat(0.25));
             const elbow = grasp.wrist(body) - lower * splat(lengths[1]);
             return .{ .elbow = elbow, .shoulder = elbow + to_shoulder * splat(lengths[0]) };
         }
