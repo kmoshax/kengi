@@ -66,6 +66,18 @@ float3 outwardOf(PuffPoint input, float3 to_eye, float uneven) {
     return normalize(aside * flat_way.x + upward * flat_way.y + to_eye * towards_eye * (0.4 + uneven));
 }
 
+/// How hot it is there, from 0 to 1. It swells a little after its beginning, and its edge is torn.
+float heatOf(PuffPoint input, float width) {
+    float along = saturate((input.inside.y + 1) / (input.length + 2));
+    float wide = 0.35 + 0.65 * sin(3.14159 * pow(along, 0.7));
+    float around = input.inside.x / wide;
+    float ends = saturate(along * 5) * saturate((1 - along) * 2.5);
+
+    float3 moved = input.world + frame.time * float3(7, 11, 5);
+    float torn = noise(moved * 4 / width) * 0.6 + noise(moved * 11 / width) * 0.4;
+    return saturate((1 - around * around) * ends * 1.5 - torn * 0.9);
+}
+
 [shader("fragment")]
 float4 puffPixel(PuffPoint input) : SV_Target {
     // What shines hides only this much, and is made brighter by as much.
@@ -73,7 +85,12 @@ float4 puffPixel(PuffPoint input) : SV_Target {
 
     Puff puff = frame.puffs[input.which];
     float soft = softness(input);
-    if (puff.shines != 0) return float4(puff.color / hidden_by_light, soft * hidden_by_light);
+    if (puff.kind == glow) return float4(puff.color / hidden_by_light, soft * hidden_by_light);
+    if (puff.kind == flame) {
+        float heat = heatOf(input, puff.width);
+        float3 cooled = puff.color * lerp(float3(0.5, 0.2, 0.08), 1, heat);
+        return float4(cooled * heat / hidden_by_light, smoothstep(0, 0.35, heat) * hidden_by_light);
+    }
 
     float3 from_eye = input.world - frame.eye;
     float far = length(from_eye);

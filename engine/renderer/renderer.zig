@@ -7,11 +7,14 @@ const bridge = @import("bridge");
 const Watch = @import("watch").Watch;
 const vk = @import("vulkan");
 const drawing = @import("drawing");
+const Font = @import("outlines").Font;
 const noise = @import("noise.zig");
 const pass = @import("pass.zig");
 const targets = @import("targets.zig");
 const view = @import("view.zig");
 const Air = @import("air.zig").Air;
+const Flats = @import("flats.zig").Flats;
+pub const Shown = @import("flats.zig").Shown;
 const Light = @import("light.zig").Light;
 const LampCells = @import("lamp_cells.zig").LampCells;
 const Resolution = @import("resolution.zig").Resolution;
@@ -70,7 +73,7 @@ const Finish = drawing.Pipelines("finish", .{
 });
 
 /// How many there are in this picture of what the game draws itself.
-const Counts = struct { boxes: u32, marks: u32, puffs: u32 };
+const Counts = struct { boxes: u32, marks: u32, puffs: u32, flats: u32 };
 
 pub const Settings = struct {
     window: ?*c.SDL_Window = null,
@@ -84,6 +87,8 @@ pub const Settings = struct {
     pieces: Pieces,
     /// The scanned materials that the game may name.
     shelf: ?Shelf = null,
+    fonts: []const Font = &.{},
+    pictures: []const Shown = &.{},
     /// Those that the world itself names. They stay in memory as long as the renderer.
     scans: []const bridge.Scan = &.{},
 };
@@ -137,6 +142,7 @@ pub const Renderer = struct {
     scans: Scans,
     air: Air,
     light: Light,
+    flats: Flats,
     lamp_cells: LampCells,
 
     resolution: Resolution = .{},
@@ -168,6 +174,8 @@ pub const Renderer = struct {
         images.bind(&bindings, shadows.image, air.sky);
         gpu.who = "probes";
         const light: Light = try .init(&gpu);
+        gpu.who = "flats";
+        const flats: Flats = try .init(gpa, &gpu, &bindings, settings.fonts, settings.pictures);
         gpu.who = "lamps";
         const lamp_cells: LampCells = try .init(&gpu);
         gpu.who = "core";
@@ -186,6 +194,7 @@ pub const Renderer = struct {
             .scans = .{ .shelf = settings.shelf, .of_world = settings.scans },
             .air = air,
             .light = light,
+            .flats = flats,
             .lamp_cells = lamp_cells,
             .bindings = bindings,
             .kept = try .read(gpa, io, &gpu, settings.shaders),
@@ -201,6 +210,7 @@ pub const Renderer = struct {
         inline for (piece_names) |name| @field(self.pieces, name).free(gpu);
         self.scans.free(self.gpa);
         self.light.free(gpu);
+        self.flats.free(gpu);
         self.lamp_cells.free(gpu);
         self.air.free(gpu);
         self.adapted.free(gpu);
@@ -254,6 +264,7 @@ pub const Renderer = struct {
         try self.marks.refresh(&workshop);
         try self.puffs.refresh(&workshop);
         try self.finish.refresh(&workshop);
+        try self.flats.pipelines.refresh(&workshop);
         inline for (piece_names, &self.present) |name, *is_present| {
             const piece = &@field(self.pieces, name);
             const missing_before = progress.missing;
@@ -322,9 +333,9 @@ pub const Renderer = struct {
         self.drawn_at = time;
 
         const commands = try gpu.begin(turn.list);
-        self.record(commands, turn, &frame, .{ .boxes = @intCast(boxes.len), .marks = @intCast(shared.leftMarks().len), .puffs = @min(shared.puff_count, bridge.max_puffs) });
+        self.record(commands, turn, &frame, .{ .boxes = @intCast(boxes.len), .marks = @intCast(shared.leftMarks().len), .puffs = @min(shared.puff_count, bridge.max_puffs), .flats = @min(shared.overlay.flat_count, bridge.max_flats) });
         if (self.window) |*window| window.copy(commands, self.targets.screen, ready.image);
-        turn.clock.finish(commands, .finish);
+        turn.clock.finish(commands, .flat);
         try turn.list.end();
         turn.given_at = self.now();
 
@@ -361,7 +372,9 @@ pub const Renderer = struct {
         frame.adapted = self.adapted.address;
         frame.scattered = self.air.scattered.address;
         frame.boxes = turn.boxes.address;
-        describePanels(&frame, turn, shared.panels[0..@min(shared.panel_count, bridge.max_panels)]);
+        frame.picture = .{ @floatFromInt(self.targets.width), @floatFromInt(self.targets.height) };
+        frame.lens = shared.lens;
+        try self.flats.describe(&frame, room, shared);
         try describePuffs(&frame, room, shared.puffs[0..@min(shared.puff_count, bridge.max_puffs)]);
         frame.marks = try copied(shaders.Mark, room, shared.leftMarks());
 
@@ -400,13 +413,6 @@ pub const Renderer = struct {
         gpu.who = "probes";
         try self.light.describe(gpu, &frame, plan orelse self.planFor(level));
         return frame;
-    }
-
-    fn describePanels(frame: *shaders.Frame, turn: *Turn, panels: []const shaders.Panel) void {
-        @memcpy(turn.panels.items[0..panels.len], panels);
-        frame.panels = turn.panels.address;
-        frame.panel_count = @intCast(panels.len);
-        for (panels) |panel| frame.panel_top = @max(frame.panel_top, panel.center[1] + panel.size[1] * 0.5);
     }
 
     /// The farthest is drawn first, because the others let it shine through.
@@ -458,6 +464,9 @@ pub const Renderer = struct {
         clock.finish(commands, .world);
 
         self.finishPicture(&canvas);
+        clock.finish(commands, .finish);
+
+        self.flats.draw(commands, self.targets.screen, counts.flats);
     }
 
     fn drawShadows(self: *const Renderer, canvas: *const drawing.Canvas, counts: Counts) void {

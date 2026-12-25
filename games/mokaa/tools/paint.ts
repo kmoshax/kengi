@@ -9,11 +9,12 @@ import { $ } from "bun";
 import { cross, subtract, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
 import { readBsp } from "./bsp.ts";
 import type { Point } from "./cells.ts";
-import { scanFor, type Scan } from "./materials.ts";
+import { underPicture, type Under } from "./materials.ts";
 import { Packs, plain } from "./packs.ts";
 import { panesOf, type Grey } from "./panes.ts";
 import { readScripts, type Script } from "./scripts.ts";
 import { shapeOf } from "./shape.ts";
+import { takeOutTwigs } from "./snow.ts";
 
 /** By the name of a surface. */
 export type Paintings = Record<string, Painting>;
@@ -39,7 +40,7 @@ interface Wanted {
   script: Script | undefined;
   /** In the packs. */
   picture: string;
-  scan: Scan;
+  under: Under;
   wide: number;
 }
 
@@ -61,6 +62,11 @@ const COARSE = 70;
 const NARROW = 5;
 /** Without their small parts these would be nothing. */
 const HAS_PATTERN = /interiorwall|wlppr|w(all)?paper|floral|tudor|nro?mndy|remgn|advert|sign|poster|facade/;
+/** How far patches go towards the average, in hundredths, and how far those of the coarsest pictures do, which look like clouds. */
+const NEARER = 60;
+const NEARER_WHEN_COARSE = 40;
+/** No paper is as black as it is painted. */
+const IS_PAPER = /interiorwall|wlppr|w(all)?paper|floral/;
 /** Windows in a wall stay as they are, with so many metres around them. */
 const AROUND_WINDOWS = 0.3;
 /** Painted pictures are more colourful than what they show. */
@@ -77,6 +83,7 @@ if (import.meta.main) {
     console.error("bun games/mokaa/tools/paint.ts <game folder> <folder of materials> <out.json> <level.bsp>...");
     process.exit(2);
   }
+  await takeOutTwigs(materials);
   await paintAll(await Packs.open(game), materials, output, levels);
 }
 
@@ -109,8 +116,8 @@ async function wantedOf(packs: Packs, levels: string[]): Promise<Wanted[]> {
 
     const name = (script?.picture ?? surface).replace(/\.\w+$/, "");
     const picture = ENDINGS.map(ending => `${name}.${ending}`).find(path => packs.has(path));
-    const scan = scanFor(surface, flags || (script?.flags ?? 0), script?.clear !== undefined);
-    if (picture && scan) wanted.push({ surface, script, picture, scan, wide: wideOf(laid) });
+    const under = underPicture(surface, flags || (script?.flags ?? 0), script?.clear !== undefined);
+    if (picture && under) wanted.push({ surface, script, picture, under, wide: wideOf(laid) });
   }
   return wanted;
 }
@@ -165,7 +172,8 @@ function nameFor(surface: string): string {
 }
 
 async function paint(packs: Packs, materials: string, temporary: string, wanted: Wanted): Promise<Painting> {
-  const { surface, script, scan, wide } = wanted;
+  const { surface, script, wide } = wanted;
+  const { scan, takes } = wanted.under;
   const name = nameFor(surface);
   const folder = join(materials, name);
   await rm(folder, { recursive: true, force: true });
@@ -177,8 +185,10 @@ async function paint(packs: Packs, materials: string, temporary: string, wanted:
   await $`magick ${picture} -alpha off -filter Mitchell -resize ${size} -modulate 100,${COLOURFUL} -depth 8 ${color}`;
 
   const isLit = await paintPanes(packs, temporary, wanted, picture, size, folder);
-  const isWall = scan.stuff === "stone" && surface.startsWith("textures/") && !HAS_PATTERN.test(surface);
+  if (IS_PAPER.test(surface)) await $`magick ${color} +level 14%,84% -depth 8 ${color}`;
+  const isWall = takes === "all" && scan.stuff === "stone" && surface.startsWith("textures/") && !HAS_PATTERN.test(surface);
   if (isWall && (!script?.clear || script.clear === "mirror")) await withoutNarrow(color, wide, size, picture);
+  if (takes === "patches") await onlyPatches(color, size, picture);
   const seams = scan.stuff === "wood" ? 0.006 : 0;
   await Bun.write(
     join(folder, "about.json"),
@@ -205,7 +215,8 @@ async function paintPanes(
   }
   const hasGlass = HAS_GLASS.test(surface);
   if (script?.clear === "mirror" && hasGlass) {
-    await $`magick ${picture} -alpha extract -statistic Median 3x3 -filter Mitchell -resize ${size} -negate -level 8%,24% -depth 8 ${glass}`;
+    const calm = $`magick ${picture} -alpha extract -statistic Median 3x3 -filter Mitchell -resize ${size} -depth 8 png:-`;
+    await $`magick - -negate -level 8%,24% -depth 8 ${glass} < ${Buffer.from(await calm.arrayBuffer())}`;
   } else if (script?.clear && script.clear !== "mirror") {
     await $`magick ${picture} -alpha extract -filter Mitchell -resize ${size} -level 35%,65% -depth 8 ${join(folder, "cover.png")}`;
   } else if (hasGlass) {
@@ -223,7 +234,9 @@ async function withoutNarrow(color: string, wide: number, size: string, original
   if (narrow <= 0) return;
 
   const side = 2 * narrow + 1;
-  const calm = $`magick ${original} -alpha off -statistic Median ${side}x${side} -filter Mitchell -resize ${size} -modulate 100,${COLOURFUL} -depth 8 png:-`;
+  const median = ["-alpha", "off", "-statistic", "Median", `${side}x${side}`];
+  const nearer = nearerToAverage(await sidesOf(original), NEARER_WHEN_COARSE * share);
+  const calm = $`magick ${original} ${median} ${nearer} -filter Mitchell -resize ${size} -modulate 100,${COLOURFUL} -depth 8 png:-`;
   const patches = Buffer.from(await calm.arrayBuffer());
   const glass = color.replace(/color\.png$/, "glass.png");
   if (!(await Bun.file(glass).exists())) return void (await Bun.write(color, patches));
@@ -231,6 +244,20 @@ async function withoutNarrow(color: string, wide: number, size: string, original
   const around = Math.round((AROUND_WINDOWS / wide) * (await sidesOf(color))[0]);
   const windows = ["(", glass, "-morphology", "Dilate", `Square:${around}`, "-blur", "0x3", ")"];
   await $`magick - ${color} ${windows} -composite -depth 8 ${color} < ${patches}`;
+}
+
+/** Neither stones nor joints remain. The patches are brought nearer to the average, or one would see how they repeat along a wall. */
+async function onlyPatches(color: string, size: string, original: string): Promise<void> {
+  const [width, height] = await sidesOf(original);
+  const side = 2 * Math.round(width / 25) + 1;
+  const calm = ["-virtual-pixel", "tile", "-statistic", "Median", `${side}x${side}`, "-blur", `0x${width / 64}`];
+  const patches = [...calm, ...nearerToAverage([width, height], NEARER)];
+  await $`magick ${original} -alpha off ${patches} -filter Mitchell -resize ${size} -modulate 100,${COLOURFUL} -depth 8 ${color}`;
+}
+
+function nearerToAverage([width, height]: Pair, hundredths: number): string[] {
+  const average = ["(", "+clone", "-scale", "1x1!", "-scale", `${width}x${height}!`, ")"];
+  return [...average, "-compose", "blend", "-define", `compose:args=${Math.round(hundredths)}`, "-composite"];
 }
 
 async function sidesOf(picture: string): Promise<Pair> {

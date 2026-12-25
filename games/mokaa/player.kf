@@ -121,14 +121,28 @@ entity Player(max: 64) {
         }
     }
 
-    /// Maps for two teams have no places for anybody.
     fn arrive() -> Walker {
         main = full(team.guns[pick % 3])
         side = full(team.guns[3])
         hasSide = false
 
-        let place = placeOnMap("anybody", slot + deaths) ?? placeOnMap(team.name, slot / 2 + deaths) ?? Place()
+        let place = start()
         return Walker(position: place.position, look: place.look)
+    }
+
+    /// Some maps have places without any ground, or inside of a wall.
+    fn start() -> Place {
+        for attempt in 0..<8 {
+            let place = startOnMap(deaths + attempt)
+            let room = distanceToWall(place.position, -up, reach: 6m)
+            if room > 0.3m && room < 6m { return place }
+        }
+        return startOnMap(deaths)
+    }
+
+    /// Maps for two teams have no places for anybody.
+    fn startOnMap(_ number: int) -> Place {
+        return placeOnMap("anybody", slot + number) ?? placeOnMap(team.name, slot / 2 + number) ?? Place()
     }
 
     on scored {
@@ -175,10 +189,6 @@ entity Player(max: 64) {
         let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below)
         drawGun(at: place)
         if people.count > 0 { people.Arms(model: slot, eye, look: sight(), holds: holdsAt(place)).draw() }
-        if raised < 0.3 { drawAimMarks() }
-        for shot in shots.all() {
-            if shot.what.victim != null { drawHitMarks(shot.age, shot.what.spot) }
-        }
     }
 
     /// Whoever has died sees from above how they fall. The bullet pushes them that way.

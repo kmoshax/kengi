@@ -117,8 +117,8 @@ Sprout sproutAt(int2 at, uint index) {
     blade.length = herb.length * high * in_tuft * (0.55 + 0.55 * own.x) * grown * heightAt(far, ridge);
     // Fewer blades hide each other less, so they need not make up for all that are left out.
     blade.wider = pow(plants.dense * square * square / count, 0.72) * (0.35 + 0.65 * grown);
-    // Bent blades reach only so far up.
-    blade.around = plants.herbs[plants.swards[patch.growth & 255].first].length * high * lerp(0.6, 0.35, pressed);
+    // Bent blades reach only so far up, and a few of them give no shade.
+    blade.around = plants.herbs[plants.swards[patch.growth & 255].first].length * high * lerp(0.6, 0.35, pressed) * saturate(thick * 2);
 
     float away = atan2(place.y - tuft.middle.y, place.x - tuft.middle.x);
     float2 falls = turned(place.x * 0.21 + sin(place.y * 0.17) * 2);

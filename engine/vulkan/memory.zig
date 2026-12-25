@@ -74,6 +74,8 @@ pub const Image = struct {
     handle: c.VkImage = null,
     memory: Memory = .{},
     view: c.VkImageView = null,
+    /// How it is drawn to, when that is in another format.
+    drawn_view: c.VkImageView = null,
     width: u32,
     height: u32,
     format: c.VkFormat,
@@ -85,6 +87,8 @@ pub const Image = struct {
         usage: u32,
         samples: u32 = 1,
         levels: u32 = 1,
+        /// Drawn to in this one, which has as many bits.
+        drawn_format: ?c.VkFormat = null,
     };
 
     pub fn init(gpu: *Gpu, settings: Settings) !Image {
@@ -93,6 +97,7 @@ pub const Image = struct {
 
         try vk.check(device.CreateImage(gpu.device, &.{
             .sType = c.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            .flags = if (settings.drawn_format == null) 0 else c.VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,
             .imageType = c.VK_IMAGE_TYPE_2D,
             .format = settings.format,
             .extent = .{ .width = settings.width, .height = settings.height, .depth = 1 },
@@ -108,18 +113,31 @@ pub const Image = struct {
         self.memory = try .take(gpu, needs, &.{on_the_card});
         try vk.check(device.BindImageMemory(gpu.device, self.handle, self.memory.handle, 0));
 
+        const other_uses = if (settings.drawn_format == null) settings.usage else settings.usage & ~drawn;
+        self.view = try self.seenAs(gpu, settings.format, other_uses);
+        if (settings.drawn_format) |format| self.drawn_view = try self.seenAs(gpu, format, drawn);
+        return self;
+    }
+
+    const drawn: u32 = c.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+
+    fn seenAs(self: *const Image, gpu: *const Gpu, format: c.VkFormat, usage: u32) !c.VkImageView {
+        const used = c.VkImageViewUsageCreateInfo{ .sType = c.VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO, .usage = usage };
+        var view: c.VkImageView = null;
         try vk.check(device.CreateImageView(gpu.device, &.{
             .sType = c.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+            .pNext = &used,
             .image = self.handle,
             .viewType = c.VK_IMAGE_VIEW_TYPE_2D,
-            .format = settings.format,
-            .subresourceRange = allOf(settings.format),
-        }, null, &self.view));
-        return self;
+            .format = format,
+            .subresourceRange = allOf(format),
+        }, null, &view));
+        return view;
     }
 
     /// Whoever is still reading it may finish.
     pub fn free(self: Image, gpu: *Gpu) void {
+        gpu.leave(.{ .view = self.drawn_view });
         gpu.leave(.{ .view = self.view });
         gpu.leave(.{ .image = self.handle });
         gpu.leave(.{ .memory = self.memory });
