@@ -16,9 +16,9 @@ entity Crate(max: 32) {
             return
         }
 
-        let spot = spotOnMap("crate", slot) ?? Spot()
-        position = spot.position
-        facing = spot.look
+        let place = placeOnMap("crate", slot) ?? Place()
+        position = place.position
+        facing = place.look
     }
 
     on shot(at: vec3<m>, along: vec3) {
