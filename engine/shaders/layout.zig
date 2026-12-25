@@ -60,6 +60,10 @@ pub const Surface = enum(u32) {
     water = 18,
     /// Metal that somebody looks after, so it never rusts.
     steel = 19,
+    /// Milk glass with light behind it. Its tint is the light that comes out, and can be more than 1.
+    lamp = 20,
+    /// An old window with a room behind it, of which its tint is all that one sees.
+    pane = 21,
     _,
 
     pub fn hasHoles(self: Surface) bool {
@@ -258,6 +262,9 @@ pub const Lamp = extern struct {
     /// Where it shines to, and the cosine of how far to the side. With -1 it shines everywhere.
     ahead: [3]f32 = .{ 0, -1, 0 },
     narrow: f32 = -1,
+    /// Nearer than this its light hardly grows any more, because it does not come from a single point.
+    width: f32 = 0.22,
+    unused: u32 = 0,
 };
 
 /// A lamp remembers so many directions along each side of a square.

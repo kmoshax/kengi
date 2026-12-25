@@ -34,8 +34,8 @@ pub native fn smoke(at: vec3<m>, width: m, color: vec3, thickness: float)
 /// is no room for one. The colour is what comes to light where the surface came off.
 pub native fn leaveMark(_ at: vec3<m>, along: vec3, width: m, _ color: vec3)
 
-/// Lights up what is around, in this picture only.
-pub native fn light(at: vec3<m>, reach: m, color: vec3)
+/// Lights up what is around, in this picture only. The colour is what falls on something far away, as if it were one metre in front.
+pub native fn light(at: vec3<m>, width: m, reach: m, color: vec3)
 
 /// Where the sun is, and how much dust there is in the air, from 0 to 1.
 pub native fn sky(sun: Look, dust: float)

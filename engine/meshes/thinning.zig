@@ -1,6 +1,6 @@
 //! Fewer triangles for whatever is seen from further away. A place is folded onto one beside it, the least important one first
 //! (Garland and Heckbert, 1997), as far as the shape stays right in several poses (DeCoro and Rusinkiewicz, "Pose-independent
-//! Simplification of Articulated Meshes", 2005). No point is moved or made, so that bones, faces and pictures go on working.
+//! Simplification of Articulated Meshes", 2005). No place is made, so that bones and faces go on working.
 const std = @import("std");
 const math = @import("math");
 const quadric = @import("quadric.zig");
@@ -20,7 +20,18 @@ pub const Mesh = struct {
     /// Whatever else is mixed between the corners of a triangle and can be seen, such as colours.
     looks: []const [4]u8,
     triangles: []const Triangle,
+    /// Whether a side may grow over a small edge beside it, though its picture does not go on there. This makes new points.
+    sides_grow: bool = false,
 };
+
+/// Fewer and fewer triangles. Their points are those of the mesh, and after them the new ones.
+pub const Thinned = struct {
+    levels: []const []const Triangle,
+    new: []const NewPoint,
+};
+
+/// It is where one point of the mesh is, and looks as another one.
+pub const NewPoint = struct { place_of: u32, look_of: u32 };
 
 /// Between triangles of different groups there is a border that can be seen.
 pub const Triangle = struct { points: [3]u32, group: u32 };
@@ -33,18 +44,18 @@ const alike_after_all = 0.1;
 
 /// What is left for each of the `errors`, which rise: with nothing further than that from where it was, and without whatever is
 /// smaller than twice as much. Everything is made with `arena`.
-pub fn thinned(arena: std.mem.Allocator, gpa: std.mem.Allocator, mesh: Mesh, errors: []const f32) ![]const []const Triangle {
+pub fn thinned(arena: std.mem.Allocator, gpa: std.mem.Allocator, mesh: Mesh, errors: []const f32) !Thinned {
     var scratch: std.heap.ArenaAllocator = .init(gpa);
     defer scratch.deinit();
     var thinning: Thinning = try .init(scratch.allocator(), mesh);
 
-    const out = try arena.alloc([]const Triangle, errors.len);
-    for (errors, out) |most, *triangles| {
+    const levels = try arena.alloc([]const Triangle, errors.len);
+    for (errors, levels) |most, *triangles| {
         try thinning.foldUpTo(most);
         try thinning.leaveOutSmaller(2 * most);
         triangles.* = try thinning.left(arena);
     }
-    return out;
+    return .{ .levels = levels, .new = try arena.dupe(NewPoint, thinning.new.items) };
 }
 
 const nobody = std.math.maxInt(u32);
@@ -81,9 +92,11 @@ const Thinning = struct {
     is_left: []bool,
     /// The next corner at the same place.
     next: []u32,
-    place_of: []const u32,
-    /// Any point of each place.
+    /// For all points, also the new ones.
+    place_of: std.ArrayList(u32),
+    /// Any point of the mesh at each place.
     point_of: []const u32,
+    new: std.ArrayList(NewPoint) = .empty,
     places: []Place,
     /// For each pose, one for each place.
     quadrics: [][]Quadric,
@@ -100,7 +113,7 @@ const Thinning = struct {
             .corners = try arena.alloc(u32, mesh.triangles.len * 3),
             .is_left = try arena.alloc(bool, mesh.triangles.len),
             .next = try arena.alloc(u32, mesh.triangles.len * 3),
-            .place_of = place_of,
+            .place_of = .fromOwnedSlice(place_of),
             .point_of = point_of,
             .places = try arena.alloc(Place, point_of.len),
             .quadrics = try arena.alloc([]Quadric, mesh.poses.len),
@@ -198,7 +211,10 @@ const Thinning = struct {
         for (self.quadrics) |list| list[fold.to] = list[fold.to].plus(list[fold.from]);
         to.shifted = @max(to.shifted, from.shifted + self.shift(fold.from, fold.to));
 
-        const across = self.pointsAcross(fold.from, fold.to);
+        var across = self.pointsAcross(fold.from, fold.to);
+        for (across.pairs[0..across.count]) |*pair| {
+            if (pair[1] == nobody) pair[1] = try self.newPoint(fold.to, pair[0]);
+        }
         var corner = from.corner;
         while (corner != nobody) {
             const following = self.next[corner];
@@ -264,6 +280,10 @@ const Thinning = struct {
         var worst: f64 = 0;
         for (across.pairs[0..across.count]) |pair| {
             const point, const other = pair;
+            if (other == nobody) {
+                worst = @max(worst, length(self.at(0, to) - self.at(0, from)));
+                continue;
+            }
             var nearest: f64 = std.math.inf(f64);
             var seen: f64 = 0;
             var corner = self.places[from].corner;
@@ -285,7 +305,7 @@ const Thinning = struct {
 
     /// What a triangle shows at the place of a point that it covers from now on, and how far the point is outside of it.
     fn coverAt(self: *const Thinning, point: u32, triangle: [3]u32) Cover {
-        const here: D3 = @floatCast(self.mesh.poses[0][point]);
+        const here = self.at(0, self.place_of.items[point]);
         const a, const b, const c = self.cornersOf(triangle);
         const normal = cross(b - a, c - a);
         const twice_area = length(normal);
@@ -304,7 +324,7 @@ const Thinning = struct {
         var places: [3]@Vector(2, f64) = undefined;
         var mixed: @Vector(2, f64) = @splat(0);
         for (&places, triangle, @as([3]f64, shares)) |*place, corner, share| {
-            place.* = @floatCast(@as(@Vector(2, f32), self.mesh.places[corner]));
+            place.* = @floatCast(@as(@Vector(2, f32), self.mesh.places[self.lookOf(corner)]));
             mixed += place.* * @as(@Vector(2, f64), @splat(share));
         }
         const one = places[1] - places[0];
@@ -312,7 +332,7 @@ const Thinning = struct {
         const twice_area_on_picture = @abs(one[0] * other[1] - one[1] * other[0]);
         if (twice_area_on_picture < 1e-14) return 0;
 
-        const away = mixed - @as(@Vector(2, f64), @floatCast(@as(@Vector(2, f32), self.mesh.places[point])));
+        const away = mixed - @as(@Vector(2, f64), @floatCast(@as(@Vector(2, f32), self.mesh.places[self.lookOf(point)])));
         return @sqrt(@reduce(.Add, away * away) * twice_area / twice_area_on_picture);
     }
 
@@ -321,15 +341,15 @@ const Thinning = struct {
         const Look = @Vector(4, f64);
         var mixed: Look = @splat(0);
         for (triangle, @as([3]f64, shares)) |corner, share| {
-            mixed += @as(Look, @floatFromInt(@as(@Vector(4, u8), self.mesh.looks[corner]))) * @as(Look, @splat(share));
+            mixed += @as(Look, @floatFromInt(@as(@Vector(4, u8), self.mesh.looks[self.lookOf(corner)]))) * @as(Look, @splat(share));
         }
-        const should: Look = @floatFromInt(@as(@Vector(4, u8), self.mesh.looks[point]));
+        const should: Look = @floatFromInt(@as(@Vector(4, u8), self.mesh.looks[self.lookOf(point)]));
         return @min(1, @reduce(.Max, @abs(mixed - should)) / 255);
     }
 
     fn cornersOf(self: *const Thinning, triangle: [3]u32) [3]D3 {
         var out: [3]D3 = undefined;
-        for (&out, triangle) |*corner, point| corner.* = @floatCast(self.mesh.poses[0][point]);
+        for (&out, triangle) |*corner, point| corner.* = self.at(0, self.place_of.items[point]);
         return out;
     }
 
@@ -385,7 +405,8 @@ const Thinning = struct {
         return true;
     }
 
-    /// The points of one place, and the point of another place that each one has an edge to.
+    /// The points of one place, and the point of another place that each one has an edge to. Where sides grow, a point without one
+    /// has `nobody`, and becomes a new point there.
     const Across = struct {
         pairs: [most][2]u32 = undefined,
         count: usize = 0,
@@ -410,13 +431,40 @@ const Thinning = struct {
             across.pairs[across.count] = .{ point, self.corners[other] };
             across.count += 1;
         }
+        if (self.mesh.sides_grow) self.addGrowing(from, &across);
         return across;
+    }
+
+    fn addGrowing(self: *const Thinning, from: u32, across: *Across) void {
+        var corner = self.places[from].corner;
+        while (corner != nobody and across.count < Across.most) : (corner = self.next[corner]) {
+            const point = self.corners[corner];
+            if (across.get(point) != null) continue;
+            across.pairs[across.count] = .{ point, nobody };
+            across.count += 1;
+        }
+    }
+
+    /// As `look` is, at another place.
+    fn newPoint(self: *Thinning, place: u32, look: u32) !u32 {
+        const wanted: NewPoint = .{ .place_of = self.point_of[place], .look_of = self.lookOf(look) };
+        const first_new: u32 = @intCast(self.mesh.places.len);
+        for (self.new.items, first_new..) |known, point| if (std.meta.eql(known, wanted)) return @intCast(point);
+
+        try self.new.append(self.arena, wanted);
+        try self.place_of.append(self.arena, place);
+        return @intCast(self.place_of.items.len - 1);
+    }
+
+    fn lookOf(self: *const Thinning, point: u32) u32 {
+        const first_new = self.mesh.places.len;
+        return if (point < first_new) point else self.new.items[point - first_new].look_of;
     }
 
     fn cornerAt(self: *const Thinning, triangle: u32, place: u32) ?u32 {
         for (0..3) |k| {
             const corner: u32 = @intCast(triangle * 3 + k);
-            if (self.place_of[self.corners[corner]] == place) return corner;
+            if (self.place_of.items[self.corners[corner]] == place) return corner;
         }
         return null;
     }
@@ -487,7 +535,7 @@ const Thinning = struct {
 
     fn placesOfPoints(self: *const Thinning, points: [3]u32) [3]u32 {
         var out: [3]u32 = undefined;
-        for (&out, points) |*place, point| place.* = self.place_of[point];
+        for (&out, points) |*place, point| place.* = self.place_of.items[point];
         return out;
     }
 
@@ -507,7 +555,7 @@ fn isAlike(a: D3, b: D3, least: f64) bool {
 }
 
 /// Gives the place of each point, and a point of each place. Two points share one when they are together in all poses.
-fn placesOf(arena: std.mem.Allocator, poses: []const []const V3) !struct { []const u32, []const u32 } {
+fn placesOf(arena: std.mem.Allocator, poses: []const []const V3) !struct { []u32, []const u32 } {
     const sorted = try arena.alloc(u32, poses[0].len);
     for (sorted, 0..) |*point, i| point.* = @intCast(i);
     std.mem.sortUnstable(u32, sorted, poses, isBefore);

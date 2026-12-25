@@ -1,8 +1,8 @@
-//! A sea or a lake with waves. All computers know the same waves at the same time, so nothing about them is sent.
+//! A sea, lakes and pools with waves. All computers know the same waves at the same time, so nothing about them is sent.
 import engine.*
 import math.*
 
-/// All the water there is. It stands at one level everywhere and goes on to the horizon, except where something keeps it out.
+/// All the water there is. Whichever is named, everything here asks about the water that is at the place.
 pub native struct Water {
     /// How far a place is below the surface at this moment. 0 where it is dry.
     pub native fn depth(_ place: vec3<m>) -> m
@@ -11,9 +11,22 @@ pub native struct Water {
     /// Others are seen where they were a moment ago, but the water is seen as it is now. So this is how much it has risen under them
     /// since then.
     pub native fn risen(_ place: vec3<m>) -> m
+    /// How far it is from a place in the air to the surface, for whoever goes this way. Nothing when there is no water before `reach`.
+    pub native fn distance(from: vec3<m>, along: vec3, reach: m) -> m?
+    /// Something `wide` hits the surface with this `speed`: a bullet, a stone, a blast. Foam and rings show it.
+    ///
+    /// This is said as `play` is for a sound: in `on view`, in every picture of the first quarter of a second, and `age` is how long ago it
+    /// was. So only whoever sees the water knows of it, and it should be too small to lift anybody much.
+    pub native fn splash(_ place: vec3<m>, _ age: s, wide: m, speed: m/s)
 }
 
+/// A sea that stands at one level everywhere and goes on to the horizon, except where something keeps it out.
+///
 /// The large waves are so high from trough to crest. Deep water has the `color`, and nothing in it is seen from farther than `sight`.
 /// `ground` says how high the ground is at x and z. From that comes where waves rise, break and run up a beach, and which places they do
 /// not reach. It has to give the same for the same place, because every computer asks for itself.
 pub native fn water(level: m, waves: m, color: vec3, sight: m, ground: fn(m, m) -> m) -> Water
+
+/// Still water that the map holds under this name, in as many places as it likes: canals, ponds, flooded cellars. It ends at their sides.
+/// The rest is said as for the sea, which a game may have besides.
+pub native fn waterOnMap(_ name: string, waves: m, color: vec3, sight: m) -> Water

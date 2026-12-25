@@ -110,14 +110,15 @@ const Roof = struct {
     most: f32 = 0,
     kind: u32 = 0,
 
-    fn add(self: *Roof, plant: plants.Placed, kind: layout.Kind, share: f32) void {
-        const low = plant.foot[1] + kind.leaves_from * plant.size;
-        const high = plant.foot[1] + kind.height * plant.size;
+    /// A crown is round: `round` is how high it is there, compared with its middle.
+    fn add(self: *Roof, plant: plants.Placed, kind: layout.Kind, share: f32, round: f32) void {
+        const middle = plant.foot[1] + (kind.leaves_from + kind.height) / 2 * plant.size;
+        const half = (kind.height - kind.leaves_from) / 2 * plant.size;
         const reach = kind.reach * plant.size;
-        const ball = 4.0 / 3.0 * std.math.pi * reach * reach * (high - low) / 2;
+        const ball = 4.0 / 3.0 * std.math.pi * reach * reach * half;
         const leaves = kind.dense / plant.size * ball * share;
-        self.low = @min(self.low, low);
-        self.high = @max(self.high, high);
+        self.low = @min(self.low, middle - half * round);
+        self.high = @max(self.high, middle + half * round);
         self.leaves += leaves;
         if (leaves > self.most) {
             self.most = leaves;
@@ -148,7 +149,9 @@ fn coverAll(gpa: std.mem.Allocator, placed: []const plants.Placed, kinds: []cons
             const angle = @as(f32, @floatFromInt(number)) * std.math.pi * (3.0 - @sqrt(5.0));
             const x = squareOf(plant.foot[0] + @cos(angle) * @sqrt(share) * reach, side) orelse continue;
             const z = squareOf(plant.foot[2] + @sin(angle) * @sqrt(share) * reach, side) orelse continue;
-            roofs[z * side + x].add(plant, kind, 1.0 / @as(f32, points));
+            const round = @sqrt(1 - share);
+            const usual = 2.0 / 3.0;
+            roofs[z * side + x].add(plant, kind, round / usual / points, round);
         }
     }
 

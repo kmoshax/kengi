@@ -126,6 +126,12 @@ export function between(from: Post, to: Post, share: number): Post {
   };
 }
 
+/** One for each metre of the way, or more. */
+export function postsBetween(from: Post, to: Post): Post[] {
+  const count = Math.ceil(apartOf(from, to) / 50);
+  return Array.from({ length: count }, (_, number) => between(from, to, (number + 0.5) / count));
+}
+
 export function apartOf(from: Post, to: Post): number {
   return Math.hypot(to.foot[0] - from.foot[0], to.foot[1] - from.foot[1]);
 }

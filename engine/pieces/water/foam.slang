@@ -16,8 +16,8 @@ float foamBehind(Breaker breaker) {
 float breakerFoam(Sea sea, CoastPoint point, Beach beach) {
     float much = 0;
     for (int before = 0; before < 3; before++) much = max(much, foamBehind(breakerAt(sea, point, before)));
-    // What is left lying on the sand bursts.
-    much *= lerp(1, 0.55, beach.dry);
+    // What is left lying on the sand bursts, and there is none where no wave has been.
+    much *= lerp(1, 0.55 * smoothstep(0, 0.15, beach.wet), beach.dry);
     return max(much, beach.rim);
 }
 
@@ -45,14 +45,17 @@ struct Foam {
     float cover;
     /// From 0, a thin skin, to 1, a thick heap of bubbles.
     float thick;
+    /// From 0, between two bubbles, to 1, on one. Only seen from near.
+    float bubble;
 };
 
 /// `much` is how much foam there is around a place, from 0 to 1.
 Foam foamAt(Sea sea, float2 place, float much, float pixel_size) {
-    if (much <= 0.004) return { 0, 0 };
+    if (much <= 0.004) return { 0, 0, 0 };
     static const float wide = 5.3;
     static const float narrow = 1.37;
-    static const float bubbles = 0.31;
+    static const float small = 0.31;
+    static const float bubbles = 0.075;
     Texture2D<float4> lace = pictures[sea.foam_picture];
     float2 turned = float2(place.x * 0.8 - place.y * 0.6, place.x * 0.6 + place.y * 0.8);
 
@@ -60,11 +63,16 @@ Foam foamAt(Sea sea, float2 place, float much, float pixel_size) {
     float gathered = softNoise(place * 0.31, pixel_size * 0.31) * 0.65 + softNoise(turned * 1.1, pixel_size * 1.1) * 0.35;
     much *= lerp(0.35 + 1.3 * gathered, 1, much * much);
 
-    float stays = lace.Sample(tiled, place / wide).r * 0.5 + lace.Sample(tiled, turned / narrow).r * 0.35 + lace.Sample(tiled, place.yx / bubbles).r * 0.15;
+    float stays = lace.Sample(tiled, place / wide).r * 0.5 + lace.Sample(tiled, turned / narrow).r * 0.35 + lace.Sample(tiled, place.yx / small).r * 0.15;
     float left = much * 1.12 - (1 - stays);
+
+    // Its edges are single bubbles.
+    float near_enough = saturate(1.3 - pixel_size / 0.004);
+    float bubble = lerp(0.5, lace.Sample(tiled, turned / bubbles).r, near_enough);
+    left += (bubble - 0.5) * 0.3 * saturate(1 - left);
 
     // From far away there is no lace, only a lighter colour.
     float soft = 0.05 + saturate(pixel_size * 3) * 0.3;
     float thick = saturate(left / 0.5);
-    return { smoothstep(-soft, soft, left) * lerp(0.45, 0.97, saturate(thick * 2.2)), thick };
+    return { smoothstep(-soft, soft, left) * lerp(0.3, 0.95, saturate(thick * 1.6)), thick, bubble };
 }

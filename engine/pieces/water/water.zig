@@ -1,4 +1,4 @@
-//! A sea, or a lake, with waves that lift whatever swims in it. It has one level everywhere, and goes on to the horizon.
+//! Water with waves that lift whatever swims in it: a sea that goes on to the horizon, and pools that end at their sides.
 const std = @import("std");
 const math = @import("math");
 const V2 = math.V2;
@@ -29,6 +29,41 @@ pub const Look = extern struct {
     sight: f32,
 };
 
+/// Water that fills a box up to its top. Its look says the same level.
+pub const Pool = extern struct {
+    low: [3]f32,
+    high: [3]f32,
+    look: Look,
+
+    pub fn depth(self: *const Pool) f32 {
+        return self.high[1] - self.low[1];
+    }
+
+    fn isAround(self: *const Pool, place: V3) bool {
+        // Whoever stands on its floor is in it.
+        const below_floor = 0.3;
+        return place[0] > self.low[0] and place[0] < self.high[0] and
+            place[2] > self.low[2] and place[2] < self.high[2] and
+            place[1] > self.low[1] - below_floor;
+    }
+};
+
+pub const most_pools = 64;
+
+/// What a game says about all its water.
+pub const Wanted = struct {
+    sea: ?struct { look: Look, ground: Coast.Ground } = null,
+    pools: []const Pool = &.{},
+
+    /// Waves are made once, for the highest of all.
+    fn waveHeight(self: Wanted) f32 {
+        if (self.sea) |sea| return sea.look.height;
+        var highest: f32 = 0.01;
+        for (self.pools) |pool| highest = @max(highest, pool.look.height);
+        return highest;
+    }
+};
+
 /// What the water does over one place.
 pub const Surface = struct {
     height: f32,
@@ -43,7 +78,12 @@ pub const Share = extern struct {
     is_there: bool,
     /// Goes up when it was made again.
     version: u32,
+    has_sea: bool,
+    /// Of the sea.
     look: Look,
+    pool_count: u32,
+    pools: [most_pools]Pool,
+    wave_height: f32,
     waves: Waves,
     breakers: Breakers,
     coast: Coast,
@@ -54,19 +94,51 @@ pub const Share = extern struct {
     pub fn clear(_: *Share) void {}
 
     /// Whether an earlier program made the same water. A few hundred points of the ground tell.
-    pub fn isMade(self: *const Share, look: Look, ground: Coast.Ground) bool {
-        return self.is_there and std.meta.eql(self.look, look) and self.coast.isOver(look.level, ground);
+    pub fn isMade(self: *const Share, wanted: Wanted) bool {
+        if (!self.is_there or self.pool_count != wanted.pools.len) return false;
+        for (self.allPools(), wanted.pools) |*made, *pool| if (!std.meta.eql(made.*, pool.*)) return false;
+
+        const sea = wanted.sea orelse return !self.has_sea;
+        return self.has_sea and std.meta.eql(self.look, sea.look) and self.coast.isOver(sea.look.level, sea.ground);
     }
 
-    pub fn make(self: *Share, look: Look, ground: Coast.Ground) void {
-        self.look = look;
-        self.waves = .init(look.height);
-        self.breakers = breakersFor(look.height);
-        self.coast.make(look.level, ground, .{ .wind = wind, .period = self.breakers.pause() });
+    pub fn make(self: *Share, wanted: Wanted) void {
+        self.wave_height = wanted.waveHeight();
+        self.waves = .init(self.wave_height);
+        self.breakers = breakersFor(self.wave_height);
+
+        self.has_sea = wanted.sea != null;
+        if (wanted.sea) |sea| {
+            self.look = sea.look;
+            self.coast.make(sea.look.level, sea.ground, .{ .wind = wind, .period = self.breakers.pause() });
+        }
+        self.pool_count = @intCast(wanted.pools.len);
+        @memcpy(self.pools[0..wanted.pools.len], wanted.pools);
+
         self.rings.make();
         self.pushes.clear();
         self.is_there = true;
         self.version += 1;
+    }
+
+    pub fn allPools(self: *const Share) []const Pool {
+        return self.pools[0..self.pool_count];
+    }
+
+    /// The highest one that does not lie above the place.
+    fn poolAt(self: *const Share, place: V3) ?*const Pool {
+        var found: ?*const Pool = null;
+        for (self.allPools()) |*pool| {
+            if (!pool.isAround(place)) continue;
+            if (found == null or pool.low[1] > found.?.low[1]) found = pool;
+        }
+        return found;
+    }
+
+    /// The water that a place belongs to, whether it is in it or above.
+    pub fn lookAt(self: *const Share, place: V3) ?*const Look {
+        if (self.poolAt(place)) |pool| return &pool.look;
+        return if (self.has_sea) &self.look else null;
     }
 
     /// Beaches are reached by the longest waves, which come from far away.
@@ -77,7 +149,7 @@ pub const Share = extern struct {
 
     /// The surface over a place at some moment, whether there is water or not.
     pub fn surface(self: *const Share, place: V3, clock: f64) Surface {
-        const depth = self.coast.at(.{ place[0], place[2] }).point.depth;
+        const depth = if (self.poolAt(place)) |pool| pool.depth() else self.coast.at(.{ place[0], place[2] }).point.depth;
         const wake = self.pushes.at(&self.rings, .{ place[0], place[2] }, inPeriod(clock));
         const share = wakeShare(depth);
 
@@ -99,6 +171,8 @@ pub const Share = extern struct {
     pub fn surfaceOfWaves(self: *const Share, place: V3, clock: f64) Surface {
         const on_map: V2 = .{ place[0], place[2] };
         const time = inPeriod(clock);
+        if (self.poolAt(place)) |pool| return self.surfaceOfPool(pool, on_map, time);
+
         const here = self.coast.at(on_map);
         const open = self.waves.at(on_map, self.openShare(here.point), time);
         const breaker = self.breakers.at(here, time);
@@ -111,10 +185,25 @@ pub const Share = extern struct {
         };
     }
 
+    fn surfaceOfPool(self: *const Share, pool: *const Pool, on_map: V2, time: f32) Surface {
+        const point: layout.CoastPoint = .{ .depth = pool.depth(), .arrival = 0, .share = self.shareOf(pool.look), .chance = 0 };
+        const open = self.waves.at(on_map, self.openShare(point), time);
+        return .{
+            .height = pool.look.level + open.height,
+            .away = math.normalize(V3{ -open.slope[0], 1, -open.slope[1] }),
+            .flow = open.flow,
+        };
+    }
+
+    /// How much of the height of all waves some water has.
+    pub fn shareOf(self: *const Share, look: Look) f32 {
+        return look.height / self.wave_height;
+    }
+
     /// How much of the waves of the open sea is at a place. They need water below them, and a lake makes a few of its own.
     fn openShare(self: *const Share, point: layout.CoastPoint) f32 {
         const in_lakes = 0.06;
-        const depth = @max(point.depth, 0) / (self.look.height * 1.5);
+        const depth = @max(point.depth, 0) / (self.wave_height * 1.5);
         return @max(point.share, in_lakes) * (1 - @exp(-depth * depth));
     }
 };

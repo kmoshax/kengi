@@ -171,6 +171,11 @@ void makeSteel(Spot spot, inout Surface surface) {
     surface.rough = 0.3 + 0.12 * spot.fine_noise + 0.08 * ground;
 }
 
+void makeMilkGlass(inout Surface surface) {
+    surface.color = 0.8;
+    surface.rough = 0.12;
+}
+
 void makeNetting(inout Surface surface) {
     surface.metal = 0.8;
     surface.rough = 0.45;
@@ -209,6 +214,8 @@ Surface surfaceOf(Material material, float2 uv, float pixel_size) {
     case leaves: makeLeaves(spot, surface); break;
     case steel: makeSteel(spot, surface); break;
     case netting: makeNetting(surface); break;
+    case lamp: makeMilkGlass(surface); break;
+    case pane: surface.rough = 0.1; break;
     case glass: makeGlass(spot, surface); break;
     default: makeTiles(spot, surface);
     }

@@ -1,5 +1,5 @@
 // Things of boards, bands and turned parts, with edges that catch light. Metres, with up at +y, right at +x and ahead toward -z.
-import { add, cross, dot, scale, subtract, unit, type Vector2, type Vector3 } from "./vectors.ts";
+import { add, cross, dot, length, scale, subtract, unit, type Vector2, type Vector3 } from "./vectors.ts";
 import type { Look } from "./shapes.ts";
 
 /** Where a part is, and which way it looks. The three ways are at right angles. */
@@ -31,6 +31,11 @@ export interface Part {
   indices: number[];
 }
 
+interface Draft extends Part {
+  /** The number of each corner by all that it is. */
+  known: Map<string, number>;
+}
+
 interface Board {
   wide: number;
   thick: number;
@@ -43,6 +48,8 @@ interface Cut {
   dye?: number;
   /** Nobody sees what is below it. */
   lies?: boolean;
+  /** How thick and wide its end ahead is, compared with the other one. */
+  taper?: number;
 }
 
 /** Edges are worn, so they are brighter than the rest. */
@@ -53,7 +60,7 @@ const ROUND = Math.cos((50 * Math.PI) / 180);
 export const UPRIGHT: Frame = { at: [0, 0, 0], right: [1, 0, 0], up: [0, 1, 0], ahead: [0, 0, -1] };
 
 export class Thing {
-  private byLook = new Map<Look, Part>();
+  private byLook = new Map<Look, Draft>();
   private next: number;
 
   /** Things with different seeds are of the same kind, but no two boards of them are alike. */
@@ -74,10 +81,14 @@ export class Thing {
   }
 
   /** With its middle in the frame, `wide` to the right, `thick` upward and `long` ahead, which is where the grain runs. */
-  board({ wide, thick, long }: Board, frame: Frame, look: Look, { bevel = 0.003, dye = 1, lies = false }: Cut = {}): void {
+  board({ wide, thick, long }: Board, frame: Frame, look: Look, { bevel = 0.003, dye = 1, lies = false, taper = 1 }: Cut = {}): void {
     const half: Vector3 = [wide / 2, thick / 2, long / 2];
     const moved: Vector2 = [this.between(0, 5), this.between(0, 5)];
     const faces: Face[] = [];
+    const tapered = ([x, y, z]: Vector3): Vector3 => {
+      const by = 1 + (taper - 1) * (0.5 + z / long);
+      return [x * by, y * by, z];
+    };
 
     for (const signs of SIGNS) {
       const flat = signs.filter(sign => sign === 0).length;
@@ -85,7 +96,7 @@ export class Thing {
       const shown = flat === 2 ? points : points.map((point, i) => bevelled(point, i, signs, half, bevel));
       if (lies && signs[1] === -1) continue;
       faces.push({
-        points: outward(shown).map(point => placed(frame, point)),
+        points: outward(shown).map(point => placed(frame, tapered(point))),
         uv: outward(shown).map(point => alongBoard(point, signs, moved)),
         dye: flat === 2 ? dye : Math.min(1, dye * WORN),
       });
@@ -98,7 +109,12 @@ export class Thing {
     const faces: Face[] = [];
     for (let line = 0; line + 1 < lines.length; line++) {
       for (let point = 0; point + 1 < lines[line]!.length; point++) {
-        const corners = [[line, point], [line + 1, point], [line + 1, point + 1], [line, point + 1]] as const;
+        const corners = [
+          [line, point],
+          [line + 1, point],
+          [line + 1, point + 1],
+          [line, point + 1],
+        ] as const;
         faces.push({ points: corners.map(([a, b]) => lines[a]![b]!), uv: corners.map(([a, b]) => uvAt(a, b)), dye });
       }
     }
@@ -115,6 +131,38 @@ export class Thing {
     this.sheet(lines, look, (line, point) => [(line / around) * 2 * Math.PI * widest, outline[point]![1]], dye);
   }
 
+  /** Round and flat, seen from ahead, and cut out of a board: its grain runs upward. */
+  disc(radius: number, frame: Frame, look: Look, { around = 24, dye = 1 } = {}): void {
+    const moved: Vector2 = [this.between(0, 5), this.between(0, 5)];
+    const edge = Array.from({ length: around }, (_, step): Vector2 => {
+      const angle = (-2 * Math.PI * step) / around;
+      return [radius * Math.cos(angle), radius * Math.sin(angle)];
+    });
+    const points = edge.map(([x, y]) => placed(frame, [x, y, 0]));
+    this.add([{ points, uv: edge.map(([x, y]): Vector2 => [moved[0] + x, moved[1] + y]), dye }], look);
+  }
+
+  /** Round and as thick everywhere, along these places. Where the last is the first it closes. */
+  rod(places: Vector3[], radius: number, look: Look, around = 8): void {
+    const isClosed = nameOf(places[0]!) === nameOf(places.at(-1)!);
+    const at = (i: number) => (isClosed ? places.at(i % (places.length - 1))! : places[Math.min(Math.max(i, 0), places.length - 1)]!);
+    let up: Vector3 | undefined;
+    const rings = places.map((place, i) => {
+      const along = unit(subtract(at(i + 1), at(i === 0 && isClosed ? places.length - 2 : i - 1)));
+      // Each ring is turned as little as possible against the one before.
+      const wanted: Vector3 = up ?? (Math.abs(along[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]);
+      up = unit(subtract(wanted, scale(along, dot(wanted, along))));
+      const right = cross(along, up);
+      return Array.from({ length: around + 1 }, (_, step) => {
+        const angle = (2 * Math.PI * (step % around)) / around;
+        return add(place, add(scale(right, radius * Math.cos(angle)), scale(up!, radius * Math.sin(angle))));
+      });
+    });
+    let far = 0;
+    const fars = places.map((place, i) => (far += i > 0 ? length(subtract(place, places[i - 1]!)) : 0));
+    this.sheet(rings, look, (ring, step) => [(step / around) * 2 * Math.PI * radius, fars[ring]!]);
+  }
+
   /** Sides that nearly go on in the same way are shaded as one, and large ones say more about how than small ones. */
   add(faces: Face[], look: Look): void {
     const part = this.partOf(look);
@@ -126,12 +174,11 @@ export class Thing {
       const way = ways[i]!;
       if (dot(way, way) === 0) return;
       const own = unit(way);
-      const first = part.corners.length;
-      points.forEach((position, k) => {
+      const numbers = points.map((position, k) => {
         const alike = around.get(nameOf(position))!.filter(other => dot(other, other) > 0 && dot(unit(other), own) > ROUND);
-        part.corners.push({ position, normal: unit(alike.reduce(add)), uv: uv[k]!, dye });
+        return numberOf(part, { position, normal: unit(alike.reduce(add)), uv: uv[k]!, dye });
       });
-      for (let k = 2; k < points.length; k++) part.indices.push(first, first + k - 1, first + k);
+      for (let k = 2; k < points.length; k++) part.indices.push(numbers[0]!, numbers[k - 1]!, numbers[k]!);
     });
   }
 
@@ -140,13 +187,41 @@ export class Thing {
     for (const { corners } of this.byLook.values()) for (const corner of corners) corner.dye *= shareAt(corner.position);
   }
 
-  private partOf(look: Look): Part {
+  /** All of another one, which stands upright in this frame. */
+  take(other: Thing, frame: Frame = UPRIGHT): void {
+    const way = { ...frame, at: [0, 0, 0] as Vector3 };
+    const turned = (of: Frame, [x, y, z]: Vector3) => placed(of, [x, y, -z]);
+
+    for (const { look, corners, indices } of other.parts) {
+      const part = this.partOf(look);
+      const numbers = corners.map(corner =>
+        numberOf(part, { ...corner, position: turned(frame, corner.position), normal: turned(way, corner.normal) }),
+      );
+      part.indices.push(...indices.map(index => numbers[index]!));
+    }
+  }
+
+  /** All that is there so far. */
+  move(by: Vector3): void {
+    for (const { corners } of this.byLook.values()) for (const corner of corners) corner.position = add(corner.position, by);
+  }
+
+  private partOf(look: Look): Draft {
     const known = this.byLook.get(look);
     if (known) return known;
-    const part: Part = { look, corners: [], indices: [] };
+    const part: Draft = { look, corners: [], indices: [], known: new Map() };
     this.byLook.set(look, part);
     return part;
   }
+}
+
+/** Corners that are alike in everything are one. */
+function numberOf({ corners, known }: Draft, corner: Corner): number {
+  const name = [nameOf(corner.position), nameOf(corner.normal), ...corner.uv.map(value => value.toFixed(4)), corner.dye.toFixed(3)].join(
+    " ",
+  );
+  if (!known.has(name)) known.set(name, corners.push(corner) - 1);
+  return known.get(name)!;
 }
 
 /** A place that is given to the right, up and ahead in a frame. */
@@ -183,7 +258,15 @@ function cornersOf(signs: Vector3): Vector3[] {
   const fixed = signs.filter(sign => sign !== 0).length;
   if (fixed === 3) return [signs, signs, signs];
   const free = [0, 1, 2].filter(axis => signs[axis] === 0);
-  const ends = fixed === 1 ? [[-1, -1], [1, -1], [1, 1], [-1, 1]] : [[-1], [-1], [1], [1]];
+  const ends =
+    fixed === 1
+      ? [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ]
+      : [[-1], [-1], [1], [1]];
   return ends.map(end => signs.map((sign, axis) => (sign !== 0 ? sign : end[free.indexOf(axis)]!)) as Vector3);
 }
 
