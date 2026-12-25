@@ -1,0 +1,107 @@
+import engine.*
+import math.*
+import screen.*
+
+/// Who ended a life, with what, and from how far. Nobody did when somebody fell.
+struct Fall {
+    by: Player? = null
+    gun: Gun = .garand
+    far: m = 0
+}
+
+/// How long somebody waits for the next life.
+const waiting = 3s
+
+const allies = [
+    "Hayes", "Miller", "Kowalski", "Brooks", "Rossi", "Carter", "Dunn", "Walsh", "Novak", "Reed", "Parker", "Quinn", "Sullivan", "Bennett",
+    "Moreau", "Doyle", "Fisher", "Grant", "Harper", "Irwin", "Jensen", "Keller", "Lawson", "Mercer", "Nolan", "Osborne", "Pierce", "Rhodes",
+    "Shaw", "Turner", "Vance", "Whitlock",
+]
+const axis = [
+    "Vogt", "Brandt", "Lindner", "Krause", "Seidel", "Hartmann", "Weiss", "Falk", "Richter", "Baumann", "Engel", "Fuchs", "Graf", "Huber",
+    "Jung", "Kaiser", "Lorenz", "Maurer", "Neumann", "Otto", "Pohl", "Reuter", "Sommer", "Thiel", "Ulrich", "Voss", "Winter", "Ziegler",
+    "Arnold", "Beck", "Dietrich", "Ebert",
+]
+
+/// Nobody can write their own name yet.
+fn nameOf(_ player: Player) -> string => (player.team == .allies ? allies : axis)[player.slot / 2 % 32]
+
+fn titleOf(_ gun: Gun) -> string => match gun {
+    garand => "M1 Garand"
+    thompson => "Thompson"
+    bar => "BAR"
+    colt => "Colt M1911"
+    kar98 => "Kar98k"
+    mp40 => "MP 40"
+    mp44 => "MP 44"
+    p38 => "P38"
+}
+
+/// Who shot whom, in the upper right corner. Each goes away by itself, and a new one pushes the others down.
+fn drawNews(_ pane: Pane) {
+    for player in Player.all {
+        if let fall = player.fall {
+            if fall.age < 6s { drawFall(pane, player, fall.what, fall.age) }
+        }
+    }
+}
+
+fn drawFall(_ pane: Pane, _ victim: Player, _ fall: Fall, _ age: s) {
+    var row = 0.0
+    for other in Player.all {
+        let younger = other.fall?.age ?? 9s
+        if younger < age { row += ramp(younger, from: 0s, to: 0.16s) }
+    }
+    if row > 4 { return }
+
+    let isOurs = victim.isLocal || (fall.by?.isLocal ?? false)
+    let strength = ramp(age, from: 0s, to: 0.12s) * (1 - ramp(age, from: 5s, to: 6s)) * (isOurs ? 1 : 0.72)
+    let place: vec2 = (halfWidth - 0.045 + 0.03 * (1 - ramp(age, from: 0s, to: 0.16s)), 0.447 - row * 0.03)
+    let end = Word(nameOf(victim), isStrong: victim.isLocal)
+    if let by = fall.by {
+        let begin = Word(nameOf(by), isStrong: by.isLocal)
+        drawWords(pane.faded(to: strength), [begin, Word(titleOf(fall.gun), strength: 0.6), end], at: place, size: small, from: .left)
+    } else {
+        drawWords(pane.faded(to: strength), [end, Word("fell", strength: 0.6)], at: place, size: small, from: .left)
+    }
+}
+
+/// The end of a life and the way into the next one.
+struct Passing {
+    /// How long somebody is alive again.
+    back: s = 0
+
+    fn draw(_ pane: Pane, _ player: Player, _ dt: s) {
+        if player.alive != null {
+            back += dt
+            open()
+        } else if let fall = player.fall {
+            back = 0
+            close(pane, fall.what, fall.age)
+        }
+    }
+
+    /// The eyes open: first light, then sharpness, then colour.
+    fn open() {
+        if back > 0.8s { return }
+
+        let sharp = ramp(back, from: 0.05s, to: 0.5s)
+        lens(exposure: ramp(back, from: 0s, to: 0.35s), blur: 1 - sharp, color: ramp(back, from: 0.1s, to: 0.8s))
+    }
+
+    fn close(_ pane: Pane, _ fall: Fall, _ age: s) {
+        let gone = ramp(age, from: 0s, to: 0.5s)
+        let dark = ramp(age, from: waiting - 0.35s, to: waiting)
+        lens(exposure: (1 - gone * 0.4) * (1 - dark), blur: dark * 0.6, color: 1 - gone * 0.92, edges: 1 + gone * 0.8)
+
+        let words = pane.faded(to: ramp(age, from: 0.35s, to: 0.6s) * (1 - dark))
+        if let by = fall.by {
+            let far = Word("{round(fall.far / 1m)} m", strength: 0.75)
+            drawWords(words, [Word(nameOf(by), isStrong: true), Word(titleOf(fall.gun), strength: 0.75), far], at: (0, -0.30), size: large, from: .middle)
+        } else {
+            drawWords(words, [Word("You fell", isStrong: true)], at: (0, -0.30), size: large, from: .middle)
+        }
+        // It closes to the middle, and then life goes on.
+        words.box((0, -0.338), size: (0.26 * (1 - ramp(age, from: 0s, to: waiting)), 0.0016), chalk, strength: 0.8)
+    }
+}

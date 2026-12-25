@@ -5,6 +5,7 @@ import screen.*
 overlay Display {
     sight = Sight()
     instrument = Instrument()
+    passing = Passing()
 
     on view(dt) {
         for player in Player.all {
@@ -12,6 +13,8 @@ overlay Display {
 
             sight.draw(Pane(), player, dt)
             instrument.draw(Pane(), player, dt)
+            passing.draw(Pane(), player, dt)
+            drawNews(Pane())
         }
     }
 }

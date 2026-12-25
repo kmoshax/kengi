@@ -2,10 +2,6 @@ import engine.*
 import math.*
 import screen.*
 
-const chalk = rgb(0xf4efe2)
-const soot = rgb(0x0d0c0a)
-const alarm = rgb(0xb3261a)
-
 /// How large something is in the picture that is seen under an angle of 1, near the middle. The camera sees 1.2 from top to bottom.
 const perAngle = 0.731 / 1rad
 
