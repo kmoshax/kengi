@@ -52,7 +52,7 @@ pub fn Thing(comptime Made: type) type {
         }
 
         pub fn held(self: Self) *Made.Data {
-            const place: *Place = @fieldParentPtr("header", self.at.header);
+            const place: *Place = @alignCast(@fieldParentPtr("header", self.at.header));
             return &place.data;
         }
 

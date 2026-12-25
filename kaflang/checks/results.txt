@@ -1082,3 +1082,28 @@ fn main() {
 -- 3
 -- null
 -- 3
+
+== a thing with a vector
+kind actor {
+    on push(by: vec3)
+}
+
+actor Ball {
+    place: vec3 = 0
+
+    on push(by) {
+        place += by
+        print("{self} is at {place}")
+    }
+}
+
+fn main() {
+    let ball = Ball()
+    send ball.push((1, 2, 3))
+    send ball.push(0.5)
+    ball.remove()
+    print(Ball.all)
+}
+-- Ball 1 is at (1, 2, 3)
+-- Ball 1 is at (1.5, 2.5, 3.5)
+-- []

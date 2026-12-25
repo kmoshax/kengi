@@ -109,7 +109,7 @@ pub fn Thing(comptime Made: type) type {
 
         pub fn held(self: Self) *Made.Data {
             if (self.at.header.life != self.at.life) @panic("this " ++ Made.name ++ " is gone");
-            const place: *Place = @fieldParentPtr("header", self.at.header);
+            const place: *Place = @alignCast(@fieldParentPtr("header", self.at.header));
             return &place.data;
         }
 
@@ -121,7 +121,7 @@ pub fn Thing(comptime Made: type) type {
 
             header.life += 1;
             header.is_leaving = false;
-            empty.append(process.memory, @fieldParentPtr("header", header)) catch @panic("there is no memory left");
+            empty.append(process.memory, @alignCast(@fieldParentPtr("header", header))) catch @panic("there is no memory left");
         }
     };
 }
