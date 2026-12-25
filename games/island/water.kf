@@ -1,0 +1,6 @@
+import engine.*
+import math.*
+import water.*
+
+/// The sea all around, deep blue far out and clear over the sand.
+const sea = water(level: 0m, waves: 0.8m, color: rgb(0x0b3a4e), sight: 28m, ground: heightOf)

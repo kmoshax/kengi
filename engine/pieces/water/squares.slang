@@ -28,6 +28,16 @@ float leftOf(float half_turn) {
     return once * once;
 }
 
+/// Foam stays where a wave broke for a while. Of waves that are too small for the pixel, a part is always breaking.
+float foamAfter(float before, float squeeze, float lost, float seconds) {
+    static const float breaks = 0.21;
+    static const float all_breaks = 0.36;
+    static const float fades = 0.35;
+    float strays = 1.4 * sharpness_percent / 100.0 * sqrt(lost);
+    float now = smoothstep(breaks - strays, all_breaks + strays, squeeze);
+    return max(isfinite(before) ? before * exp(-seconds * fades) : 0, now);
+}
+
 Pixel packed(float4 value) {
     uint4 halves = f32tof16(value);
     return { halves.x | halves.y << 16, halves.z | halves.w << 16 };
@@ -63,5 +73,8 @@ void workOut(Sea sea, uint group, uint number) {
     }
 
     square.slopes[number] = packed(float4(slope, squeeze, lost));
-    if (group < lifting_groups) square.moves[number] = packed(float4(move, 0));
+    if (group < lifting_groups) {
+        float before = f16tof32(square.moves[number].high >> 16);
+        square.moves[number] = packed(float4(move, foamAfter(before, squeeze, lost, sea.dt)));
+    }
 }
