@@ -5,21 +5,23 @@ const plants = @import("plants");
 const layout = plants.layout;
 const Grown = plants.Grown;
 
-/// Of each kind.
-const models_each = 4;
-const most_models = plants.most_kinds * models_each;
+/// Of each kind, for each way to stand.
+const models_each = 2;
+const models_of_kind = models_each * layout.ways_to_stand;
+const most_models = plants.most_kinds * models_of_kind;
 
 pub const Forest = struct {
     kinds: vk.Buffer(layout.Kind),
     models: vk.Buffer(layout.Model),
     sticks: vk.Buffer(layout.Stick),
     sprays: vk.Buffer(layout.Spray),
+    bodies: vk.Buffer(layout.BodyCorner),
     /// Of all of them.
     highest: f32,
 
     pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, descriptions: []const plants.Plant) !Forest {
         var room: [most_models]Grown = undefined;
-        const grown = room[0 .. descriptions.len * models_each];
+        const grown = room[0 .. descriptions.len * models_of_kind];
         try growAll(gpa, descriptions, grown);
         defer for (grown) |one| one.free(gpa);
 
@@ -34,6 +36,7 @@ pub const Forest = struct {
             .models = try .init(gpu, @max(1, grown.len), .gpu),
             .sticks = try .init(gpu, @max(1, stick_count), .gpu),
             .sprays = try .init(gpu, @max(1, spray_count), .gpu),
+            .bodies = try .init(gpu, @max(1, grown.len) * layout.body_corners, .gpu),
             .highest = 0,
         };
         self.fill(descriptions, grown);
@@ -41,7 +44,7 @@ pub const Forest = struct {
     }
 
     pub fn free(self: *const Forest, gpu: *vk.Gpu) void {
-        inline for (.{ self.kinds, self.models, self.sticks, self.sprays }) |buffer| buffer.free(gpu);
+        inline for (.{ self.kinds, self.models, self.sticks, self.sprays, self.bodies }) |buffer| buffer.free(gpu);
     }
 
     /// Each in a thread of its own, because a large tree takes a while.
@@ -49,7 +52,7 @@ pub const Forest = struct {
         var results: [most_models]anyerror!Grown = undefined;
         var threads: [most_models]?std.Thread = @splat(null);
         for (grown, 0..) |_, number| {
-            const work = .{ gpa, &descriptions[number / models_each], number, &results[number] };
+            const work = .{ gpa, &descriptions[number / models_of_kind], number, &results[number] };
             threads[number] = std.Thread.spawn(.{}, growOne, work) catch null;
             if (threads[number] == null) @call(.auto, growOne, work);
         }
@@ -57,16 +60,19 @@ pub const Forest = struct {
         for (grown, results[0..grown.len]) |*one, result| one.* = try result;
     }
 
-    fn growOne(gpa: std.mem.Allocator, plant: *const plants.Plant, seed: usize, result: *anyerror!Grown) void {
-        result.* = plants.grow(gpa, plant, seed);
+    fn growOne(gpa: std.mem.Allocator, plant: *const plants.Plant, number: usize, result: *anyerror!Grown) void {
+        const stand: plants.Stand = @fromBackingInt(@as(u2, @intCast(number % models_of_kind / models_each)));
+        result.* = plants.grow(gpa, plant, stand, number);
     }
 
     fn fill(self: *Forest, descriptions: []const plants.Plant, grown: []const Grown) void {
         var stick: usize = 0;
         var spray: usize = 0;
-        for (grown, self.models.items[0..grown.len]) |one, *model| {
+        for (grown, self.models.items[0..grown.len], 0..) |one, *model, number| {
             @memcpy(self.sticks.items[stick..][0..one.sticks.len], one.sticks);
             @memcpy(self.sprays.items[spray..][0..one.sprays.len], one.sprays);
+            const first_corner = number * layout.body_corners;
+            @memcpy(self.bodies.items[first_corner..][0..layout.body_corners], &one.body);
             model.* = .{
                 .sticks = self.sticks.address.plus(stick),
                 .sprays = self.sprays.address.plus(spray),
@@ -75,16 +81,25 @@ pub const Forest = struct {
                 .height = one.height,
                 .reach = one.reach,
                 .leaves_from = one.leaves_from,
+                .middle = one.middle,
+                .body = self.bodies.address.plus(first_corner),
             };
             stick += one.sticks.len;
             spray += one.sprays.len;
         }
         for (descriptions, self.kinds.items[0..descriptions.len], 0..) |plant, *kind, number| {
-            const models = grown[number * models_each ..][0..models_each];
+            const models = grown[number * models_of_kind ..][0..models_of_kind];
             kind.* = describe(plant, models);
-            kind.models = self.models.address.plus(number * models_each);
+            kind.models = self.models.address.plus(number * models_of_kind);
             self.highest = @max(self.highest, kind.height * plants.most_size);
         }
+    }
+
+    /// How much light a metre of this crown takes away, as a power of e.
+    fn denseOf(leaf: plants.Leaf, model: *const Grown) f32 {
+        const leaves: f32 = @floatFromInt(model.sprays.len * leaf.together);
+        const ball = 4.0 / 3.0 * std.math.pi * model.reach * model.reach * (model.height - model.leaves_from) / 2;
+        return leaves * leaf.length * leaf.width * layout.leaf_fills * plants.leaves_hide / ball;
     }
 
     fn describe(plant: plants.Plant, models: []const Grown) layout.Kind {
@@ -96,7 +111,7 @@ pub const Forest = struct {
         }
         return .{
             .models = .nowhere,
-            .model_count = models_each,
+            .models_each = models_each,
             .leaf_form = plant.leaf.form,
             .leaf_length = plant.leaf.length,
             .leaf_width = plant.leaf.width,
@@ -104,11 +119,14 @@ pub const Forest = struct {
             .limp = plant.leaf.limp,
             .leaf_color = plant.leaf.color,
             .leaf_rough = plant.leaf.rough,
-            .bark_color = plant.bark_color,
-            .furrow = plant.furrow,
+            .bark = plant.bark,
+            .sheet = plant.leaf.sheet,
+            .on_sheet = plant.leaf.on_sheet,
             .sways = plant.sways,
             .height = height,
             .reach = reach,
+            .dense = denseOf(plant.leaf, &models[0]),
+            .leaves_from = @max(0, models[0].leaves_from),
         };
     }
 };

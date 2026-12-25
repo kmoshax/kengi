@@ -1,9 +1,13 @@
 //! Plants on the hills: grass, herbs, bushes and trees. A game describes them, and says what grows in every square of 4 metres.
 const std = @import("std");
+const Material = @import("shaders").Material;
 
 pub const layout = @import("layout.zig");
 pub const Grown = @import("growth.zig").Grown;
 pub const grow = @import("growth.zig").grow;
+pub const Stand = @import("crown.zig").Stand;
+pub const leaves_hide = @import("crown.zig").leaves_hide;
+pub const sphere = @import("sphere.zig");
 pub const Trunks = @import("trunks.zig").Trunks;
 
 /// Along each side of the largest world.
@@ -40,8 +44,7 @@ pub const Plant = extern struct {
     branch_count: u32,
     branches: [most_branches]Branch,
     leaf: Leaf,
-    bark_color: [3]f32,
-    furrow: f32,
+    bark: Material,
     sways: f32,
 
     pub const most_branches = 3;
@@ -80,6 +83,10 @@ pub const Leaf = extern struct {
     in_rows: u32,
     color: [3]f32,
     rough: f32,
+    /// Its kind is `plaster` when no leaves were scanned.
+    sheet: Material,
+    /// How many leaves are on it from left to right and from top to bottom.
+    on_sheet: [2]u32,
 };
 
 /// How long the first branches are from the lowest to the topmost, which makes the shape of the whole.
