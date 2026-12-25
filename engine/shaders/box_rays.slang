@@ -1,5 +1,5 @@
 // Plain boxes, as rays see them.
-__exported import rays;
+__exported import hit;
 
 float3 turn(float3 vector, float yaw) {
     float sine = sin(yaw);

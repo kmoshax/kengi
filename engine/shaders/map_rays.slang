@@ -1,5 +1,5 @@
 // The triangles of a map, as rays see them. They are found through boxes in boxes.
-__exported import rays;
+__exported import hit;
 
 static const float out_of_reach = 1e30;
 /// A little less, to compare with.

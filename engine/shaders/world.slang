@@ -1,12 +1,13 @@
 // Everything that stands still in the world, as rays see it.
-__exported import rays;
+__exported import hit;
 import map_rays;
-import block_rays;
+// Asks each piece in turn. It is made from the list of pieces in build.zig.
+import pieces;
 
 /// The nearest thing along a ray, if it is nearer than what was hit before.
 void traceWorld(float3 from, float3 direction, inout Hit hit) {
     if (frame.nodes != nullptr) traceMap(from, direction, hit);
-    if (frame.cells != nullptr) traceLand(from, direction, hit);
+    tracePieces(from, direction, hit);
 }
 
 /// Whether light goes so far without being stopped.

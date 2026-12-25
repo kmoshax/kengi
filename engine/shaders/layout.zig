@@ -49,23 +49,6 @@ pub const Surface = enum(u32) {
 
 pub const Material = extern struct { tint: [3]f32, kind: Surface };
 
-/// How one kind of block looks. Kind 0 is air and has no entry in the game's list.
-pub const Kind = extern struct {
-    color: [3]f32,
-    glow: f32,
-    surface: Surface,
-    unused: [3]u32 = @splat(0),
-
-    /// Light and eyes go through.
-    pub fn clear(self: Kind) bool {
-        return self.surface == .glass or self.surface == .water;
-    }
-
-    pub fn solid(self: Kind) bool {
-        return self.surface != .water;
-    }
-};
-
 /// One box to draw.
 pub const Box = extern struct {
     center: [3]f32,
@@ -94,17 +77,6 @@ pub const Node = extern struct { low: [3]f32, first: u32, high: [3]f32, count: u
 /// A corner, the two edges from it, and the material.
 pub const Triangle = extern struct { corner: [3]f32, material: u32, u: [3]f32, unused0: u32 = 0, v: [3]f32, unused1: u32 = 0 };
 
-/// One side of one block.
-pub const Face = extern struct {
-    /// x, y and z of the block, 8 bits each, then which side.
-    place: u32,
-    /// The kind, then how open each corner is with 2 bits each, then which edges are round.
-    look: u32,
-
-    /// Instead of one of the six sides: a large piece of the water around the world.
-    pub const sea = 7;
-};
-
 /// A flat rectangle on the screen. The middle is 0, and the screen is 1 high with up as plus.
 pub const Panel = extern struct { center: [2]f32, size: [2]f32, color: [3]f32, unused: u32 = 0 };
 
@@ -117,7 +89,7 @@ pub const Probe = extern struct {
     ahead: [3]f32,
     count: f32,
     back: [3]f32,
-    /// Which place it was measured for, because probes move along with the eye in a world of blocks.
+    /// Which place it was measured for, because probes may move along with the eye.
     tag: u32,
 };
 
@@ -177,19 +149,16 @@ pub const Frame = extern struct {
     /// How much of the light a probe finds replaces what it knew.
     fresh: f32 = 0,
 
-    // The world of blocks, if there is one.
-    cells: At(u32) = .nowhere,
-    kinds: At(Kind) = .nowhere,
-    faces: At(Face) = .nowhere,
+    /// What each piece of the world wants its own shaders to read, by its place in the list.
+    pieces: [piece_places]At(u32) = @splat(.nowhere),
 
     panels: At(Panel) = .nowhere,
     /// 1 on a GPU with plenty of speed.
     strong: u32 = 0,
     /// No panel is higher.
     panel_top: f32 = -1,
-    /// The world of blocks, in blocks.
-    size: [3]i32 = @splat(0),
     panel_count: u32 = 0,
+    unused0: [3]u32 = @splat(0),
     /// The first probe in each direction.
     window: [3]i32 = @splat(0),
     haze: f32,
@@ -207,9 +176,9 @@ pub const Frame = extern struct {
     lamp_radius: f32 = 0,
     /// The light where no probe measured it, from below and from above.
     guess_below: [3]f32 = @splat(0),
-    unused0: u32 = 0,
-    guess_above: [3]f32 = @splat(0),
     unused1: u32 = 0,
+    guess_above: [3]f32 = @splat(0),
+    unused2: u32 = 0,
     murk: Murk = .{},
 };
 
@@ -231,6 +200,9 @@ pub const Written = enum(u32) { screen, air_written, glow_written, glow_wide_wri
 
 /// Places for each of the two. Every one is filled, because a shader may only declare places that hold something.
 pub const picture_places = 8;
+
+/// The most pieces that the world can be made of.
+pub const piece_places = 8;
 
 /// One character in one picture.
 pub const Cast = extern struct {

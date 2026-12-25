@@ -2,10 +2,11 @@ const std = @import("std");
 const shaders = @import("shaders");
 const bridge = @import("bridge");
 const vk = @import("vulkan");
-const people = @import("people.zig");
-const max_lamps = @import("lamps.zig").max_lamps;
 const Clock = @import("clock.zig").Clock;
 const c = vk.c;
+
+/// Bytes. Most of it is for the bones and faces of a crowd.
+const room_size = 12 * 1024 * 1024;
 
 /// What belongs to one picture while the GPU may still be drawing it.
 pub const Turn = struct {
@@ -19,10 +20,8 @@ pub const Turn = struct {
     frame: vk.Buffer(shaders.Frame),
     boxes: vk.Buffer(shaders.Box),
     panels: vk.Buffer(shaders.Panel),
-    /// The nearest ones in a world of blocks.
-    lamps: vk.Buffer(shaders.Lamp),
-    /// Bones and faces.
-    cast: vk.Buffer(u8),
+    /// What each piece of the world needs for this picture, handed out by a `Room`.
+    room: vk.Buffer(u8),
 
     pub fn init(gpu: *vk.Gpu) !Turn {
         var self: Turn = .{
@@ -32,8 +31,7 @@ pub const Turn = struct {
             .frame = try .init(gpu, 1, .gpu),
             .boxes = try .init(gpu, bridge.max_boxes, .gpu),
             .panels = try .init(gpu, bridge.max_panels, .gpu),
-            .lamps = try .init(gpu, max_lamps, .gpu),
-            .cast = try .init(gpu, people.bytes, .gpu),
+            .room = try .init(gpu, room_size, .gpu),
         };
         try vk.check(vk.device.CreateFence(gpu.device, &.{
             .sType = c.VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
@@ -47,7 +45,7 @@ pub const Turn = struct {
         self.clock.free(gpu);
         vk.device.DestroyFence(gpu.device, self.done, null);
         vk.device.DestroySemaphore(gpu.device, self.acquired, null);
-        inline for (.{ self.frame, self.boxes, self.panels, self.lamps, self.cast }) |buffer| buffer.free(gpu);
+        inline for (.{ self.frame, self.boxes, self.panels, self.room }) |buffer| buffer.free(gpu);
     }
 
     pub fn wait(self: *const Turn, gpu: *vk.Gpu) !void {

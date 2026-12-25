@@ -4,7 +4,7 @@ const math = @import("math");
 const gpu = @import("shaders");
 const pack = @import("scene");
 const physics = @import("physics");
-const Cells = @import("blocks").Cells;
+const blocks_of = @import("blocks");
 const input = @import("input");
 const V3 = math.V3;
 
@@ -145,12 +145,12 @@ pub const Shared = extern struct {
     places: [64]pack.Place,
     /// The world of blocks. Zeros when the game has none.
     grid: [3]u32,
-    kinds: [max_kinds]gpu.Kind,
+    kinds: [max_kinds]blocks_of.Kind,
     ledger: Ledger,
     /// The game's own memory. Its layout belongs to the compiled game.
     world: [8 * 1024 * 1024]u8 align(64),
 
-    pub fn blocks(self: *Shared) Cells {
+    pub fn blocks(self: *Shared) blocks_of.Cells {
         const size: @Vector(3, i32) = @intCast(@as(@Vector(3, u32), self.grid));
         return .{ .size = size, .kinds = &self.kinds, .at = &self.ledger.bytes };
     }

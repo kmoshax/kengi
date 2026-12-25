@@ -12,11 +12,10 @@ pub const Grid = struct {
     count: [3]i32 = .{ 1, 1, 1 },
     spacing: f32 = 1,
     corner: V3 = @splat(0),
-    /// Which level it was made for.
+    /// Tells which world it was made for. The light starts over when it changes.
     level: u64 = 0,
 
     pub const map_level = 1;
-    pub const block_level = 2;
 
     pub fn overBoxes(boxes: []const shaders.Box, level: u64) Grid {
         if (boxes.len == 0) return .{ .level = level };

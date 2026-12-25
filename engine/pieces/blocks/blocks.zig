@@ -1,13 +1,15 @@
 //! A world of blocks. Every block is one metre. The middle of the world is at x 0 and z 0, and its floor at y 0.
 const std = @import("std");
 const math = @import("math");
-const gpu = @import("shaders");
 const physics = @import("physics");
 const V3 = math.V3;
 
+pub const layout = @import("layout.zig");
+pub const Kind = layout.Kind;
+
 pub const Cells = struct {
     size: [3]i32 = .{ 0, 0, 0 },
-    kinds: [*]const gpu.Kind = undefined,
+    kinds: [*]const Kind = undefined,
     at: [*]u8 = undefined,
 
     pub fn total(self: Cells) usize {

@@ -28,7 +28,7 @@ pub const slide = walls.slide;
 pub const rayLevel = walls.rayLevel;
 pub const rayBox = physics.rayBox;
 
-pub const Kind = @import("shaders").Kind;
+pub const Kind = @import("blocks").Kind;
 pub const BlockHit = blocks.BlockHit;
 pub const blockAt = blocks.blockAt;
 pub const rayBlock = blocks.rayBlock;

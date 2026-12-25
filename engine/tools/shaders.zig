@@ -1,18 +1,61 @@
-//! Writes layout.zig as Slang, so that the shaders read exactly the structs that the engine fills in.
-//! It runs while building, and nothing of it is in the engine.
+//! Writes the structs and numbers of layout.zig as Slang, so that the shaders read exactly what the engine fills in.
+//! It runs while building:  shaders <folder for what it writes>
 const std = @import("std");
-const gpu = @import("layout.zig");
+const gpu = @import("shaders");
+/// The layout of each piece, in the order of the list.
+const pieces = @import("layouts");
 const print = std.fmt.comptimePrint;
 
-pub const text = made: {
-    @setEvalBranchQuota(100_000);
-    var out: []const u8 = "// Made from layout.zig while building. Change that instead.\n\n";
-    for (@typeInfo(gpu).@"struct".decl_names) |name| out = out ++ declaration(name);
-    break :made out;
-};
+const warning = "// Made from layout.zig while building. Change that instead.\n";
 
-fn declaration(comptime name: []const u8) []const u8 {
-    const value = @field(gpu, name);
+pub fn main(init: std.process.Init) !void {
+    const arguments = try init.minimal.args.toSlice(init.arena.allocator());
+    var folder = try std.Io.Dir.cwd().createDirPathOpen(init.io, arguments[1], .{});
+    defer folder.close(init.io);
+
+    try folder.writeFile(init.io, .{ .sub_path = "gpu.slang", .data = comptime warning ++ declarations(gpu) });
+    inline for (comptime namesIn(pieces), 0..) |name, place| {
+        try folder.createDirPath(init.io, name);
+        try folder.writeFile(init.io, .{ .sub_path = name ++ "/layout.slang", .data = comptime layoutOf(name, place) });
+    }
+    try folder.writeFile(init.io, .{ .sub_path = "pieces.slang", .data = comptime questions() });
+}
+
+fn layoutOf(comptime piece: []const u8, comptime place: usize) []const u8 {
+    const where = print("/// Where `frame.pieces` has it.\nstatic const int {s}_place = {d};\n", .{ piece, place });
+    return warning ++ "__exported import gpu;\n\n" ++ where ++ declarations(@field(pieces, piece));
+}
+
+/// `tracePieces` asks each piece that is in the world what a ray hits.
+fn questions() []const u8 {
+    var imports: []const u8 = "";
+    var constants: []const u8 = "";
+    var calls: []const u8 = "";
+    for (namesIn(pieces), 0..) |name, place| {
+        const Name = .{std.ascii.toUpper(name[0])} ++ name[1..];
+        imports = imports ++ print("import {s}.rays;\n", .{name});
+        constants = constants ++ print("[vk::constant_id({d})] const bool uses_{s} = false;\n", .{ place, name });
+        calls = calls ++ print("    if (uses_{s}) trace{s}(from, direction, hit);\n", .{ name, Name });
+    }
+
+    return "// Made from the list of pieces in build.zig.\n__exported import hit;\n" ++ imports ++
+        "\n// Set while a pipeline is made, so that a game pays only for what it uses.\n" ++ constants ++
+        "\nvoid tracePieces(float3 from, float3 direction, inout Hit hit) {\n" ++ calls ++ "}\n";
+}
+
+fn namesIn(comptime Namespace: type) []const []const u8 {
+    return @typeInfo(Namespace).@"struct".decl_names;
+}
+
+fn declarations(comptime Namespace: type) []const u8 {
+    @setEvalBranchQuota(100_000);
+    var out: []const u8 = "\n";
+    for (namesIn(Namespace)) |name| out = out ++ declaration(Namespace, name);
+    return out;
+}
+
+fn declaration(comptime Namespace: type, comptime name: []const u8) []const u8 {
+    const value = @field(Namespace, name);
     if (@TypeOf(value) == comptime_int) return print("static const int {s} = {d};\n", .{ name, value });
     // Functions are only for Zig.
     if (@TypeOf(value) != type) return "";
@@ -45,7 +88,7 @@ fn typed(comptime Field: type, comptime name: []const u8) []const u8 {
 }
 
 fn typedArray(comptime Child: type, comptime length: usize, comptime name: []const u8) []const u8 {
-    if (@typeInfo(Child) == .array) return typed(Child, name) ++ print("[{d}]", .{length});
+    if (@typeInfo(Child) == .array or @typeInfo(Child) == .@"enum") return typed(Child, name) ++ print("[{d}]", .{length});
     if (length == 16) return "float4x4 " ++ name;
     if (Child == u8 and length == 4) return "uint " ++ name;
     return print("{s}{d} {s}", .{ number(Child), length, name });

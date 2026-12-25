@@ -1,5 +1,4 @@
 const std = @import("std");
-const shaders = @import("shaders/generate.zig");
 
 const Module = std.Build.Module;
 const Mode = std.lang.OptimizeMode;
@@ -12,19 +11,25 @@ const packages = .{
     .shaders = .{ "shaders/layout.zig", .{} },
     .images = .{ "images/images.zig", .{} },
     .scene = .{ "scene/scene.zig", .{ .math, .shaders, .physics } },
-    .blocks = .{ "blocks/blocks.zig", .{ .math, .shaders, .physics } },
+    .blocks = .{ "pieces/blocks/blocks.zig", .{ .math, .shaders, .physics } },
     .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .physics, .scene, .blocks } },
     .host = .{ "host/host.zig", .{ .bridge, .scene } },
     .network = .{ "network/network.zig", .{ .math, .input, .bridge, .host } },
     .characters = .{ "characters/characters.zig", .{ .math, .images, .shaders, .bridge } },
     .vrm = .{ "vrm/vrm.zig", .{ .images, .shaders, .characters } },
     .vulkan = .{ "vulkan/vulkan.zig", .{ .shaders, .c } },
-    .renderer = .{ "renderer/renderer.zig", .{ .math, .images, .shaders, .scene, .blocks, .bridge, .characters, .vulkan } },
+    .drawing = .{ "drawing/drawing.zig", .{ .math, .shaders, .bridge, .vulkan } },
+    .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .blocks } },
+    .renderer = .{ "renderer/renderer.zig", .{ .math, .images, .shaders, .scene, .bridge, .characters, .vulkan, .drawing, .pieces } },
     .kit = .{ "runtime/kit.zig", .{ .math, .input, .shaders, .physics, .scene, .blocks, .bridge } },
     .play = .{ "runtime/play.zig", .{ .math, .bridge, .kit } },
     .app = .{ "app/main.zig", .{ .math, .input, .images, .scene, .bridge, .host, .network, .characters, .vrm, .vulkan, .renderer } },
 };
 const Package = std.meta.FieldEnum(@TypeOf(packages));
+
+/// What the world can be made of. This is the only list of them, and the order in which they are asked. Each has a folder in
+/// pieces/, a package with a `layout` for the GPU, and a package that draws it.
+const pieces = .{.blocks};
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -54,7 +59,38 @@ const Maker = struct {
         });
         self.made.set(package, new);
 
-        inline for (uses) |used| new.addImport(@tagName(used), if (used == .c) self.headers() else self.module(used));
+        inline for (uses) |used| new.addImport(@tagName(used), switch (used) {
+            .c => self.headers(),
+            .pieces => self.drawnPieces(),
+            else => self.module(used),
+        });
+        return new;
+    }
+
+    /// The package `pieces`: a struct with a field for each piece.
+    fn drawnPieces(self: *Maker) *Module {
+        comptime var text: []const u8 = "";
+        inline for (pieces) |piece| text = text ++ "    " ++ @tagName(piece) ++ ": @import(\"" ++ @tagName(piece) ++ "_drawing\").Piece = .{},\n";
+        return self.fromList("pieces.zig", "pub const Pieces = struct {\n" ++ text ++ "};\n", "_drawing");
+    }
+
+    /// The package `layouts`: what the shaders of each piece read.
+    fn layouts(self: *Maker) *Module {
+        comptime var text: []const u8 = "";
+        inline for (pieces) |piece| text = text ++ "pub const " ++ @tagName(piece) ++ " = @import(\"" ++ @tagName(piece) ++ "\").layout;\n";
+        return self.fromList("layouts.zig", text, "");
+    }
+
+    fn fromList(self: *Maker, name: []const u8, text: []const u8, comptime ending: []const u8) *Module {
+        const new = self.b.createModule(.{
+            .root_source_file = self.b.addWriteFiles().add(name, text),
+            .target = self.target,
+            .optimize = self.mode,
+        });
+        inline for (pieces) |piece| {
+            const package = @tagName(piece) ++ ending;
+            new.addImport(package, self.module(@field(Package, package)));
+        }
         return new;
     }
 
@@ -114,28 +150,41 @@ fn buildGame(settings: Maker, code: []const u8) void {
     b.step("inspect", "Look at every function of the game, also those that nothing calls").dependOn(&everything.step);
 }
 
-/// Each of them is compiled by itself, so a mistake in one holds up no other, and only what changed is made again.
-const shader_files = [_][]const u8{ "probes", "boxes", "map", "blocks", "characters", "background", "finish" };
+/// The core's own shaders. Each file is compiled by itself, so a mistake in one holds up no other, and only what changed is
+/// made again.
+const shader_files = [_][]const u8{ "probes", "boxes", "map", "characters", "background", "finish" };
 
 fn buildShaders(b: *std.Build) void {
-    const generated = b.addWriteFiles();
-    _ = generated.add("gpu.slang", shaders.text);
-
     const step = b.step("shaders", "Compile the shaders");
-    for (shader_files) |name| {
-        const spirv = compileShader(b, b.fmt("shaders/{s}.slang", .{name}), generated.getDirectory());
-        step.dependOn(&b.addInstallFile(spirv, b.fmt("shaders/{s}.spv", .{name})).step);
+    const generated = generateShaders(b);
+
+    for (shader_files) |name| compileShader(b, step, generated, name, b.fmt("shaders/{s}.slang", .{name}));
+    inline for (pieces) |piece| {
+        const name = @tagName(piece);
+        compileShader(b, step, generated, name, "pieces/" ++ name ++ "/drawing.slang");
     }
 }
 
+/// Runs tools/shaders.zig, and returns the folder with what it wrote.
+fn generateShaders(b: *std.Build) std.Build.LazyPath {
+    var maker: Maker = .{ .b = b, .target = b.graph.host, .mode = .debug };
+    const root = b.createModule(.{ .root_source_file = b.path("tools/shaders.zig"), .target = maker.target, .optimize = maker.mode });
+    root.addImport("shaders", maker.module(.shaders));
+    root.addImport("layouts", maker.layouts());
+
+    const run = b.addRunArtifact(b.addExecutable(.{ .name = "shaders", .root_module = root }));
+    return run.addOutputDirectoryArg("generated");
+}
+
 /// slangc reports which files it read, so a change in any of them is noticed.
-fn compileShader(b: *std.Build, path: []const u8, generated: std.Build.LazyPath) std.Build.LazyPath {
+fn compileShader(b: *std.Build, step: *std.Build.Step, generated: std.Build.LazyPath, name: []const u8, path: []const u8) void {
     const compile = b.addSystemCommand(&.{ "slangc", "-Wno-41012", "-target", "spirv", "-profile", "spirv_1_6" });
     compile.addArgs(&.{ "-fvk-use-entrypoint-name", "-matrix-layout-column-major", "-O2" });
-    compile.addPrefixedDirectoryArg("-I", generated);
+    for ([_]std.Build.LazyPath{ b.path("shaders"), b.path("pieces"), generated }) |folder| compile.addPrefixedDirectoryArg("-I", folder);
     compile.addFileArg(b.path(path));
     compile.addArg("-depfile");
     _ = compile.addDepFileOutputArg("shader.d");
     compile.addArg("-o");
-    return compile.addOutputFileArg("shader.spv");
+    const spirv = compile.addOutputFileArg("shader.spv");
+    step.dependOn(&b.addInstallFile(spirv, b.fmt("shaders/{s}.spv", .{name})).step);
 }

@@ -1,9 +1,10 @@
 const vk = @import("vulkan");
+const drawing = @import("drawing");
 const Bindings = @import("bindings.zig").Bindings;
 const c = vk.c;
 
-pub const hdr_format = c.VK_FORMAT_R16G16B16A16_SFLOAT;
-pub const depth_format = c.VK_FORMAT_D32_SFLOAT;
+const hdr_format = drawing.hdr_format;
+const depth_format = drawing.depth_format;
 const screen_format = c.VK_FORMAT_R8G8B8A8_UNORM;
 
 const drawn = c.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;

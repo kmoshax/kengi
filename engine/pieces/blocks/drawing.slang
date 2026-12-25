@@ -1,6 +1,6 @@
 // A world of blocks, its water and glass.
 import noise;
-import block_rays;
+import blocks.rays;
 import lit;
 import world;
 
@@ -17,7 +17,7 @@ uint sideOf(Face face) {
 }
 
 Kind kindOf(Face face) {
-    return frame.kinds[face.look & 255];
+    return land.kinds[face.look & 255];
 }
 
 float3 sideNormal(uint side) {
@@ -36,7 +36,7 @@ float3 seaPoint(Face face, uint vertex, out float3 normal) {
     static const float far = 1500;
 
     uint which = face.place & 255;
-    float2 half_size = float2(frame.size.xz) / 2;
+    float2 half_size = float2(land.size.xz) / 2;
     float2 low = -far;
     float2 high = far;
     if (which == 0) high.y = -half_size.y;
@@ -59,7 +59,7 @@ bool isWaterSurface(Face face, int3 block) {
 }
 
 float3 landPoint(uint vertex, out float3 normal) {
-    Face face = frame.faces[vertex / 6];
+    Face face = land.faces[vertex / 6];
     if (sideOf(face) == sea_side) return seaPoint(face, vertex, normal);
 
     uint axis = sideOf(face) / 2;
@@ -138,7 +138,7 @@ float openness(Face face, float2 on_side) {
 
 [shader("fragment")]
 float4 landPixel(LandPoint input) : SV_Target {
-    Face face = frame.faces[input.which];
+    Face face = land.faces[input.which];
     Kind kind = kindOf(face);
     uint axis = sideOf(face) / 2;
     uint across = (axis + 1) % 3;
@@ -239,7 +239,7 @@ float4 glassColor(LandPoint input, Kind kind, float3 normal, float2 uv, float3 t
 
 [shader("fragment")]
 float4 landClearPixel(LandPoint input) : SV_Target {
-    Face face = frame.faces[input.which];
+    Face face = land.faces[input.which];
     Kind kind = kindOf(face);
     uint side = sideOf(face) == sea_side ? top_side : sideOf(face);
     uint axis = side / 2;

@@ -1,5 +1,5 @@
 const std = @import("std");
-const Face = @import("shaders").Face;
+const Face = @import("blocks").layout.Face;
 const vk = @import("vulkan");
 const c = vk.c;
 

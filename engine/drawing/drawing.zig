@@ -1,0 +1,49 @@
+//! What the renderer and the pieces of the world share. The renderer asks each piece, in this order:
+//!
+//!   isUsed    whether there is any of it in this match
+//!   refresh   to make the pipelines it draws with, or make them again
+//!   prepare   what its shaders read, and how it changes the light. The address it gives is `frame.pieces[place]`
+//!   draw      itself, once for each `Stage`
+//!   free
+//!
+//! Where a ray hits a piece is asked on the GPU, by `trace<Name>` in its rays.slang.
+const std = @import("std");
+const shaders = @import("shaders");
+const vk = @import("vulkan");
+const Shared = @import("bridge").Shared;
+
+pub const Computing = @import("pipelines.zig").Computing;
+pub const Drawing = @import("pipelines.zig").Drawing;
+pub const Pipelines = @import("pipelines.zig").Pipelines;
+pub const Workshop = @import("pipelines.zig").Workshop;
+pub const depth_format = @import("pipelines.zig").depth_format;
+pub const hdr_format = @import("pipelines.zig").hdr_format;
+pub const Grid = @import("grid.zig").Grid;
+pub const max_probes = @import("grid.zig").max_probes;
+pub const Plan = @import("plan.zig").Plan;
+pub const Room = @import("room.zig").Room;
+pub const View = @import("view.zig").View;
+
+/// What is drawn at one moment: what throws a shadow, what hides everything behind it, and what lets it shine through.
+pub const Stage = enum { shadow, solid, clear };
+
+/// One picture while it is prepared.
+pub const Shot = struct {
+    gpa: std.mem.Allocator,
+    gpu: *vk.Gpu,
+    shared: *Shared,
+    /// The number of this picture.
+    count: u64,
+    /// Memory for as long as this picture is drawn.
+    room: *Room,
+    /// A piece may change what it does to the light.
+    frame: *shaders.Frame,
+    /// How light is measured. The last piece that has a plan decides.
+    plan: *Plan,
+};
+
+/// One picture while it is drawn.
+pub const Canvas = struct {
+    commands: vk.c.VkCommandBuffer,
+    frame: *const shaders.Frame,
+};

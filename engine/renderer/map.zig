@@ -2,15 +2,15 @@ const std = @import("std");
 const shaders = @import("shaders");
 const scene = @import("scene");
 const vk = @import("vulkan");
-const Drawing = @import("pipelines.zig").Drawing;
-const Grid = @import("grid.zig").Grid;
-const Plan = @import("light.zig").Plan;
+const drawing = @import("drawing");
+const Drawing = drawing.Drawing;
+const Grid = drawing.Grid;
+const Plan = drawing.Plan;
 const Tree = @import("tree.zig").Tree;
-const Workshop = @import("pipelines.zig").Workshop;
 const c = vk.c;
 const device = vk.device;
 
-const Pipelines = @import("pipelines.zig").Pipelines("map", .{
+const Pipelines = drawing.Pipelines("map", .{
     .solid = Drawing{ .vertex = "meshVertex", .pixel = "meshPixel" },
     .depth = Drawing{ .vertex = "meshVertex" },
     .shadow = Drawing{ .vertex = "meshShadowVertex", .shadow = true },
@@ -24,7 +24,7 @@ pub const Map = struct {
     /// Where light is measured.
     grid: Grid,
 
-    pipelines: Pipelines,
+    pipelines: Pipelines = .{},
     vertices: vk.Buffer(shaders.Vertex),
     indices: vk.Buffer(u32),
     materials: vk.Buffer(shaders.Material),
@@ -33,9 +33,7 @@ pub const Map = struct {
     lamps: vk.Buffer(shaders.Lamp),
     lamp_count: u32,
 
-    pub fn init(workshop: *const Workshop, file: scene.Map) !Map {
-        const gpa = workshop.gpa;
-        const gpu = workshop.gpu;
+    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map) !Map {
         const tree: Tree = try .build(gpa, file);
         defer tree.free(gpa);
         const root = tree.nodes[0];
@@ -43,7 +41,6 @@ pub const Map = struct {
             .parts = file.list(.parts),
             .looks = file.list(.material),
             .grid = .between(root.low, root.high, Grid.map_level),
-            .pipelines = try .init(workshop),
             .vertices = try .with(gpu, file.list(.vertices)),
             .indices = try .with(gpu, file.list(.indices)),
             .materials = try .with(gpu, file.list(.material)),

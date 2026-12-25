@@ -37,7 +37,6 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
             },
             .leave => return,
         }
-        renderer.refreshShaders();
 
         const time = net.now(io);
         player.advance(hands.input, seconds(time - last));

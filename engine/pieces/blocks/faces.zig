@@ -1,6 +1,6 @@
 //! What can be seen of a block: which of its sides, and how the blocks around it shade them.
 const Cells = @import("blocks").Cells;
-const Face = @import("shaders").Face;
+const Face = @import("blocks").layout.Face;
 
 pub const Place = @Vector(3, i32);
 const units = [3]Place{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } };

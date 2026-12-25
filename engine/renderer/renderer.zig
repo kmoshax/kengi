@@ -1,32 +1,32 @@
 //! Draws one picture: light, shadows, the world, then the finished colours, to a window or to an image.
 //! `record` holds the order.
 const std = @import("std");
-const math = @import("math");
 const shaders = @import("shaders");
 const scene = @import("scene");
 const bridge = @import("bridge");
 const vk = @import("vulkan");
+const drawing = @import("drawing");
+const Pieces = @import("pieces").Pieces;
 const Model = @import("characters").Model;
 const noise = @import("noise.zig");
-const pipelines = @import("pipelines.zig");
 const pass = @import("pass.zig");
 const targets = @import("targets.zig");
 const view = @import("view.zig");
 const Bindings = @import("bindings.zig").Bindings;
 const Clock = @import("clock.zig").Clock;
-const Computing = pipelines.Computing;
-const Drawing = pipelines.Drawing;
-const Grid = @import("grid.zig").Grid;
-const Land = @import("land.zig").Land;
 const Light = @import("light.zig").Light;
 const Map = @import("map.zig").Map;
 const People = @import("people.zig").People;
-const Plan = @import("light.zig").Plan;
 const Resolution = @import("resolution.zig").Resolution;
 const Targets = targets.Targets;
 const Times = @import("clock.zig").Times;
 const Turn = @import("turn.zig").Turn;
-const Workshop = pipelines.Workshop;
+const Computing = drawing.Computing;
+const Drawing = drawing.Drawing;
+const Grid = drawing.Grid;
+const Plan = drawing.Plan;
+const Room = drawing.Room;
+const Workshop = drawing.Workshop;
 const Camera = bridge.Camera;
 const Shared = bridge.Shared;
 const c = vk.c;
@@ -34,22 +34,24 @@ const device = vk.device;
 
 pub const Part = @import("clock.zig").Part;
 
+const piece_names = std.meta.fieldNames(Pieces);
+
 /// Pictures the CPU may prepare while the GPU is still drawing. More would only add delay.
 const ahead = 2;
 /// Boxes that bounced light can see. The level comes first, so this drops players before walls.
 const max_traced = 512;
 const max_traced_in_map = 64;
 
-const Boxes = pipelines.Pipelines("boxes", .{
+const Boxes = drawing.Pipelines("boxes", .{
     .solid = Drawing{ .vertex = "boxVertex", .pixel = "boxPixel" },
     .shadow = Drawing{ .vertex = "boxShadowVertex", .shadow = true },
 });
 
-const Background = pipelines.Pipelines("background", .{
+const Background = drawing.Pipelines("background", .{
     .sky = Drawing{ .vertex = "skyVertex", .pixel = "skyPixel", .writes_depth = false },
 });
 
-const Finish = pipelines.Pipelines("finish", .{
+const Finish = drawing.Pipelines("finish", .{
     .air = Computing{ .shader = "air" },
     .glow = Computing{ .shader = "glow" },
     .adapt = Computing{ .shader = "adapt" },
@@ -94,16 +96,16 @@ pub const Renderer = struct {
     drawn_at: f32 = 0,
 
     bindings: Bindings,
-    boxes: Boxes,
-    background: Background,
-    finish: Finish,
+    boxes: Boxes = .{},
+    background: Background = .{},
+    finish: Finish = .{},
     shadow: vk.Image,
     targets: Targets,
     /// How bright the picture is made, and since when.
     adapted: vk.Buffer(f32),
 
+    pieces: Pieces = .{},
     map: ?Map = null,
-    land: ?Land = null,
     people: People,
     light: Light,
 
@@ -127,15 +129,6 @@ pub const Renderer = struct {
         const adapted: vk.Buffer(f32) = try .init(&gpu, 2, .gpu);
         @memset(adapted.items, 0);
 
-        const shop: Workshop = .{
-            .gpa = gpa,
-            .io = io,
-            .folder = settings.shaders,
-            .gpu = &gpu,
-            .layout = bindings.layout,
-            .samples = quality.samples,
-        };
-
         return .{
             .gpa = gpa,
             .io = io,
@@ -143,15 +136,12 @@ pub const Renderer = struct {
             .window = if (settings.window) |sdl| .{ .sdl = sdl, .vsync = settings.vsync } else null,
             .quality = quality,
             .turns = turns,
-            .boxes = try .init(&shop),
-            .background = try .init(&shop),
-            .finish = try .init(&shop),
             .shadow = shadow,
             .targets = images,
             .adapted = adapted,
-            .map = if (settings.map) |map| try .init(&shop, map) else null,
-            .people = try .init(&shop, &bindings, settings.models),
-            .light = try .init(&shop),
+            .map = if (settings.map) |map| try .init(gpa, &gpu, map) else null,
+            .people = try .init(gpa, &gpu, &bindings, settings.models),
+            .light = try .init(&gpu),
             .bindings = bindings,
             .gpu = gpu,
         };
@@ -161,7 +151,7 @@ pub const Renderer = struct {
         const gpu = &self.gpu;
         gpu.waitUntilIdle();
         if (self.window) |*window| window.free(gpu);
-        if (self.land) |*land| land.free(gpu);
+        inline for (piece_names) |name| @field(self.pieces, name).free(gpu);
         if (self.map) |map| map.free(gpu);
         self.people.free(gpu);
         self.light.free(gpu);
@@ -176,8 +166,9 @@ pub const Renderer = struct {
         gpu.deinit();
     }
 
-    fn workshop(self: *Renderer) Workshop {
-        return .{
+    /// Makes the pipelines for the first picture, and again when their shaders were compiled or another piece is in the world.
+    fn refreshPipelines(self: *Renderer, shared: *const Shared) !void {
+        var workshop: Workshop = .{
             .gpa = self.gpa,
             .io = self.io,
             .folder = self.shaders,
@@ -185,18 +176,20 @@ pub const Renderer = struct {
             .layout = self.bindings.layout,
             .samples = self.quality.samples,
         };
-    }
+        inline for (piece_names, 0..) |name, place| {
+            workshop.uses[place] = @intFromBool(@field(self.pieces, name).isUsed(shared));
+        }
 
-    /// Takes over the shaders that were compiled since the last picture.
-    pub fn refreshShaders(self: *Renderer) void {
-        const shop = self.workshop();
-        self.boxes.refresh(&shop);
-        self.background.refresh(&shop);
-        self.finish.refresh(&shop);
-        self.light.pipelines.refresh(&shop);
-        self.people.pipelines.refresh(&shop);
-        if (self.map) |*map| map.pipelines.refresh(&shop);
-        if (self.land) |*land| land.pipelines.refresh(&shop);
+        try self.light.pipelines.refresh(&workshop);
+        try self.boxes.refresh(&workshop);
+        if (self.map) |*map| try map.pipelines.refresh(&workshop);
+        try self.people.pipelines.refresh(&workshop);
+        try self.background.refresh(&workshop);
+        try self.finish.refresh(&workshop);
+        inline for (piece_names) |name| {
+            const piece = &@field(self.pieces, name);
+            if (piece.isUsed(shared)) try piece.refresh(&workshop);
+        }
     }
 
     fn resize(self: *Renderer, width: u32, height: u32) !void {
@@ -217,6 +210,7 @@ pub const Renderer = struct {
             if (is_hidden) return;
             try self.resize(window.width, window.height);
         }
+        try self.refreshPipelines(shared);
 
         const turn = &self.turns[self.count % ahead];
         try turn.wait(gpu);
@@ -227,10 +221,11 @@ pub const Renderer = struct {
 
         const boxes = shared.boxes[0..@min(shared.box_count, bridge.max_boxes)];
         @memcpy(turn.boxes.items[0..boxes.len], boxes);
-        const frame = try self.describe(turn, camera, shared, boxes, time);
+        var room: Room = .{ .buffer = turn.room };
+        const frame = try self.describe(turn, &room, camera, shared, boxes, time);
         turn.frame.items[0] = frame;
         const bodies = shared.bodies[0..@min(shared.body_count, bridge.max_bodies)];
-        try self.people.animate(turn.cast, bodies, camera.position, time - self.drawn_at, self.count);
+        try self.people.animate(&room, bodies, camera.position, time - self.drawn_at, self.count);
         self.drawn_at = time;
 
         const commands = try turn.list.begin(gpu);
@@ -250,12 +245,9 @@ pub const Renderer = struct {
     }
 
     /// Everything the shaders need to know about this picture.
-    fn describe(self: *Renderer, turn: *Turn, camera: Camera, shared: *Shared, boxes: []const shaders.Box, time: f32) !shaders.Frame {
+    fn describe(self: *Renderer, turn: *Turn, room: *Room, camera: Camera, shared: *Shared, boxes: []const shaders.Box, time: f32) !shaders.Frame {
         const strong = self.gpu.strong;
         const level = boxes[0..@min(shared.level_count, boxes.len)];
-        const has_blocks = shared.grid[0] > 0;
-        if (self.land == null and has_blocks) self.land = try .init(&self.workshop(), shared);
-        if (self.land) |*land| try land.update(shared, self.count);
 
         const shape = @as(f32, @floatFromInt(self.targets.width)) / @as(f32, @floatFromInt(self.targets.height));
         var frame = view.look(camera, shape, shared.sky, self.quality.shadow_size, time);
@@ -272,13 +264,22 @@ pub const Renderer = struct {
         frame.level = @intCast(@min(level.len, max_traced));
         frame.traced = @intCast(@min(if (strong) boxes.len else level.len, most_traced));
 
-        self.light.describe(&self.gpu, &frame, self.planFor(level, camera.position));
+        var plan = self.planFor(level);
         if (self.map) |*map| map.describe(&frame);
-        if (self.land) |*land| {
-            land.describe(shared.blocks(), &frame);
-            frame.lamps = turn.lamps.address;
-            frame.lamp_count = land.nearLamps(camera.position, turn.lamps.items);
+        const shot: drawing.Shot = .{
+            .gpa = self.gpa,
+            .gpu = &self.gpu,
+            .shared = shared,
+            .count = self.count,
+            .room = room,
+            .frame = &frame,
+            .plan = &plan,
+        };
+        inline for (piece_names, 0..) |name, place| {
+            const piece = &@field(self.pieces, name);
+            if (piece.isUsed(shared)) frame.pieces[place] = try piece.prepare(&shot);
         }
+        self.light.describe(&self.gpu, &frame, plan);
         return frame;
     }
 
@@ -289,9 +290,8 @@ pub const Renderer = struct {
         for (panels) |panel| frame.panel_top = @max(frame.panel_top, panel.center[1] + panel.size[1] * 0.5);
     }
 
-    fn planFor(self: *const Renderer, level: []const shaders.Box, eye: math.V3) Plan {
+    fn planFor(self: *const Renderer, level: []const shaders.Box) Plan {
         const strong = self.gpu.strong;
-        if (self.land) |*land| return land.plan(eye, self.count, strong);
         if (self.map) |*map| return map.plan(strong);
 
         const number = std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(level));
@@ -327,7 +327,7 @@ pub const Renderer = struct {
     fn drawShadows(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, box_count: u32) void {
         drawBoxes(commands, self.boxes.get(.shadow), box_count);
         if (self.map) |*map| map.draw(commands, .shadow);
-        if (self.land) |*land| land.draw(commands, frame, .shadow);
+        self.drawPieces(commands, frame, .shadow);
         self.people.draw(commands, &self.bindings, turn.frame.address, .shadow);
     }
 
@@ -335,7 +335,7 @@ pub const Renderer = struct {
         const at = turn.frame.address;
         drawBoxes(commands, self.boxes.get(.solid), box_count);
         if (self.map) |*map| map.draw(commands, .solid);
-        if (self.land) |*land| land.draw(commands, frame, .solid);
+        self.drawPieces(commands, frame, .solid);
         self.people.draw(commands, &self.bindings, at, .solid);
         self.people.draw(commands, &self.bindings, at, .line);
 
@@ -343,7 +343,15 @@ pub const Renderer = struct {
         device.CmdDraw(commands, 3, 1, 0, 0);
 
         self.people.draw(commands, &self.bindings, at, .clear);
-        if (self.land) |*land| land.draw(commands, frame, .clear);
+        self.drawPieces(commands, frame, .clear);
+    }
+
+    fn drawPieces(self: *const Renderer, commands: c.VkCommandBuffer, frame: *const shaders.Frame, stage: drawing.Stage) void {
+        const canvas: drawing.Canvas = .{ .commands = commands, .frame = frame };
+        inline for (piece_names, 0..) |name, place| {
+            const is_used = frame.pieces[place] != .nowhere;
+            if (is_used) @field(self.pieces, name).draw(&canvas, stage);
+        }
     }
 
     /// The shader makes the three sides of each box that the eye can see.
