@@ -3,6 +3,8 @@
 //! in that list, once for each band, so that a pixel reads them one after the other.
 const std = @import("std");
 const gpu = @import("shaders");
+const hot = @import("hot");
+const Font = @import("font.zig").Font;
 const path = @import("path.zig");
 const Curve = path.Curve;
 
@@ -32,6 +34,20 @@ pub const Shelf = struct {
             self.* = before;
             self.is_full = true;
         };
+    }
+
+    /// Every letter of a font.
+    pub const addLetters = hot.function("Shelf.addLetters", addLettersNow);
+
+    fn addLettersNow(self: *Shelf, font: *const Font) void {
+        var room: [max_curves]Curve = undefined;
+        for (0..font.letter_count) |letter| {
+            var pen: path.Pen = .{ .room = &room };
+            font.draw(@intCast(letter), &pen);
+            self.add(pen.curves(), steps);
+            if (pen.is_full) self.is_full = true;
+            if (self.is_full) return;
+        }
     }
 
     fn write(self: *Shelf, curves: []Curve, scale: f32) !void {

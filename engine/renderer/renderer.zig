@@ -34,6 +34,7 @@ const Room = drawing.Room;
 const Workshop = drawing.Workshop;
 const Camera = bridge.Camera;
 const Shared = bridge.Shared;
+const farthestFirst = @import("puffs").farthestFirst;
 const V3 = math.V3;
 const c = vk.c;
 const device = vk.device;
@@ -429,16 +430,11 @@ pub const Renderer = struct {
         return frame;
     }
 
-    /// The farthest is drawn first, because the others let it shine through.
     fn describePuffs(frame: *shaders.Frame, room: *Room, puffs: []const shaders.Puff) !void {
         const places = room.take(shaders.Puff, puffs.len) orelse return error.NoRoom;
         @memcpy(places.items, puffs);
-        std.mem.sort(shaders.Puff, places.items, @as(V3, frame.eye), isFarther);
+        farthestFirst(places.items, frame.eye);
         frame.puffs = places.address;
-    }
-
-    fn isFarther(eye: V3, a: shaders.Puff, b: shaders.Puff) bool {
-        return math.length(@as(V3, a.begin) - eye) > math.length(@as(V3, b.begin) - eye);
     }
 
     fn copied(comptime Item: type, room: *Room, items: []const Item) !shaders.At(Item) {

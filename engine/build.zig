@@ -10,10 +10,11 @@ const packages = .{
     .meshes = .{ "meshes/meshes.zig", .{.math} },
     .watch = .{ "watch/watch.zig", .{.math} },
     .input = .{ "input/input.zig", .{} },
-    .sound = .{ "sound/sound.zig", .{ .math, .physics } },
+    .sound = .{ "sound/sound.zig", .{ .math, .hot, .physics } },
     .shaders = .{ "shaders/layout.zig", .{} },
-    .images = .{ "images/images.zig", .{} },
-    .outlines = .{ "outlines/outlines.zig", .{.shaders} },
+    .hot = .{ "hot/hot.zig", .{.side} },
+    .images = .{ "images/images.zig", .{.hot} },
+    .outlines = .{ "outlines/outlines.zig", .{ .hot, .shaders } },
     .scans = .{ "scans/scans.zig", .{.images} },
     .scene = .{ "scene/scene.zig", .{ .math, .shaders, .physics } },
     .crew = .{ "crew/crew.zig", .{} },
@@ -23,24 +24,42 @@ const packages = .{
     .shapes = .{ "pieces/shapes/shapes.zig", .{.shaders} },
     .plants = .{ "pieces/plants/plants.zig", .{ .math, .shaders, .physics } },
     .water = .{ "pieces/water/water.zig", .{ .math, .watch, .shaders } },
-    .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .physics, .scene, .sound, .shares } },
+    .bridge = .{ "bridge/bridge.zig", .{ .math, .hot, .input, .shaders, .physics, .scene, .sound, .shares } },
     .host = .{ "host/host.zig", .{ .bridge, .scene } },
-    .network = .{ "network/network.zig", .{ .math, .input, .bridge, .host } },
-    .people = .{ "pieces/people/people.zig", .{ .math, .meshes, .physics, .watch, .images, .shaders } },
+    .difference = .{ "network/difference.zig", .{.hot} },
+    .network = .{ "network/network.zig", .{ .math, .input, .bridge, .host, .difference } },
+    .people = .{ "pieces/people/people.zig", .{ .math, .hot, .meshes, .physics, .watch, .images, .shaders } },
+    .moving = .{ "pieces/people/moving.zig", .{ .hot, .people, .bridge } },
     .vrm = .{ "vrm/vrm.zig", .{ .images, .shaders, .people } },
     .vulkan = .{ "vulkan/vulkan.zig", .{ .shaders, .c } },
     .drawing = .{ "drawing/drawing.zig", .{ .math, .watch, .shaders, .bridge, .vulkan } },
     .map_drawing = .{ "pieces/map/drawing.zig", .{ .math, .shaders, .scene, .bridge, .vulkan, .drawing, .map } },
-    .people_drawing = .{ "pieces/people/drawing.zig", .{ .math, .images, .shaders, .bridge, .vulkan, .drawing, .people } },
-    .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .math, .crew, .watch, .shaders, .bridge, .vulkan, .drawing, .blocks } },
+    .people_drawing = .{ "pieces/people/drawing.zig", .{ .math, .images, .shaders, .bridge, .vulkan, .drawing, .people, .moving } },
+    .block_shapes = .{ "pieces/blocks/shape.zig", .{ .math, .hot, .blocks } },
+    .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .block_shapes, .math, .crew, .watch, .shaders, .bridge, .vulkan, .drawing, .blocks } },
     .hills_drawing = .{ "pieces/hills/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .hills } },
     .shapes_drawing = .{ "pieces/shapes/drawing.zig", .{ .math, .shaders, .scene, .bridge, .vulkan, .drawing, .shapes } },
     .plants_drawing = .{ "pieces/plants/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .plants } },
-    .water_drawing = .{ "pieces/water/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .water } },
-    .renderer = .{ "renderer/renderer.zig", .{ .math, .watch, .images, .outlines, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces } },
-    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .images, .outlines, .scans, .scene, .sound, .bridge, .host, .network, .people, .water, .vrm, .vulkan, .renderer } },
+    .foam = .{ "pieces/water/foam.zig", .{.hot} },
+    .water_drawing = .{ "pieces/water/drawing.zig", .{ .foam, .math, .shaders, .bridge, .vulkan, .drawing, .water } },
+    .puffs = .{ "renderer/puffs.zig", .{ .math, .hot, .shaders } },
+    .renderer = .{ "renderer/renderer.zig", .{ .math, .puffs, .watch, .images, .outlines, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces } },
+    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .images, .outlines, .scans, .scene, .sound, .bridge, .host, .network, .people, .moving, .water, .vrm, .vulkan, .renderer } },
 };
 const Package = std.meta.FieldEnum(@TypeOf(packages));
+
+/// What LLVM compiles into fast parts, each apart from the others and only when something in it has changed. The files in hot/ say which
+/// functions of these packages others can ask for.
+const hot_parts = .{
+    .pictures = .{ .images, .foam },
+    .characters = .{.people},
+    .sounds = .{.sound},
+    .bodies = .{ .people, .moving, .bridge },
+    .lists = .{ .block_shapes, .puffs, .outlines, .difference },
+};
+
+/// On which side of the borders around the fast parts something is compiled, or whether there are no borders.
+const Side = enum { inside, outside, whole };
 
 /// What a game can import from library/, and the packages that the Zig in there may use. Each may also use kaflang's `core`, and
 /// the libraries before it.
@@ -68,7 +87,10 @@ pub fn build(b: *std.Build) void {
     const code = b.option([]const u8, "code", "The Zig file that kaf wrote for a game");
     const kaflang = b.option([]const u8, "kaflang", "The folder with the libraries of the language itself") orelse "";
 
-    buildEngine(.{ .b = b, .target = target, .mode = engine_mode });
+    const is_whole = b.option(bool, "whole", "Let LLVM compile the whole engine as one, which is the fastest to run and takes minutes") orelse
+        !hasOwnBackend(target.result);
+
+    buildEngine(.{ .b = b, .target = target, .mode = engine_mode, .side = if (is_whole) .whole else .outside });
     if (code) |path| buildGame(.{ .b = b, .target = target, .mode = game_mode }, path, kaflang);
     buildShaders(b);
 }
@@ -77,6 +99,7 @@ const Maker = struct {
     b: *std.Build,
     target: std.Build.ResolvedTarget,
     mode: Mode,
+    side: Side = .whole,
     made: std.EnumArray(Package, ?*Module) = .initFill(null),
 
     fn module(self: *Maker, comptime package: Package) *Module {
@@ -92,11 +115,18 @@ const Maker = struct {
 
         inline for (uses) |used| new.addImport(@tagName(used), switch (used) {
             .c => self.headers(),
+            .side => self.sideOfBorder(),
             .pieces => self.drawnPieces(),
             .shares => self.shares(),
             else => self.module(used),
         });
         return new;
+    }
+
+    fn sideOfBorder(self: *Maker) *Module {
+        const options = self.b.addOptions();
+        options.addOption(Side, "side", self.side);
+        return options.createModule();
     }
 
     /// The package `pieces`: a struct with a field for each piece.
@@ -154,8 +184,26 @@ fn buildEngine(settings: Maker) void {
     app.link_libc = true;
     app.linkSystemLibrary("SDL3", .{});
 
-    const engine = b.addExecutable(.{ .name = "kengi", .root_module = app });
+    const has_borders = maker.side == .outside;
+    if (has_borders) inline for (@typeInfo(@TypeOf(hot_parts)).@"struct".field_names) |name| {
+        app.addObject(hotPart(settings, name));
+    };
+
+    const engine = b.addExecutable(.{ .name = "kengi", .root_module = app, .use_llvm = !has_borders, .use_lld = !has_borders });
     b.step("engine", "Compile the engine").dependOn(&b.addInstallArtifact(engine, .{}).step);
+}
+
+fn hotPart(settings: Maker, comptime name: []const u8) *std.Build.Step.Compile {
+    var maker: Maker = .{ .b = settings.b, .target = settings.target, .mode = settings.mode, .side = .inside };
+    const part = maker.file(maker.b.path("hot/" ++ name ++ ".zig"));
+    part.addImport("hot", maker.module(.hot));
+    inline for (@field(hot_parts, name)) |package| part.addImport(@tagName(package), maker.module(package));
+    return maker.b.addObject(.{ .name = name, .root_module = part, .use_llvm = true });
+}
+
+/// Whether the compiler can make programs for this computer without LLVM.
+fn hasOwnBackend(target: std.Target) bool {
+    return target.os.tag == .linux and target.cpu.arch == .x86_64;
 }
 
 /// The game is a program of its own, so that it can be replaced while the engine runs.

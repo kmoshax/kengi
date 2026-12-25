@@ -99,7 +99,7 @@ fn placeCamera(shared: *Shared, at: V3) Camera {
     for (0..side_count) |side| {
         const yaw = @as(f32, @floatFromInt(side)) * 2 * std.math.pi / side_count;
         const back = -math.aim(yaw, pitch);
-        const free = physics.ray(shared.walls(), at + back * splat(0.1), back, distance);
+        const free = shared.ray(at + back * splat(0.1), back, distance);
         if (free <= best_free) continue;
         best_free = free;
         best = .{ .position = at + back * splat(free * 0.9), .yaw = yaw, .pitch = pitch };

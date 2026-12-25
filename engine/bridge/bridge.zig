@@ -1,6 +1,7 @@
 //! The memory that the engine and the game program share.
 const std = @import("std");
 const math = @import("math");
+const hot = @import("hot");
 const gpu = @import("shaders");
 const pack = @import("scene");
 const physics = @import("physics");
@@ -265,6 +266,25 @@ pub const Shared = extern struct {
         var all = self.walls();
         all[1] = .{};
         return all;
+    }
+
+    /// The distance to the first wall on this way, or `reach`.
+    pub const ray = hot.function("Shared.ray", rayNow);
+
+    fn rayNow(self: *Shared, from: V3, direction: V3, reach: f32) f32 {
+        return physics.ray(self.walls(), from, direction, reach);
+    }
+
+    /// The same without what moves, and what is hit there.
+    pub const rayToWhatStays = hot.function("Shared.rayToWhatStays", rayToWhatStaysNow);
+    pub const hitWhatStays = hot.function("Shared.hitWhatStays", hitWhatStaysNow);
+
+    fn rayToWhatStaysNow(self: *Shared, from: V3, direction: V3, reach: f32) f32 {
+        return physics.ray(self.wallsThatStay(), from, direction, reach);
+    }
+
+    fn hitWhatStaysNow(self: *Shared, from: V3, direction: V3, reach: f32) ?physics.Hit {
+        return physics.hit(self.wallsThatStay(), from, direction, reach);
     }
 
     /// Whether something keeps water out of a place that is lower than the water around it.

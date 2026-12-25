@@ -4,6 +4,7 @@
 //! - number 5 has a line through the colours and another one through the fourth number, with 4 steps on each
 //! - number 4 has 8 steps on one of the two lines, whichever needs them more, but its ends are less exact
 const std = @import("std");
+const hot = @import("hot");
 const Picture = @import("picture.zig").Picture;
 const squares = @import("squares.zig");
 
@@ -12,7 +13,9 @@ const Square = [16]Color;
 /// How far along a line each pixel is.
 const Steps = [16]u4;
 
-pub fn pack(picture: Picture, out: []u8) void {
+pub const pack = hot.function("bc7.pack", packNow);
+
+fn packNow(picture: Picture, out: []u8) void {
     squares.packAll(picture, out, packSquare);
 }
 

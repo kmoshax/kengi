@@ -13,7 +13,7 @@ const Node = @import("node.zig").Node;
 const Nodes = @import("choice.zig").Nodes;
 const Places = @import("places.zig").Places;
 const Report = @import("report.zig").Report;
-const Shape = @import("shape.zig").Shape;
+const Shape = @import("block_shapes").Shape;
 const Wish = @import("choice.zig").Wish;
 const Key = blocks.Key;
 const V3 = math.V3;
@@ -30,12 +30,22 @@ const most_uploads = 12;
 const kept_for = 400;
 const kept_when_tight = 40;
 
+/// Something for the threads in the background.
+const Job = struct {
+    gpa: std.mem.Allocator,
+    shape: Shape = .{},
+
+    pub fn do(self: *Job) void {
+        self.shape.make(self.gpa) catch @panic("there is no memory left");
+    }
+};
+
 /// The parts of a world of blocks that the GPU has, and which of them are drawn.
 pub const Land = struct {
     gpa: std.mem.Allocator,
     heap: Heap,
     kinds: vk.Buffer(layout.Kind),
-    crew: *Crew(Shape),
+    crew: *Crew(Job),
     nodes: Nodes = .empty,
     /// Metres from the eye in which blocks are whole.
     reach: f32,
@@ -54,8 +64,8 @@ pub const Land = struct {
     report: Report,
 
     pub fn init(gpa: std.mem.Allocator, io: std.Io, gpu: *vk.Gpu) !Land {
-        const crew: *Crew(Shape) = try .create(gpa, io, thread_count, max_shapes, .{ .gpa = gpa });
-        for (crew.places) |*place| place.job.part = try std.heap.page_allocator.create(blocks.Part);
+        const crew: *Crew(Job) = try .create(gpa, io, thread_count, max_shapes, .{ .gpa = gpa });
+        for (crew.places) |*place| place.job.shape.part = try std.heap.page_allocator.create(blocks.Part);
         return .{
             .gpa = gpa,
             .heap = try .init(gpa, gpu, heap_size),
@@ -69,8 +79,8 @@ pub const Land = struct {
     pub fn free(self: *Land, gpu: *vk.Gpu) void {
         self.crew.stop();
         for (self.crew.places) |*place| {
-            std.heap.page_allocator.destroy(place.job.part);
-            place.job.free();
+            std.heap.page_allocator.destroy(place.job.shape.part);
+            place.job.shape.free(self.gpa);
         }
         self.crew.destroy(self.gpa);
 
@@ -152,8 +162,9 @@ pub const Land = struct {
     /// Takes what the threads have made to the GPU.
     fn fetch(self: *Land, count: u64) !void {
         for (0..most_uploads) |_| {
-            const shape = self.crew.finished() orelse return;
-            defer self.crew.release(shape);
+            const job = self.crew.finished() orelse return;
+            defer self.crew.release(job);
+            const shape = &job.shape;
             const node = self.nodes.get(shape.key) orelse continue;
             node.is_busy = false;
             if (shape.version == self.version) try self.take(node, shape, count);
@@ -221,14 +232,15 @@ pub const Land = struct {
                 continue;
             }
 
-            const shape = self.crew.idle() orelse continue;
+            const job = self.crew.idle() orelse continue;
+            const shape = &job.shape;
             shape.key = node.key;
             shape.kinds = &share.kinds;
             shape.version = self.version;
             shape.changes = share.store.changes[place.?];
             shape.part.copyFrom(&share.store.parts[place.?]);
             node.is_busy = true;
-            self.crew.give(shape, 0);
+            self.crew.give(job, 0);
         }
     }
 

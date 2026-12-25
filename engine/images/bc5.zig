@@ -1,12 +1,15 @@
 //! Packs two numbers for each pixel, red and green, and forgets the others. Each has 8 bytes for a square of 4 by 4 pixels: the
 //! largest and the smallest number there, and how far between them each pixel is.
+const hot = @import("hot");
 const Picture = @import("picture.zig").Picture;
 const squares = @import("squares.zig");
 
 const Numbers = [16]u8;
 const steps = 7;
 
-pub fn pack(picture: Picture, out: []u8) void {
+pub const pack = hot.function("bc5.pack", packNow);
+
+fn packNow(picture: Picture, out: []u8) void {
     squares.packAll(picture, out, packSquare);
 }
 

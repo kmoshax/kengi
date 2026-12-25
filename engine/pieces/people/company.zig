@@ -20,7 +20,6 @@ const patience = 600;
 const viewer = std.math.maxInt(u32);
 
 pub const Company = struct {
-    gpa: std.mem.Allocator,
     models: []const Model,
     /// Everyone who was shown lately.
     bodies: std.AutoHashMapUnmanaged(Key, *Body) = .empty,
@@ -45,23 +44,23 @@ pub const Company = struct {
 
     /// The models must live as long as this does.
     pub fn init(gpa: std.mem.Allocator, models: []const Model) !Company {
-        return .{ .gpa = gpa, .models = models, .pile = try .create(gpa) };
+        return .{ .models = models, .pile = try .create(gpa) };
     }
 
-    pub fn free(self: *Company) void {
+    pub fn free(self: *Company, gpa: std.mem.Allocator) void {
         var each = self.bodies.valueIterator();
-        while (each.next()) |body| self.freeBody(body.*);
-        self.bodies.deinit(self.gpa);
-        self.gpa.destroy(self.pile);
+        while (each.next()) |body| freeBody(gpa, body.*);
+        self.bodies.deinit(gpa);
+        gpa.destroy(self.pile);
     }
 
-    fn freeBody(self: *Company, body: *Body) void {
-        body.free(self.gpa);
-        self.gpa.destroy(body);
+    fn freeBody(gpa: std.mem.Allocator, body: *Body) void {
+        body.free(gpa);
+        gpa.destroy(body);
     }
 
     /// Moves everyone who is shown now.
-    pub fn move(self: *Company, looks: []const DrawBody, world: anytype, moment: Moment) !void {
+    pub fn move(self: *Company, gpa: std.mem.Allocator, looks: []const DrawBody, world: anytype, moment: Moment) !void {
         self.count += 1;
         self.leaveUnseen();
         self.pile.notice(moment.things);
@@ -71,12 +70,12 @@ pub const Company = struct {
         const around: Around = .{ .sights = self.findSights(&sights, moment.eye, looks), .light = moment.light, .day = moment.day };
         for (looks) |look| {
             if (look.model >= self.models.len) continue;
-            const body = try self.join(look);
+            const body = try self.join(gpa, look);
             body.last_used = self.count;
             body.step(look, around, world, self.pile, moment.dt);
             if (moment.watch) |watch| body.examination.look(body, look, world, watch, moment.dt);
         }
-        if (self.count % 256 == 0) self.forgetOld();
+        if (self.count % 256 == 0) self.forgetOld(gpa);
     }
 
     /// The body of somebody who was moved, and nothing when there is no such model.
@@ -84,12 +83,12 @@ pub const Company = struct {
         return self.bodies.get(.{ .model = look.model, .key = look.key });
     }
 
-    fn join(self: *Company, look: DrawBody) !*Body {
+    fn join(self: *Company, gpa: std.mem.Allocator, look: DrawBody) !*Body {
         if (self.bodyOf(look)) |known| return known;
-        try self.bodies.ensureUnusedCapacity(self.gpa, 1);
-        const body = try self.gpa.create(Body);
-        errdefer self.gpa.destroy(body);
-        body.* = try .init(self.gpa, &self.models[look.model], look.key);
+        try self.bodies.ensureUnusedCapacity(gpa, 1);
+        const body = try gpa.create(Body);
+        errdefer gpa.destroy(body);
+        body.* = try .init(gpa, &self.models[look.model], look.key);
         self.bodies.putAssumeCapacity(.{ .model = look.model, .key = look.key }, body);
         return body;
     }
@@ -118,7 +117,7 @@ pub const Company = struct {
         }
     }
 
-    fn forgetOld(self: *Company) void {
+    fn forgetOld(self: *Company, gpa: std.mem.Allocator) void {
         var old: [64]Key = undefined;
         var old_count: usize = 0;
         var each = self.bodies.iterator();
@@ -128,6 +127,6 @@ pub const Company = struct {
             old[old_count] = entry.key_ptr.*;
             old_count += 1;
         }
-        for (old[0..old_count]) |key| self.freeBody(self.bodies.fetchRemove(key).?.value);
+        for (old[0..old_count]) |key| freeBody(gpa, self.bodies.fetchRemove(key).?.value);
     }
 };
