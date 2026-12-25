@@ -126,7 +126,7 @@ fn splash(share: *piece.Share, mover: *Mover, center: V3, wide: f32, speed: f32,
 
 /// Slow things slip through water without a bubble.
 fn airAt(speed: f32) f32 {
-    const part = math.clamp((speed - 1.5) / 4.5, 0, 1);
+    const part = math.clamp((speed - 1.2) / 3.3, 0, 1);
     return part * part * (3 - 2 * part);
 }
 

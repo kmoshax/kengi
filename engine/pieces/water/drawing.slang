@@ -205,7 +205,7 @@ float4 seenFromAbove(WaterPoint input, float3 to_eye, float far) {
     float way = min(length(ground.position - input.world), 1.3 * deepest / max(-down.y, 0.1));
     Murk water = { sea.color, 0, sea.thickness };
     Murky below = throughMurk(water, light, 0, down.y, way);
-    float milk = milkOf(wake.air);
+    float milk = milkOf(wake.air, input.rest, pixel_size);
     below.added = lerp(below.added, milkColor() * light, milk);
     below.left *= 1 - milk;
 
