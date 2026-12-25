@@ -26,7 +26,8 @@ fn layoutOf(comptime piece: []const u8, comptime place: usize) []const u8 {
     return warning ++ "__exported import gpu;\n\n" ++ where ++ declarations(@field(pieces, piece));
 }
 
-/// `traceWorld` asks each piece that is in the world what a ray hits, and `isDry` whether it keeps water out of a place.
+/// `traceWorld` asks each piece that is in the world what a ray hits, and `isDry` those with `has_dry_places` whether a
+/// place is one.
 fn questions() []const u8 {
     var imports: []const u8 = "";
     var constants: []const u8 = "";
@@ -37,7 +38,9 @@ fn questions() []const u8 {
         imports = imports ++ print("import {s}.rays;\n", .{name});
         constants = constants ++ print("[vk::constant_id({d})] const bool uses_{s} = false;\n", .{ place + 1, name });
         calls = calls ++ print("    if (uses_{s}) trace{s}(ray, hit);\n", .{ name, Name });
-        answers = answers ++ print("    if (uses_{s} && isDryIn{s}(place)) return true;\n", .{ name, Name });
+        if (@hasDecl(@field(pieces, name), "has_dry_places")) {
+            answers = answers ++ print("    if (uses_{s} && isDryIn{s}(place)) return true;\n", .{ name, Name });
+        }
     }
 
     return "// Made from the list of pieces in build.zig.\n__exported import hit;\n" ++ imports ++

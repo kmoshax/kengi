@@ -100,18 +100,18 @@ pub const Format = enum {
     gray,
     packed_colors,
     packed_numbers,
-    /// Of 16 bits each.
-    four_numbers,
     /// Two numbers.
     packed_pairs,
+    /// Of 16 bits each.
+    four_numbers,
 
     fn vulkan(self: Format) c.VkFormat {
         return switch (self) {
             .gray => c.VK_FORMAT_R8_UNORM,
             .packed_colors => c.VK_FORMAT_BC7_SRGB_BLOCK,
             .packed_numbers => c.VK_FORMAT_BC7_UNORM_BLOCK,
-            .four_numbers => c.VK_FORMAT_R16G16B16A16_SFLOAT,
             .packed_pairs => c.VK_FORMAT_BC5_UNORM_BLOCK,
+            .four_numbers => c.VK_FORMAT_R16G16B16A16_SFLOAT,
         };
     }
 

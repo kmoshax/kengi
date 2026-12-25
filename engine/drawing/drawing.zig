@@ -7,6 +7,8 @@
 //!   draw      itself, once for each `Stage`
 //!   free
 //!
+//! A piece with `looks_behind` finds everything solid in the pictures `behind` and `behind_depth` while it draws what is clear.
+//!
 //! Where a ray hits a piece is asked on the GPU, by `trace<Name>` in its rays.slang.
 const std = @import("std");
 const shaders = @import("shaders");

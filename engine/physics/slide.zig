@@ -17,7 +17,8 @@ pub const Moved = extern struct {
 /// Moves an upright box through the world. It slides along what it touches and climbs steps up to `step_up`.
 pub fn slide(world: anytype, position: V3, velocity: V3, size: V3, step_up: f32, dt: f32) Moved {
     const reach = @abs(velocity) * splat(dt) + size * splat(0.5) + V3{ 0.05 + step_depth, step_up + 0.05, 0.05 + step_depth };
-    const near: Near = .between(world, position - reach, position + reach);
+    var near: Near = .{};
+    near.find(world, position - reach, position + reach);
     const on_ground = near.touches(position - V3{ 0, ground_gap, 0 }, size);
 
     var flat = push(&near, position, velocity, size, dt);

@@ -1,0 +1,40 @@
+import engine.*
+import math.*
+
+const run: [Key] = [.leftShift]
+const jump: [Key] = [.space]
+
+/// Somebody who walks over the hills.
+struct Walker {
+    position: vec3<m> = 0
+    velocity: vec3<m/s> = 0
+    look = Look()
+    isGrounded = false
+    climb = Climb()
+
+    size: vec3<m> => (0.6, 1.75, 0.6)m
+    feet: vec3<m> => position - up * (size.y / 2 + climb.left)
+    eye: vec3<m> => feet + up * 1.6m
+
+    fn stand(at: vec3<m>) {
+        position = at + up * size.y / 2
+        velocity = 0
+    }
+
+    fn move(input: Input, dt: s) {
+        look = input.look
+
+        let speed = input.holds(run) ? 7m/s : 3.4m/s
+        let grip = isGrounded ? 40m/s/s : 6m/s/s
+        let before: vec3<m/s> = (velocity.x, 0, velocity.z)
+        let flat = before.approach(input.way * speed, by: grip * dt)
+        let from = position.y
+        let wasGrounded = isGrounded
+        position, velocity, isGrounded = slide(position, flat + up * rise(input, dt), dt, size, step: 0.45m)
+        climb.follow(rise: wasGrounded && isGrounded ? position.y - from : 0m, dt)
+    }
+
+    fn rise(input: Input, dt: s) -> m/s {
+        return isGrounded && input.holds(jump) ? 5m/s : velocity.y - 14m/s/s * dt
+    }
+}

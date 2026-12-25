@@ -230,8 +230,18 @@ pub const Frame = extern struct {
     marks: At(Mark) = .nowhere,
     scans: At(Scan) = .nowhere,
     flash_count: u32 = 0,
-    unused: [3]u32 = @splat(0),
+    /// Points along each side of `heights`.
+    heights_side: u32 = 0,
+    /// How high the ground is, for whatever stands on it. Nowhere when no piece of the world has any.
+    heights: At(f32) = .nowhere,
+    /// The colour of a blade of grass, for the ground as well as for what grows on it.
+    grass: [3]f32 = @splat(0),
+    /// So far away the last blades are drawn. From there on the ground itself looks like grass.
+    blades_end: f32 = 0,
 };
+
+/// Metres between two points of `Frame.heights`. The middle one is at x 0 and z 0.
+pub const heights_apart = 4;
 
 /// What changes from one thing to the next while drawing.
 pub const Push = extern struct {
@@ -242,13 +252,13 @@ pub const Push = extern struct {
 };
 
 /// Pictures the shaders read, by number.
-pub const Read = enum(u32) { hdr, shadow_map, depth, air_read, glow_read, glow_wide_read, glow_widest_read };
+pub const Read = enum(u32) { hdr, shadow_map, depth, air_read, glow_read, glow_wide_read, glow_widest_read, behind, behind_depth };
 
 /// Pictures the shaders write.
 pub const Written = enum(u32) { screen, air_written, glow_written, glow_wide_written, glow_widest_written };
 
 /// Places for each of the two. Every one is filled, because a shader may only declare places that hold something.
-pub const picture_places = 8;
+pub const picture_places = 9;
 
 /// The most pieces that the world can be made of.
 pub const piece_places = 8;

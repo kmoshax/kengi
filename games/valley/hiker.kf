@@ -1,0 +1,33 @@
+import engine.*
+import math.*
+import people
+
+entity Hiker(max: 64) {
+    using body = Walker()
+
+    on join {
+        let angle = slot * 2.4rad
+        stand(at: land.place(x: cos(angle) * 3m, z: sin(angle) * 3m))
+    }
+
+    on update(input, dt) {
+        move(input, dt)
+    }
+
+    on view {
+        if isLocal {
+            camera(eye, look)
+            drawSky()
+        } else if people.count > 0 {
+            people.Person(model: slot, feet, look, velocity, grounded: isGrounded).draw()
+        } else {
+            box(position, size: (0.5, 1.75, 0.3)m, rgb(0x9c4a35), Look(yaw: look.yaw))
+        }
+    }
+
+    /// An afternoon in summer.
+    fn drawSky() {
+        sky(sun: Look(yaw: 1.05rad, pitch: 0.62rad), dust: 0)
+        ground(rgb(0x5f7440))
+    }
+}
