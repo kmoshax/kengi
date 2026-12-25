@@ -2,17 +2,20 @@
 __exported import hit;
 __exported import blocks.layout;
 
-static Land* land = (Land*)frame.pieces[blocks_place];
+/// Only for a world that has blocks. Read it once, because every step through memory costs time.
+Land readLand() {
+    return *(Land*)frame.pieces[blocks_place];
+}
 
 /// The kind of block in a cell. Four of them share one number.
-uint cellAt(int3 cell) {
+uint cellAt(Land land, int3 cell) {
     if (any(cell < 0) || any(cell >= land.size)) return 0;
     uint index = uint(cell.y + land.size.y * (cell.x + land.size.x * cell.z));
     return land.cells[index >> 2] >> (8 * (index & 3)) & 255;
 }
 
 /// Where cell 0, 0, 0 of the world of blocks begins.
-float3 landCorner() {
+float3 landCorner(Land land) {
     return float3(-land.size.x / 2, 0, -land.size.z / 2);
 }
 
@@ -20,8 +23,9 @@ float3 landCorner() {
 void traceBlocks(Ray ray, inout Hit hit) {
     static const int most_steps = 400;
 
+    Land land = readLand();
     float3 direction = select(abs(ray.direction) < 1e-6, 1e-6, ray.direction);
-    float3 start = ray.from - landCorner();
+    float3 start = ray.from - landCorner(land);
     float3 inverse = 1 / direction;
 
     // Start where the ray enters the world.
@@ -41,7 +45,7 @@ void traceBlocks(Ray ray, inout Hit hit) {
     float3 axis = enters.x >= far && far > 0 ? float3(1, 0, 0) : enters.y >= far && far > 0 ? float3(0, 1, 0) : float3(0, 0, 1);
 
     for (int i = 0; i < most_steps; i++) {
-        uint which = cellAt(cell);
+        uint which = cellAt(land, cell);
         if (which != 0) {
             Kind kind = land.kinds[which];
             if (kind.surface < glass || kind.glow > 0) {

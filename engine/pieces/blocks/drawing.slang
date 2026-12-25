@@ -4,6 +4,8 @@ import blocks.rays;
 import lit;
 import world;
 
+static Land land = readLand();
+
 /// Instead of a side: a large piece of the water around the world. See Face in layout.zig.
 static const uint sea_side = 7;
 /// Sides go by twos along x, y and z: first the one that looks ahead, then the one that looks back.
@@ -55,7 +57,7 @@ float3 seaPoint(Face face, uint vertex, out float3 normal) {
 
 /// Whether this is water with something else above it.
 bool isWaterSurface(Face face, int3 block) {
-    return kindOf(face).surface == water && cellAt(block + int3(0, 1, 0)) != (face.look & 255);
+    return kindOf(face).surface == water && cellAt(land, block + int3(0, 1, 0)) != (face.look & 255);
 }
 
 float3 landPoint(uint vertex, out float3 normal) {
@@ -74,7 +76,7 @@ float3 landPoint(uint vertex, out float3 normal) {
 
     bool at_top = position.y > block.y;
     if (at_top && isWaterSurface(face, block)) position.y = block.y + water_height;
-    return position + landCorner();
+    return position + landCorner(land);
 }
 
 struct LandPoint {
@@ -145,7 +147,7 @@ float4 landPixel(LandPoint input) : SV_Target {
     uint along = (axis + 2) % 3;
     float3 flat_normal = sideNormal(sideOf(face));
 
-    float3 in_land = input.world - landCorner();
+    float3 in_land = input.world - landCorner(land);
     float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);
     to_eye /= far;
@@ -248,7 +250,7 @@ float4 landClearPixel(LandPoint input) : SV_Target {
     float3 normal = sideNormal(side);
 
     float3 to_eye = frame.eye - input.world;
-    float3 in_land = input.world - landCorner();
+    float3 in_land = input.world - landCorner(land);
     float far = length(to_eye);
     to_eye /= far;
     if (kind.surface == water) return waterColor(input, kind, normal, axis == 1, in_land, to_eye, far);
