@@ -25,11 +25,17 @@ pub const Goal = struct {
 };
 
 pub fn length(body: *const Body, limb: Limb) f32 {
+    const upper, const lower = lengths(body, limb);
+    return upper + lower;
+}
+
+/// From the beginning to the joint in between, and from there to the end.
+pub fn lengths(body: *const Body, limb: Limb) [2]f32 {
     const model = body.model;
     const begin = model.rest[model.node(limb.upper).?].p;
     const middle = model.rest[model.node(limb.lower).?].p;
     const end = model.rest[model.node(limb.end).?].p;
-    return math.length(middle - begin) + math.length(end - middle);
+    return .{ math.length(middle - begin), math.length(end - middle) };
 }
 
 pub fn bend(body: *Body, limb: Limb, goal: Goal) void {

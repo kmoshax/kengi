@@ -195,9 +195,8 @@ pub const Gait = struct {
         for ([_]Arm{ right, left }) |arm| self.hold(body, arm, self.graspWithin(body, arm.side), elbowOf(arm.side));
     }
 
-    /// Both arms hang below the eye and turn with it. Where one is too short, all of it moves.
+    /// Nobody sees where these arms begin. So the hands come first, then the elbows, and the shoulders are wherever that ends.
     pub fn raiseArms(self: *Gait, body: *Body, look: DrawBody) void {
-        const below_eye: V3 = .{ 0, -0.2, 0.06 };
         const turned = rx(look.pitch);
         self.holding = 1;
         self.bar = barOf(look);
@@ -207,18 +206,32 @@ pub const Gait = struct {
         for ([_]Arm{ left, right }) |arm| curlFingers(body, arm, 1);
         body.placeFrom(0);
 
-        const middle = (shoulderOf(body, left) + shoulderOf(body, right)) * splat(0.5);
-        body.hips = rotation.turn(turned, below_eye) / splat(body.model.scale) - middle;
-        body.placeFrom(0);
         for ([_]Arm{ right, left }) |arm| {
             const grasp = self.graspOf(body, arm.side);
-            const ahead = rotation.turn(self.bar.along, .{ 0, 0, -1 });
-            body.arms_moved.set(arm.side, ahead * splat(beyond(body, arm.limb, grasp.wrist(body), ahead)));
+            const raised: Raised = .to(body, arm, grasp, turned);
+            body.arms_moved.set(arm.side, raised.shoulder - shoulderOf(body, arm));
             body.placeFrom(body.model.node(arm.limb.upper).?);
-            // They hang down out of the way of the eye.
-            self.hold(body, arm, grasp, rotation.turn(turned, .{ -arm.side.sign() * 0.3, -1, 0.1 }));
+            self.hold(body, arm, grasp, raised.elbow - raised.shoulder);
         }
     }
+
+    /// An arm that comes from below into the picture, and stays out of the way of the eye.
+    const Raised = struct {
+        elbow: V3,
+        shoulder: V3,
+
+        fn to(body: *const Body, arm: Arm, grasp: Grasp, turned: rotation.Q) Raised {
+            const inward = arm.side.sign();
+            const from_below = rotation.turn(turned, math.normalize(V3{ inward * 0.3, 0.55, -0.8 }));
+            const to_shoulder = rotation.turn(turned, math.normalize(V3{ -inward * 0.2, -0.5, 0.85 }));
+            const lengths = limbs.lengths(body, arm.limb);
+
+            // The nearer the lower arm comes to where the fingers point, the less the wrist bends.
+            const lower = math.normalize(from_below + grasp.fingers * splat(0.6));
+            const elbow = grasp.wrist(body) - lower * splat(lengths[1]);
+            return .{ .elbow = elbow, .shoulder = elbow + to_shoulder * splat(lengths[0]) };
+        }
+    };
 
     fn hold(self: *const Gait, body: *Body, arm: Arm, grasp: Grasp, elbow: V3) void {
         limbs.bend(body, arm.limb, .{
