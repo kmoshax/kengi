@@ -138,8 +138,3 @@ float3 outsideShine(Flesh flesh, float lower_rough, float grain) {
     float seen = lerp(pow(flesh.open.w, 8), flesh.open.w, saturate(facing * facing - 0.3));
     return sum + share * bouncedAround(flesh.world, normalize(lerp(mirror, normal, rough * rough))) * seen;
 }
-
-float4 seenFlesh(Flesh flesh, float3 color) {
-    float far = length(frame.eye - flesh.world);
-    return float4(hazy(color, -flesh.to_eye, far), 1);
-}

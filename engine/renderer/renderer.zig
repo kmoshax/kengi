@@ -51,12 +51,13 @@ const Boxes = drawing.Pipelines("boxes", .{
     .shadow = Drawing{ .vertex = "boxShadowVertex", .shadow = true },
 });
 
-const Background = drawing.Pipelines("background", .{
-    .sky = Drawing{ .vertex = "skyVertex", .pixel = "skyPixel", .writes_depth = false },
+const Solid = drawing.Pipelines("solid", .{
+    .air = Computing{ .shader = "air" },
+    .light = Computing{ .shader = "lightSolid" },
 });
 
 const Marks = drawing.Pipelines("marks", .{
-    .flat = Drawing{ .vertex = "markVertex", .pixel = "markPixel", .clear = true },
+    .flat = Drawing{ .vertex = "markVertex", .pixel = "markPixel", .stains = true },
 });
 
 const Puffs = drawing.Pipelines("puffs", .{
@@ -64,7 +65,6 @@ const Puffs = drawing.Pipelines("puffs", .{
 });
 
 const Finish = drawing.Pipelines("finish", .{
-    .air = Computing{ .shader = "air" },
     .glow = Computing{ .shader = "glow" },
     .adapt = Computing{ .shader = "adapt" },
     .finish = Computing{ .shader = "finish" },
@@ -87,17 +87,6 @@ pub const Settings = struct {
     shelf: ?Shelf = null,
 };
 
-/// Smooth edges and sharp shadows cost most, so a GPU inside the CPU gets less of both.
-const Quality = struct {
-    samples: u32,
-    /// Of each shadow map.
-    shadow_size: u32,
-
-    fn of(gpu: vk.Gpu) Quality {
-        return if (gpu.strong) .{ .samples = 4, .shadow_size = 2048 } else .{ .samples = 2, .shadow_size = 1024 };
-    }
-};
-
 pub const Renderer = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
@@ -105,7 +94,6 @@ pub const Renderer = struct {
     /// The folder with compiled shaders.
     shaders: []const u8,
     window: ?vk.Window,
-    quality: Quality,
     turns: [ahead]Turn,
     /// How many pictures were drawn, and when the last one was.
     count: u64 = 0,
@@ -114,7 +102,7 @@ pub const Renderer = struct {
     bindings: Bindings,
     kept: Kept,
     boxes: Boxes = .{},
-    background: Background = .{},
+    solid: Solid = .{},
     marks: Marks = .{},
     puffs: Puffs = .{},
     finish: Finish = .{},
@@ -137,16 +125,15 @@ pub const Renderer = struct {
 
     pub fn init(gpa: std.mem.Allocator, io: std.Io, settings: Settings) !Renderer {
         var gpu: vk.Gpu = try .init(settings.window, settings.gpu);
-        const quality: Quality = .of(gpu);
         var turns: [ahead]Turn = undefined;
         for (&turns) |*turn| turn.* = try .init(&gpu);
 
         var bindings: Bindings = try .init(&gpu);
         // It must come first, because the shaders look for it at picture 0.
         try addNoise(gpa, &gpu, &bindings);
-        const shadows: Shadows = try .init(&gpu, quality.shadow_size);
+        const shadows: Shadows = try .init(&gpu, if (gpu.strong) 2048 else 1024);
         const air: Air = try .init(&gpu);
-        const images: Targets = try .init(&gpu, settings.width, settings.height, quality.samples, false);
+        const images: Targets = try .init(&gpu, settings.width, settings.height, false);
         images.bind(&gpu, &bindings, shadows.image, air.sky);
         const adapted: vk.Buffer(f32) = try .init(&gpu, 2, .gpu);
         @memset(adapted.items, 0);
@@ -156,7 +143,6 @@ pub const Renderer = struct {
             .io = io,
             .shaders = settings.shaders,
             .window = if (settings.window) |sdl| .{ .sdl = sdl, .vsync = settings.vsync } else null,
-            .quality = quality,
             .turns = turns,
             .shadows = shadows,
             .targets = images,
@@ -183,7 +169,7 @@ pub const Renderer = struct {
         self.targets.free(gpu);
         self.shadows.free(gpu);
         self.boxes.free(gpu);
-        self.background.free(gpu);
+        self.solid.free(gpu);
         self.marks.free(gpu);
         self.puffs.free(gpu);
         self.finish.free(gpu);
@@ -203,7 +189,6 @@ pub const Renderer = struct {
             .gpu = &self.gpu,
             .layout = self.bindings.layout,
             .kept = &self.kept,
-            .samples = self.quality.samples,
             .constants = .{ .is_strong = @intFromBool(self.gpu.strong) },
         };
         inline for (piece_names, 0..) |name, place| {
@@ -213,7 +198,7 @@ pub const Renderer = struct {
         try self.air.pipelines.refresh(&workshop);
         try self.light.pipelines.refresh(&workshop);
         try self.boxes.refresh(&workshop);
-        try self.background.refresh(&workshop);
+        try self.solid.refresh(&workshop);
         try self.marks.refresh(&workshop);
         try self.puffs.refresh(&workshop);
         try self.finish.refresh(&workshop);
@@ -229,7 +214,7 @@ pub const Renderer = struct {
         const old = &self.targets;
         if (width == old.width and height == old.height and looks_behind == (old.behind != null)) return;
         self.gpu.waitUntilIdle();
-        const new: Targets = try .init(&self.gpu, width, height, self.quality.samples, looks_behind);
+        const new: Targets = try .init(&self.gpu, width, height, looks_behind);
         self.targets.free(&self.gpu);
         self.targets = new;
         self.targets.bind(&self.gpu, &self.bindings, self.shadows.image, self.air.sky);
@@ -419,17 +404,27 @@ pub const Renderer = struct {
         }
     }
 
-    /// What lets something shine through comes last. If it wants to read what is behind it, everything else has to be finished first.
+    /// Solid things tell what they are, and are lit all at once. What lets something shine through comes last.
     fn drawWorld(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
         const images = &self.targets;
-        pass.beginWorld(canvas.commands, images, self.drawn, if (images.behind) |behind| .{ .first = behind } else .whole);
+        pass.beginSolid(canvas.commands, images, self.drawn);
         self.drawSolid(canvas, counts);
-        if (images.behind) |behind| {
-            pass.end(canvas.commands, &.{ images.color, images.depth, behind.hdr, behind.far });
-            pass.beginWorld(canvas.commands, images, self.drawn, .second);
-        }
+        pass.end(canvas.commands, &(images.solid ++ .{images.depth}));
+
+        self.lightSolid(canvas);
+
+        pass.beginClear(canvas.commands, images, self.drawn);
         self.drawClear(canvas, counts);
-        pass.end(canvas.commands, &.{ images.hdr, images.far });
+        pass.end(canvas.commands, &.{images.hdr()});
+    }
+
+    fn lightSolid(self: *Renderer, canvas: *const drawing.Canvas) void {
+        const images = &self.targets;
+        canvas.say(@intFromBool(images.behind != null), .{ 0, 0 });
+        if (self.gpu.strong) vk.compute(canvas.commands, self.solid.get(.air), groups(self.drawn[0], 16), groups(self.drawn[1], 16));
+        vk.compute(canvas.commands, self.solid.get(.light), groups(self.drawn[0], 8), groups(self.drawn[1], 8));
+        vk.finishWriting(canvas.commands, images.hdr());
+        if (images.behind) |behind| vk.finishWriting(canvas.commands, behind);
     }
 
     /// Whether a piece in the world reads what was drawn before it.
@@ -448,9 +443,6 @@ pub const Renderer = struct {
         canvas.say(0, .{ 0, 0 });
         vk.use(canvas.commands, self.marks.get(.flat));
         device.CmdDraw(canvas.commands, 6, counts.marks, 0, 0);
-
-        vk.use(canvas.commands, self.background.get(.sky));
-        device.CmdDraw(canvas.commands, 3, 1, 0, 0);
     }
 
     fn drawClear(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
@@ -486,7 +478,6 @@ pub const Renderer = struct {
     fn finishPicture(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn) void {
         const at = turn.frames.address;
         self.bindings.push(commands, .{ .frame = at });
-        if (self.gpu.strong) vk.compute(commands, self.finish.get(.air), self.drawn[0] / 16 + 1, self.drawn[1] / 16 + 1);
         for (self.targets.glow, 0..) |image, level| {
             self.bindings.push(commands, .{ .frame = at, .thing = @intCast(level) });
             vk.compute(commands, self.finish.get(.glow), groups(image.width, 8), groups(image.height, 8));

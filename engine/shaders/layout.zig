@@ -23,6 +23,15 @@ pub fn At(comptime T: type) type {
     };
 }
 
+/// How light behaves on something solid.
+pub const Nature = enum(u32) {
+    plain,
+    /// Grows, and lets light through to its other side.
+    thin,
+    /// Sends light by itself, and takes none from others.
+    shining,
+};
+
 /// What things are made of. Map files hold these numbers, so an old one never changes.
 pub const Surface = enum(u32) {
     plaster = 0,
@@ -241,8 +250,6 @@ pub const Frame = extern struct {
     colourfulness: f32,
     /// The part of the picture that is used.
     drawn: [2]u32 = @splat(0),
-    /// How much light takes back of the shade in corners: where it is dark, and where it is bright.
-    corner_light: [2]f32 = .{ 0, 0.8 },
 
     /// Below the horizon, where nothing is built.
     ground: [3]f32 = @splat(0),
@@ -290,13 +297,27 @@ pub const Push = extern struct {
 pub const Broken = extern struct { count: u32 = 0, at: [3]f32 = @splat(0) };
 
 /// Pictures the shaders read, by number.
-pub const Read = enum(u32) { hdr, shadow_map, depth, air_read, glow_read, glow_wide_read, glow_widest_read, behind, behind_depth, sky_read };
+pub const Read = enum(u32) {
+    hdr,
+    shadow_map,
+    depth,
+    color_read,
+    nature_read,
+    facing_read,
+    moved_read,
+    air_read,
+    glow_read,
+    glow_wide_read,
+    glow_widest_read,
+    behind,
+    sky_read,
+};
 
 /// Pictures the shaders write.
-pub const Written = enum(u32) { screen, air_written, glow_written, glow_wide_written, glow_widest_written, sky_written };
+pub const Written = enum(u32) { screen, hdr_written, air_written, glow_written, glow_wide_written, glow_widest_written, behind_written, sky_written };
 
 /// Places for each of the two. Every one is filled, because a shader may only declare places that hold something.
-pub const picture_places = 10;
+pub const picture_places = 13;
 
 /// The most pieces that the world can be made of.
 pub const piece_places = 8;

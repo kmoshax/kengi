@@ -7,7 +7,11 @@
 //!   draw      itself, once for each `Stage`
 //!   free
 //!
-//! A piece with `looks_behind` finds everything solid in the pictures `behind` and `behind_depth` while it draws what is clear.
+//! Something solid never lights itself. Its pixels say what is there, `Told` in shaders/seen.slang, and light comes later, once for each
+//! pixel of the picture. What has a light of its own that nobody else knows, such as skin, is drawn with `shines` and gives it finished.
+//! Neither adds the haze in front of it. Something clear is drawn afterwards, and lights itself with all of that.
+//!
+//! A piece with `looks_behind` finds everything solid in the pictures `behind` and `depth` while it draws what is clear.
 //!
 //! Where a ray hits a piece is asked on the GPU, by `trace<Name>` in its rays.slang.
 const std = @import("std");
@@ -22,6 +26,7 @@ pub const Pipelines = @import("pipelines.zig").Pipelines;
 pub const Workshop = @import("pipelines.zig").Workshop;
 pub const depth_format = @import("pipelines.zig").depth_format;
 pub const hdr_format = @import("pipelines.zig").hdr_format;
+pub const solid_formats = @import("pipelines.zig").solid_formats;
 pub const Bindings = @import("bindings.zig").Bindings;
 pub const Kept = @import("kept.zig").Kept;
 pub const Painting = @import("picture.zig").Painting;

@@ -91,21 +91,9 @@ Look soilsAt(Place place, float pixel_size) {
     return look;
 }
 
-/// Soil and grass are never shiny, which leaves out half of `lit`.
-float3 matte(float3 world, float3 flat_normal, Look look, float2 pixel) {
-    float facing = saturate(dot(look.normal, frame.sun_direction));
-    float sun = facing > 0 && dot(flat_normal, frame.sun_direction) > 0 ? facing * sunlit(world, flat_normal, pixel) : 0;
-    return look.surface.color * (frame.sun_light * sun + flashlight(world, look.normal) + bounced(world, look.normal) * look.shade);
-}
-
 [shader("fragment")]
-float4 hillPixel(HillPoint input) : SV_Target {
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
-
-    float3 normal = groundNormal(groundAt(input.world.xz).slope);
-    Place place = placeHere(input.world, normal);
+Told hillPixel(HillPoint input) {
+    Place place = placeHere(input.world, groundNormal(groundAt(input.world.xz).slope));
     Look look = soilsAt(place, max(length(place.to_right), length(place.to_below)));
-    return float4(hazy(matte(input.world, normal, look, input.place.xy), -to_eye, far), 1);
+    return told(seenOf(look.surface, look.normal, look.shade));
 }

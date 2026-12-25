@@ -222,6 +222,7 @@ fn openDevice(chosen: Choice, with_window: bool) !c.VkDevice {
             .shaderStorageImageWriteWithoutFormat = 1,
             .depthClamp = 1,
             .samplerAnisotropy = 1,
+            .independentBlend = 1,
             .textureCompressionBC = 1,
         },
     };

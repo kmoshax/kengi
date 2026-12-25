@@ -1,16 +1,5 @@
 // Everything that the GPU does with plants: it chooses which can be seen, and draws them.
-import light;
 import plants.choosing;
-
-[shader("compute")] [numthreads(8, 8, 1)]
-void lightHerbs(uint3 id : SV_DispatchThreadID) {
-    if (any(id.xy > near_squares)) return;
-
-    float2 place = (plants.corner + int2(id.xy)) * square;
-    Ground ground = groundAt(place);
-    float3 position = float3(place.x, ground.height + 0.5, place.y);
-    plants.lights[id.y * (near_squares + 1) + id.x].color = bounced(position, groundNormal(ground.slope));
-}
 
 [shader("compute")] [numthreads(1, 1, 1)]
 void beginChoosing() {
@@ -52,8 +41,8 @@ BladePoint bladeVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstance
 }
 
 [shader("fragment")]
-float4 bladePixel(BladePoint input) : SV_Target {
-    return bladeColor(input);
+Told bladePixel(BladePoint input) {
+    return told(bladeSeen(input));
 }
 
 /// Which leaf of its tree a corner belongs to.
@@ -77,8 +66,8 @@ float4 leafShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanc
 }
 
 [shader("fragment")]
-float4 leafPixel(LeafPoint input) : SV_Target {
-    return leafColor(input);
+Told leafPixel(LeafPoint input) {
+    return told(leafSeen(input));
 }
 
 static uint sides = numbers.y == sticks_round ? round_sides : thin_sides;
@@ -104,6 +93,6 @@ float4 stickShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstan
 }
 
 [shader("fragment")]
-float4 stickPixel(StickPoint input) : SV_Target {
-    return barkColor(input);
+Told stickPixel(StickPoint input) {
+    return told(barkSeen(input));
 }

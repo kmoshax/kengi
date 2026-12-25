@@ -1,6 +1,7 @@
 // A world of blocks. Its water is drawn by whoever knows the waves.
 import noise;
 import blocks.rays;
+import lit;
 import materials;
 import mirror;
 import world;
@@ -101,22 +102,19 @@ float openness(Face face, float2 on_side) {
 }
 
 /// The side of a block of something real.
-float4 scannedSide(LandPoint input, Face face, Material material, float2 on_side, float2 uv, float pixel_size) {
+Seen scannedSide(LandPoint input, Face face, Material material, float2 on_side, float2 uv, float pixel_size) {
     uint axis = sideOf(face) / 2;
     float3 flat_normal = sideNormal(sideOf(face));
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
 
     Look look = materialAt(material, placeHere(input.world, flat_normal));
     float3 worn = wornRound(flat_normal, face, on_side, (axis + 1) % 3, (axis + 2) % 3, uv, pixel_size);
     float3 normal = normalize(look.normal + worn - flat_normal);
     float open = lerp(0.35, 1, openness(face, on_side)) * look.shade;
-    return float4(hazy(lit(input.world, flat_normal, normal, to_eye, look.surface, input.place.xy, open), -to_eye, far), 1);
+    return seenOf(look.surface, normal, open);
 }
 
 [shader("fragment")]
-float4 landPixel(LandPoint input) : SV_Target {
+Shining landPixel(LandPoint input) {
     Face face = land.faces[input.which];
     Kind kind = kindOf(face);
     uint axis = sideOf(face) / 2;
@@ -125,25 +123,23 @@ float4 landPixel(LandPoint input) : SV_Target {
     float3 flat_normal = sideNormal(sideOf(face));
 
     float3 in_land = input.world - landCorner(land);
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
+    float far = length(frame.eye - input.world);
 
     float2 block = float2((face.place >> (8 * across)) & 255, (face.place >> (8 * along)) & 255);
     float2 on_side = saturate(float2(in_land[across], in_land[along]) - block);
     float2 uv = axis == 0 ? float2(in_land.z, in_land.y) : axis == 1 ? in_land.xz : in_land.xy;
     float pixel_size = max(length(ddx(uv)), length(ddy(uv)));
-    if (kind.glow > 0) return float4(hazy(lampColor(kind, on_side, pixel_size), -to_eye, far), 1);
+    if (kind.glow > 0) return sending(lampColor(kind, on_side, pixel_size));
 
     Material material = { kind.color, kind.surface };
-    if (isScan(kind.surface)) return scannedSide(input, face, material, on_side, uv, pixel_size);
+    if (isScan(kind.surface)) return onlyLit(scannedSide(input, face, material, on_side, uv, pixel_size));
     Surface surface = surfaceOf(material, uv, pixel_size);
     if (kind.surface == grass && axis != 1) showSoilBelowGrass(in_land.y, uv, pixel_size, surface);
 
     float3 normal = lerp(bumped(input.world, flat_normal, surface.height), flat_normal, saturate(far / 45));
     normal = wornRound(normal, face, on_side, across, along, uv, pixel_size);
     float open = lerp(0.35, 1, openness(face, on_side));
-    return float4(hazy(lit(input.world, flat_normal, normal, to_eye, surface, input.place.xy, open), -to_eye, far), 1);
+    return onlyLit(seenOf(surface, normal, open));
 }
 
 /// Glass mirrors a little, and has a rim that nothing shines through.

@@ -12,7 +12,6 @@ const Drawing = drawing.Drawing;
 const Drawn = layout.Drawn;
 
 const Pipelines = drawing.Pipelines("plants", .{
-    .light_herbs = Computing{ .shader = "lightHerbs" },
     .begin_choosing = Computing{ .shader = "beginChoosing" },
     .choose_blades = Computing{ .shader = "chooseBlades" },
     .choose_tiles = Computing{ .shader = "chooseTiles" },
@@ -66,9 +65,6 @@ pub const Piece = struct {
     }
 
     pub fn compute(self: *Piece, canvas: *const drawing.Canvas) void {
-        const groups = layout.near_squares / 8;
-        vk.compute(canvas.commands, self.pipelines.get(.light_herbs), groups + 1, groups + 1);
-
         self.choose(canvas, 0);
         for (canvas.frame.suns[0..layout.shadow_maps_with_trees], self.seen[1..][0..layout.shadow_maps_with_trees], 1..) |sun, *seen, view| {
             const is_same = if (seen.*) |before| std.mem.eql(f32, &before, &sun) else false;

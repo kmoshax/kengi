@@ -1,6 +1,6 @@
 // What something small and fast left in a wall: a dark hole, and around it a hollow where the surface came off.
-import lit;
 import noise;
+import seen;
 
 struct MarkPoint {
     float4 place : SV_Position;
@@ -38,7 +38,7 @@ MarkPoint markVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID
 }
 
 [shader("fragment")]
-float4 markPixel(MarkPoint input) : SV_Target {
+Stain markPixel(MarkPoint input) {
     Mark mark = frame.marks[input.which];
     float jagged = noise(float3(input.inside * 3.5, hash(mark.at) * 90)) - 0.5;
     float from_middle = length(input.inside);
@@ -48,11 +48,6 @@ float4 markPixel(MarkPoint input) : SV_Target {
 
     float3 outward = (input.aside * input.inside.x + input.above * input.inside.y) / max(from_middle, 1e-3);
     float3 normal = normalize(mark.away - outward * 0.9 * hollow * (1 - hole));
-    Surface surface = { lerp(float3(0.34, 0.30, 0.25), float3(0.006), hole), 0.95, 0, 0 };
-
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
-    float3 color = lit(input.world, mark.away, normal, to_eye, surface, input.place.xy, 1 - 0.8 * hole);
-    return float4(hazy(color, -to_eye, far), max(hole, hollow * 0.8));
+    float3 color = lerp(float3(0.34, 0.30, 0.25), float3(0.006), hole);
+    return stainOf(color, normal, 1 - 0.8 * hole, max(hole, hollow * 0.8));
 }

@@ -154,29 +154,31 @@ float4 toonColor(DollPoint input, bool front) {
     color += rim * sampled(toon.rim_map, uv, float4(1)).rgb * lerp(float3(1), all_light, toon.rim_mix);
     color += toon.emissive * sampled(toon.emissive_map, uv, float4(1)).rgb;
 
-    float far = length(frame.eye - input.world);
-    return float4(hazy(color, -to_eye, far), base.a);
+    return float4(color, base.a);
 }
 
 [shader("fragment")]
-float4 dollPixel(DollPoint input, bool front : SV_IsFrontFace) : SV_Target {
-    return float4(toonColor(input, front).rgb, 1);
+Shining dollPixel(DollPoint input, bool front : SV_IsFrontFace) {
+    return sending(toonColor(input, front).rgb);
 }
 
 [shader("fragment")]
 float4 dollClearPixel(DollPoint input, bool front : SV_IsFrontFace) : SV_Target {
-    return toonColor(input, front);
+    float4 color = toonColor(input, front);
+    float3 from_eye = input.world - frame.eye;
+    float far = length(from_eye);
+    return float4(hazy(color.rgb, from_eye / far, far), color.a);
 }
 
 [shader("fragment")]
-float4 dollLinePixel(DollPoint input) : SV_Target {
+Shining dollLinePixel(DollPoint input) {
     Toon toon = cast.toons[toon_index];
     if (see(toon) == cut_out && toon.base.a * sampled(toon.base_map, animated(toon, input.uv), float4(1)).a < toon.cutoff) discard;
 
     float3 normal = normalize(input.normal);
     float3 light = bounced(input.world, normal)
         + frame.sun_light * toon_sun * saturate(dot(normal, frame.sun_direction)) * sunlit(input.world, normal, input.place.xy);
-    return float4(toon.outline * lerp(float3(1), light, toon.outline_mix), 1);
+    return sending(toon.outline * lerp(float3(1), light, toon.outline_mix));
 }
 
 struct WetPoint {
@@ -238,18 +240,18 @@ FleshPoint fleshVertex(uint vertex : SV_VertexID) {
 }
 
 [shader("fragment")]
-float4 skinPixel(FleshPoint input) : SV_Target {
-    return skinSeen(input);
+Shining skinPixel(FleshPoint input) {
+    return sending(skinLight(input));
 }
 
 [shader("fragment")]
-float4 gumsPixel(FleshPoint input) : SV_Target {
-    return gumsSeen(input);
+Shining gumsPixel(FleshPoint input) {
+    return sending(gumsLight(input));
 }
 
 [shader("fragment")]
-float4 teethPixel(FleshPoint input) : SV_Target {
-    return teethSeen(input);
+Shining teethPixel(FleshPoint input) {
+    return sending(teethLight(input));
 }
 
 [shader("fragment")]
@@ -268,8 +270,8 @@ EyePoint eyeVertex(uint vertex : SV_VertexID) {
 }
 
 [shader("fragment")]
-float4 eyePixel(EyePoint input) : SV_Target {
-    return eyeSeen(input);
+Shining eyePixel(EyePoint input) {
+    return sending(eyeColor(input));
 }
 
 [shader("vertex")]

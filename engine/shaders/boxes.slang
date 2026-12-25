@@ -1,7 +1,7 @@
 // Plain boxes, for a level without a map and for things the game draws.
 import noise;
 import box_rays;
-import light;
+import seen;
 
 struct Corner {
     float3 position;
@@ -59,18 +59,9 @@ float4 boxShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstance
 }
 
 [shader("fragment")]
-float4 boxPixel(BoxPoint input) : SV_Target {
-    float3 normal = input.normal;
+Told boxPixel(BoxPoint input) {
     // Uneven plaster and dirt until there are real materials.
     float uneven = noise(input.world * 1.7) * 0.5 + noise(input.world * 7) * 0.3 + noise(input.world * 31) * 0.2;
-    float3 surface_color = input.color * lerp(0.72, 1.18, uneven);
-
-    float light = saturate(dot(normal, frame.sun_direction));
-    float3 color = 0;
-    if (light > 0) color += surface_color * frame.sun_light * light * sunlit(input.world, normal, input.place.xy);
-    color += surface_color * (bounced(input.world, normal) + lamplight(input.world, normal) + flashlight(input.world, normal));
-
-    float3 from_eye = input.world - frame.eye;
-    float far = length(from_eye);
-    return float4(hazy(color, from_eye / far, far), 1);
+    Seen seen = { input.color * lerp(0.72, 1.18, uneven), 0.9, input.normal };
+    return told(seen);
 }

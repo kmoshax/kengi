@@ -3,11 +3,10 @@
 // A square holds the same blades from near and from far, scattered by a sequence in which any first part covers the whole square evenly (Martin
 // Roberts, "The Unreasonable Effectiveness of Quasirandom Sequences", 2018). Farther away only a first part of them is drawn, and each is
 // wider for it. So nothing jumps while the eye moves.
-import plants.leaf;
-import light;
 import meadow;
 import noise;
 import plants.wind;
+__exported import seen;
 __exported import plants.squares;
 __exported import plants.strips;
 
@@ -140,25 +139,11 @@ Blade bladeAt(int2 at, uint index) {
 
 struct BladePoint {
     float4 place : SV_Position;
-    float3 world : WORLD;
     float3 normal : NORMAL;
     float3 color : COLOR;
-    float3 through : THROUGH;
-    float3 around : AROUND;
+    float open : OPEN;
     float sun : SUN;
 };
-
-/// The light from around, above the grass.
-float3 lightAround(float2 place) {
-    float2 in_squares = place / square - plants.corner;
-    int2 first = clamp(int2(floor(in_squares)), 0, near_squares - 1);
-    float2 part = saturate(in_squares - first);
-    int row = near_squares + 1;
-    int at = first.y * row + first.x;
-    float3 front = lerp(plants.lights[at].color, plants.lights[at + 1].color, part.x);
-    float3 back = lerp(plants.lights[at + row].color, plants.lights[at + row + 1].color, part.x);
-    return lerp(front, back, part.y);
-}
 
 /// How much of the sun comes down between the blades. Neighbours lie in the same spots of light.
 float sunBetween(float3 position, float deep, float around) {
@@ -245,21 +230,15 @@ BladePoint pointOf(Blade blade, OnStrip on) {
     float3 color = lerp(blade.color, herb.head_color, herb.form == leafy ? 0 : shape.is_head);
 
     BladePoint output;
-    output.world = position;
     output.place = mul(frame.view, float4(position, 1));
     // Folded along the middle.
     output.normal = normalize(normal + aside * on.side * 0.45);
     output.color = color * lerp(0.55, 1.1, high);
-    output.through = throughLeaf(output.color);
-    output.around = lightAround(blade.root.xz) * lerp(0.10, 1, high * high);
-    output.sun = sunBetween(position, 1 - high, blade.around) * sunlit(position, float3(0, 1, 0), 0);
+    output.open = lerp(0.10, 1, high * high);
+    output.sun = sunBetween(position, 1 - high, blade.around);
     return output;
 }
 
-float4 bladeColor(BladePoint input) {
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
-    Leaf leaf = { input.color, input.through, 0.42 };
-    return float4(hazy(lightOn(leaf, normalize(input.normal), to_eye, input.sun, input.around), -to_eye, far), 1);
+Seen bladeSeen(BladePoint input) {
+    return { input.color, 0.42, normalize(input.normal), thin, 1, input.open, input.sun };
 }

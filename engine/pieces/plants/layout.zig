@@ -19,8 +19,6 @@ pub const Plants = extern struct {
     /// Of all kinds.
     highest: f32,
     unused: u32 = 0,
-    /// The light above the grass, at every corner of the squares around the eye.
-    lights: At(Around),
     /// The first of the squares around the eye.
     corner: [2]i32,
 };
@@ -149,9 +147,6 @@ pub const Sward = extern struct { first: u32, count: u32 };
 
 pub const most_herbs = 32;
 pub const most_swards = 8;
-
-/// The light that comes from everywhere but the sun.
-pub const Around = extern struct { color: [3]f32 = @splat(0), unused: u32 = 0 };
 
 /// Metres along each side of a square.
 pub const square = 4;

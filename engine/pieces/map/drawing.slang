@@ -1,6 +1,6 @@
 // The map.
-import lit;
 import map.rays;
+import seen;
 import sights;
 
 static Map map = readMap();
@@ -37,7 +37,7 @@ bool isFenceHole(float2 uv) {
 }
 
 [shader("fragment")]
-float4 meshPixel(MeshPoint input) : SV_Target {
+Told meshPixel(MeshPoint input) {
     Material material = map.materials[input.material];
     float pixel_size = max(length(ddx(input.uv)), length(ddy(input.uv)));
     if (material.kind == fence) {
@@ -52,8 +52,7 @@ float4 meshPixel(MeshPoint input) : SV_Target {
     float3 flat_normal = normalize(input.normal);
     if (dot(flat_normal, to_eye) < 0) flat_normal = -flat_normal;
     float3 normal = lerp(bumped(input.world, flat_normal, surface.height), flat_normal, saturate(far / 40));
-    normal = normalize(normal);
-    return float4(hazy(lit(input.world, flat_normal, normal, to_eye, surface, input.place.xy, 1), -to_eye, far), 1);
+    return told(seenOf(surface, normalize(normal), 1));
 }
 
 /// Each lamp looks around, one direction at a time.

@@ -2,11 +2,9 @@
 //
 // The leaves of a tree lie in no order. From afar only a first part of them is drawn, and each is larger for it, so a tree gets lighter with
 // every step away and never changes at once (after Robert Cook and others, "Stochastic Simplification of Aggregate Detail", 2007).
-import light;
-import lit;
 import noise;
-import plants.leaf;
 import plants.wind;
+__exported import seen;
 __exported import plants.squares;
 __exported import plants.strips;
 
@@ -74,8 +72,7 @@ struct LeafPoint {
     float3 normal : NORMAL;
     /// Across the leaf, from -1 to 1, and along it, from 0 to 1.
     float2 on_leaf : ON_LEAF;
-    float3 around : AROUND;
-    float sun : SUN;
+    float open : OPEN;
     nointerpolation float3 color : COLOR;
     nointerpolation float rough : ROUGH;
     nointerpolation uint kind : KIND;
@@ -165,9 +162,7 @@ LeafPoint leafPoint(Tree tree, uint index, OnStrip on) {
     float high = saturate((point.at.y - model.leaves_from) / (model.height - model.leaves_from));
     float aside = saturate(0.5 + 0.5 * dot(outward.xz, tree.room));
     float shut = tree.crowded * (1 - high * high) * (1 - 0.7 * aside * saturate(length(tree.room) * 1.5));
-    float open = point.open * (1 - 0.93 * shut);
-    output.around = lightOfProbe(*frame.open, output.normal) * open;
-    output.sun = sunlit(output.world, frame.sun_direction, 0);
+    output.open = point.open * (1 - 0.93 * shut);
 
     // Every tree is a little different, and so is every leaf.
     float of_tree = frac(dot(tree.at.xz, float2(0.137, 0.713)));
@@ -178,10 +173,8 @@ LeafPoint leafPoint(Tree tree, uint index, OnStrip on) {
     return output;
 }
 
-float4 leafColor(LeafPoint input) {
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
+Seen leafSeen(LeafPoint input) {
+    float far = length(frame.eye - input.world);
 
     // Veins, for whoever looks closely.
     float across = abs(input.on_leaf.x);
@@ -190,8 +183,7 @@ float4 leafColor(LeafPoint input) {
     float near = saturate(1.5 - far * 0.25);
     float3 color = input.color * (1 + (middle * 0.6 + veins * 0.25) * near);
 
-    Leaf leaf = { color, throughLeaf(color) * (1 - middle * near * 0.6), input.rough };
-    return float4(hazy(lightOn(leaf, normalize(input.normal), to_eye, input.sun, input.around), -to_eye, far), 1);
+    return { color, input.rough, normalize(input.normal), thin, 1 - middle * near * 0.6, input.open };
 }
 
 struct StickPoint {
@@ -200,8 +192,7 @@ struct StickPoint {
     float3 normal : NORMAL;
     /// Around the stem and along it, in metres.
     float2 on_bark : ON_BARK;
-    float3 around : AROUND;
-    float sun : SUN;
+    float open : OPEN;
     nointerpolation uint kind : KIND;
     nointerpolation float radius : RADIUS;
 };
@@ -241,16 +232,12 @@ StickPoint stickPoint(Tree tree, uint index, uint corner, uint sides) {
 
     float high = saturate((at.y - model.leaves_from) / (model.height - model.leaves_from));
     float under = smoothstep(model.leaves_from * 1.1, model.leaves_from * 0.5, at.y);
-    float open = lerp(0.25 + 0.3 * high, 0.6, under) * (1 - 0.88 * tree.crowded * (1 - 0.5 * saturate(dot(output.normal.xz, tree.room))));
-    output.around = lightOfProbe(*frame.open, output.normal) * open;
-    output.sun = sunlit(output.world, output.normal, 0);
+    output.open = lerp(0.25 + 0.3 * high, 0.6, under) * (1 - 0.88 * tree.crowded * (1 - 0.5 * saturate(dot(output.normal.xz, tree.room))));
     return output;
 }
 
-float4 barkColor(StickPoint input) {
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
+Seen barkSeen(StickPoint input) {
+    float far = length(frame.eye - input.world);
     Kind kind = plants.kinds[input.kind];
 
     // Furrows run along the stem, and split it into long plates.
@@ -268,7 +255,5 @@ float4 barkColor(StickPoint input) {
     float moss = smoothstep(0.45, 0.75, softNoise(input.world.xz * 1.3 + input.world.y * 0.4, pixel_size) + 0.25 * saturate(1 - input.on_bark.y * 0.5) - 0.12);
     color = lerp(color, float3(0.035, 0.055, 0.014) * (0.6 + fine), moss * 0.6 * saturate(input.radius * 10));
 
-    float facing = saturate(dot(normal, frame.sun_direction));
-    float3 light = frame.sun_light * facing * input.sun + input.around * lerp(0.4, 1, furrows);
-    return float4(hazy(color * light, -to_eye, far), 1);
+    return { color, 0.9, normal, plain, 0, input.open * lerp(0.4, 1, furrows) };
 }

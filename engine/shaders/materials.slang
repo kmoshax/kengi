@@ -3,8 +3,8 @@
 //
 // `materialAt` is for whatever has no picture coordinates of its own, such as ground, rocks and walls. `materialAlong` is for
 // whatever is wound or laid, such as trunks and planks. `leafAt` is for a sheet of leaves, and `coverAt` for its shadow.
-__exported import lit;
 __exported import scans;
+__exported import seen;
 import noise;
 
 /// Where a pixel is, and how far the next ones are away.
@@ -20,7 +20,7 @@ struct Place {
 struct Look {
     Surface surface;
     float3 normal;
-    /// How open to the sky it is between its own bumps. Goes into `open` of `lit`.
+    /// How open to the sky it is between its own bumps. Goes into `open` of `Seen`.
     float shade;
     /// From 0, the lowest of this material, to 1, the highest.
     float height;

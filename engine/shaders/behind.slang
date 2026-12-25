@@ -19,8 +19,8 @@ Behind behindPixel(float2 pixel) {
 
     float2 on_screen = pixel / float2(frame.drawn) * 2 - 1;
     float3 way = frame.forward + frame.right * on_screen.x * frame.tan_x - frame.up * on_screen.y * frame.tan_y;
-    float depth = textures[behind_depth].Load(int3(int2(pixel), 0)).r;
-    return { textures[behind].SampleLevel(smooth, pixel / size, 0).rgb, frame.eye + way * near / max(depth, 1e-6) };
+    float nearness = textures[depth].Load(int3(int2(pixel), 0)).r;
+    return { textures[behind].SampleLevel(smooth, pixel / size, 0).rgb, frame.eye + way * near / max(nearness, 1e-6) };
 }
 
 /// Where a point of the world is in the picture, counted in pixels.
