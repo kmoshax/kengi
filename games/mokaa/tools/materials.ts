@@ -136,24 +136,42 @@ const REST: [RegExp, Scan][] = [
   [/metal|iron|steel|hull|rust/, PAINTED_METAL],
 ];
 
+/** Where a wall is broken off. The original paints it nearly black, but it shows of what the wall was built. */
+const BROKEN_WALL = /^(wall)?core\d|wallcore/;
+const MASONRY: Vector3 = [0.2, 0.175, 0.14];
+
+/** Not water of the engine yet, but it mirrors the sky and shows the ground beneath. */
+const WATER = /^(canal_(water|sludge)|subpen_(water|opaque|clear|transition)|deepbluesea)/;
+
 /** These look better alone than under a small picture of the same. */
 const BETTER_ALONE = new Set([
-  ...[BRICKS, FIELD_STONES, COBBLES, CLAY_TILES, SHINGLES, CLIFF, FLOOR_BOARDS, BOARDS, CORRUGATED_IRON],
+  ...[COBBLES, CLIFF, FLOOR_BOARDS, BOARDS, CORRUGATED_IRON],
   ...[RUBBLE, PEBBLES, EARTH, SHORT_GRASS, BEACH, FRESH_SNOW],
 ]);
+/** Of these only the large patches of the picture are wanted: every wall has its own, and they hide that a scan repeats. */
+const ONLY_PATCHES = new Set([BRICKS, FIELD_STONES, CLAY_TILES, SHINGLES]);
 
-/** The scan that lies under the picture of a surface. Nothing when the picture is not needed. */
-export function scanFor(shader: string, flags: number, isClear: boolean): Scan | undefined {
+/** What lies under the picture of a surface, and how much is taken from the picture. */
+export interface Under {
+  scan: Scan;
+  takes: "all" | "patches";
+}
+
+/** Nothing when the picture is not needed. */
+export function underPicture(shader: string, flags: number, isClear: boolean): Under | undefined {
   const name = plain(shader).split("/").at(-1)!;
+  if (BROKEN_WALL.test(name) || WATER.test(name)) return undefined;
   if (firstFor(FITTED, name) || flags & (GRILL | GLASS)) {
     const isMetal = flags & (METAL | GRILL) && !(flags & (WOOD | GLASS));
-    return isMetal ? PAINTED_METAL : FURNITURE;
+    return { scan: isMetal ? PAINTED_METAL : FURNITURE, takes: "all" };
   }
 
   const kind = madeOf(name, flags);
-  if (typeof kind === "string") return isClear ? FURNITURE : undefined;
-  const isWindow = /win(?!ter|d_|tr|nt)/.test(name);
-  return BETTER_ALONE.has(kind) && !isWindow ? undefined : kind;
+  if (typeof kind === "string") return isClear ? { scan: FURNITURE, takes: "all" } : undefined;
+  const hasHoles = isClear && kind !== RUBBLE;
+  if (hasHoles || /win(?!ter|d_|tr|nt)/.test(name)) return { scan: kind, takes: "all" };
+  if (BETTER_ALONE.has(kind)) return undefined;
+  return { scan: kind, takes: ONLY_PATCHES.has(kind) ? "patches" : "all" };
 }
 
 /** Which of our own materials takes the place of a surface of the original. What stands around says nothing about what it is made of. */
@@ -161,7 +179,7 @@ export function materialOf(shader: string, colours: Colours, paintings: Painting
   const name = plain(shader).split("/").at(-1)!;
   const known = colours[plain(shader)];
   const flags = flagsInLevel || (known?.flags ?? 0);
-  const average = known?.color ?? ([0.2, 0.19, 0.17] satisfies Vector3);
+  const average = BROKEN_WALL.test(name) ? MASONRY : (known?.color ?? ([0.2, 0.19, 0.17] satisfies Vector3));
   const painting = paintings[plain(shader)];
   if (painting) {
     const { stuff, hasPane = false } = painting;
@@ -176,6 +194,8 @@ export function materialOf(shader: string, colours: Colours, paintings: Painting
 }
 
 function madeOf(name: string, flags: number): Scan | string {
+  if (BROKEN_WALL.test(name)) return FIELD_STONES;
+  if (WATER.test(name)) return "glass";
   const named = firstFor(NAMES, name);
   if (named) return named;
   if (flags & WOOD) return /fl|deck/.test(name) ? FLOOR_BOARDS : /plank|board|siding/.test(name) ? BOARDS : FURNITURE;

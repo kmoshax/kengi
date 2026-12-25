@@ -32,7 +32,10 @@ count what it misses. Crops of 512x512, all four numbers together, in dB:
 | the limit of BC7 | 44.6 | 41.5 | 42.7 | 37.8 | 49.0 | 48.3 |
 
 For ground and rock we are 0.6 to 1.3 dB below the limit, which nobody sees. **For grass and leaves it is 2 to 5 dB, and that is worth curing.**
-How our time compares with bc7e or ISPC is not known. Ours takes 73 to 207 ms on one thread for 2048x2048.
+How our time compares with bc7e or ISPC is not known.
+
+Way 4 is built since, and gives less than the search promised. On other crops of 512x512 than those above: grass 33.0 dB before and 33.9 after, with
+2.9 dB more in its fourth number, a sheet of leaves 43.9 and 44.5, with 3.8 dB more in its edges. It takes 10 to 45 ms on one thread, before 9 to 20.
 
 **60 materials of 4096 pixels on 6 GB?** They are 64 MB each, 3.8 GB together, so they do not fit beside anything else. We had halved *all* until they
 took less than 640 MB, so each would have 1024 pixels, and 400 MB would stay empty. Now whichever has the most pixels for each metre is halved first.
@@ -99,12 +102,19 @@ Tried on some 20 surfaces, first on paper and then in the engine:
 - **Narrow, dark and long is a gap** (`seams`): right for planks, usable for stones, wrong for wallpaper, so only a picture that says so gets it.
 - **Old pictures have noise that is as large as a finger** from near. `soft` takes it out, but not across the edge of the second scan, nor out of gaps.
 
+- **A picture with few pixels on a metre is worse than nothing near by**: cracks two pixels wide become black worms as thick as a finger. Below 130 pixels
+  a median takes out whatever is narrow, below 70 whatever is narrower than five pixels. Stains stay, and the scan says everything small.
+- **Of bricks and stones only the large patches are wanted**, or the bricks of the picture lie across those of the scan. They also go 60 % of the way
+  to their average, because a strong stain that comes back every three metres is seen at once.
+- **Old glass** (`glass.png` beside the picture): smooth, dark behind, waves a hand wide, dirt that has run down and stays at the frame. It mirrors by
+  rays what the scene has, so a map that ends behind a wall shows its bare end in the panes.
+
 Cost on the card when one wall fills 1920x1080: a scan 1.75 ms, a picture over it 1.79, with a second scan 1.88. Memory of 512x512: 0.35 MB, twice
 that with bumps of its own.
 
 ## Where we are worse than the best, and what a cure costs
 
-1. Grass and leaves lose 2 to 5 dB: way 4 of BC7, about 80 lines, and packing will take longer.
+1. The colours of grass and leaves still lose more than they must, though way 4 is built: it gave 0.6 to 0.9 dB where 2 to 5 were missing.
 2. Stains that show hexagons: first try to make the widest stains weaker while packing, which costs nothing later. If not enough, Wronski's way.
 3. Loading by what is seen: some 400 lines, and pictures must be exchanged without waiting for the card. Not before a game needs it.
 4. Shadows and light that are painted into old pictures stay there, and our light falls on top of them.
