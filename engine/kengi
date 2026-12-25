@@ -1,11 +1,13 @@
 #!/usr/bin/env bun
 // Builds a game with the engine and runs it. While playing, saved game code and shaders show up in the running match.
 //   engine/kengi play|serve|join|check|build <game folder> [options]     add --help for all options
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { resolve } from "node:path";
 import { spawn, type Subprocess } from "bun";
 
 const [mode = "", folder = "", ...options] = process.argv.slice(2);
 const engine = import.meta.dir;
+const kaflang = `${engine}/../kaflang`;
 const made = `${folder}/.made`;
 const inherit = { stdin: "ignore", stdout: "inherit", stderr: "inherit" } as const;
 
@@ -15,17 +17,25 @@ function stop(why: string): never {
 }
 
 if (!["play", "serve", "join", "check", "build"].includes(mode)) stop("engine/kengi play|serve|join|check|build <game folder> [options]");
-if (!existsSync(folder) || !readdirSync(folder).some(file => file.endsWith(".game"))) stop(`there is no game in "${folder}"`);
+if (!existsSync(folder) || !readdirSync(folder).some(file => file.endsWith(".kf"))) stop(`there is no game in "${folder}"`);
 
 const live = mode !== "check" || options.includes("--live");
 const engineOptions = options.filter(option => option !== "--live");
 
-const compileCode = ["bun", `${engine}/script/compile.ts`, folder, `${made}/code`];
-const zigBuild = ["zig", "build", "--build-file", `${engine}/build.zig`];
-const buildGame = [...zigBuild, "game", "-p", made, `-Dcode=${process.cwd()}/${made}/code/game.zig`, `-Dgame=${live ? "debug" : "safe"}`];
+const code = resolve(made, "game.zig");
+const buildLanguage = ["zig", "build", "--build-file", `${kaflang}/build.zig`];
+const writeCode = [`${kaflang}/zig-out/bin/kaf`, "write", "--library", `${engine}/library`, "--to", code];
 
-await need([compileCode]);
-await need([buildGame, [...zigBuild, "engine", "shaders"], ...outdatedMaps()]);
+const zigBuild = ["zig", "build", "--build-file", `${engine}/build.zig`];
+const buildCode = [`-Dcode=${code}`, `-Dkaflang=${resolve(kaflang, "library")}`, `-Dgame=${live ? "debug" : "safe"}`];
+const buildGame = [...zigBuild, "game", "-p", made, ...buildCode];
+
+mkdirSync(made, { recursive: true });
+await Promise.all([
+  need(buildLanguage, [...writeCode, folder], buildGame),
+  need([...zigBuild, "engine", "shaders"]),
+  ...outdatedMaps().map(command => need(command)),
+]);
 if (mode === "build") process.exit(0);
 
 const running: Subprocess[] = [];
@@ -34,7 +44,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal
 
 if (live) {
   const watching = ["--watch", "-fincremental", "--debounce", "5", "--summary", "none"];
-  running.push(spawn([...compileCode, "--watch"], { ...inherit, detached: true }));
+  running.push(spawn([...writeCode, "--watch", folder], { ...inherit, detached: true }));
   running.push(spawn([...buildGame, ...watching], { ...inherit, detached: true }));
   running.push(spawn([...zigBuild, "shaders", ...watching], { ...inherit, detached: true }));
 }
@@ -44,10 +54,11 @@ const match = spawn([`${engine}/zig-out/bin/kengi`, mode, ...files, ...engineOpt
 running.push(match);
 process.exit(await match.exited);
 
-/** Runs commands side by side, and stops here when one of them fails. */
-async function need(commands: string[][]): Promise<void> {
-  const codes = await Promise.all(commands.map(command => spawn(command, inherit).exited));
-  if (codes.some(code => code !== 0)) process.exit(1);
+/** Runs one after the other, and stops everything when one of them fails. */
+async function need(...commands: string[][]): Promise<void> {
+  for (const command of commands) {
+    if ((await spawn(command, inherit).exited) !== 0) process.exit(1);
+  }
 }
 
 /** The compilers that watch have programs of their own, so their whole group ends. */

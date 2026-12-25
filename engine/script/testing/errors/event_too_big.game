@@ -1,2 +1,0 @@
-event Big { a: vec3, b: vec3, c: vec3, d: vec3, e: vec3, f: vec3 }
-// expect 1:7: an event holds at most 64 bytes, but this has 72 -- a number takes 4, a vec3 takes 12, an id takes 4

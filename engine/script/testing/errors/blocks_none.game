@@ -1,5 +1,0 @@
-entity Digger[2] controlled {
-  position: vec3<m>
-  update(dt: s) { put_block(position, air) }
-}
-// expect 3:19: `put_block` needs a `blocks` in this game

@@ -1,0 +1,38 @@
+//! A match that several people play together. One computer decides what happens, and all others see it.
+import math.*
+
+pub unit m
+pub unit s
+
+/// Something in the match. What it holds is sent to everybody, so all of them see the same.
+pub native kind entity(max: int = 256) {
+    /// Its place among all of its name, from 0. Whoever is played by the same person keeps the same one.
+    native slot: int
+    /// Whether the person at this computer plays it.
+    native isLocal: bool
+    /// What a ray can hit.
+    bounds: Box? => null
+
+    /// Somebody wants to play. Each person gets an entity of every name that has this.
+    on join
+    /// 60 times a second. The computer of whoever plays it does the same a little earlier, and what it guessed wrong is put right.
+    on update(input: Input, dt: s)
+    /// Before every picture, to draw it.
+    on view
+}
+
+/// The engine begins the game, and tells it what to do.
+pub native fn main(args: [string])
+
+/// How long the match has been going on.
+pub native clock: s
+
+/// Something that takes a while. A new one is over.
+pub struct Timer {
+    end: s = 0
+
+    pub isOver: bool => clock >= end
+}
+
+/// `rest = after(3s)`
+pub fn after(_ time: s) -> Timer => Timer(end: clock + time)

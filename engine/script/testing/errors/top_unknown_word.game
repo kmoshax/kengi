@@ -1,2 +1,0 @@
-function half(x: number): number { return x / 2 }
-// expect 1:1: expected const, fn, enum, struct, event, entity, controls, blocks or scene but found `function` -- did you mean `fn`?

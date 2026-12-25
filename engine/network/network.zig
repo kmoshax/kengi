@@ -21,6 +21,10 @@ pub const default_port = 27960;
 /// Ticks in a second, and seconds in a tick.
 pub const rate = 60;
 pub const step: f32 = 1.0 / @as(f32, rate);
+/// Seconds since the match began.
+pub fn clockAt(tick: u32) f64 {
+    return @as(f64, @floatFromInt(tick)) / rate;
+}
 /// Ticks between snapshots.
 pub const every = 2;
 /// Others are drawn this many ticks in the past, so that one lost snapshot goes unnoticed.

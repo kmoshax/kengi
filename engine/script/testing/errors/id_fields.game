@@ -1,8 +1,0 @@
-entity Guard {
-  boss: id<Guard>
-  health: number
-  update(dt: s) {
-    health = boss.health
-  }
-}
-// expect 5:19: an id has no fields -- write `if let x = Guard[...] { }`, and use `x.health`

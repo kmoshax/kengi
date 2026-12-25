@@ -1,0 +1,30 @@
+//! What can be drawn in `on view`. Anywhere else it does nothing.
+import math.*
+
+/// `rgb(0xff8000)` is orange.
+pub fn rgb(_ code: int) -> vec3 => (code >> 16 & 255, code >> 8 & 255, code & 255) / 255.0
+
+pub native fn camera(_ eye: vec3<m>, _ look: Look)
+
+pub native fn box(at: vec3<m>, size: vec3<m>, color: vec3, facing: Look = Look())
+
+/// A box that belongs to something larger. It is so far to the right, up and forward from where that is.
+pub struct Part {
+    pub at: vec3<m>
+    pub size: vec3<m>
+    pub color: vec3
+    pub tilt: rad = 0
+}
+
+pub fn draw(_ parts: [Part], at: vec3<m>, facing: Look) {
+    for part in parts { box(at + facing * part.at, part.size, part.color, facing.tilted(part.tilt)) }
+}
+
+/// Lies flat on the picture. The middle is (0, 0), and the picture is 1 high.
+pub native fn panel(at: vec2, size: vec2, color: vec3)
+
+/// Where the sun is, and how much dust there is in the air, from 0 to 1.
+pub native fn sky(sun: Look, dust: float)
+
+/// The colour of everything below the horizon.
+pub native fn ground(_ color: vec3)

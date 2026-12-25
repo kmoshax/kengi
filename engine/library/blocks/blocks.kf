@@ -1,0 +1,67 @@
+//! A world made of blocks. Each is a metre large. The middle of the world is at x 0 and z 0, and its floor is at y 0.
+import engine.*
+import math.*
+
+/// What every kind of block has to say. A game lists its kinds in an enum, and the first one is what is there when nothing is.
+pub interface Block {
+    /// A kind without one is not to be seen or touched.
+    material: Material?
+}
+
+pub struct Material {
+    /// Before any light falls on it.
+    pub color: vec3
+    pub surface: Surface = .plaster
+    /// How much light it gives.
+    pub glow = 0.0
+}
+
+/// Eyes and light go through glass and water. Whoever moves goes only through water.
+pub enum Surface {
+    plaster, brick, concrete, planks, metal, gravel, soil, crate, door, barrel
+    fence, tiles, sand, rock, grass, bark, leaves, glass, water
+}
+
+/// The world that everybody plays in. `make` fills it column by column when the match begins, several at the same time. It has to
+/// give the same for the same place, because every computer makes its own.
+pub fn world<Kind: Block>(size: vec3<int>, _ make: fn(Column<Kind>)) -> Blocks<Kind> {
+    return begin(size, Kind.all.map(kind => kind.material), make)
+}
+
+native fn begin<Kind>(_ size: vec3<int>, _ materials: [Material?], _ make: fn(Column<Kind>)) -> Blocks<Kind>
+
+/// All blocks above one place, while the world is made.
+pub native struct Column<Kind> {
+    /// The middle of it, in metres.
+    pub native x: float
+    pub native z: float
+
+    /// Over what was there. What is too low or too high for the world is left out.
+    pub native fn fill(_ heights: Range<int>, _ kind: Kind)
+
+    pub fn put(_ kind: Kind, at: int) {
+        fill(at..=at, kind)
+    }
+}
+
+/// It changes for everybody, and only while the match goes on: in `on update` and in what was sent.
+pub native struct Blocks<Kind> {
+    /// Outside of the world there is nothing.
+    pub native fn at(_ place: vec3<m>) -> Kind
+    pub native fn put(_ kind: Kind, at: vec3<m>)
+
+    /// The first block on this way that can be touched.
+    pub fn ray(from: vec3<m>, along: vec3, reach: m) -> BlockHit? {
+        let place, before, distance = firstBlock(from, along, reach) ?? return null
+        return BlockHit(place, before, distance)
+    }
+}
+
+pub struct BlockHit {
+    /// The middle of the block, and of the one that the ray came from.
+    pub place: vec3<m>
+    pub before: vec3<m>
+    pub distance: m
+}
+
+native fn firstBlock(_ from: vec3<m>, _ along: vec3, _ reach: m) -> (vec3<m>, vec3<m>, m)?

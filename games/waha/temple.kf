@@ -1,0 +1,38 @@
+import blocks.*
+import engine.*
+
+const templeX = 44.5
+const templeZ = -30.5
+const templeFloor = 22
+
+/// A floor, two rows of columns, a broken wall behind them, and a roof that has mostly fallen in.
+fn buildTemple(rocks: Column<Land>) {
+    let aside = round(abs(rocks.x - templeX))
+    let along = round(rocks.z - templeZ)
+    if aside > 10 || abs(along) > 14 { return }
+
+    let isTiled = aside < 2 || (aside + abs(along)) % 6 == 0
+    rocks.fill(templeFloor - 4 ..< templeFloor, .limestone)
+    if isTiled { rocks.put(.tiles, at: templeFloor - 1) }
+    rocks.fill(templeFloor ..< 63, .air)
+
+    let decay = noise((rocks.x * 0.22, 77, rocks.z * 0.22))
+    let isColumn = (aside == 5 || aside == 9) && along % 4 == 0 && abs(along) < 13
+    if isColumn {
+        // Every second one has lost its top.
+        let lost = along % 8 == 0 ? 0 : floor(decay * 6)
+        rocks.fill(templeFloor ..< templeFloor + 7 - lost, .limestone)
+        if decay < 0.5 { rocks.put(.tiles, at: templeFloor + 6) }
+    }
+
+    let isRoof = aside > 3 && aside < 10 && decay < 0.47
+    if isRoof { rocks.put(.limestone, at: templeFloor + 7) }
+
+    let isWall = along < -12
+    if isWall { rocks.fill(templeFloor ..< templeFloor + 8 - floor(decay * 7), .mudbrick) }
+
+    if aside == 3 && along == -12 { rocks.put(.lamp, at: templeFloor + 3) }
+    if aside == 5 && abs(along) == 8 { rocks.put(.lamp, at: templeFloor + 5) }
+}
+
+fn fromTemple(x: float, z: float) -> float => fromMiddle(x - templeX, z: z - templeZ)

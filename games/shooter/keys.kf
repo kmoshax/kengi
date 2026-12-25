@@ -1,0 +1,5 @@
+import engine.*
+
+const jump: [Key] = [.space]
+const crouch: [Key] = [.leftCtrl, .c]
+const fire: [Key] = [.leftMouse]

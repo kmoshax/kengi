@@ -1,4 +1,0 @@
-scene Room {
-  for i in 0..1000 { for j in 0..1000 { place (i, j, 0) } }
-}
-// expect 2:41: a scene can have at most 100000 blocks

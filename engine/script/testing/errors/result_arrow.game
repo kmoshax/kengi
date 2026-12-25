@@ -1,2 +1,0 @@
-fn two() -> number { return 2 }
-// expect 1:10: expected `{` but found `-` -- write the result type after a colon: `name(): m { }`

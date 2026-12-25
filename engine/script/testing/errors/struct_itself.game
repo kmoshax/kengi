@@ -1,4 +1,0 @@
-struct A { b: B }
-struct B { a: A }
-// expect 1:8: `A` would contain itself
-// expect 2:8: `B` would contain itself

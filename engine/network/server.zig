@@ -25,6 +25,7 @@ pub const Server = struct {
     players: [bridge.max_players]Player = @splat(.{}),
     sent: History,
     scratch: []u8,
+    /// The match may begin at another time than 0.
     tick_count: u32 = 0,
     random: std.Random.DefaultPrng,
 
@@ -86,8 +87,8 @@ pub const Server = struct {
         if (self.tick_count % net.every == 0) self.sendWorld();
     }
 
-    fn clock(self: *const Server) f32 {
-        return @as(f32, @floatFromInt(self.tick_count)) * net.step;
+    fn clock(self: *const Server) f64 {
+        return net.clockAt(self.tick_count);
     }
 
     fn takeInputs(self: *Server) void {
@@ -97,7 +98,7 @@ pub const Server = struct {
         for (&self.players, 0..) |*player, slot| {
             if (!player.used) continue;
             if (player.bot) {
-                shared.inputs[slot] = bots.wander(@intCast(slot), self.clock(), shared.button_count);
+                shared.inputs[slot] = bots.wander(@intCast(slot), @floatCast(self.clock()), shared.asked_keys);
             } else if (time - player.heard > patience) {
                 self.remove(slot);
             } else {
@@ -187,10 +188,9 @@ pub const Server = struct {
 
     fn sendWorld(self: *Server) void {
         if (self.host.broken) return;
-        self.host.call(.save);
 
         const shared = self.host.shared;
-        const world = shared.message[0..shared.message_len];
+        const world = shared.kept[0..shared.kept_len];
         self.sent.follow(shared);
         @memcpy(self.sent.place(self.tick_count), world);
 

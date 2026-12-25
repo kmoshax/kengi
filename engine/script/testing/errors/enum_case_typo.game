@@ -1,8 +1,0 @@
-enum Gear { park, drive, reverse }
-entity Guard {
-  gear: Gear
-  update(dt: s) {
-    gear = dive
-  }
-}
-// expect 5:12: Gear has no case `dive` -- did you mean `drive`?

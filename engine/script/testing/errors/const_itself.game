@@ -1,4 +1,0 @@
-const A: m = B * 2
-const B: m = A / 2
-// expect 1:14: `B` depends on itself
-// expect 2:14: `A` depends on itself

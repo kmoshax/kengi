@@ -1,31 +1,34 @@
-//! Players that nobody controls, to try a game with. They know nothing about it, and press whatever buttons it has.
+//! Players that nobody controls, to try a game with. They know nothing about it, and press whatever keys it asks about.
 const std = @import("std");
 const math = @import("math");
-const Input = @import("input").Input;
+const input = @import("input");
+const Input = input.Input;
 
-/// Walks and turns, the same way every time, and presses each button now and then.
-pub fn wander(who: u32, time: f32, button_count: u32) Input {
+/// Walks and turns, the same way every time, and presses each key now and then. There is one bit for each key in `keys`.
+pub fn wander(who: u32, time: f32, keys: u64) Input {
     const own_time = time + @as(f32, @floatFromInt(who)) * 7.3;
-    var input: Input = .{
+    var hands: Input = .{
         .move = .{ @sin(own_time * 0.9) * 0.6, 1 },
         .yaw = own_time * 0.9 + @sin(own_time * 0.7) * 1.5,
         .pitch = @sin(own_time * 0.3) * 0.15,
-        .pick = @floatFromInt(who % 9),
+        .pick = @intCast(who % 9),
     };
-    for (0..button_count) |button| {
-        const pause = 1.7 + 0.9 * @as(f32, @floatFromInt(button));
-        if (@mod(own_time, pause) < 0.15) input.press(@intCast(button));
+    var pause: f32 = 1.7;
+    for (std.enums.values(input.Key)) |key| {
+        if (keys & input.bitOf(key) == 0) continue;
+        if (@mod(own_time, pause) < 0.15) hands.press(key);
+        pause += 0.9;
     }
-    return input;
+    return hands;
 }
 
 /// The same, but always around the middle of the world.
-pub fn circle(who: usize, position: math.V3, time: f32, button_count: u32) Input {
-    var input = wander(@intCast(who), time, button_count);
+pub fn circle(who: usize, position: math.V3, time: f32, keys: u64) Input {
+    var hands = wander(@intCast(who), time, keys);
     const around = std.math.atan2(position[2], position[0]) + 0.5;
     const goal = math.V3{ @cos(around) * 14, 0, @sin(around) * 14 } - position;
 
-    input.move = .{ @sin(time * 3) * 0.4, 1 };
-    input.yaw = std.math.atan2(-goal[0], -goal[2]);
-    return input;
+    hands.move = .{ @sin(time * 3) * 0.4, 1 };
+    hands.yaw = std.math.atan2(-goal[0], -goal[2]);
+    return hands;
 }

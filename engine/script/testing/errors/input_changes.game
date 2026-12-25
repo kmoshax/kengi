@@ -1,7 +1,0 @@
-entity Guard[4] controlled {
-  health: number
-  update(dt: s) {
-    input.yaw = 1rad
-  }
-}
-// expect 4:5: `input` cannot change -- it comes from the engine

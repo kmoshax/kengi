@@ -1,8 +1,0 @@
-entity Guard {
-  boss: id<Door>
-  update(dt: s) {
-    boss = id
-  }
-}
-entity Door { open: bool }
-// expect 4:12: `boss` needs id<Door>, but this is id<Guard>

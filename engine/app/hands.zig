@@ -18,7 +18,7 @@ pub const Hands = struct {
     }
 
     /// Everything since the last picture.
-    pub fn read(self: *Hands, buttons: []const input.Button) enum { play, resized, leave } {
+    pub fn read(self: *Hands) enum { play, resized, leave } {
         var resized = false;
         var event: c.SDL_Event = undefined;
         while (c.SDL_PollEvent(&event)) switch (event.type) {
@@ -31,20 +31,25 @@ pub const Hands = struct {
             },
             c.SDL_EVENT_MOUSE_BUTTON_DOWN => if (!self.held) self.hold(true),
             c.SDL_EVENT_WINDOW_FOCUS_LOST => self.hold(false),
-            c.SDL_EVENT_MOUSE_WHEEL => self.input.pick = @mod(self.input.pick - std.math.sign(event.wheel.y), 9),
+            c.SDL_EVENT_MOUSE_WHEEL => self.input.pick = nextPick(self.input.pick, event.wheel.y),
             c.SDL_EVENT_MOUSE_MOTION => if (self.held) {
                 self.input.yaw -= event.motion.xrel * mouse_speed;
                 self.input.pitch = std.math.clamp(self.input.pitch - event.motion.yrel * mouse_speed, -1.5, 1.5);
             },
             else => {},
         };
-        self.readKeys(buttons);
+        self.readKeys();
         return if (resized) .resized else .play;
     }
 
-    fn readKeys(self: *Hands, buttons: []const input.Button) void {
+    fn nextPick(pick: u8, turned: f32) u8 {
+        const steps: i32 = std.math.sign(turned);
+        return @intCast(@mod(pick - steps, 9));
+    }
+
+    fn readKeys(self: *Hands) void {
         self.input.move = .{ 0, 0 };
-        self.input.buttons = 0;
+        self.input.keys = 0;
         if (!self.held) return;
 
         const keys = c.SDL_GetKeyboardState(null);
@@ -53,17 +58,16 @@ pub const Hands = struct {
             between(keys, c.SDL_SCANCODE_A, c.SDL_SCANCODE_D),
             between(keys, c.SDL_SCANCODE_S, c.SDL_SCANCODE_W),
         };
-        for (buttons, 0..) |button, number| for (button.keys) |key| {
-            if (isDown(key, keys, mouse)) self.input.press(@intCast(number));
-        };
+        for (std.enums.values(input.Key)) |key| {
+            if (isDown(key, keys, mouse)) self.input.press(key);
+        }
         for (0..9) |digit| {
-            if (keys[@as(usize, c.SDL_SCANCODE_1) + digit]) self.input.pick = @floatFromInt(digit);
+            if (keys[@as(usize, c.SDL_SCANCODE_1) + digit]) self.input.pick = @intCast(digit);
         }
     }
 
     fn isDown(key: input.Key, keys: anytype, mouse: c.SDL_MouseButtonFlags) bool {
         return switch (key) {
-            .none => false,
             .left_mouse => mouse & c.SDL_BUTTON_LMASK != 0,
             .right_mouse => mouse & c.SDL_BUTTON_RMASK != 0,
             .middle_mouse => mouse & c.SDL_BUTTON_MMASK != 0,

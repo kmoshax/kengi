@@ -1,36 +1,27 @@
-//! What a player does with the keyboard and the mouse. The game says what its buttons are called and which keys press them.
-
-pub const max_buttons = 16;
-/// Keys that press the same button.
-pub const max_keys = 4;
+//! What a player does with the keyboard and the mouse. What each key means is the game's own affair.
 
 pub const Input = extern struct {
     /// x is right, y is forward, each from -1 to 1.
     move: [2]f32 = @splat(0),
     yaw: f32 = 0,
     pitch: f32 = 0,
-    /// One bit for each button of the game.
-    buttons: u32 = 0,
+    /// One bit for each key that is down.
+    keys: u64 = 0,
     /// The number key pressed last, or where the mouse wheel stands: 0 to 8.
-    pick: f32 = 0,
+    pick: u8 = 0,
     /// The server tick this player was looking at when pressing the keys. Zero means the current one.
     seen: u32 = 0,
 
-    pub fn held(self: Input, button: u5) bool {
-        return self.buttons >> button & 1 != 0;
-    }
-
-    pub fn press(self: *Input, button: u5) void {
-        self.buttons |= @as(u32, 1) << button;
+    pub fn press(self: *Input, key: Key) void {
+        self.keys |= bitOf(key);
     }
 };
 
-pub const Button = extern struct {
-    keys: [max_keys]Key = @splat(.none),
-};
+pub fn bitOf(key: Key) u64 {
+    return @as(u64, 1) << @backingInt(key);
+}
 
-pub const Key = enum(u8) {
-    none,
+pub const Key = enum(u6) {
     left_mouse,
     right_mouse,
     middle_mouse,

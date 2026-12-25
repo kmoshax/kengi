@@ -1,0 +1,33 @@
+//! People who walk, look around and hold something.
+import engine.*
+import math.*
+
+/// How many different ones there are. With none, the game has to draw something simpler.
+pub native count: int
+
+pub struct Person {
+    /// Which one it is. After the last one comes the first again.
+    pub model: int
+    pub feet: vec3<m>
+    pub look: Look
+    pub velocity: vec3<m/s> = 0
+    pub grounded = true
+    /// How far the knees are bent, and how far the body lies on the ground, from 0 to 1.
+    pub bent = 0.0
+    pub lying = 0.0
+    pub holds: Bar? = null
+
+    /// Anywhere else than in `on view` it does nothing.
+    pub fn draw() {
+        drawPerson(self)
+    }
+}
+
+/// Something long in both hands. It begins at the shoulder, and the hands are so far away from there.
+pub struct Bar {
+    pub shoulder: vec3<m>
+    pub right: m
+    pub left: m
+}
+
+native fn drawPerson(_ person: Person)

@@ -1,2 +1,0 @@
-const level: number = 3
-// expect 1:7: `level` is used by the engine -- pick another name

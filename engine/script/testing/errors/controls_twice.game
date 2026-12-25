@@ -1,5 +1,0 @@
-controls Keys {
-  jump: space
-  jump: c
-}
-// expect 3:3: `jump` is here twice

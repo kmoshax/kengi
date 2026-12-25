@@ -1,9 +1,0 @@
-blocks Land size (32, 32, 32) {
-  sand color (1, 1, 1)
-  column(x: number, z: number) { layer(0, 4, sand) }
-}
-entity Digger[2] controlled {
-  position: vec3<m>
-  view() { put_block(position, sand) }
-}
-// expect 7:12: nothing can change in `view` -- move this to `update`

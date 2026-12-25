@@ -1,2 +1,0 @@
-entity Player[100] controlled { health: number }
-// expect 1:15: there are at most 64 players

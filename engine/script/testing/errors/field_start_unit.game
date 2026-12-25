@@ -1,7 +1,0 @@
-entity Guard {
-  a: m = 3s
-  update(dt: s) {
-    a = 0
-  }
-}
-// expect 2:10: `a` needs m, but this is s

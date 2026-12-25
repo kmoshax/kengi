@@ -22,8 +22,6 @@ pub const Host = struct {
     shared: *Shared,
     child: ?std.process.Child = null,
     changed: i96 = 0,
-    /// The world before the current command, for when it crashes halfway.
-    safe: []u8,
     /// Nothing left to run. The world is kept until there is new code.
     broken: bool = false,
     crashes: u32 = 0,
@@ -49,7 +47,6 @@ pub const Host = struct {
             .path = path,
             .file = memory_file.file,
             .shared = shared,
-            .safe = try gpa.alloc(u8, shared.world.len),
             .copies = .{
                 try std.fmt.allocPrint(gpa, "{s}.{d}.{d}.a", unique),
                 try std.fmt.allocPrint(gpa, "{s}.{d}.{d}.b", unique),
@@ -85,7 +82,6 @@ pub const Host = struct {
             Dir.cwd().deleteFile(self.io, path) catch {};
             self.gpa.free(path);
         }
-        self.gpa.free(self.safe);
     }
 
     fn stamp(self: *Host) !i96 {
@@ -144,23 +140,13 @@ pub const Host = struct {
     /// Runs one command and waits for it. Does nothing while there is no working game.
     pub fn call(self: *Host, command: bridge.Command) void {
         if (self.broken) return;
-        const shared = self.shared;
-        const changes_the_world = switch (command) {
-            .view, .save, .show => false,
-            .start, .tick, .predict, .load, .join, .leave => true,
-        };
-        const state = shared.world[shared.state_start..][0..shared.state_size];
-        const state_before = self.safe[0..state.len];
-        const changes_before = shared.ledger.change_count;
-        if (changes_the_world) @memcpy(state_before, state);
-
+        const changes_before = self.shared.ledger.change_count;
         if (self.ask(command)) {
             self.finished +|= 1;
             return;
         }
-        // The command is skipped, and what it had done so far is undone.
-        if (changes_the_world) @memcpy(state, state_before);
-        shared.ledger.undo(changes_before);
+        // The command is skipped. Its world was not written down yet, and what it did to the ledger is undone.
+        self.shared.ledger.undo(changes_before);
         self.recover();
     }
 

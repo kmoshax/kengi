@@ -1,4 +1,0 @@
-fn sign(x: number): number {
-  if x > 0 { return 1 } else if x < 0 { return -1 }
-}
-// expect 3:1: `sign` can end without giving number -- every path needs a `return`

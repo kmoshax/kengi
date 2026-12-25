@@ -1,0 +1,101 @@
+import engine.*
+import people
+
+enum Team(coat: vec3) {
+    allies(rgb(0x5c6b40))
+    axis(rgb(0x595e6b))
+}
+
+entity Player(max: 64) {
+    using body = Walker()
+    team: Team = .allies
+    kills = 0
+    deaths = 0
+
+    bounds => alive == null ? null : Box(center: position, size)
+
+    on join {
+        team = slot % 2 == 0 ? .allies : .axis
+        position = placeOnMap(slot)
+    }
+
+    state alive {
+        health = 100
+        trigger = Timer()
+
+        on update(input, dt) {
+            walk(input, dt)
+            if input.holds(fire) && trigger.isOver {
+                trigger = after(0.6s)
+                shoot()
+            }
+        }
+
+        on hurt(damage: int, from: Player) {
+            health -= damage
+            if health > 0 { return }
+
+            deaths += 1
+            send from.scored()
+            state = .dead
+        }
+    }
+
+    state dead {
+        rest = after(3s)
+
+        on update {
+            if !rest.isOver { return }
+
+            body = Walker(position: placeOnMap(slot + deaths), look: look)
+            state = .alive
+        }
+    }
+
+    on scored {
+        kills += 1
+    }
+
+    fn shoot() {
+        let hit = ray(eye, look.forward, reach: 200m, past: self) ?? return
+        let victim = hit.entity as? Player ?? return
+        send victim.hurt(40, from: self)
+    }
+
+    on view {
+        if isLocal {
+            camera(eye, look)
+            draw(rifle, at: eye + look * (0.17, 0, 0.12)m - up * 0.17m, facing: look)
+        } else if people.count > 0 {
+            drawPerson()
+        } else if alive != null {
+            drawBoxes()
+        }
+    }
+
+    fn drawPerson() {
+        let shoulder = eye + look.right * 0.13m - up * 0.24m
+        let isDead = alive == null
+        people.Person(
+            model: slot,
+            feet,
+            look,
+            velocity,
+            grounded: isGrounded,
+            bent: isCrouching ? 1 : 0,
+            lying: isDead ? 1 : 0,
+            holds: isDead ? null : people.Bar(shoulder, right: 0.22m, left: 0.5m),
+        ).draw()
+        if !isDead { draw(rifle, at: shoulder, facing: look) }
+    }
+
+    fn drawBoxes() {
+        let facing = Look(yaw: look.yaw)
+        let legs: vec3<m> = (0.38m, height * 0.5, 0.28m)
+        let chest: vec3<m> = (0.5m, height * 0.34, 0.3m)
+        box(feet + up * height * 0.25, size: legs, team.coat * 0.8, facing)
+        box(feet + up * height * 0.66, size: chest, team.coat, facing)
+        box(feet + up * height * 0.92, size: (0.24, 0.26, 0.24)m, rgb(0xcc9e80), facing)
+        box(feet + up * height * 1.02, size: (0.3, 0.1, 0.32)m, team.coat * 0.6, facing)
+    }
+}

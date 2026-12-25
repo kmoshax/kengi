@@ -1,0 +1,87 @@
+//! The island of Waha: sandstone cliffs around a green lake, palms, caves, and what is left of an old temple.
+import blocks.*
+import engine.*
+import math.*
+
+enum Land(material: Material?): Block {
+    air(null)
+    sand(Material(rgb(0xe6cda4), .sand))
+    sandstone(Material(rgb(0xdab188), .rock))
+    soil(Material(rgb(0x987b61), .soil))
+    grass(Material(rgb(0x85a45a), .grass))
+    limestone(Material(rgb(0xe4ddcd), .concrete))
+    mudbrick(Material(rgb(0xcda885), .brick))
+    trunk(Material(rgb(0xa08568), .bark))
+    frond(Material(rgb(0x65984c), .leaves))
+    planks(Material(rgb(0xba9872), .planks))
+    tiles(Material(rgb(0x5aacb3), .tiles))
+    glass(Material(rgb(0x88e0e6), .glass))
+    lamp(Material(rgb(0xffcd88), .glass, glow: 9))
+    water(Material(rgb(0x419498), .water))
+}
+
+const land = world(size: (256, 64, 256), makeColumn)
+
+/// How high the water stands, and how far the lake reaches from the middle.
+const sea = 12
+const lake = 20
+
+fn makeColumn(rocks: Column<Land>) {
+    let top = floor(heightOf(rocks.x, rocks.z))
+    rocks.fill(0 ..< top, .sandstone)
+    cover(rocks, top)
+    rocks.fill(top ..< sea, .water)
+
+    if top > sea + 5 { digCaves(rocks, top) }
+    buildTemple(rocks)
+    growPalms(rocks)
+}
+
+/// Soil and grass near the lake. Elsewhere sand gathers on flat ground, and the cliffs stay bare.
+fn cover(rocks: Column<Land>, top: int) {
+    let isNearWater = top < sea + 3 && fromMiddle(rocks.x, rocks.z) < lake + 16
+    if isNearWater {
+        rocks.fill(top - 3 ..< top, .soil)
+        if top > sea { rocks.put(.grass, at: top - 1) }
+    } else if slopeOf(rocks.x, rocks.z) < 2.2 {
+        rocks.fill(top - 2 ..< top, .sand)
+    }
+}
+
+/// Only where there is enough rock above.
+fn digCaves(rocks: Column<Land>, top: int) {
+    for y in 5 ..< top - 4 {
+        let wide = noise((rocks.x * 0.07, y * 0.12, rocks.z * 0.07 + 50))
+        let small = noise((rocks.x * 0.16, y * 0.2, rocks.z * 0.16))
+        if wide * 0.7 + small * 0.3 > 0.66 { rocks.put(.air, at: y) }
+    }
+}
+
+fn heightOf(x: float, z: float) -> float {
+    let away = fromMiddle(x, z)
+    let hills = noise((x * 0.04, 9, z * 0.04))
+    let plains = 14 + noise((x * 0.013 + 40, 3, z * 0.013)) * 6 + hills * 3.5 + noise((x * 0.13, 5, z * 0.13)) * 1.2
+    let inland = plains + cliffsAt(x, z) * clamp((away - lake - 8) / 10, 0, 1)
+
+    // Towards the edge of the map everything sinks below the sea.
+    let shore = clamp((away - 78) / 44, 0, 1)
+    let island = mix(inland, to: 5, shore * shore)
+
+    let basin = clamp((away + hills * 7 - lake) / 12, 0, 1)
+    let ground = mix(8, to: island, basin)
+
+    let isTemple = clamp((24 - fromTemple(x, z)) / 9, 0, 1)
+    return mix(ground, to: templeFloor, isTemple)
+}
+
+/// Table mountains, flat on top, in two steps.
+fn cliffsAt(x: float, z: float) -> float {
+    let rough = noise((x * 0.021 + 7, 1, z * 0.021)) + noise((x * 0.05 + 7, 1, z * 0.05)) * 0.25
+    return clamp((rough - 0.66) * 14, 0, 1) * 9 + clamp((rough - 0.8) * 16, 0, 1) * 10
+}
+
+fn slopeOf(x: float, z: float) -> float {
+    return abs(heightOf(x + 1, z) - heightOf(x - 1, z)) + abs(heightOf(x, z: z + 1) - heightOf(x, z: z - 1))
+}
+
+fn fromMiddle(x: float, z: float) -> float => sqrt(x * x + z * z)

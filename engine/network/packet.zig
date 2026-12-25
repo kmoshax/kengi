@@ -68,8 +68,8 @@ pub fn putInput(writer: *Writer, input: Input) void {
     for (input.move) |amount| writer.put(i8, @intFromFloat(std.math.clamp(amount, -1, 1) * 127));
     writer.put(u32, @bitCast(input.yaw));
     writer.put(u32, @bitCast(input.pitch));
-    writer.put(u16, @intCast(input.buttons));
-    writer.put(u8, @intFromFloat(std.math.clamp(input.pick, 0, 8)));
+    writer.put(u64, input.keys);
+    writer.put(u8, input.pick);
     writer.put(u32, input.seen);
 }
 
@@ -80,8 +80,8 @@ pub fn takeInput(reader: *Reader) !Input {
     input.pitch = @bitCast(try reader.take(u32));
     if (!std.math.isFinite(input.yaw) or !std.math.isFinite(input.pitch) or @abs(input.yaw) > 1e6) return error.BadPacket;
 
-    input.buttons = try reader.take(u16);
-    input.pick = @floatFromInt(@min(8, try reader.take(u8)));
+    input.keys = try reader.take(u64);
+    input.pick = @min(8, try reader.take(u8));
     input.seen = try reader.take(u32);
     return input;
 }

@@ -1,9 +1,0 @@
-entity Guard {
-  health: number
-  update(dt: s) {
-    if health > 0 {
-      health -= 1
-  }
-}
-entity Door { open: bool }
-// expect 8:1: a `}` is missing before this -- the `{` on line 1 is still open

@@ -1,7 +1,0 @@
-entity Guard {
-  capacity: number
-  update(dt: s) {
-    capacity = 0
-  }
-}
-// expect 2:3: `capacity` is used by the engine -- pick another name

@@ -48,7 +48,7 @@ pub const Options = struct {
 
     delay: f32 = 0,
     loss: f32 = 0,
-    /// Seconds added to the game's clock, to look at another time of day.
+    /// How many seconds the match has been going on when it begins, to look at another time of day.
     clock: f32 = 0,
 
     seconds: f32 = 8,

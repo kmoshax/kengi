@@ -20,7 +20,6 @@ pub const Player = struct {
             .client = undefined,
         };
         errdefer self.host.deinit();
-        self.host.shared.clock_from = options.clock;
 
         self.client = try .init(gpa, &self.host, try .parse(options.address, options.port));
         options.makeWorse(&self.client.wire);

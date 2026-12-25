@@ -1,7 +1,0 @@
-entity Guard {
-  health: number
-}
-}
-entity Door { opened: numbr }
-// expect 4:1: expected const, fn, enum, struct, event, entity, controls, blocks or scene but found `}` -- there is one `}` too many above
-// expect 5:23: there is no type called `numbr` -- did you mean `number`?

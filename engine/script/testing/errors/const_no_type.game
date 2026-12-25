@@ -1,2 +1,0 @@
-const RUN = 6
-// expect 1:11: expected `:` but found `=` -- a const needs a type, like `const RUN: m/s = 6`

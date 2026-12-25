@@ -64,8 +64,6 @@ pub const Command = enum(u32) {
     predict,
     /// Fill `camera` and `boxes` for the player in `me`.
     view,
-    /// Write what other computers need to know into `message`.
-    save,
     /// Replace the world with the one in `message`.
     load,
     /// Everyone except our own player is drawn moving toward the world in `message`. It does not change the world.
@@ -75,12 +73,12 @@ pub const Command = enum(u32) {
     leave,
 };
 
-/// Describes one stored field, so a new build of the game can pick up a world saved by an older build.
+/// One number of the world that the game has written down, so that a new build of the game can go on with the world of an older one.
 pub const Field = extern struct {
     entity: [32]u8,
     name: [32]u8,
     type: [64]u8,
-    /// From the start of the world to this field in the first entity, then `stride` bytes to the next one.
+    /// From the beginning to this number in the first entity, then `stride` bytes to the next one.
     offset: u32,
     size: u32,
     stride: u32,
@@ -102,40 +100,40 @@ pub const Shared = extern struct {
     blend: f32,
     blend_others: f32,
     inputs: [max_players]input.Input,
-    /// What the game calls its buttons is its own affair. The engine only needs the keys.
-    button_count: u32,
-    buttons: [input.max_buttons]input.Button,
+    /// One bit for each key that the game wanted to know about.
+    asked_keys: u64,
     camera: Camera,
     box_count: u32,
     /// Characters the engine has loaded, and the ones to draw now.
     model_count: u32,
     body_count: u32,
     bodies: [max_bodies]DrawBody,
-    /// Seconds since the match began.
-    clock: f32,
-    /// Added to it, to look at another time of day.
-    clock_from: f32,
+    /// Seconds since the match began. Whoever plays is ahead of what they see of others.
+    clock: f64,
+    clock_ahead: f64,
     /// Where the sun is: its yaw, its height in radians, and dust from 0 to 1. Height 9 means nobody chose.
     sky: [3]f32,
     /// The colour below the horizon, where nothing is built.
     ground: [3]f32,
     panel_count: u32,
     panels: [max_panels]gpu.Panel,
-    /// Boxes [0..level_count] never change after `start`.
+    /// Boxes [0..level_count] never change.
     level_count: u32,
+    /// A world from the server.
     message_len: u32,
     message: [max_message]u8,
+    /// The world of the game, written down after every command that changed it. It is what other computers get, and what is left
+    /// when the game crashes.
+    kept_len: u32,
+    kept: [max_message]u8,
     boxes: [max_boxes]gpu.Box,
-    /// The layout of `world`, written by the game that last used it. Zero fields means there is no world yet.
+    /// What the bytes in `kept` mean. Zero fields means there is no world yet.
     field_count: u32,
     fields: [max_fields]Field,
-    /// The same for every build with the same networked data. Computers with different numbers cannot play together.
+    /// The same for every build with the same fields. Computers with different numbers cannot play together.
     layout: u64,
-    /// Events and entities that did not fit. Anything but zero means a limit in the game is too small.
+    /// Entities that did not fit. Anything but zero means a limit in the game is too small.
     dropped: u32,
-    /// The part of `world` that lasts from tick to tick. The engine keeps a copy, in case a tick crashes halfway.
-    state_start: u32,
-    state_size: u32,
     /// From the map file. The engine fills these before the game starts.
     solid_count: u32,
     plane_count: u32,
@@ -147,8 +145,6 @@ pub const Shared = extern struct {
     grid: [3]u32,
     kinds: [max_kinds]blocks_of.Kind,
     ledger: Ledger,
-    /// The game's own memory. Its layout belongs to the compiled game.
-    world: [8 * 1024 * 1024]u8 align(64),
 
     pub fn blocks(self: *Shared) blocks_of.Cells {
         const size: @Vector(3, i32) = @intCast(@as(@Vector(3, u32), self.grid));

@@ -1,0 +1,65 @@
+import math.*
+
+pub const up: vec3 = (0, 1, 0)
+
+/// Where somebody looks.
+pub struct Look {
+    /// To the left, and up.
+    pub yaw: rad = 0
+    pub pitch: rad = 0
+
+    pub forward: vec3 => flat * cos(pitch) + up * sin(pitch)
+    /// Forward along the ground.
+    pub flat: vec3 => (-sin(yaw), 0, -cos(yaw))
+    pub right: vec3 => (cos(yaw), 0, -sin(yaw))
+    pub above: vec3 => right.cross(forward)
+
+    /// A place that is so far to the right, up and forward.
+    pub fn *(_ away: vec3<m>) -> vec3<m> => right * away.x + above * away.y + forward * away.z
+
+    /// The same, looking up a little more.
+    pub fn tilted(_ by: rad) -> Look => Look(yaw: yaw, pitch: pitch + by)
+}
+
+/// It stands upright and is not turned.
+pub struct Box {
+    pub center: vec3<m>
+    pub size: vec3<m>
+}
+
+pub struct Hit {
+    pub place: vec3<m>
+    pub distance: m
+    /// Nobody, when it was a wall.
+    pub entity: Entity?
+}
+
+/// The first thing on this way, as whoever shoots saw it. It goes through `past`.
+pub fn ray(from: vec3<m>, along: vec3, reach: m, past: Entity? = null) -> Hit? {
+    var nearest = distanceToWall(from, along, reach)
+    var found: Entity? = null
+    for entity in Entity.all {
+        if entity == past { continue }
+        let bounds = entity.bounds ?? continue
+        let distance = distanceToBox(from, along, bounds.center, bounds.size) ?? continue
+        if distance < nearest {
+            nearest = distance
+            found = entity
+        }
+    }
+    return nearest < reach ? Hit(place: from + along * nearest, distance: nearest, entity: found) : null
+}
+
+/// `reach` when nothing is in the way.
+native fn distanceToWall(_ from: vec3<m>, _ along: vec3, _ reach: m) -> m
+native fn distanceToBox(_ from: vec3<m>, _ along: vec3, _ center: vec3<m>, _ size: vec3<m>) -> m?
+
+/// Moves a box through the world. It slides along what it touches, and climbs what is lower than `step`. Gives where it is then,
+/// how fast it goes, and whether it stands on something.
+pub native fn slide(from: vec3<m>, speed: vec3<m/s>, dt: s, size: vec3<m>, step: m) -> (vec3<m>, vec3<m/s>, bool)
+
+/// One of the places that the map marks. After the last one comes the first again.
+pub native fn placeOnMap(_ number: int) -> vec3<m>
+
+/// Hills from 0 to 1, always the same for the same point. One is about as wide as 1.
+pub native fn noise(_ point: vec3) -> float

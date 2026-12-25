@@ -1,0 +1,108 @@
+import blocks.*
+import engine.*
+import math.*
+import people
+
+const dig: [Key] = [.leftMouse]
+const build: [Key] = [.rightMouse]
+
+/// What the number keys and the mouse wheel choose from.
+const choices: [Land] = [.sandstone, .limestone, .mudbrick, .planks, .tiles, .trunk, .grass, .glass, .lamp]
+
+entity Builder(max: 64) {
+    using body = Swimmer()
+    chosen = 0
+    pause = Timer()
+
+    aim: BlockHit? => land.ray(eye, look.forward, reach: 5m)
+
+    on join {
+        // Around the lake, on whatever is there.
+        let angle = slot * 2.4rad
+        let sky = (cos(angle) * 27, 62, sin(angle) * 27)m
+        let ground = ray(sky, -up, reach: 62m)?.place ?? sky
+        position = ground + up * 0.9m
+    }
+
+    on update(input, dt) {
+        move(input, dt)
+        chosen = input.pick
+        if !pause.isOver { return }
+
+        let hit = aim ?? return
+        if input.holds(dig) {
+            pause = after(0.22s)
+            take(hit.place)
+        } else if input.holds(build) && isFree(hit.before) {
+            pause = after(0.22s)
+            land.put(choices[chosen], at: hit.before)
+        }
+    }
+
+    /// Water runs in from the sides and from above.
+    fn take(place: vec3<m>) {
+        let around: [vec3] = [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), up]
+        let isFlooded = around.any(side => land.at(place + side * 1m) == .water)
+        land.put(isFlooded ? .water : .air, at: place)
+    }
+
+    /// Nobody may be walled in.
+    fn isFree(place: vec3<m>) -> bool => !Builder.all.any(builder => builder.isIn(place))
+
+    fn isIn(place: vec3<m>) -> bool {
+        let gap = abs(position - place)
+        return gap.x < 0.8m && gap.y < 1.37m && gap.z < 0.8m
+    }
+
+    on view {
+        if isLocal {
+            camera(eye, look)
+            drawSky()
+            drawHand()
+            drawChoices()
+            if let hit = aim { drawFrame(hit.place) }
+        } else if people.count > 0 {
+            people.Person(model: slot, feet, look, velocity, grounded: isGrounded).draw()
+        } else {
+            let facing = Look(yaw: look.yaw)
+            box(position - up * 0.2m, size: (0.5, 1.3, 0.3)m, rgb(0xbfb39e), facing)
+            box(position + up * 0.67m, size: (0.3, 0.32, 0.3)m, rgb(0x8c5c40), facing)
+        }
+    }
+
+    fn drawHand() {
+        let facing = Look(yaw: look.yaw + 0.5rad, look.pitch)
+        box(eye + look * (0.4, -0.32, 0.55)m, size: (0.16, 0.16, 0.16)m, colorOf(choices[chosen]), facing)
+    }
+
+    /// A row at the bottom, with the chosen one raised.
+    fn drawChoices() {
+        for i in 0..<choices.count {
+            let isChosen = i == chosen
+            let place: vec2 = ((i - 4) * 0.062, isChosen ? -0.425 : -0.435)
+            panel(place, size: (0.056, 0.056), isChosen ? rgb(0xffffff) : rgb(0x14120f))
+            panel(place, size: (0.046, 0.046), colorOf(choices[i]))
+        }
+    }
+}
+
+/// A day takes eight minutes, and the match begins in the morning.
+fn drawSky() {
+    let hour = 0.55rad + clock / 76s * 1rad
+    sky(sun: Look(yaw: hour * 0.35 - 0.9rad, pitch: 1.05rad * sin(hour)), dust: 0.15)
+    ground(rgb(0x476b75))
+}
+
+/// Thin edges around a block.
+fn drawFrame(place: vec3<m>) {
+    let ink = rgb(0x050505)
+    for y in [-0.502m, 0.502m] {
+        for x in [-0.502m, 0.502m] {
+            box(place + (0m, y, x), size: (1.01, 0.012, 0.012)m, ink)
+            box(place + (x, y, 0m), size: (0.012, 0.012, 1.01)m, ink)
+            box(place + (y, 0m, x), size: (0.012, 1.01, 0.012)m, ink)
+        }
+    }
+}
+
+fn colorOf(kind: Land) -> vec3 => kind.material?.color ?? 0

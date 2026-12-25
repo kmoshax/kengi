@@ -24,7 +24,8 @@ A piece never computes light. It gives a surface, and the core lights it, so eve
 ```
 engine/
   math/  input/  images/  physics/          know nothing of the engine
-  bridge/  host/  network/  runtime/        the match: memory, programs, players, entities
+  bridge/  host/  network/                  the match: memory, programs, players
+  library/                                  what games import: entities, input, drawing, people, blocks
   vulkan/  renderer/                        one picture
   shaders/                                  the core's own: frame, light, noise, finishing the picture
   pieces/
@@ -50,7 +51,8 @@ call. A change to how blocks look must not compile the game again.
 - [x] Network and host know a `Ledger` of bytes instead of blocks.
 - [x] `physics` asks. It uses nothing but `math`. 60 000 random moves and as many rays, on a map and in blocks, end exactly as before.
 - [ ] Shaders and drawing: one folder for each piece, `trace` and `surfaceAt` from the list. A prototype is being measured.
-- [ ] The look as data that the game chooses.
-- [ ] Lamps stop at every wall, not only at blocks.
-- [ ] The memory of pieces out of `bridge`, and their words out of `runtime/context.zig`.
+- [x] The look as data that the game chooses.
+- [x] Lamps stop at every wall, not only at blocks.
+- [x] Games are written in kaflang. A library for each piece, joined while compiling. The old language is gone.
+- [ ] The memory of pieces out of `bridge`.
 - [ ] Surface patterns from the game: `crate`, `door`, `barrel` and `fence` leave the engine.

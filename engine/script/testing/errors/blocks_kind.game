@@ -1,5 +1,0 @@
-blocks Land size (32, 32, 32) {
-  sand color (1, 1, 1)
-  column(x: number, z: number) { layer(0, 4, sad) }
-}
-// expect 3:46: Land has no case `sad` -- did you mean `sand`?

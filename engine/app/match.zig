@@ -9,6 +9,7 @@ pub const Match = struct {
     server: net.Server,
     thread: std.Thread,
     over: std.atomic.Value(bool) = .init(false),
+    tick_count: u32 = 0,
     /// Nanoseconds, without the first second, which includes starting up.
     slowest_tick: i96 = 0,
     all_ticks: i96 = 0,
@@ -21,9 +22,9 @@ pub const Match = struct {
             .thread = undefined,
         };
         errdefer self.host.deinit();
-        self.host.shared.clock_from = options.clock;
 
         self.server = try .init(gpa, &self.host, options.port);
+        self.server.tick_count = @intFromFloat(options.clock * net.rate);
         options.makeWorse(&self.server.wire);
         self.server.addBots(options.bots);
         self.thread = try std.Thread.spawn(.{}, run, .{self});
@@ -56,7 +57,8 @@ pub const Match = struct {
     }
 
     fn measure(self: *Match, spent: i96) void {
-        if (self.server.tick_count <= net.rate) return;
+        self.tick_count += 1;
+        if (self.tick_count <= net.rate) return;
         self.slowest_tick = @max(self.slowest_tick, spent);
         self.all_ticks += spent;
     }

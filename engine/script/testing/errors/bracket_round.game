@@ -1,7 +1,0 @@
-const RUN: m/s = (6 + 2
-entity Guard {
-  health: number
-  update(dt: s) { health = max(health, 2 }
-}
-// expect 2:1: expected `)` but found `entity`
-// expect 4:42: expected `)` but found `}`

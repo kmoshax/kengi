@@ -29,8 +29,7 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
     defer std.debug.print("{d} pictures in {d:.0} s\n", .{ renderer.count, seconds(last - began) });
 
     while (true) {
-        const shared = player.host.shared;
-        switch (hands.read(shared.buttons[0..shared.button_count])) {
+        switch (hands.read()) {
             .play => {},
             .resized => if (renderer.window) |*shown| {
                 shown.old = true;

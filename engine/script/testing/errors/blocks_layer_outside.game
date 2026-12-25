@@ -1,8 +1,0 @@
-blocks Land size (32, 32, 32) {
-  sand color (1, 1, 1)
-  column(x: number, z: number) { layer(0, 4, sand) }
-}
-entity Digger[2] controlled {
-  update(dt: s) { layer(0, 1, sand) }
-}
-// expect 6:19: `layer` only works in the `column` of `blocks`

@@ -14,10 +14,9 @@ pub const History = struct {
     }
 
     /// New code may change what is in a snapshot. Older ones are then useless, and the next is sent whole.
-    /// Call it after `save`.
     pub fn follow(self: *History, shared: *const bridge.Shared) void {
         if (self.layout == shared.layout) return;
-        self.* = .{ .bytes = self.bytes, .size = shared.message_len, .layout = shared.layout };
+        self.* = .{ .bytes = self.bytes, .size = shared.kept_len, .layout = shared.layout };
     }
 
     pub fn place(self: *History, tick: u32) []u8 {

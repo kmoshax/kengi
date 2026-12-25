@@ -1,7 +1,0 @@
-entity Guard {
-  a: m?
-  update(dt: s) {
-    a = none
-  }
-}
-// expect 2:6: in a field, only an id can be optional -- keep a bool next to it

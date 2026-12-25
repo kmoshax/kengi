@@ -98,7 +98,7 @@ const Session = struct {
     fn walk(self: *Session, player: *Player, number: usize, dt: f32) void {
         const shared = player.host.shared;
         const from: V3 = shared.camera.position;
-        player.advance(net.bots.circle(number, from, self.time(), shared.button_count), dt);
+        player.advance(net.bots.circle(number, from, self.time(), shared.asked_keys), dt);
 
         const distance = math.length(@as(V3, shared.camera.position) - from);
         const was_placed_elsewhere = distance >= 1;
@@ -174,7 +174,7 @@ const Report = struct {
         const player_count: f32 = @floatFromInt(self.session.players.len);
         try self.out.print("server: {d} players, tick {d:.3} ms average, {d:.3} ms worst, {d:.0} kB/s to each player, ", .{
             server.count(),
-            seconds(self.match.all_ticks) * 1000 / atLeastOne(server.tick_count -| net.rate),
+            seconds(self.match.all_ticks) * 1000 / atLeastOne(self.match.tick_count -| net.rate),
             seconds(self.match.slowest_tick) * 1000,
             kilobytes / self.session.time() / player_count,
         });

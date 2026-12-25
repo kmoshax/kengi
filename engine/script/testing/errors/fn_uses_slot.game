@@ -1,2 +1,0 @@
-fn odd(): bool { return slot % 2 == 1 }
-// expect 1:25: `slot` only exists in the functions of an entity -- pass it as a parameter

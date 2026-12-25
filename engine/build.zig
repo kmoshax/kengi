@@ -21,11 +21,17 @@ const packages = .{
     .drawing = .{ "drawing/drawing.zig", .{ .math, .shaders, .bridge, .vulkan } },
     .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .blocks } },
     .renderer = .{ "renderer/renderer.zig", .{ .math, .images, .shaders, .scene, .bridge, .characters, .vulkan, .drawing, .pieces } },
-    .kit = .{ "runtime/kit.zig", .{ .math, .input, .shaders, .physics, .scene, .blocks, .bridge } },
-    .play = .{ "runtime/play.zig", .{ .math, .bridge, .kit } },
     .app = .{ "app/main.zig", .{ .math, .input, .images, .scene, .bridge, .host, .network, .characters, .vrm, .vulkan, .renderer } },
 };
 const Package = std.meta.FieldEnum(@TypeOf(packages));
+
+/// What a game can import from library/, and the packages that the Zig in there may use. Each may also use kaflang's `core`, and
+/// the libraries before it.
+const libraries = .{
+    .engine = .{ .math, .input, .physics, .scene, .bridge },
+    .people = .{.math},
+    .blocks = .{ .math, .shaders, .blocks },
+};
 
 /// What the world can be made of. This is the only list of them, and the order in which they are asked. Each has a folder in
 /// pieces/, a package with a `layout` for the GPU, and a package that draws it.
@@ -35,10 +41,11 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const engine_mode = b.option(Mode, "engine", "How to compile the engine (default: safe)") orelse .safe;
     const game_mode = b.option(Mode, "game", "How to compile the game (default: debug, the quickest to rebuild)") orelse .debug;
-    const code = b.option([]const u8, "code", "The game.zig that was made from a game");
+    const code = b.option([]const u8, "code", "The Zig file that kaf wrote for a game");
+    const kaflang = b.option([]const u8, "kaflang", "The folder with the libraries of the language itself") orelse "";
 
     buildEngine(.{ .b = b, .target = target, .mode = engine_mode });
-    if (code) |path| buildGame(.{ .b = b, .target = target, .mode = game_mode }, path);
+    if (code) |path| buildGame(.{ .b = b, .target = target, .mode = game_mode }, path, kaflang);
     buildShaders(b);
 }
 
@@ -94,24 +101,8 @@ const Maker = struct {
         return new;
     }
 
-    fn withGame(self: *Maker, path: []const u8, code: []const u8) *Module {
-        const game = self.b.createModule(.{
-            .root_source_file = .{ .cwd_relative = code },
-            .target = self.target,
-            .optimize = self.mode,
-        });
-        const program = self.b.createModule(.{
-            .root_source_file = self.b.path(path),
-            .target = self.target,
-            .optimize = self.mode,
-        });
-
-        game.addImport("kit", self.module(.kit));
-        game.addImport("play", self.module(.play));
-        program.addImport("play", self.module(.play));
-        program.addImport("bridge", self.module(.bridge));
-        program.addImport("game", game);
-        return program;
+    fn file(self: *Maker, path: std.Build.LazyPath) *Module {
+        return self.b.createModule(.{ .root_source_file = path, .target = self.target, .optimize = self.mode });
     }
 
     fn headers(self: *Maker) *Module {
@@ -136,18 +127,32 @@ fn buildEngine(settings: Maker) void {
 }
 
 /// The game is a program of its own, so that it can be replaced while the engine runs.
-fn buildGame(settings: Maker, code: []const u8) void {
+fn buildGame(settings: Maker, code: []const u8, kaflang: []const u8) void {
     var maker = settings;
     const b = maker.b;
 
-    const program = b.addExecutable(.{ .name = "game", .root_module = maker.withGame("runtime/program.zig", code) });
+    const core = maker.file(.{ .cwd_relative = b.pathJoin(&.{ kaflang, "core/core.zig" }) });
+    const math = maker.file(.{ .cwd_relative = b.pathJoin(&.{ kaflang, "math/math.zig" }) });
+    math.addImport("core", core);
+
+    const game = maker.file(.{ .cwd_relative = code });
+    game.addImport("core", core);
+    game.addImport("math", math);
+
+    const names = comptime std.meta.fieldNames(@TypeOf(libraries));
+    var earlier: [names.len]*Module = undefined;
+    inline for (names, 0..) |name, number| {
+        const library = maker.file(b.path("library/" ++ name ++ "/" ++ name ++ ".zig"));
+        library.addImport("core", core);
+        inline for (@field(libraries, name)) |used| library.addImport(@tagName(used), maker.module(used));
+        inline for (names[0..number], earlier[0..number]) |other, module| library.addImport(other, module);
+
+        game.addImport(name, library);
+        earlier[number] = library;
+    }
+
+    const program = b.addExecutable(.{ .name = "game", .root_module = game });
     b.step("game", "Compile the game").dependOn(&b.addInstallArtifact(program, .{}).step);
-
-    const trial = b.addExecutable(.{ .name = "trial", .root_module = maker.withGame("script/testing/harness.zig", code) });
-    b.step("trial", "Compile a program that plays ten ticks and prints the world").dependOn(&b.addInstallArtifact(trial, .{}).step);
-
-    const everything = b.addObject(.{ .name = "everything", .root_module = maker.withGame("script/testing/check.zig", code) });
-    b.step("inspect", "Look at every function of the game, also those that nothing calls").dependOn(&everything.step);
 }
 
 /// The core's own shaders. Each file is compiled by itself, so a mistake in one holds up no other, and only what changed is

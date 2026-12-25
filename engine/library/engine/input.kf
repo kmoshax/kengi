@@ -1,0 +1,31 @@
+/// What somebody does with the keyboard and the mouse.
+pub struct Input {
+    pub look: Look
+    /// To the right and forward, each from -1 to 1.
+    pub move: vec2
+    /// The number key that was pressed last, or where the mouse wheel stands: 0 to 8.
+    pub pick: int
+    /// One bit for each key that is down.
+    keys: int
+
+    /// Where the player wants to go. It is flat, and as long as 1.
+    pub way: vec3 => (look.right * move.x + look.flat * move.y).direction
+
+    /// Whether any of these is down.
+    pub fn holds(_ wanted: [Key]) -> bool {
+        for key in wanted {
+            if isDown(key, keys) { return true }
+        }
+        return false
+    }
+}
+
+native fn isDown(_ key: Key, _ keys: int) -> bool
+
+pub enum Key {
+    leftMouse, rightMouse, middleMouse
+    space, tab, enter
+    leftCtrl, leftShift, leftAlt
+    up, down, left, right
+    a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z
+}

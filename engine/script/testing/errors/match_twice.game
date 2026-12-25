@@ -1,9 +1,0 @@
-enum Gear { park, drive, reverse }
-entity Guard {
-  gear: Gear
-  health: number
-  update(dt: s) {
-    health = match gear { park => 1, park => 2, drive => 2, reverse => 3 }
-  }
-}
-// expect 6:38: `park` is listed twice

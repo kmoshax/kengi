@@ -1,7 +1,0 @@
-entity Guard {
-  a: Guard
-  update(dt: s) {
-    a = none
-  }
-}
-// expect 2:6: an entity cannot be kept or passed along -- keep its id: `id<Guard>`

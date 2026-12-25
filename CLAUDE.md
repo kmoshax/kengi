@@ -4,9 +4,9 @@ Three projects that live side by side. Read `GOAL.md` for what we are building.
 
 | Folder | What | May use |
 |---|---|---|
-| `engine/` | a game engine with no editor, in Zig 0.17.1 | nothing |
+| `engine/` | a game engine with no editor, in Zig 0.17.1, and its libraries for games in kaflang | the language, in `engine/library/` |
 | `kaflang/` | our programming language, with its compiler in Zig | nothing |
-| `games/` | `shooter/` and `waha/`, a small world of blocks | `engine/` |
+| `games/` | `shooter/` and `waha/`, a small world of blocks, both in kaflang | `engine/` |
 
 `engine/` knows no game: no word such as weapon, team or crouch belongs there. `kaflang/` knows neither games nor engines. Each has a
 `CLAUDE.md` of its own.

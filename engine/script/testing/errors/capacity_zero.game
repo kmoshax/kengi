@@ -1,2 +1,0 @@
-entity Player[0] { health: number }
-// expect 1:15: the most that can exist is from 1 to 65535

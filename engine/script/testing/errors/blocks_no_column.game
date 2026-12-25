@@ -1,4 +1,0 @@
-blocks Land size (32, 32, 32) {
-  sand color (1, 1, 1)
-}
-// expect 1:8: `blocks` needs a `column(x: number, z: number) { }` that builds the world

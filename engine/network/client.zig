@@ -142,10 +142,7 @@ pub const Client = struct {
         if (tick_number <= self.newest) return;
         const changes = self.assembly.add(tick_number, part, part_count, reader.rest()) orelse return;
 
-        if (self.received.layout != shared.layout) {
-            self.host.call(.save);
-            self.received.follow(shared);
-        }
+        self.received.follow(shared);
         const old = if (base == 0) null else self.received.find(base) orelse return;
         const world = shared.message[0..self.received.size];
         try packet.apply(world, changes, old);
@@ -160,15 +157,14 @@ pub const Client = struct {
 
     /// Takes the server's world, then plays our inputs again that it had not seen yet.
     fn correct(self: *Client) void {
-        const shared = self.host.shared;
         self.prediction_error.begin(self.host);
 
         self.host.call(.load);
-        var number = @max(self.acknowledged, self.newest_input -| (self.inputs.len - 1));
+        const most: u32 = self.inputs.len - 1;
+        var number = @max(self.acknowledged, self.newest_input -| most);
         while (number < self.newest_input) {
             number += 1;
-            shared.inputs[self.slot] = self.inputs[number % self.inputs.len];
-            self.host.call(.predict);
+            self.guess(number);
         }
         self.prediction_error.end(self.host);
     }
@@ -176,17 +172,27 @@ pub const Client = struct {
     /// One step of our own player. Call it about `rate * pace()` times a second.
     pub fn tick(self: *Client, wanted: Input) void {
         if (self.state != .playing or self.newest == 0) return;
-        const shared = self.host.shared;
         var input = wanted;
         input.seen = @intFromFloat(@max(0, self.showing));
         input = packet.asSent(input);
 
         self.newest_input += 1;
         self.inputs[self.newest_input % self.inputs.len] = input;
-        shared.inputs[self.slot] = input;
-        shared.dt = net.step;
-        self.host.call(.predict);
+        self.guess(self.newest_input);
         self.sendInputs();
+    }
+
+    /// Does what the server will do with one of our inputs.
+    fn guess(self: *Client, number: u32) void {
+        const shared = self.host.shared;
+        shared.inputs[self.slot] = self.inputs[number % self.inputs.len];
+        shared.clock_ahead = net.clockAt(self.tickOf(number));
+        self.host.call(.predict);
+    }
+
+    /// The server uses one input in each tick, so we know when it will come to this one.
+    fn tickOf(self: *const Client, number: u32) u32 {
+        return self.newest + (number - self.acknowledged);
     }
 
     /// Recent ones are repeated, so one lost packet changes nothing.
@@ -218,7 +224,8 @@ pub const Client = struct {
         const shared = self.host.shared;
         const from: f64 = @floatFromInt(self.shown.from);
         const to: f64 = @floatFromInt(self.shown.to);
-        shared.clock = @floatCast(self.showing * net.step);
+        shared.clock = self.showing / net.rate;
+        shared.clock_ahead = net.clockAt(self.tickOf(self.newest_input)) - (1 - blend) * net.step;
         shared.blend = blend;
         shared.blend_others = if (to > from) @floatCast(std.math.clamp((self.showing - from) / (to - from), 0, 1)) else 1;
     }

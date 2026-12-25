@@ -1,2 +1,0 @@
-struct A { b: number = 3 }
-// expect 1:22: a field of a struct has no start value -- give the value where it is made
