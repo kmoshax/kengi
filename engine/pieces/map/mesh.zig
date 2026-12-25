@@ -7,6 +7,7 @@ const layout = @import("map").layout;
 const Grid = @import("drawing").Grid;
 const Range = @import("drawing").Things.Range;
 const Clusters = @import("clusters.zig").Clusters;
+const Kinds = @import("kinds.zig").Kinds;
 const Tree = @import("tree.zig").Tree;
 
 /// In which each lamp remembers how far it sees, four directions in each.
@@ -28,6 +29,7 @@ pub const Mesh = struct {
     grid: Grid,
 
     vertices: vk.Buffer(shaders.Vertex),
+    copies: vk.Buffer(layout.Copy),
     indices: vk.Buffer(u32),
     materials: vk.Buffer(shaders.Material),
     nodes: vk.Buffer(layout.Node),
@@ -44,12 +46,13 @@ pub const Mesh = struct {
         defer gpa.free(ways);
         for (materials, ways) |material, *way| way.* = wayOf(material, scans);
 
-        const tree: Tree = try .build(gpa, file, ways);
-        defer tree.free(gpa);
-        const root = tree.nodes[0];
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
-        const clusters: Clusters = try .cut(arena.allocator(), file, ways);
+        const kinds: Kinds = try .read(arena.allocator(), gpa, file);
+        const clusters: Clusters = try .cut(arena.allocator(), file, ways, kinds);
+        const tree: Tree = try .build(gpa, file, ways, kinds);
+        defer tree.free(gpa);
+        const root = tree.nodes[0];
         const sights: vk.Buffer(u32) = try .init(gpu, @max(1, file.list(.lamps).len * sight_numbers), .gpu);
 
         return .{
@@ -57,7 +60,8 @@ pub const Mesh = struct {
             .things = try gpa.dupe(shaders.Thing, clusters.things),
             .ranges = clusters.ranges,
             .grid = .between(root.low, root.high, level),
-            .vertices = try .with(gpu, file.list(.vertices)),
+            .vertices = try .with(gpu, kinds.vertices),
+            .copies = try .with(gpu, try copiesOf(arena.allocator(), file.list(.copies), kinds)),
             .indices = try .with(gpu, clusters.indices),
             .materials = try .with(gpu, materials),
             .nodes = try .with(gpu, tree.nodes),
@@ -65,6 +69,17 @@ pub const Mesh = struct {
             .sights = sights,
             .lamps = try lampsOf(gpa, file.list(.lamps), sights.address),
         };
+    }
+
+    /// The map itself, then all that `Clusters` gives a number.
+    fn copiesOf(arena: std.mem.Allocator, placed: []const scene.Copy, kinds: Kinds) ![]const layout.Copy {
+        var copies: std.ArrayList(layout.Copy) = .empty;
+        try copies.append(arena, .{ .position = .{ 0, 0, 0 }, .right = .{ 1, 0, 0 }, .up = .{ 0, 1, 0 }, .back = .{ 0, 0, 1 } });
+        for (placed) |copy| {
+            if (kinds.all[copy.kind].len == 0) continue;
+            try copies.append(arena, .{ .position = copy.position, .right = copy.right, .up = copy.up, .back = copy.back });
+        }
+        return copies.items;
     }
 
     /// The renderer lists the scans of the world after all that a game could name.
@@ -103,13 +118,14 @@ pub const Mesh = struct {
     pub fn free(self: Mesh, gpu: *vk.Gpu) void {
         self.gpa.free(self.things);
         self.gpa.free(self.lamps);
-        inline for (.{ self.vertices, self.indices, self.materials, self.nodes, self.triangles, self.sights }) |buffer| buffer.free(gpu);
+        inline for (.{ self.vertices, self.copies, self.indices, self.materials, self.nodes, self.triangles, self.sights }) |buffer| buffer.free(gpu);
     }
 
     /// Tells the shaders where it is.
     pub fn describe(self: *const Mesh) layout.Map {
         return .{
             .vertices = self.vertices.address,
+            .copies = self.copies.address,
             .materials = self.materials.address,
             .nodes = self.nodes.address,
             .triangles = self.triangles.address,

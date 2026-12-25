@@ -110,7 +110,7 @@ const Leveling = struct {
         const drafts = try self.scratch.alloc(Draft, offs.len);
         for (drafts, offs, 0..) |*draft, off, number| {
             const hairs = hairsLeft(off);
-            draft.* = .{ .off = off, .hairs = hairs, .pieces = try self.sorted(if (number == 0) triangles.items else thinned[number - 1], hairs) };
+            draft.* = .{ .off = off, .hairs = hairs, .pieces = try self.sorted(if (number == 0) triangles.items else thinned.levels[number - 1], hairs) };
         }
         return drafts;
     }

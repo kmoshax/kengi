@@ -6,6 +6,8 @@ const scene = @import("scene");
 const Ball = @import("drawing").Ball;
 const Range = @import("drawing").Things.Range;
 const Way = @import("mesh.zig").Way;
+const Kinds = @import("kinds.zig").Kinds;
+const material_bits = @import("map").layout.material_bits;
 const V3 = math.V3;
 const Thing = shaders.Thing;
 
@@ -15,20 +17,22 @@ const most = 128;
 const Triangle = struct { corners: [3]u32, middle: V3 };
 
 pub const Clusters = struct {
-    /// The corners of all triangles, one group after the other.
+    /// The corners of all triangles: those of the kinds, then one group after the other.
     indices: []const u32,
-    /// The number of each is its material.
+    /// One for each group, and for each copy one for every portion of its kind.
     things: []const Thing,
     /// Those that are drawn in the same way follow each other.
     ranges: std.EnumArray(Way, Range),
 
     /// `ways` says it for each material. The result lives in `arena`.
-    pub fn cut(arena: std.mem.Allocator, map: scene.Map, ways: []const Way) !Clusters {
+    pub fn cut(arena: std.mem.Allocator, map: scene.Map, ways: []const Way, kinds: Kinds) !Clusters {
         var cutter: Cutter = .{ .arena = arena, .vertices = map.list(.vertices), .ways = ways };
+        try cutter.indices.appendSlice(arena, kinds.indices);
         var ranges: std.EnumArray(Way, Range) = .initFill(.{});
         for (std.enums.values(Way)) |way| {
             const first = cutter.things.items.len;
             try cutter.cutParts(map, way);
+            try cutter.addCopies(map.list(.copies), kinds, way);
             ranges.set(way, .{ .first = @intCast(first), .count = @intCast(cutter.things.items.len - first) });
         }
         return .{ .indices = cutter.indices.items, .things = cutter.things.items, .ranges = ranges };
@@ -43,9 +47,31 @@ const Cutter = struct {
     things: std.ArrayList(Thing) = .empty,
 
     fn cutParts(self: *Cutter, map: scene.Map, way: Way) !void {
-        for (map.list(.parts)) |part| {
+        for (scene.ownParts(map)) |part| {
             if (self.ways[part.material] != way) continue;
             try self.divide(try self.trianglesOf(map.list(.indices)[part.first..][0 .. part.count / 3 * 3]), part.material);
+        }
+    }
+
+    /// Copies are counted from 1, because the map itself is the first one. Those that only the game knows have no portions.
+    fn addCopies(self: *Cutter, copies: []const scene.Copy, kinds: Kinds, way: Way) !void {
+        var number: u32 = 0;
+        for (copies) |copy| {
+            if (kinds.all[copy.kind].len == 0) continue;
+            number += 1;
+            const size = math.length(@as(V3, copy.right));
+            for (kinds.all[copy.kind]) |portion| {
+                if (self.ways[portion.material] != way) continue;
+                try self.things.append(self.arena, .{
+                    .middle = Kinds.placed(copy, portion.ball.middle),
+                    .radius = size * portion.ball.radius,
+                    .finest = size * portion.finest,
+                    .coarsest = size * portion.coarsest,
+                    .first = portion.first,
+                    .count = portion.count,
+                    .number = number << material_bits | portion.material,
+                });
+            }
         }
     }
 

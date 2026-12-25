@@ -6,6 +6,10 @@ import sights;
 
 static Map map = readMap();
 
+uint materialOfThing(uint number) {
+    return number & ((1 << material_bits) - 1);
+}
+
 struct MeshPoint {
     precise float4 place : SV_Position;
     float3 world : WORLD;
@@ -16,22 +20,32 @@ struct MeshPoint {
     nointerpolation uint material : MATERIAL;
 };
 
+/// Which way something of a copy looks in the world.
+float3 turned(Copy copy, float3 way) {
+    return copy.right * way.x + copy.up * way.y + copy.back * way.z;
+}
+
+float3 inWorld(Copy copy, float3 position) {
+    return copy.position + turned(copy, position);
+}
+
 [shader("vertex")]
-MeshPoint meshVertex(uint vertex : SV_VertexID, uint material : SV_VulkanInstanceID) {
+MeshPoint meshVertex(uint vertex : SV_VertexID, uint number : SV_VulkanInstanceID) {
     Vertex corner = map.vertices[vertex];
+    Copy copy = map.copies[number >> material_bits];
     MeshPoint output;
-    output.place = mul(frame.view, float4(corner.position, 1));
-    output.world = corner.position;
-    output.normal = corner.normal;
+    output.world = inWorld(copy, corner.position);
+    output.place = mul(frame.view, float4(output.world, 1));
+    output.normal = turned(copy, corner.normal);
     output.uv = corner.uv;
     output.dye = (corner.color & 255) / 255.0;
-    output.material = material;
+    output.material = materialOfThing(number);
     return output;
 }
 
 [shader("vertex")]
-float4 meshShadowVertex(uint vertex : SV_VertexID) : SV_Position {
-    return inShadowMap(map.vertices[vertex].position);
+float4 meshShadowVertex(uint vertex : SV_VertexID, uint number : SV_VulkanInstanceID) : SV_Position {
+    return inShadowMap(inWorld(map.copies[number >> material_bits], map.vertices[vertex].position));
 }
 
 /// Of the pictures on it, for shadows of what has holes.
@@ -42,8 +56,8 @@ struct HolePoint {
 };
 
 [shader("vertex")]
-HolePoint holeShadowVertex(uint vertex : SV_VertexID, uint material : SV_VulkanInstanceID) {
-    return { meshShadowVertex(vertex), map.vertices[vertex].uv, material };
+HolePoint holeShadowVertex(uint vertex : SV_VertexID, uint number : SV_VulkanInstanceID) {
+    return { meshShadowVertex(vertex, number), map.vertices[vertex].uv, materialOfThing(number) };
 }
 
 /// The wires of a netting that is made from numbers, 12 for each metre.
