@@ -181,6 +181,7 @@ fn plantOf(plant: anytype) piece.Plant {
             .withers = @floatCast(plant.leaf.withers),
             .sheet = sheetOf(plant.leaf.sheet),
             .on_sheet = .{ @intCast(plant.leaf.across), @intCast(plant.leaf.down) },
+            .lies_on_sheet = @intFromBool(plant.leaf.liesOnSheet),
         },
         .bark = engine.materialOf(plant.bark),
         .sways = @floatCast(plant.sways),

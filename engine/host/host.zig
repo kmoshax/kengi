@@ -12,8 +12,9 @@ pub const Host = struct {
     io: std.Io,
     /// What the compiler writes. We run a copy, so that it can write the next one at any time.
     path: []const u8,
-    /// Two copies: the one running, and the last one that proved itself.
-    copies: [2][]const u8,
+    /// Two copies: the one running, and the last one that proved itself. They have no name, so nothing stays behind, however this
+    /// program ends.
+    copies: [2]?std.Io.File = @splat(null),
     running: u1 = 0,
     /// Commands the running version has finished. After `proven` of them we would go back to it.
     finished: u32 = 0,
@@ -38,18 +39,12 @@ pub const Host = struct {
         const memory_file = try bridge.create();
         const shared = memory_file.shared;
 
-        // Several matches may run the same game at once.
-        const unique = .{ path, linux.getpid(), memory_file.file };
         var self: Host = .{
             .gpa = gpa,
             .io = io,
             .path = path,
             .file = memory_file.file,
             .shared = shared,
-            .copies = .{
-                try std.fmt.allocPrint(gpa, "{s}.{d}.{d}.a", unique),
-                try std.fmt.allocPrint(gpa, "{s}.{d}.{d}.b", unique),
-            },
         };
         errdefer self.deinit();
 
@@ -68,16 +63,19 @@ pub const Host = struct {
         const solids = map.list(.solids);
         const planes = map.list(.faces);
         const places = map.list(.places);
-        if (solids.len > shared.solids.len or planes.len > shared.planes.len) return error.MapTooBig;
+        const waters = map.list(.waters);
+        if (solids.len > shared.solids.len or planes.len > shared.planes.len or waters.len > shared.waters.len) return error.MapTooBig;
         const place_count = @min(places.len, shared.places.len);
 
         @memcpy(shared.solids[0..solids.len], solids);
         @memcpy(shared.planes[0..planes.len], planes);
         @memcpy(shared.places[0..place_count], places[0..place_count]);
+        @memcpy(shared.waters[0..waters.len], waters);
         shared.solid_count = @intCast(solids.len);
         shared.solid_group_count = @intCast(pack.solids.arrange(shared.solids[0..solids.len], &shared.solid_groups));
         shared.plane_count = @intCast(planes.len);
         shared.place_count = @intCast(place_count);
+        shared.water_count = @intCast(waters.len);
         try givePlants(shared, map);
     }
 
@@ -102,10 +100,7 @@ pub const Host = struct {
 
     pub fn deinit(self: *Host) void {
         self.stop();
-        for (self.copies) |path| {
-            Dir.cwd().deleteFile(self.io, path) catch {};
-            self.gpa.free(path);
-        }
+        for (self.copies) |known| if (known) |file| file.close(self.io);
     }
 
     fn stamp(self: *Host) !i96 {
@@ -113,16 +108,27 @@ pub const Host = struct {
     }
 
     fn copy(self: *Host) !void {
-        const to = self.copies[self.running];
-        Dir.cwd().deleteFile(self.io, to) catch {};
-        try Dir.cwd().copyFile(self.path, Dir.cwd(), to, self.io, .{});
+        // Several matches may run the same game at once.
+        const name = try std.fmt.allocPrint(self.gpa, "{s}.{d}.{d}", .{ self.path, linux.getpid(), self.file });
+        defer self.gpa.free(name);
+        defer Dir.cwd().deleteFile(self.io, name) catch {};
+        try Dir.cwd().copyFile(self.path, Dir.cwd(), name, self.io, .{});
+
+        const file = try Dir.cwd().openFile(self.io, name, .{});
+        const place = &self.copies[self.running];
+        if (place.*) |old| old.close(self.io);
+        place.* = file;
     }
 
     fn launch(self: *Host) !bool {
         var number: [16]u8 = undefined;
+        var program: [48]u8 = undefined;
         const before = @atomicLoad(u32, &self.shared.ready, .acquire);
         self.child = try std.process.spawn(self.io, .{
-            .argv = &.{ self.copies[self.running], try std.fmt.bufPrint(&number, "{d}", .{self.file}) },
+            .argv = &.{
+                try std.fmt.bufPrint(&program, "/proc/{d}/fd/{d}", .{ linux.getpid(), self.copies[self.running].?.handle }),
+                try std.fmt.bufPrint(&number, "{d}", .{self.file}),
+            },
             .inherit_files = &.{.{ .handle = self.file, .flags = .{ .nonblocking = false } }},
         });
         self.finished = 0;

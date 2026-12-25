@@ -5,6 +5,7 @@ const V3 = @import("math").V3;
 const Node = @import("map").layout.Node;
 const Triangle = @import("map").layout.Triangle;
 const Way = @import("mesh.zig").Way;
+const Kinds = @import("kinds.zig").Kinds;
 
 /// A box with this few triangles is not divided any further.
 const few = 4;
@@ -17,8 +18,8 @@ pub const Tree = struct {
     nodes: []Node,
     triangles: []Triangle,
 
-    pub fn build(gpa: std.mem.Allocator, map: scene.Map, ways: []const Way) !Tree {
-        const triangles = try readTriangles(gpa, map, ways);
+    pub fn build(gpa: std.mem.Allocator, map: scene.Map, ways: []const Way, kinds: Kinds) !Tree {
+        const triangles = try readTriangles(gpa, map, ways, kinds);
         errdefer gpa.free(triangles);
 
         var builder: Builder = .{ .gpa = gpa, .triangles = triangles };
@@ -34,23 +35,35 @@ pub const Tree = struct {
     }
 };
 
-fn readTriangles(gpa: std.mem.Allocator, map: scene.Map, ways: []const Way) ![]Triangle {
+/// Rays see the roughest form of a copy.
+fn readTriangles(gpa: std.mem.Allocator, map: scene.Map, ways: []const Way, kinds: Kinds) ![]Triangle {
     const vertices = map.list(.vertices);
     var triangles: std.ArrayList(Triangle) = .empty;
     errdefer triangles.deinit(gpa);
 
-    for (map.list(.parts)) |part| {
+    for (scene.ownParts(map)) |part| {
         if (ways[part.material] != .whole) continue;
-        const indices = map.list(.indices)[part.first..][0 .. part.count / 3 * 3];
-        var i: usize = 0;
-        while (i < indices.len) : (i += 3) {
-            const corner: V3 = vertices[indices[i]].position;
-            const second: V3 = vertices[indices[i + 1]].position;
-            const third: V3 = vertices[indices[i + 2]].position;
-            try triangles.append(gpa, .{ .corner = corner, .u = second - corner, .v = third - corner, .material = part.material });
+        const indices = map.list(.indices)[part.first..][0..part.count];
+        for (0..indices.len / 3) |i| {
+            var corners: [3]V3 = undefined;
+            for (&corners, indices[i * 3 ..][0..3]) |*corner, index| corner.* = vertices[index].position;
+            try triangles.append(gpa, triangleOf(corners, part.material));
         }
     }
+    for (map.list(.copies)) |copy| for (kinds.all[copy.kind]) |portion| {
+        if (!portion.is_last or ways[portion.material] != .whole) continue;
+        const indices = kinds.indices[portion.first..][0..portion.count];
+        for (0..indices.len / 3) |i| {
+            var corners: [3]V3 = undefined;
+            for (&corners, indices[i * 3 ..][0..3]) |*corner, index| corner.* = Kinds.placed(copy, kinds.vertices[index].position);
+            try triangles.append(gpa, triangleOf(corners, portion.material));
+        }
+    };
     return triangles.toOwnedSlice(gpa);
+}
+
+fn triangleOf(corners: [3]V3, material: u32) Triangle {
+    return .{ .corner = corners[0], .u = corners[1] - corners[0], .v = corners[2] - corners[0], .material = material };
 }
 
 const Bounds = struct {

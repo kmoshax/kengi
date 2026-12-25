@@ -31,7 +31,7 @@ entity Blast(max: 32) {
         let left = 1 - ramp(age, from: 0.02s, to: 0.16s)
         if left == 0 { return }
 
-        light(place + up * 0.5m, reach: 22m, (60, 34, 14) * left)
+        light(place + up * 0.5m, width: 1.2m, reach: 22m, (60, 34, 14) * left)
         let size = 0.5m + 1.1m * (1 - exp(-age / 0.03s))
         for i in 0..<6 {
             let way = around(up, i * 1.05rad + chance(seed) * 6rad, apart: 0.5 + chance(seed + i) * 0.9)

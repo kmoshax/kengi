@@ -11,7 +11,7 @@ Pixel mirroredByCalm(Sea sea, uint2 at) {
 
     float2 on_screen = (float2(at) + 0.5) / calm_side * 2 - 1;
     float3 way = normalize(frame.forward + frame.right * on_screen.x * frame.tan_x - frame.up * on_screen.y * frame.tan_y);
-    float above = frame.eye.y - sea.level;
+    float above = frame.eye.y - sea.calm_level;
     if (way.y > -1e-3 || above < 0) return packed(float4(0, 0, 0, 1));
 
     float3 from = frame.eye + way * above / -way.y + float3(0, 0.02, 0);

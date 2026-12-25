@@ -28,6 +28,10 @@ if (others.length > 0) process.exit(await checkAll([folder, ...others], options.
 const live = mode !== "check" || options.includes("--live");
 const engineOptions = options.filter(option => option !== "--live");
 
+mkdirSync(`${made}/shapes`, { recursive: true });
+const building = `${made}/building`;
+await buildAlone();
+
 const materials = `${folder}/materials`;
 const code = resolve(made, "game.zig");
 const buildLanguage = ["zig", "build", "--build-file", `${kaflang}/build.zig`];
@@ -40,12 +44,12 @@ const zigBuild = ["zig", "build", "--build-file", `${engine}/build.zig`];
 const buildCode = [`-Dcode=${code}`, `-Dkaflang=${resolve(kaflang, "library")}`, `-Dgame=${live ? "debug" : "safe"}`];
 const buildGame = [...zigBuild, "game", "-p", made, ...buildCode];
 
-mkdirSync(`${made}/shapes`, { recursive: true });
 await Promise.all([
   need(buildLanguage, [...writeCode, folder], buildGame),
   need([...zigBuild, "engine", "shaders"]),
   ...outdatedMaps().map(command => need(command)),
 ]);
+rmSync(building);
 if (mode === "build") process.exit(0);
 
 const running: Subprocess[] = [];
@@ -94,6 +98,38 @@ async function checkAll(folders: string[], options: string[]): Promise<number> {
     return check.exited;
   });
   return Math.max(...(await Promise.all(results)));
+}
+
+/** Several may check the same game at the same time, but only one of them writes its files. */
+async function buildAlone(): Promise<void> {
+  while (!claim(building)) await Bun.sleep(50);
+  process.on("exit", () => {
+    if (holderOf(building) === process.pid) rmSync(building);
+  });
+}
+
+/** Whoever ended without a word holds nothing any more. */
+function claim(file: string): boolean {
+  try {
+    writeFileSync(file, `${process.pid}`, { flag: "wx" });
+    return true;
+  } catch {
+    const holder = holderOf(file);
+    if (holder && !isRunning(holder)) rmSync(file, { force: true });
+    return false;
+  }
+}
+
+function isRunning(program: number): boolean {
+  try {
+    return process.kill(program, 0);
+  } catch {
+    return false;
+  }
+}
+
+function holderOf(file: string): number | undefined {
+  return existsSync(file) ? Number(readFileSync(file, "utf8")) : undefined;
 }
 
 /** Runs one after the other, and stops everything when one of them fails. */
@@ -198,7 +234,12 @@ function libraryOfFiles(): string[] {
   const countAll = () => shapes().map(({ name }, number) => [name, `Shape(number: ${number})`]);
   if (imports("materials")) write("materials", describeAll());
   if (imports("shapes")) write("shapes", countAll());
-  if (imports("characters")) write("characters", characters().map((file, number) => [basename(file, ".vrm"), `Model(number: ${number})`]), "people");
+  if (imports("characters"))
+    write(
+      "characters",
+      characters().map((file, number) => [basename(file, ".vrm"), `Model(number: ${number})`]),
+      "people",
+    );
   if (imports("fonts")) write("fonts", describeFonts(), "screen");
   if (imports("pictures")) write("pictures", describePictures(), "screen");
   return existsSync(library) ? ["--library", library] : [];

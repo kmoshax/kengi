@@ -145,7 +145,7 @@ FromLamp lightOfLamp(Lamp lamp, float3 position, float3 normal) {
     // The edge of a cone is soft.
     if (lamp.narrow > -1) share *= smoothstep(lamp.narrow, lerp(lamp.narrow, 1, 0.3), -dot(to_lamp, lamp.ahead));
     if (share > 0) share *= lampSees(lamp, position, normal);
-    return { lamp.color * share / (far_squared + 0.05), to_lamp, far };
+    return { lamp.color * share / (far_squared + lamp.width * lamp.width), to_lamp, far };
 }
 
 /// Whether nothing stands between a place and a lamp. Lamps that remember what they see only have to ask for what moves.

@@ -16,7 +16,7 @@ export interface Growing {
 }
 
 /** How high each of them is in greenery.kf, in metres. */
-export const GROWN = { hazel: 5, hawthorn: 4.5, oak: 15, beech: 18, bush: 1.6, spruce: 14, pole: 16, palm: 8, yucca: 4.8 };
+export const GROWN = { hazel: 5, hawthorn: 4.5, oak: 15, beech: 18, bush: 1.6, spruce: 14, pole: 16, palm: 8, yucca: 4.8, tuft: 0.4 };
 export type Green = keyof typeof GROWN;
 
 const PLANT = /\/(tree|bush)_/;
@@ -51,8 +51,10 @@ interface Row {
 
 const ROWS: Record<LeafyWall["kind"], Row[]> = {
   hedge: [
-    { apart: 1.4, behind: 1.3, uneven: 0.4, high: [0.6, 0.9], kinds: ["hazel", "hawthorn", "hazel"] },
-    { apart: 1.2, behind: 0.4, uneven: 0.2, high: [0.25, 0.45], kinds: ["bush", "bush", "hawthorn"] },
+    { apart: 1.4, behind: 2, uneven: 0.4, high: [0.5, 0.75], kinds: ["hazel", "hawthorn", "hazel"] },
+    { apart: 1.2, behind: 0.9, uneven: 0.2, high: [0.2, 0.36], kinds: ["bush", "bush", "hawthorn"] },
+    // Grass hangs over the edge of the bank.
+    { apart: 0.7, behind: 0.5, uneven: 0.5, high: [0.05, 0.09], kinds: ["tuft"] },
   ],
   /** Below the crowns bushes close a wood at its edge. */
   wood: [

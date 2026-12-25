@@ -90,7 +90,7 @@ entity Player(max: 64) {
             reads = input.holds(table)
             changeHands(wantsSide: pick == team.guns.count - 1)
             sway.follow(from: look, to: input.look, speed: isGrounded ? flat.length : 0m/s, dt)
-            walk(input, dt, past: self, pace: inHand.gun.pace * mix(1.0, to: 0.55, raised))
+            walk(input, dt, past: self, pace: inHand.gun.pace * mix(1.0, to: 0.55, raised) * wading(feet))
             if velocity.y < -deadly { die(Fall()) }
             tight = approach(tight, to: make.long - distanceToWall(eye, look.forward, reach: make.long), by: 5m/s * dt)
             lifted = approach(lifted, to: inHand.isLoading ? 1 : 0, by: dt / 0.25s)
@@ -195,13 +195,15 @@ entity Player(max: 64) {
         let hit = ray(eye, way, reach: 200m, past: self)
         let target = hit?.entity as? Player
         let crate = hit?.entity as? Crate
-        let end = hit?.place ?? eye + way * 200m
-        let stuff = crate == null ? hit?.stuff ?? .unknown : .wood
+        let dive = target == null ? still.distance(from: eye, along: way, reach: hit?.distance ?? 200m) : null
+        let end = eye + way * (dive ?? hit?.distance ?? 200m)
+        let stuff = dive != null ? Stuff.water : crate == null ? hit?.stuff ?? .unknown : .wood
+        let out = dive != null ? up : hit?.out ?? -way
         let spot = target?.spotOf(eye, way) ?? .chest
-        shots.add(Shot(inHand.gun, from: eye, place: end, out: hit?.out ?? -way, stuff, victim: target, spot, isAimed: raised > 0.5, isFirst, isFelt: target != null && !wasFelt))
+        shots.add(Shot(inHand.gun, from: eye, place: end, out, stuff, victim: target, spot, isAimed: raised > 0.5, isFirst, isFelt: target != null && !wasFelt))
 
         if let victim = target { send victim.hurt(round(inHand.gun.damage * spot.harm), along: way, from: self, inHand.gun) }
-        if let box = crate { send box.shot(at: end, along: way) }
+        if let box = dive == null ? crate : null { send box.shot(at: end, along: way) }
         return target != null
     }
 

@@ -22,6 +22,7 @@ pub const Map = File(struct {
     faces: physics.Plane,
     places: Place,
     lamps: Lamp,
+    waters: Water,
 });
 
 /// Triangles that share a material.
@@ -85,6 +86,18 @@ pub const Place = extern struct { position: [3]f32, yaw: f32, pitch: f32, name: 
 /// A lamp shines into a cone around `ahead`, and `narrow` is the cosine of how far to the side. With -1 it shines everywhere.
 pub const Lamp = extern struct { position: [3]f32, reach: f32, color: [3]f32, ahead: [3]f32, narrow: f32 };
 
+/// A box full of water up to its top. The game says what water with this name looks like.
+pub const Water = extern struct {
+    low: [3]f32,
+    high: [3]f32,
+    name: [12]u8,
+
+    fn isFine(self: *const Water) bool {
+        for (self.low, self.high) |low, high| if (!(low < high) or !std.math.isFinite(high - low)) return false;
+        return true;
+    }
+};
+
 /// Files may come from anywhere, so every number that points somewhere is looked at once, here.
 pub fn readMap(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Map {
     const map = try Map.read(gpa, io, path);
@@ -108,6 +121,10 @@ pub fn readMap(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Map {
     const material_count = map.list(.material).len;
     for (map.list(.parts)) |part| {
         if (!within(part.first, part.count, indices.len) or part.material >= material_count) return error.BrokenFile;
+    }
+
+    for (map.list(.waters)) |*water| {
+        if (!water.isFine()) return error.BrokenFile;
     }
 
     const kinds = map.list(.kinds);
@@ -209,7 +226,7 @@ pub fn File(comptime Sections: type) type {
 
 /// Changes with every field, so that a file from before the change is never taken for one from after it. authoring/pack.ts makes the same.
 fn markOf(comptime Item: type) u32 {
-    @setEvalBranchQuota(20_000);
+    @setEvalBranchQuota(100_000);
     var text: []const u8 = "";
     switch (@typeInfo(Item)) {
         .@"struct" => |item| for (item.field_names, item.field_types) |name, Type| {

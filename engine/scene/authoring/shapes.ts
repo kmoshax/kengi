@@ -11,6 +11,11 @@ export interface Look {
   stuff: string;
 }
 
+/** Returns the number of its material. */
+export function addLook(pack: Pack, { kind, tint }: Look): number {
+  return pack.add("material", { tint, kind: typeof kind === "string" ? kind : pack.scan(kind.name, kind.wide, kind.colors) });
+}
+
 export interface Scan {
   name: string;
   wide: number;
@@ -113,10 +118,9 @@ export class Level {
   box(foot: Vector3, size: Vector3, look: Look, yaw = 0): void {
     const [sine, cosine] = [Math.sin(yaw), Math.cos(yaw)];
     const [halfWidth, halfDepth] = [size[0] / 2, size[2] / 2];
-    const outline = rectangle(-halfWidth, -halfDepth, halfWidth, halfDepth).map(([x, z]): Vector2 => [
-      foot[0] + cosine * x + sine * z,
-      foot[2] - sine * x + cosine * z,
-    ]);
+    const outline = rectangle(-halfWidth, -halfDepth, halfWidth, halfDepth).map(
+      ([x, z]): Vector2 => [foot[0] + cosine * x + sine * z, foot[2] - sine * x + cosine * z],
+    );
     this.column(outline, foot[1], foot[1] + size[1], look);
   }
 
@@ -220,8 +224,7 @@ export class Level {
     for (const { look, indices } of this.groups.values()) {
       const first = pack.count("indices");
       for (const index of indices) pack.add("indices", index);
-      const kind = typeof look.kind === "string" ? look.kind : pack.scan(look.kind.name, look.kind.wide, look.kind.colors);
-      pack.add("parts", { first, count: indices.length, material: pack.add("material", { tint: look.tint, kind }) });
+      pack.add("parts", { first, count: indices.length, material: addLook(pack, look) });
     }
 
     const size = await pack.write(path);
@@ -262,11 +265,13 @@ export class Level {
   /** The outline goes along the wall and up. */
   private wallPiece({ from, direction, thickness, look }: Wall, outline: Vector2[]): void {
     const outlineAt = (offset: number) =>
-      outline.map(([along, y]): Vector3 => [
-        from[0] + direction[0] * along - direction[1] * offset,
-        y,
-        from[1] + direction[1] * along + direction[0] * offset,
-      ]);
+      outline.map(
+        ([along, y]): Vector3 => [
+          from[0] + direction[0] * along - direction[1] * offset,
+          y,
+          from[1] + direction[1] * along + direction[0] * offset,
+        ],
+      );
     this.shape(sidesBetween(outlineAt(-thickness / 2), outlineAt(thickness / 2)), look);
   }
 

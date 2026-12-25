@@ -16,15 +16,21 @@ pub const Patches = struct {
     out: []Patch,
     count: usize = 0,
     view: drawing.View,
+    body: u32,
     level: f32,
+    /// Where the water ends along x and z.
+    low: [2]f32,
+    high: [2]f32,
     /// How far waves go up, down and aside.
     margin: f32,
 
     pub fn addAll(self: *Patches) void {
-        for ([_]f32{ -largest, 0 }) |x| for ([_]f32{ -largest, 0 }) |z| self.add(.{ .corner = .{ x, z }, .side = largest });
+        for ([_]f32{ -largest, 0 }) |x| for ([_]f32{ -largest, 0 }) |z| self.add(.{ .corner = .{ x, z }, .side = largest, .body = self.body });
     }
 
     fn add(self: *Patches, patch: Patch) void {
+        for (patch.corner, self.low, self.high) |from, low, high| if (from >= high or from + patch.side <= low) return;
+
         const half = patch.side * 0.5;
         const middle: V3 = .{ patch.corner[0] + half, self.level, patch.corner[1] + half };
         if (self.view.sees(middle, half * std.math.sqrt2 + self.margin) == null) return;
@@ -39,7 +45,7 @@ pub const Patches = struct {
     fn addQuarters(self: *Patches, patch: Patch) void {
         const half = patch.side * 0.5;
         for ([_]f32{ 0, half }) |x| for ([_]f32{ 0, half }) |z| {
-            self.add(.{ .corner = .{ patch.corner[0] + x, patch.corner[1] + z }, .side = half });
+            self.add(.{ .corner = .{ patch.corner[0] + x, patch.corner[1] + z }, .side = half, .body = patch.body });
         };
     }
 

@@ -30,27 +30,27 @@ entity Visitor(max: 64) {
 
         let speed = isSwimming ? 2.5m/s : input.holds(run) ? 6.5m/s : 3m/s
         let grip = isGrounded || isSwimming ? 40m/s/s : 8m/s/s
-        let floor: vec3<m/s> = isGrounded ? speedBelow(feet) : 0
+        let floor = speedBelow(feet)
         let carried: vec3<m/s> = (floor.x, 0, floor.z)
         let before: vec3<m/s> = (velocity.x, 0, velocity.z)
         let steps: vec3<m/s> = steer(input) ? 0 : input.way * speed
         let flat = before.approach(carried + steps, by: grip * dt)
-        let upwards = isSwimming ? swim(input, dt) : jump(input, dt)
+        let upwards = isSwimming ? swim(input, dt) : jump(input, dt, floor.y)
         position, velocity, isGrounded = slide(position, flat + up * upwards, dt, size, step: 0.4m)
     }
 
     /// Whoever stands at the wheel of the boat moves it, and not themselves. They leave with a jump.
     fn steer(input: Input) -> bool {
         for boat in Boat.all {
-            if !isGrounded || !boat.isAtWheel(position) { continue }
+            if input.holds(rise) || !boat.isAtWheel(position) { continue }
             send boat.steer(by: input.move)
             return true
         }
         return false
     }
 
-    fn jump(input: Input, dt: s) -> m/s {
-        return isGrounded && input.holds(rise) ? 5m/s : velocity.y - 14m/s/s * dt
+    fn jump(input: Input, dt: s, floor: m/s) -> m/s {
+        return isGrounded && input.holds(rise) ? floor + 5m/s : velocity.y - 14m/s/s * dt
     }
 
     /// Water carries everybody up until the eyes are just above it, and then lifts them with every wave.

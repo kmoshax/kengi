@@ -49,7 +49,7 @@ function addStave(thing: Thing, frame: Frame, stave: number, dye: number): void 
     [0.95, 0],
     [1, -0.005],
   ];
-  const steps = 8;
+  const steps = 6;
   const lines = outline.map(([share, higher]) => {
     const angle = (-2 * Math.PI * (stave + share)) / STAVES;
     return Array.from({ length: steps + 1 }, (_, step): Vector3 => {
@@ -70,7 +70,7 @@ function hoop(thing: Thing, frame: Frame, ahead: number, wide: number): void {
     [reachAt(front) + IRON, front - 0.001],
     [reachAt(front) - 0.004, front],
   ];
-  thing.turned(outline, frame, OLD_IRON, { around: 40, dye: thing.between(0.75, 1) });
+  thing.turned(outline, frame, OLD_IRON, { around: 28, dye: thing.between(0.75, 1) });
 
   // Its ends lie over each other and are held by two rivets.
   const angle = thing.between(0, 2 * Math.PI);
@@ -78,13 +78,26 @@ function hoop(thing: Thing, frame: Frame, ahead: number, wide: number): void {
     const out: Vector3 = [Math.cos(angle + side), Math.sin(angle + side), 0];
     const up = placed({ ...frame, at: [0, 0, 0] }, out);
     const place = lying(placed(frame, [out[0] * (reachAt(ahead) + IRON), out[1] * (reachAt(ahead) + IRON), ahead]), frame.ahead, up);
-    thing.turned([[0.007, -0.002], [0.0055, 0.002], [0, 0.0032]], place, OLD_IRON, { around: 8 });
+    thing.turned(
+      [
+        [0.007, -0.002],
+        [0.0055, 0.002],
+        [0, 0.0032],
+      ],
+      place,
+      OLD_IRON,
+      { around: 6 },
+    );
   }
 }
 
 /** Boards that fill the end, seen from ahead, and the rim of the staves around them. */
 function head(thing: Thing, frame: Frame, dye: number): void {
-  const rim: Vector2[] = [[END - 0.002, DEEP - 0.001], [END - RIM, DEEP], [END - RIM - 0.004, 0]];
+  const rim: Vector2[] = [
+    [END - 0.002, DEEP - 0.001],
+    [END - RIM, DEEP],
+    [END - RIM - 0.004, 0],
+  ];
   thing.turned(rim, frame, OAK, { around: 2 * STAVES, dye: dye * 0.9 });
 
   const count = 5;
@@ -106,7 +119,12 @@ function head(thing: Thing, frame: Frame, dye: number): void {
     });
     const edge = (inner: number, outer: number): Vector3[] => {
       const [high, low] = [highAt(inner, far), highAt(outer, far)];
-      const points: Vector3[] = [[inner, high, 0], [inner, -high, 0], [outer, -low, -groove], [outer, low, -groove]];
+      const points: Vector3[] = [
+        [inner, high, 0],
+        [inner, -high, 0],
+        [outer, -low, -groove],
+        [outer, low, -groove],
+      ];
       return outer > inner ? [...points].reverse() : points;
     };
     const edges = [edge(left + groove, left), edge(right - groove, right)];
@@ -129,12 +147,40 @@ function highAt(x: number, far: number): number {
 }
 
 function tap(thing: Thing, frame: Frame): void {
-  const pipe: Vector2[] = [[0.022, 0], [0.02, 0.012], [0.013, 0.02], [0.012, 0.085], [0.016, 0.09], [0.016, 0.105], [0, 0.108]];
+  const pipe: Vector2[] = [
+    [0.022, 0],
+    [0.02, 0.012],
+    [0.013, 0.02],
+    [0.012, 0.085],
+    [0.016, 0.09],
+    [0.016, 0.105],
+    [0, 0.108],
+  ];
   thing.turned(pipe, frame, BRASS, { around: 14 });
   const down = lying(placed(frame, [0, 0, 0.08]), frame.ahead, opposite(frame.up));
-  thing.turned([[0.012, 0], [0.01, 0.03], [0.0115, 0.045], [0.008, 0.045], [0.007, 0.03]], down, BRASS, { around: 12 });
+  thing.turned(
+    [
+      [0.012, 0],
+      [0.01, 0.03],
+      [0.0115, 0.045],
+      [0.008, 0.045],
+      [0.007, 0.03],
+    ],
+    down,
+    BRASS,
+    { around: 12 },
+  );
   const up = lying(placed(frame, [0, 0, 0.055]), frame.ahead, frame.up);
-  thing.turned([[0.009, 0], [0.008, 0.035], [0, 0.036]], up, BRASS, { around: 10 });
+  thing.turned(
+    [
+      [0.009, 0],
+      [0.008, 0.035],
+      [0, 0.036],
+    ],
+    up,
+    BRASS,
+    { around: 10 },
+  );
   const handle = lying(placed(frame, [0, 0.036, 0.055]), frame.up, frame.right);
   thing.board({ wide: 0.014, thick: 0.008, long: 0.075 }, handle, BRASS, { bevel: 0.003 });
 }

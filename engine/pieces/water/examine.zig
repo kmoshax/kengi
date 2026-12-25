@@ -20,7 +20,7 @@ pub fn look(share: *const Share, clock: f64, watch: *Watch) void {
             .what = "a wake is higher than what makes it",
             .amount = @abs(wake.height) / largest,
             .limit = 1,
-            .at = .{ push.place[0], share.look.level + wake.height, push.place[1] },
+            .at = .{ push.place[0], wake.height, push.place[1] },
             .who = push.trail,
         });
     }
