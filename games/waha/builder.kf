@@ -31,8 +31,6 @@ entity Builder(max: 64) {
 
     on update(input, dt) {
         move(input, dt)
-        let hasLeftTheWorld = position.y < -8m
-        if hasLeftTheWorld { arrive() }
 
         chosen = input.pick
         if !pause.isOver { return }
