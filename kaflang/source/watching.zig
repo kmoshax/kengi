@@ -1,5 +1,6 @@
 //! Writes a program again whenever one of its files is saved.
 const std = @import("std");
+const memory = @import("memory.zig");
 const Command = @import("command.zig").Command;
 
 const pause: std.Io.Duration = .fromMilliseconds(30);
@@ -25,7 +26,7 @@ pub const Watching = struct {
 
     /// What it needs is given back afterwards, because this may happen all day.
     fn again(self: Watching) !void {
-        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        var arena: std.heap.ArenaAllocator = .init(memory.allocator);
         defer arena.deinit();
         var command = self.command;
         command.arena = arena.allocator();
@@ -35,7 +36,7 @@ pub const Watching = struct {
 
     /// Another one after every change.
     fn stamp(self: Watching) !u64 {
-        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        var arena: std.heap.ArenaAllocator = .init(memory.allocator);
         defer arena.deinit();
 
         var hasher: std.hash.Wyhash = .init(0);

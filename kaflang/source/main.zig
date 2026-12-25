@@ -1,5 +1,6 @@
 //! `kaf`, the compiler of kaflang.
 const std = @import("std");
+const memory = @import("memory.zig");
 const Command = @import("command.zig").Command;
 const Checks = @import("checks/run.zig").Checks;
 const Options = @import("options.zig").Options;
@@ -19,7 +20,10 @@ const help =
 ;
 
 pub fn main(init: std.process.Init) !u8 {
-    const arena = init.arena.allocator();
+    memory.limitWhatIsStarted();
+    var arena_: std.heap.ArenaAllocator = .init(memory.allocator);
+    defer arena_.deinit();
+    const arena = arena_.allocator();
     const words = try init.minimal.args.toSlice(arena);
     var out_buffer: [4096]u8 = undefined;
     var out = std.Io.File.stdout().writerStreaming(init.io, &out_buffer);
