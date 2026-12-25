@@ -32,6 +32,10 @@ var paper: Bodies.Paper = undefined;
 var members: [things.most]Member = @splat(.{});
 var walkers: Walkers = .{};
 
+/// Whatever is fixed, as a part of the world that things bump into.
+var fixed: [things.most]physics.TurnedBox = undefined;
+var fixed_count: usize = 0;
+
 pub const Mark = things.Mark;
 
 pub fn marked() Mark {
@@ -113,13 +117,15 @@ pub const PartOfWorld = struct {
     }
 
     pub fn step(seconds: f32) void {
+        fixed_count = 0;
         things.each(engine.now.*, follow);
         for (walkers.all()) |box| {
             const half = @as(V3, box.size) * splat(0.5);
             bodies.wakeBetween(box.center - half, box.center + half);
         }
         bodies.swim(Fluids, seconds);
-        bodies.step(&paper, engine.withoutEntities() ++ .{walkers}, seconds);
+        const held: physics.TurnedBoxes = .{ .list = fixed[0..fixed_count] };
+        bodies.step(&paper, engine.withoutEntities() ++ .{ walkers, held }, seconds);
         walkers = .{};
         things.each(engine.now.*, tell);
     }
@@ -127,11 +133,16 @@ pub const PartOfWorld = struct {
     /// The game may have made it, moved it, or taken it away.
     fn follow(index: usize, life: u16, body: anytype) void {
         const member = &members[index];
-        if (member.id) |id| if (life != member.life) {
+        if (member.id) |id| if (life != member.life or body.isFixed) {
             bodies.remove(id);
             member.* = .{};
         };
         if (life == 0) return;
+        if (body.isFixed) {
+            fixed[fixed_count] = .init(@floatCast(body.position), rotation.ofAngles(engine.anglesOf(body.facing)), @floatCast(body.size));
+            fixed_count += 1;
+            return;
+        }
 
         const told: Told = .of(body);
         if (member.id) |id| {

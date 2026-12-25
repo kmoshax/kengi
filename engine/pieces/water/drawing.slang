@@ -170,6 +170,16 @@ float3 milkColor() {
     return 0.42 * exp(-sea.thickness * through) + 0.35 * sea.color;
 }
 
+/// Water that rises and falls along something foams: a pier, a rock, a crate, a swimmer. The picture shows where something lies right
+/// behind the surface, although the ground is far below.
+float washing(float3 world, float2 pixel, CoastPoint coast) {
+    static const float wide = 0.55;
+    static const float deep_enough = 0.8;
+    float near_it = smoothstep(wide, 0.05, length(behindPixel(pixel).position - world));
+    float moves = saturate(sea.wave_height * openShare(sea, coast) * 2);
+    return 0.75 * near_it * moves * smoothstep(deep_enough * 0.5, deep_enough, coast.depth);
+}
+
 float4 seenFromAbove(WaterPoint input, float3 to_eye, float far) {
     CoastPoint coast = { input.coast.x, input.coast.y, input.coast.z, input.coast.w };
     float pixel_size = max(length(ddx(input.rest)), length(ddy(input.rest)));
@@ -222,10 +232,11 @@ float4 seenFromAbove(WaterPoint input, float3 to_eye, float far) {
 
     float2 carried = input.rest - carriedBy(breaker, input.onward);
     float much = max(max(input.open.y, foamOf(wake.air)), breakerFoam(sea, coast, beach));
+    much = max(much, washing(input.world, input.place.xy, coast));
     Foam foam = foamAt(sea, carried, much, pixel_size);
     if (foam.cover > 0) {
         float3 foam_normal = bumped(input.world, normal, foam.thick * foam.cover * 0.02);
-        float3 foam_color = 0.85 * (sky_light + sun * saturate(dot(foam_normal, frame.sun_direction))) * lerp(0.75, 1, foam.thick);
+        float3 foam_color = 0.72 * (sky_light + sun * saturate(dot(foam_normal, frame.sun_direction))) * lerp(0.6, 1, foam.thick);
         color = lerp(color, foam_color, foam.cover);
         left *= 1 - foam.cover;
         mirror_share *= 1 - foam.cover;

@@ -9,6 +9,8 @@ pub unit kg
 pub struct Body {
     pub size: vec3<m>
     pub mass: kg
+    /// It stays where it is, whatever hits it, until this is taken away.
+    pub var isFixed = false
     /// Of its middle.
     pub var position: vec3<m> = 0
     pub var facing = Look()
