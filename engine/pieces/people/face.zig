@@ -1,7 +1,7 @@
 //! Blinking, talking, moods, and where the eyes look.
 const std = @import("std");
 const math = @import("math");
-const gpu = @import("shaders");
+const layout = @import("layout.zig");
 const DrawBody = @import("bridge").DrawBody;
 const Body = @import("body.zig").Body;
 const parts = @import("parts.zig");
@@ -132,7 +132,7 @@ pub const Face = struct {
     }
 
     /// The materials, with what the faces change about them.
-    pub fn writeMaterials(self: *const Face, body: *const Body, out: []gpu.Toon) void {
+    pub fn writeMaterials(self: *const Face, body: *const Body, out: []layout.Toon) void {
         const materials = body.model.parts.materials;
         @memcpy(out, materials);
         for (body.model.parts.faces, 0..) |face, i| {
@@ -153,8 +153,8 @@ pub const Face = struct {
     }
 
     /// How far each point in the soft range has moved.
-    pub fn writePoints(self: *const Face, body: *const Body, out: []gpu.Soft) void {
-        @memset(out, std.mem.zeroes(gpu.Soft));
+    pub fn writePoints(self: *const Face, body: *const Body, out: []layout.Soft) void {
+        @memset(out, std.mem.zeroes(layout.Soft));
         for (body.model.parts.faces, 0..) |face, i| {
             const weight = self.shown[i];
             if (weight < least) continue;

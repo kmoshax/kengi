@@ -1,15 +1,14 @@
-//! Everyone in the picture: the models on the GPU, and where each body is right now.
 const std = @import("std");
 const math = @import("math");
 const shaders = @import("shaders");
 const bridge = @import("bridge");
 const vk = @import("vulkan");
 const drawing = @import("drawing");
-const Body = @import("characters").Body;
-const Model = @import("characters").Model;
-const Bindings = @import("bindings.zig").Bindings;
+const Body = @import("people").Body;
+const Model = @import("people").Model;
+const layout = @import("people").layout;
 const Doll = @import("doll.zig").Doll;
-const Drawing = drawing.Drawing;
+const Bindings = drawing.Bindings;
 const Room = drawing.Room;
 const DrawBody = bridge.DrawBody;
 const V3 = math.V3;
@@ -21,36 +20,29 @@ const face_reach = 14;
 /// A body that was not drawn for so many pictures is forgotten.
 const patience = 600;
 
-const Pipelines = drawing.Pipelines("characters", .{
-    .shadow = Drawing{ .vertex = "dollShadowVertex", .picks_sides = true, .shadow = true },
-    .solid = Drawing{ .vertex = "dollVertex", .pixel = "dollPixel", .picks_sides = true },
-    .line = Drawing{ .vertex = "dollLineVertex", .pixel = "dollLinePixel", .picks_sides = true },
-    .clear = Drawing{ .vertex = "dollVertex", .pixel = "dollClearPixel", .picks_sides = true, .clear = true },
-});
-const What = Pipelines.Way;
+/// What of a body is drawn at once.
+const What = enum { shadow, solid, line, clear };
 
-pub const People = struct {
+/// Everyone in the picture: the models on the GPU, and where each body is right now.
+pub const Crowd = struct {
     gpa: std.mem.Allocator,
-    pipelines: Pipelines = .{},
     dolls: []Doll,
     /// Everyone who was drawn lately.
     bodies: std.AutoHashMapUnmanaged(Key, *Body) = .empty,
-    /// Who to draw now.
-    shown: [bridge.max_bodies]Shown = undefined,
+    /// Whose models to draw now.
+    shown: [bridge.max_bodies]*const Doll = undefined,
     shown_count: usize = 0,
 
     const Key = struct { model: u32, key: u32 };
-    const Shown = struct { doll: *const Doll, cast: shaders.At(shaders.Cast) };
 
     /// The models must live as long as this does.
-    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model) !People {
+    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model) !Crowd {
         const dolls = try gpa.alloc(Doll, models.len);
         for (models, dolls) |*model, *doll| doll.* = try .init(gpa, gpu, bindings, model);
         return .{ .gpa = gpa, .dolls = dolls };
     }
 
-    pub fn free(self: *People, gpu: *vk.Gpu) void {
-        self.pipelines.free(gpu);
+    pub fn free(self: *Crowd, gpu: *vk.Gpu) void {
         for (self.dolls) |doll| doll.free(gpu);
         self.gpa.free(self.dolls);
         var each = self.bodies.valueIterator();
@@ -58,30 +50,33 @@ pub const People = struct {
         self.bodies.deinit(self.gpa);
     }
 
-    fn freeBody(self: *People, body: *Body) void {
+    fn freeBody(self: *Crowd, body: *Body) void {
         body.free(self.gpa);
         self.gpa.destroy(body);
     }
 
-    /// Moves everyone and writes their bones for the GPU. `count` is the number of this picture.
-    pub fn animate(self: *People, room: *Room, looks: []const DrawBody, eye: V3, dt: f32, count: u64) !void {
+    /// Moves everyone and writes their bones for the GPU. Gives one `Cast` for each who is shown.
+    pub fn animate(self: *Crowd, shot: *const drawing.Shot, looks: []const DrawBody) !shaders.At(layout.Cast) {
+        const eye = shot.frame.eye;
+        const casts = shot.room.take(layout.Cast, looks.len) orelse return error.NoRoom;
         self.shown_count = 0;
         for (looks) |look| {
             if (look.model >= self.dolls.len) continue;
             const doll = &self.dolls[look.model];
             const body = try self.bodyOf(.{ .model = look.model, .key = look.key }, doll.model);
-            body.last_used = count;
-            body.step(look, eye, dt);
+            body.last_used = shot.count;
+            body.step(look, eye, shot.dt);
 
             const is_near = math.length(@as(V3, look.feet) - eye) < face_reach;
-            const cast = write(room, doll, body, is_near) orelse break;
-            self.shown[self.shown_count] = .{ .doll = doll, .cast = cast };
+            casts.items[self.shown_count] = describe(shot.room, doll, body, is_near) orelse break;
+            self.shown[self.shown_count] = doll;
             self.shown_count += 1;
         }
-        if (count % 256 == 0) self.forgetOld(count);
+        if (shot.count % 256 == 0) self.forgetOld(shot.count);
+        return casts.address;
     }
 
-    fn bodyOf(self: *People, key: Key, model: *const Model) !*Body {
+    fn bodyOf(self: *Crowd, key: Key, model: *const Model) !*Body {
         if (self.bodies.get(key)) |known| return known;
         try self.bodies.ensureUnusedCapacity(self.gpa, 1);
         const body = try self.gpa.create(Body);
@@ -92,21 +87,20 @@ pub const People = struct {
     }
 
     /// Nothing when there is no room left.
-    fn write(room: *Room, doll: *const Doll, body: *const Body, is_near: bool) ?shaders.At(shaders.Cast) {
+    fn describe(room: *Room, doll: *const Doll, body: *const Body, is_near: bool) ?layout.Cast {
         const model = doll.model;
         const has_face = is_near and model.soft_count > 0;
-        const cast = room.take(shaders.Cast, 1) orelse return null;
-        const joints = room.take(shaders.Bone, model.parts.joints.len) orelse return null;
-        const soft = room.take(shaders.Soft, if (has_face) model.soft_count else 0) orelse return null;
+        const joints = room.take(layout.Bone, model.parts.joints.len) orelse return null;
+        const soft = room.take(layout.Soft, if (has_face) model.soft_count else 0) orelse return null;
         // Up close every character has materials of its own, because expressions may change them.
-        const toons = room.take(shaders.Toon, if (has_face) model.parts.materials.len else 0) orelse return null;
+        const toons = room.take(layout.Toon, if (has_face) model.parts.materials.len else 0) orelse return null;
 
         body.writeJoints(joints.items);
         if (has_face) {
             body.face.writeMaterials(body, toons.items);
             body.face.writePoints(body, soft.items);
         }
-        cast.items[0] = .{
+        return .{
             .vertices = doll.vertices.address,
             .toons = if (has_face) toons.address else doll.toons.address,
             .joints = joints.address,
@@ -115,10 +109,9 @@ pub const People = struct {
             .soft_count = @intCast(soft.items.len),
             .picture = doll.picture,
         };
-        return cast.address;
     }
 
-    fn forgetOld(self: *People, count: u64) void {
+    fn forgetOld(self: *Crowd, count: u64) void {
         var old: [64]Key = undefined;
         var old_count: usize = 0;
         var each = self.bodies.iterator();
@@ -131,38 +124,25 @@ pub const People = struct {
         for (old[0..old_count]) |key| self.freeBody(self.bodies.fetchRemove(key).?.value);
     }
 
-    pub fn draw(
-        self: *const People,
-        commands: c.VkCommandBuffer,
-        bindings: *const Bindings,
-        frame: shaders.At(shaders.Frame),
-        what: What,
-    ) void {
-        if (self.shown_count == 0) return;
-        vk.use(commands, self.pipelines.get(what));
-
-        for (self.shown[0..self.shown_count]) |shown| {
-            const parts = shown.doll.model.parts;
-            device.CmdBindIndexBuffer(commands, shown.doll.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
+    pub fn draw(self: *const Crowd, canvas: *const drawing.Canvas, what: What) void {
+        const commands = canvas.commands;
+        for (self.shown[0..self.shown_count], 0..) |doll, who| {
+            const parts = doll.model.parts;
+            device.CmdBindIndexBuffer(commands, doll.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
             for (parts.pieces) |piece| {
                 const toon = parts.materials[piece.material];
                 const only_for_own_eyes = piece.seen_by == .self;
                 if (only_for_own_eyes or !belongs(toon, what)) continue;
 
                 device.CmdSetCullMode(commands, hiddenSide(toon, what));
-                bindings.push(commands, .{
-                    .frame = frame,
-                    .cast = shown.cast,
-                    .first_joint = piece.first_joint,
-                    .toon_index = piece.material,
-                });
+                canvas.say(@intCast(who), .{ piece.first_joint, piece.material });
                 device.CmdDrawIndexed(commands, piece.count, 1, piece.first, 0, 0);
             }
         }
     }
 };
 
-fn belongs(toon: shaders.Toon, what: What) bool {
+fn belongs(toon: layout.Toon, what: What) bool {
     return switch (what) {
         .shadow, .solid => !toon.clear(),
         .line => toon.outlined(),
@@ -171,7 +151,7 @@ fn belongs(toon: shaders.Toon, what: What) bool {
 }
 
 /// An outline is the inside of a slightly larger body.
-fn hiddenSide(toon: shaders.Toon, what: What) u32 {
+fn hiddenSide(toon: layout.Toon, what: What) u32 {
     if (what == .line) return c.VK_CULL_MODE_FRONT_BIT;
     const shows_both = toon.mode.both_sides or what == .shadow;
     return if (shows_both) c.VK_CULL_MODE_NONE else c.VK_CULL_MODE_BACK_BIT;

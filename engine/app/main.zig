@@ -1,6 +1,6 @@
 //! The engine program: reads the options, then plays, serves or checks.
 const std = @import("std");
-const Model = @import("characters").Model;
+const Model = @import("people").Model;
 const scene = @import("scene");
 const vrm = @import("vrm");
 const check = @import("check.zig");

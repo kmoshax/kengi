@@ -1,6 +1,6 @@
 //! Every kind of material as an MToon 1.0 one.
 const std = @import("std");
-const Material = @import("shaders").Toon;
+const Material = @import("people").layout.Toon;
 const gltf = @import("gltf.zig");
 const vrm0 = @import("vrm0.zig");
 const vrm1 = @import("vrm1.zig");

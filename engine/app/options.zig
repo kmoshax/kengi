@@ -3,7 +3,7 @@ const std = @import("std");
 const net = @import("network");
 const scene = @import("scene");
 const Camera = @import("bridge").Camera;
-const Model = @import("characters").Model;
+const Model = @import("people").Model;
 
 pub const help =
     \\kengi play              start a match and join it

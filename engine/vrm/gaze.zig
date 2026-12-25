@@ -1,4 +1,4 @@
-const Gaze = @import("characters").parts.Gaze;
+const Gaze = @import("people").parts.Gaze;
 const Version = @import("gltf.zig").Version;
 const vrm0 = @import("vrm0.zig");
 const vrm1 = @import("vrm1.zig");

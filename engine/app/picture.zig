@@ -12,7 +12,6 @@ pub fn startRenderer(gpa: std.mem.Allocator, io: std.Io, options: Options, windo
         .height = options.height,
         .vsync = !options.fast,
         .shaders = options.shaders,
-        .models = options.models,
-        .pieces = .{ .map = .{ .file = options.world } },
+        .pieces = .{ .map = .{ .file = options.world }, .people = .{ .models = options.models } },
     });
 }

@@ -2,7 +2,7 @@
 //! Everything is in the space of the model: feet at zero, looking along -z.
 const std = @import("std");
 const math = @import("math");
-const gpu = @import("shaders");
+const layout = @import("layout.zig");
 const DrawBody = @import("bridge").DrawBody;
 const parts = @import("parts.zig");
 const Face = @import("face.zig").Face;
@@ -131,7 +131,7 @@ pub const Body = struct {
     }
 
     /// For each joint, what brings a point from the resting body to the world.
-    pub fn writeJoints(self: *const Body, out: []gpu.Bone) void {
+    pub fn writeJoints(self: *const Body, out: []layout.Bone) void {
         const facing = rotation.ry(self.yaw);
         for (self.model.parts.joints, out) |joint, *bone| {
             const place = self.places[joint.node];

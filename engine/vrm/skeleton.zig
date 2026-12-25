@@ -1,6 +1,6 @@
 //! Nodes in an order where parents come before their children, and which of them are the bones of a person.
 const std = @import("std");
-const parts = @import("characters").parts;
+const parts = @import("people").parts;
 const gltf = @import("gltf.zig");
 const vrm1 = @import("vrm1.zig");
 const Bone = parts.Bone;

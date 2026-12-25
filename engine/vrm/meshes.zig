@@ -1,6 +1,6 @@
 const std = @import("std");
 const Vertex = @import("shaders").Vertex;
-const parts = @import("characters").parts;
+const parts = @import("people").parts;
 const gltf = @import("gltf.zig");
 const Skeleton = @import("skeleton.zig").Skeleton;
 

@@ -1,6 +1,7 @@
 //! What a character is made of. Whoever fills this in makes sure that every index is inside its list.
 const std = @import("std");
 const gpu = @import("shaders");
+const Toon = @import("layout.zig").Toon;
 const Texture = @import("images").Texture;
 
 pub const max_nodes = 512;
@@ -17,7 +18,7 @@ pub const Parts = struct {
     indices: []const u32,
     pieces: []const Piece,
     joints: []const Joint,
-    materials: []const gpu.Toon,
+    materials: []const Toon,
     textures: []const Texture,
 
     faces: []const Face,

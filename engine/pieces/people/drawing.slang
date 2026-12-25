@@ -1,5 +1,11 @@
 // Characters, drawn the way the MToon description says.
 import light;
+import people.layout;
+
+/// Who is drawn, and which part of the body.
+static Cast* cast = (Cast*)frame.pieces[people_place] + thing;
+static uint first_joint = numbers.x;
+static uint toon_index = numbers.y;
 
 /// How much of the sun's light a character takes.
 static const float toon_sun = 0.62;

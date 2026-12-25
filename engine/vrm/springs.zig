@@ -1,6 +1,6 @@
 //! Chains of hair and cloth, and the round things that they do not go through.
 const std = @import("std");
-const parts = @import("characters").parts;
+const parts = @import("people").parts;
 const gltf = @import("gltf.zig");
 const vrm0 = @import("vrm0.zig");
 const vrm1 = @import("vrm1.zig");

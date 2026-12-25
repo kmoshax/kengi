@@ -1,6 +1,6 @@
 const vk = @import("vulkan");
 const drawing = @import("drawing");
-const Bindings = @import("bindings.zig").Bindings;
+const Bindings = @import("drawing").Bindings;
 const c = vk.c;
 
 const hdr_format = drawing.hdr_format;

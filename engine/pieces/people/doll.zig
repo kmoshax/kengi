@@ -1,17 +1,18 @@
 const std = @import("std");
 const shaders = @import("shaders");
+const layout = @import("people").layout;
 const vk = @import("vulkan");
-const Model = @import("characters").Model;
+const Model = @import("people").Model;
 const Texture = @import("images").Texture;
-const Bindings = @import("bindings.zig").Bindings;
-const Picture = @import("picture.zig").Picture;
+const Bindings = @import("drawing").Bindings;
+const Picture = @import("drawing").Picture;
 
 /// A character model on the GPU. Its pictures start at `picture` in the list of all pictures.
 pub const Doll = struct {
     model: *const Model,
     vertices: vk.Buffer(shaders.Vertex),
     indices: vk.Buffer(u32),
-    toons: vk.Buffer(shaders.Toon),
+    toons: vk.Buffer(layout.Toon),
     picture: u32,
 
     pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, model: *const Model) !Doll {

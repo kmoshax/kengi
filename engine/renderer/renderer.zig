@@ -5,19 +5,17 @@ const shaders = @import("shaders");
 const bridge = @import("bridge");
 const vk = @import("vulkan");
 const drawing = @import("drawing");
-const Model = @import("characters").Model;
 const noise = @import("noise.zig");
 const pass = @import("pass.zig");
 const targets = @import("targets.zig");
 const view = @import("view.zig");
-const Bindings = @import("bindings.zig").Bindings;
 const Clock = @import("clock.zig").Clock;
 const Light = @import("light.zig").Light;
-const People = @import("people.zig").People;
 const Resolution = @import("resolution.zig").Resolution;
 const Targets = targets.Targets;
 const Times = @import("clock.zig").Times;
 const Turn = @import("turn.zig").Turn;
+const Bindings = drawing.Bindings;
 const Computing = drawing.Computing;
 const Drawing = drawing.Drawing;
 const Grid = drawing.Grid;
@@ -65,8 +63,6 @@ pub const Settings = struct {
     vsync: bool = false,
     /// The folder with compiled shaders.
     shaders: []const u8,
-    /// Characters must live as long as the renderer.
-    models: []const Model,
     pieces: Pieces,
 };
 
@@ -103,7 +99,6 @@ pub const Renderer = struct {
     adapted: vk.Buffer(f32),
 
     pieces: Pieces,
-    people: People,
     light: Light,
 
     resolution: Resolution = .{},
@@ -137,7 +132,6 @@ pub const Renderer = struct {
             .targets = images,
             .adapted = adapted,
             .pieces = settings.pieces,
-            .people = try .init(gpa, &gpu, &bindings, settings.models),
             .light = try .init(&gpu),
             .bindings = bindings,
             .gpu = gpu,
@@ -149,7 +143,6 @@ pub const Renderer = struct {
         gpu.waitUntilIdle();
         if (self.window) |*window| window.free(gpu);
         inline for (piece_names) |name| @field(self.pieces, name).free(gpu);
-        self.people.free(gpu);
         self.light.free(gpu);
         self.adapted.free(gpu);
         self.targets.free(gpu);
@@ -179,7 +172,6 @@ pub const Renderer = struct {
 
         try self.light.pipelines.refresh(&workshop);
         try self.boxes.refresh(&workshop);
-        try self.people.pipelines.refresh(&workshop);
         try self.background.refresh(&workshop);
         try self.finish.refresh(&workshop);
         inline for (piece_names) |name| {
@@ -220,8 +212,6 @@ pub const Renderer = struct {
         var room: Room = .{ .buffer = turn.room };
         const frame = try self.describe(turn, &room, camera, shared, boxes, time);
         turn.frame.items[0] = frame;
-        const bodies = shared.bodies[0..@min(shared.body_count, bridge.max_bodies)];
-        try self.people.animate(&room, bodies, camera.position, time - self.drawn_at, self.count);
         self.drawn_at = time;
 
         const commands = try turn.list.begin(gpu);
@@ -264,7 +254,9 @@ pub const Renderer = struct {
             .gpu = &self.gpu,
             .shared = shared,
             .count = self.count,
+            .dt = time - self.drawn_at,
             .room = room,
+            .bindings = &self.bindings,
             .frame = &frame,
             .plan = &plan,
         };
@@ -292,62 +284,52 @@ pub const Renderer = struct {
     /// Tells the GPU what to draw, in this order.
     fn record(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, box_count: u32) void {
         const clock = turn.clock;
+        const canvas: drawing.Canvas = .{ .commands = commands, .bindings = &self.bindings, .frame = frame, .frame_at = turn.frame.address };
         clock.start(commands);
         self.bindings.bind(commands);
         self.bindings.push(commands, .{ .frame = turn.frame.address });
 
-        self.computePieces(commands, frame);
+        self.computePieces(&canvas);
         vk.compute(commands, self.light.pipelines.get(.measure), groups(frame.updates, 16), 1);
         clock.finish(commands, .light);
 
         vk.discard(commands, self.shadow);
         self.targets.discard(commands);
         pass.beginShadows(commands, self.shadow);
-        self.drawShadows(commands, turn, frame, box_count);
+        drawBoxes(commands, self.boxes.get(.shadow), box_count);
+        self.drawPieces(&canvas, .shadow);
         pass.end(commands, &.{self.shadow});
         clock.finish(commands, .shadows);
 
         pass.beginWorld(commands, &self.targets, self.drawn);
-        self.drawWorld(commands, turn, frame, box_count);
+        self.drawWorld(&canvas, box_count);
         pass.end(commands, &.{ self.targets.hdr, self.targets.far });
         clock.finish(commands, .world);
 
         self.finishPicture(commands, turn);
     }
 
-    fn drawShadows(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, box_count: u32) void {
-        drawBoxes(commands, self.boxes.get(.shadow), box_count);
-        self.drawPieces(commands, frame, .shadow);
-        self.people.draw(commands, &self.bindings, turn.frame.address, .shadow);
+    fn drawWorld(self: *Renderer, canvas: *const drawing.Canvas, box_count: u32) void {
+        drawBoxes(canvas.commands, self.boxes.get(.solid), box_count);
+        self.drawPieces(canvas, .solid);
+
+        vk.use(canvas.commands, self.background.get(.sky));
+        device.CmdDraw(canvas.commands, 3, 1, 0, 0);
+
+        self.drawPieces(canvas, .clear);
     }
 
-    fn drawWorld(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, box_count: u32) void {
-        const at = turn.frame.address;
-        drawBoxes(commands, self.boxes.get(.solid), box_count);
-        self.drawPieces(commands, frame, .solid);
-        self.people.draw(commands, &self.bindings, at, .solid);
-        self.people.draw(commands, &self.bindings, at, .line);
-
-        vk.use(commands, self.background.get(.sky));
-        device.CmdDraw(commands, 3, 1, 0, 0);
-
-        self.people.draw(commands, &self.bindings, at, .clear);
-        self.drawPieces(commands, frame, .clear);
-    }
-
-    fn computePieces(self: *Renderer, commands: c.VkCommandBuffer, frame: *const shaders.Frame) void {
-        const canvas: drawing.Canvas = .{ .commands = commands, .frame = frame };
+    fn computePieces(self: *Renderer, canvas: *const drawing.Canvas) void {
         inline for (piece_names, 0..) |name, place| {
-            const is_used = frame.pieces[place] != .nowhere;
-            if (is_used) @field(self.pieces, name).compute(&canvas);
+            const is_used = canvas.frame.pieces[place] != .nowhere;
+            if (is_used) @field(self.pieces, name).compute(canvas);
         }
     }
 
-    fn drawPieces(self: *const Renderer, commands: c.VkCommandBuffer, frame: *const shaders.Frame, stage: drawing.Stage) void {
-        const canvas: drawing.Canvas = .{ .commands = commands, .frame = frame };
+    fn drawPieces(self: *const Renderer, canvas: *const drawing.Canvas, stage: drawing.Stage) void {
         inline for (piece_names, 0..) |name, place| {
-            const is_used = frame.pieces[place] != .nowhere;
-            if (is_used) @field(self.pieces, name).draw(&canvas, stage);
+            const is_used = canvas.frame.pieces[place] != .nowhere;
+            if (is_used) @field(self.pieces, name).draw(canvas, stage);
         }
     }
 
@@ -364,7 +346,7 @@ pub const Renderer = struct {
         self.bindings.push(commands, .{ .frame = at });
         if (self.gpu.strong) vk.compute(commands, self.finish.get(.air), self.drawn[0] / 16 + 1, self.drawn[1] / 16 + 1);
         for (self.targets.glow, 0..) |image, level| {
-            self.bindings.push(commands, .{ .frame = at, .glow_level = @intCast(level) });
+            self.bindings.push(commands, .{ .frame = at, .thing = @intCast(level) });
             vk.compute(commands, self.finish.get(.glow), groups(image.width, 8), groups(image.height, 8));
         }
         vk.compute(commands, self.finish.get(.adapt), 1, 1);

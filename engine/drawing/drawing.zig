@@ -19,6 +19,8 @@ pub const Pipelines = @import("pipelines.zig").Pipelines;
 pub const Workshop = @import("pipelines.zig").Workshop;
 pub const depth_format = @import("pipelines.zig").depth_format;
 pub const hdr_format = @import("pipelines.zig").hdr_format;
+pub const Bindings = @import("bindings.zig").Bindings;
+pub const Picture = @import("picture.zig").Picture;
 pub const Grid = @import("grid.zig").Grid;
 pub const max_probes = @import("grid.zig").max_probes;
 pub const Plan = @import("plan.zig").Plan;
@@ -35,8 +37,12 @@ pub const Shot = struct {
     shared: *Shared,
     /// The number of this picture.
     count: u64,
+    /// Seconds since the last one.
+    dt: f32,
     /// Memory for as long as this picture is drawn.
     room: *Room,
+    /// Takes the pictures that a piece brings along.
+    bindings: *Bindings,
     /// A piece may change what it does to the light.
     frame: *shaders.Frame,
     /// How light is measured. The last piece that has a plan decides.
@@ -46,5 +52,13 @@ pub const Shot = struct {
 /// One picture while it is drawn.
 pub const Canvas = struct {
     commands: vk.c.VkCommandBuffer,
+    bindings: *const Bindings,
     frame: *const shaders.Frame,
+    /// Where the GPU has it.
+    frame_at: shaders.At(shaders.Frame),
+
+    /// Tells the shaders about the thing that is drawn next.
+    pub fn say(self: *const Canvas, thing: u32, numbers: [2]u32) void {
+        self.bindings.push(self.commands, .{ .frame = self.frame_at, .thing = thing, .numbers = numbers });
+    }
 };
