@@ -1,23 +1,26 @@
 import engine.*
 import math.*
 
-/// Numbers of the original game for matches of many people, out of its own files.
-enum Gun(clip: int, load: s, rest: s, damage: int, spread: Spread, pace: float) {
-    garand(8, 2s, 0.15s, 48, Spread(10, moving: 80, perShot: 0.75, cooling: 0.6, patience: 0.8s), 0.94)
-    thompson(30, 2.37s, 0.086s, 25, Spread(40, moving: 50, perShot: 0.3, cooling: 0.6, patience: 0.25s), 0.96)
-    bar(20, 3.23s, 0.12s, 30, Spread(12, moving: 52, perShot: 0.35, cooling: 0.65, patience: 0.7s), 0.89)
-    colt(7, 2.43s, 0.14s, 30, Spread(60, moving: 130, perShot: 0.58, cooling: 0.5, patience: 0.6s), 1)
+/// Numbers of the original game for matches of many people, out of its own files. How far a shot lifts the gun is our own.
+enum Gun(clip: int, load: s, rest: s, damage: int, spread: Spread, pace: float, recoil: rad) {
+    garand(8, 2s, 0.15s, 48, Spread(10, moving: 80, perShot: 0.75, cooling: 0.6, patience: 0.8s), 0.94, 0.034rad)
+    thompson(30, 2.37s, 0.086s, 25, Spread(40, moving: 50, perShot: 0.3, cooling: 0.6, patience: 0.25s), 0.96, 0.013rad)
+    bar(20, 3.23s, 0.12s, 30, Spread(12, moving: 52, perShot: 0.35, cooling: 0.65, patience: 0.7s), 0.89, 0.02rad)
+    colt(7, 2.43s, 0.14s, 30, Spread(60, moving: 130, perShot: 0.58, cooling: 0.5, patience: 0.6s), 1, 0.03rad)
 
-    kar98(5, 2.93s, 1.1s, 90, Spread(2, moving: 65), 0.94)
-    mp40(32, 3.03s, 0.086s, 25, Spread(38, moving: 50, perShot: 0.3, cooling: 0.6, patience: 0.25s), 0.96)
-    mp44(30, 2.77s, 0.086s, 27, Spread(10, moving: 53, perShot: 0.475, cooling: 0.5, patience: 0.8s), 0.89)
-    p38(8, 2.43s, 0.16s, 35, Spread(70, moving: 130, perShot: 0.58, cooling: 0.5, patience: 0.6s), 1)
+    kar98(5, 2.93s, 1.1s, 90, Spread(2, moving: 65), 0.94, 0.055rad)
+    mp40(32, 3.03s, 0.086s, 25, Spread(38, moving: 50, perShot: 0.3, cooling: 0.6, patience: 0.25s), 0.96, 0.011rad)
+    mp44(30, 2.77s, 0.086s, 27, Spread(10, moving: 53, perShot: 0.475, cooling: 0.5, patience: 0.8s), 0.89, 0.015rad)
+    p38(8, 2.43s, 0.16s, 35, Spread(70, moving: 130, perShot: 0.58, cooling: 0.5, patience: 0.6s), 1, 0.026rad)
 
     /// Goes on for as long as the trigger is held.
     isAutomatic: bool => match self {
         thompson, bar, mp40, mp44 => true
         else => false
     }
+
+    /// Some throw out the empty shell at once, and the bolt of others has to be pulled first.
+    ejects: s => self == .kar98 ? 0.45s : 0.01s
 
     /// The clip of a Garand leaves it only when it is empty.
     canLoadEarly: bool => self != .garand

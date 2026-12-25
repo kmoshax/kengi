@@ -67,7 +67,7 @@ pub const Evidence = struct {
         const watch = renderer.watch;
         renderer.watch = null;
         defer renderer.watch = watch;
-        try renderer.draw(camera, shared, time);
+        try renderer.draw((try renderer.wait()).?, camera, shared, time);
         return renderer.picture(self.gpa);
     }
 

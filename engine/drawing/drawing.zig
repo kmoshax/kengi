@@ -19,12 +19,14 @@ const Watch = @import("watch").Watch;
 pub const Computing = @import("pipelines.zig").Computing;
 pub const Drawing = @import("pipelines.zig").Drawing;
 pub const Pipelines = @import("pipelines.zig").Pipelines;
+pub const Progress = @import("pipelines.zig").Progress;
 pub const Workshop = @import("pipelines.zig").Workshop;
 pub const depth_format = @import("pipelines.zig").depth_format;
 pub const hdr_format = @import("pipelines.zig").hdr_format;
 pub const screen_format = @import("pipelines.zig").screen_format;
 pub const screen_drawn_format = @import("pipelines.zig").screen_drawn_format;
 pub const Bindings = @import("bindings.zig").Bindings;
+pub const turns = @import("bindings.zig").turns;
 pub const Kept = @import("kept.zig").Kept;
 pub const Painting = @import("picture.zig").Painting;
 pub const Picture = @import("picture.zig").Picture;
@@ -65,9 +67,23 @@ pub const Canvas = struct {
     frame: *const shaders.Frame,
     /// Where the GPU has it.
     frame_at: shaders.At(shaders.Frame),
+    /// 0 is the picture, and from 1 on it counts the shadow maps.
+    view: u32 = 0,
 
     /// Tells the shaders about the thing that is drawn next.
     pub fn say(self: *const Canvas, thing: u32, numbers: [2]u32) void {
-        self.bindings.push(self.commands, .{ .frame = self.frame_at, .thing = thing, .numbers = numbers });
+        self.bindings.push(self.commands, .{ .frame = self.frame_at, .thing = thing, .numbers = numbers, .view = self.view });
+    }
+
+    /// The same for another view.
+    pub fn of(self: Canvas, view: u32) Canvas {
+        var other = self;
+        other.view = view;
+        return other;
+    }
+
+    /// Decides what is drawn now.
+    pub fn sight(self: *const Canvas) View {
+        return .{ .frame = self.frame, .number = self.view };
     }
 };

@@ -40,17 +40,17 @@ pub const Client = struct {
     shown: struct { from: u32 = 0, to: u32 = 0 } = .{},
     prediction_error: PredictionError = .{},
 
-    pub fn init(gpa: std.mem.Allocator, host: *Host, server: Address) !Client {
+    pub fn init(gpa: std.mem.Allocator, host: *Host, clock: net.Clock, server: Address) !Client {
         host.shared.dt = net.step;
         host.call(.start);
         return .{
             .gpa = gpa,
             .host = host,
-            .wire = try .init(gpa, host.io, 0),
+            .wire = try .init(gpa, clock, 0),
             .server = server,
             .received = try .init(gpa),
             .assembly = try .init(gpa),
-            .heard = net.now(host.io),
+            .heard = clock.now(),
         };
     }
 
@@ -79,7 +79,7 @@ pub const Client = struct {
             if (message.from.eql(&self.server)) self.handle(message.data) catch {};
         }
 
-        const time = net.now(self.wire.io);
+        const time = self.wire.clock.now();
         // Making the world took a while, and nobody was asked anything yet.
         if (self.asked == 0) self.heard = time;
         if (self.state == .joining and time - self.asked > 200 * std.time.ns_per_ms) {
@@ -99,7 +99,7 @@ pub const Client = struct {
 
     fn handle(self: *Client, data: []const u8) !void {
         const kind, var reader = try Reader.open(data);
-        self.heard = net.now(self.wire.io);
+        self.heard = self.wire.clock.now();
         switch (kind) {
             .welcome => if (self.state == .joining) {
                 self.slot = try reader.take(u8);

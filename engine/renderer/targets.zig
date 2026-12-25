@@ -94,8 +94,8 @@ pub const Targets = struct {
     }
 
     /// Tells the shaders which number stands for which image.
-    pub fn bind(self: *const Targets, gpu: *vk.Gpu, bindings: *Bindings, shadow: vk.Image, sky: vk.Image) void {
-        bindings.setImages(gpu, .init(.{
+    pub fn bind(self: *const Targets, bindings: *Bindings, shadow: vk.Image, sky: vk.Image) void {
+        bindings.setImages(.init(.{
             .hdr = self.hdr,
             .shadow_map = shadow,
             .depth = self.far,

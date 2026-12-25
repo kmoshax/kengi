@@ -10,12 +10,12 @@ pub fn Buffer(comptime T: type) type {
     return struct {
         const Self = @This();
         handle: c.VkBuffer = null,
-        memory: c.VkDeviceMemory = null,
+        memory: Memory = .{},
         address: At(T) = .nowhere,
         items: []T = &.{},
 
         /// Who reads it decides where it lies.
-        pub fn init(gpu: *const Gpu, count: usize, reader: enum { gpu, cpu }) !Self {
+        pub fn init(gpu: *Gpu, count: usize, reader: enum { gpu, cpu }) !Self {
             const size = count * @sizeOf(T);
             var self: Self = .{};
             errdefer self.free(gpu);
@@ -30,14 +30,14 @@ pub fn Buffer(comptime T: type) type {
             device.GetBufferMemoryRequirements(gpu.device, self.handle, &needs);
             const seen_by_both: u32 = c.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | c.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
             const wanted: u32 = switch (reader) {
-                .gpu => c.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                .gpu => on_the_card,
                 .cpu => c.VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
             };
-            self.memory = try allocate(gpu, needs, &.{ seen_by_both | wanted, seen_by_both });
-            try vk.check(device.BindBufferMemory(gpu.device, self.handle, self.memory, 0));
+            self.memory = try .take(gpu, needs, &.{ seen_by_both | wanted, seen_by_both });
+            try vk.check(device.BindBufferMemory(gpu.device, self.handle, self.memory.handle, 0));
 
             var start: ?*anyopaque = null;
-            try vk.check(device.MapMemory(gpu.device, self.memory, 0, size, 0, &start));
+            try vk.check(device.MapMemory(gpu.device, self.memory.handle, 0, size, 0, &start));
             self.items = @as([*]T, @ptrCast(@alignCast(start.?)))[0..count];
             self.address = @fromBackingInt(device.GetBufferDeviceAddress(gpu.device, &.{
                 .sType = c.VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
@@ -47,18 +47,21 @@ pub fn Buffer(comptime T: type) type {
         }
 
         /// Holds `items` for the GPU. There is always room for one, because Vulkan has no empty buffers.
-        pub fn with(gpu: *const Gpu, items: []const T) !Self {
+        pub fn with(gpu: *Gpu, items: []const T) !Self {
             const self: Self = try .init(gpu, @max(1, items.len), .gpu);
             @memcpy(self.items[0..items.len], items);
             return self;
         }
 
-        pub fn free(self: Self, gpu: *const Gpu) void {
-            device.DestroyBuffer(gpu.device, self.handle, null);
-            device.FreeMemory(gpu.device, self.memory, null);
+        /// Whoever is still reading it may finish.
+        pub fn free(self: Self, gpu: *Gpu) void {
+            gpu.leave(.{ .buffer = self.handle });
+            gpu.leave(.{ .memory = self.memory });
         }
     };
 }
+
+const on_the_card = c.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
 
 const any_use = c.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
     c.VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
@@ -69,7 +72,7 @@ const any_use = c.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
 
 pub const Image = struct {
     handle: c.VkImage = null,
-    memory: c.VkDeviceMemory = null,
+    memory: Memory = .{},
     view: c.VkImageView = null,
     /// How it is drawn to, when that is in another format.
     drawn_view: c.VkImageView = null,
@@ -88,7 +91,7 @@ pub const Image = struct {
         drawn_format: ?c.VkFormat = null,
     };
 
-    pub fn init(gpu: *const Gpu, settings: Settings) !Image {
+    pub fn init(gpu: *Gpu, settings: Settings) !Image {
         var self: Image = .{ .width = settings.width, .height = settings.height, .format = settings.format };
         errdefer self.free(gpu);
 
@@ -107,8 +110,8 @@ pub const Image = struct {
 
         var needs: c.VkMemoryRequirements = undefined;
         device.GetImageMemoryRequirements(gpu.device, self.handle, &needs);
-        self.memory = try allocate(gpu, needs, &.{c.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
-        try vk.check(device.BindImageMemory(gpu.device, self.handle, self.memory, 0));
+        self.memory = try .take(gpu, needs, &.{on_the_card});
+        try vk.check(device.BindImageMemory(gpu.device, self.handle, self.memory.handle, 0));
 
         const other_uses = if (settings.drawn_format == null) settings.usage else settings.usage & ~drawn;
         self.view = try self.seenAs(gpu, settings.format, other_uses);
@@ -132,11 +135,12 @@ pub const Image = struct {
         return view;
     }
 
-    pub fn free(self: Image, gpu: *const Gpu) void {
-        device.DestroyImageView(gpu.device, self.drawn_view, null);
-        device.DestroyImageView(gpu.device, self.view, null);
-        device.DestroyImage(gpu.device, self.handle, null);
-        device.FreeMemory(gpu.device, self.memory, null);
+    /// Whoever is still reading it may finish.
+    pub fn free(self: Image, gpu: *Gpu) void {
+        gpu.leave(.{ .view = self.drawn_view });
+        gpu.leave(.{ .view = self.view });
+        gpu.leave(.{ .image = self.handle });
+        gpu.leave(.{ .memory = self.memory });
     }
 };
 
@@ -149,26 +153,50 @@ pub fn allOf(format: c.VkFormat) c.VkImageSubresourceRange {
     };
 }
 
-/// Takes the first of `wishes` that the GPU has room for.
-fn allocate(gpu: *const Gpu, needs: c.VkMemoryRequirements, wishes: []const u32) !c.VkDeviceMemory {
-    const flags = c.VkMemoryAllocateFlagsInfo{
-        .sType = c.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
-        .flags = c.VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT,
-    };
-    const types = gpu.memory.memoryTypes[0..gpu.memory.memoryTypeCount];
+/// One piece of memory, and who took it.
+pub const Memory = struct {
+    handle: c.VkDeviceMemory = null,
+    bytes: u64 = 0,
+    who: []const u8 = "",
+    is_beside_the_card: bool = false,
 
-    for (wishes) |wish| for (types, 0..) |kind, i| {
-        const fits = needs.memoryTypeBits >> @intCast(i) & 1 == 1;
-        if (!fits or kind.propertyFlags & wish != wish) continue;
+    /// Takes the first of `wishes` that the GPU has room for.
+    fn take(gpu: *Gpu, needs: c.VkMemoryRequirements, wishes: []const u32) !Memory {
+        const flags = c.VkMemoryAllocateFlagsInfo{
+            .sType = c.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
+            .flags = c.VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT,
+        };
+        const types = gpu.memory.memoryTypes[0..gpu.memory.memoryTypeCount];
 
-        var memory: c.VkDeviceMemory = null;
-        const result = device.AllocateMemory(gpu.device, &.{
-            .sType = c.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-            .pNext = &flags,
-            .allocationSize = needs.size,
-            .memoryTypeIndex = @intCast(i),
-        }, null, &memory);
-        if (result == c.VK_SUCCESS) return memory;
-    };
-    return error.OutOfMemory;
-}
+        for (wishes) |wish| for (types, 0..) |kind, i| {
+            const fits = needs.memoryTypeBits >> @intCast(i) & 1 == 1;
+            if (!fits or kind.propertyFlags & wish != wish) continue;
+
+            var self: Memory = .{
+                .bytes = needs.size,
+                .who = gpu.who,
+                .is_beside_the_card = wishes[0] & ~kind.propertyFlags & on_the_card != 0,
+            };
+            const result = device.AllocateMemory(gpu.device, &.{
+                .sType = c.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                .pNext = &flags,
+                .allocationSize = needs.size,
+                .memoryTypeIndex = @intCast(i),
+            }, null, &self.handle);
+            if (result != c.VK_SUCCESS) continue;
+
+            gpu.account.add(self.who, self.bytes);
+            if (self.is_beside_the_card) gpu.account.beside_the_card += self.bytes;
+            return self;
+        };
+        return error.OutOfMemory;
+    }
+
+    /// Nothing may be reading it any more.
+    pub fn giveBack(self: Memory, gpu: *Gpu) void {
+        if (self.handle == null) return;
+        device.FreeMemory(gpu.device, self.handle, null);
+        gpu.account.take(self.who, self.bytes);
+        if (self.is_beside_the_card) gpu.account.beside_the_card -= self.bytes;
+    }
+};

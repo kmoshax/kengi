@@ -85,9 +85,12 @@ entity Builder(max: 64) {
         box(eye + look * (0.4, -0.32, 0.55)m, size: (0.16, 0.16, 0.16)m, colorOf(choices[chosen]), facing)
     }
 
+    /// Which block is meant: four short lines around an open middle.
     fn drawAim() {
-        Pane().box((0, 0), size: (0.018, 0.002), 1, strength: 0.75)
-        Pane().box((0, 0), size: (0.002, 0.018), 1, strength: 0.75)
+        for way in [-0.0083, 0.0083] {
+            Pane().box((way, 0), size: (0.0074, 0.002), rgb(0xe6e6e6))
+            Pane().box((0, way), size: (0.002, 0.0074), rgb(0xe6e6e6))
+        }
     }
 
     /// A row at the bottom, with the chosen one raised.

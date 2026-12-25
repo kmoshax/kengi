@@ -39,12 +39,12 @@ pub const Flats = struct {
                 .format = .four_numbers,
                 .bytes = std.mem.sliceAsBytes(pixels),
             };
-            number.* = try bindings.add(gpa, gpu, try light.upload(gpu));
+            number.* = try bindings.add(gpa, try light.upload(gpu));
         }
         return self;
     }
 
-    pub fn free(self: *const Flats, gpu: *const vk.Gpu) void {
+    pub fn free(self: *const Flats, gpu: *vk.Gpu) void {
         self.pipelines.free(gpu);
         self.letters.free(gpu);
     }
@@ -134,7 +134,7 @@ const Letters = struct {
     bands: vk.Buffer(shaders.Band),
     curves: vk.Buffer(shaders.Curve),
 
-    fn init(gpa: std.mem.Allocator, gpu: *const vk.Gpu, fonts: []const outlines.Font) !Letters {
+    fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, fonts: []const outlines.Font) !Letters {
         var shelf: outlines.Shelf = .{ .shapes = &.{}, .bands = &.{}, .curves = &.{} };
         defer inline for (.{ shelf.shapes, shelf.bands, shelf.curves }) |list| gpa.free(list);
 
@@ -162,7 +162,7 @@ const Letters = struct {
     const bands_in_letter = 24;
     const curves_in_letter = 512;
 
-    fn free(self: Letters, gpu: *const vk.Gpu) void {
+    fn free(self: Letters, gpu: *vk.Gpu) void {
         inline for (.{ self.shapes, self.bands, self.curves }) |buffer| buffer.free(gpu);
     }
 

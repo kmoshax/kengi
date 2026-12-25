@@ -20,8 +20,9 @@ struct Sight {
         gap.follow(0.0045 + miss * perAngle, half: 0.03s, dt: dt)
         drawLines(pane)
 
-        let shot = player.shot ?? return
-        if shot.what.victim != null { drawHit(pane, shot.age) }
+        for shot in player.shots.all() {
+            if shot.what.victim != null { drawHit(pane, shot.age) }
+        }
     }
 
     fn drawLines(_ pane: Pane) {

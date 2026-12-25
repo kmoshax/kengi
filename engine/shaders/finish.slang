@@ -1,4 +1,4 @@
-// From light to the colours of the screen: air, glow, brightness, film colours and panels.
+// From light to the colours of the screen: air, glow, brightness, and film colours.
 import frame;
 import noise;
 import shadows;
