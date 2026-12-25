@@ -1,0 +1,63 @@
+//! A small tropical island: a sandy beach with a bay, dunes behind it, a rocky head in the east, and a sea floor that falls away.
+import engine.*
+import hills.*
+import math.*
+
+enum Ground(material: Material): Soil {
+    sand(Material(rgb(0xd8bf94), .sand))
+    dune(Material(rgb(0xc99f64), .sand))
+    grass(Material(rgb(0x6f7a3a), .grass))
+    rock(Material(rgb(0x7d7060), .rock))
+}
+
+const land = hills(size: 1024m, makeGround)
+
+fn makeGround(spot: Spot<Ground>) {
+    let x = spot.x
+    let z = spot.z
+    let shore = fromShore(x, z)
+    spot.rise(to: heightOf(x, z))
+    spot.cover(.dune, share: ramp(shore, from: 5m, to: 22m) * 0.9)
+    spot.cover(.grass, share: ramp(shore, from: 14m, to: 34m) * (0.2 + noiseAt(x, z, wide: 19m)))
+    spot.cover(.rock, share: headAt(x, z) * 1.6 - 0.3)
+}
+
+/// The sea stands at 0.
+fn heightOf(x: m, z: m) -> m {
+    let shore = fromShore(x, z)
+    if shore < 0m { return seaFloor(-shore, x, z) + headAt(x, z) * 7m }
+
+    let beach = min(shore, 16m) * 0.085
+    let dunes = ramp(shore, from: 10m, to: 40m) * (0.8m + noiseAt(x, z, wide: 34m) * 4.2m)
+    return beach + dunes + headAt(x, z) * 7m
+}
+
+/// Flat for the first steps, so that waves run far up the beach.
+fn seaFloor(out: m, x: m, z: m) -> m {
+    let far = out / 80m
+    let banks = (noiseAt(x, z, wide: 28m) - 0.5) * 1.6m * ramp(out, from: 14m, to: 60m)
+    return -out * 0.05 - 8m * (1 - exp(-far * far)) + banks
+}
+
+/// The rocky head, from 0 to 1.
+fn headAt(x: m, z: m) -> float {
+    let across = (x - 104m) / 26m
+    let along = (z + 6m) / 20m
+    let rough = 0.45 + noiseAt(x, z, wide: 13m) * 0.8
+    return exp(-(across * across + along * along)) * rough
+}
+
+/// How far inland a place is, and less than 0 out in the sea.
+fn fromShore(x: m, z: m) -> m {
+    let far = sqrt(x * x / 2.4 + z * z)
+    let bends = (noiseAt(x, z, wide: 71m) - 0.5) * 40m + (noiseAt(x, z, wide: 23m) - 0.5) * 9m
+    return 58m - far + bends - bayAt(x, z)
+}
+
+fn bayAt(x: m, z: m) -> m {
+    let across = (x + 12m) / 34m
+    let along = (z + 66m) / 30m
+    return 30m * exp(-(across * across + along * along))
+}
+
+fn noiseAt(x: m, z: m, wide: m) -> float => noise((x / wide + 31, 0.5, z / wide + 17))
