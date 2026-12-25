@@ -460,3 +460,49 @@ fn main() {
 }
 -- Pair<int>(a: 6, b: 4) true false
 -- b Stack<string>(items: ["a"])
+
+== what is looked at while something beside it changes
+fn change(numbers: &[int]) -> int {
+    numbers[0] = 99
+    for i in 0..<20 { numbers.append(i) }
+    return numbers.count
+}
+
+fn first(numbers: [int], _ other: int) -> int => numbers[0] + other
+
+struct Bag {
+    items: [int]?
+}
+
+fn main() {
+    var one = [1, 2]
+    print(first(one, change(&one)))
+    var two = [1, 2]
+    print("{two} {change(&two)} {two.count}")
+    var three = [22, 23]
+    print("{three[change(&three) - 21]} {three.count}")
+    var four = [1, 2]
+    print(four == [change(&four)])
+    var bag = [3, 4]
+    let held = Bag(bag)
+    print(held.items?.contains(change(&bag)))
+}
+-- 23
+-- [1, 2] 22 22
+-- 23 22
+-- false
+-- false
+
+== the bytes of a text are copied before they change
+fn main() {
+    let word = "abc"
+    var bytes = word.bytes
+    bytes[0] = 65
+    print("{word} {string(bytes)}")
+
+    var parts = [word.bytes]
+    parts[0][1] = 66
+    print("{word} {string(parts[0])}")
+}
+-- abc Abc
+-- abc aBc

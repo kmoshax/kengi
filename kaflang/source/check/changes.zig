@@ -55,6 +55,7 @@ const Watch = struct {
 
     pub fn end(self: Watch, body: *Body, place: *const Expr, locals: []const *Local) Error!void {
         const kept = try body.checker.arena.dupe(*Local, locals);
+        for (kept) |local| local.part_of = place;
         try body.checker.watched.append(body.checker.arena, .{
             .place = place,
             .locals = kept,

@@ -72,6 +72,7 @@ fn byMember(body: *Body, written: Call, wanted: ?*const Type, span: Span) Error!
 
     if (of.type.is != .maybe) return body.fail(member.of.span, "{f} is never missing", .{of.type});
     const local = try values.hidden(body, of.type.is.maybe, member.of.span);
+    local.part_of = of;
     const there = try body.expr(local.type, .{ .local = local });
     return values.whenThere(body, of, local, try onNamedMember(body, there, member.name, written.values, wanted, span));
 }

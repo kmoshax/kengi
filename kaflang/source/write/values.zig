@@ -36,7 +36,7 @@ pub fn write(w: *Writer, value: *const Expr) Error!void {
         .null => try typed(w, value.type, "null", .{}),
         .join => |parts| {
             try w.print("core.join(.{{", .{});
-            try several(w, parts, write);
+            try severalSeen(w, parts);
             try w.print("}})", .{});
         },
 
@@ -50,7 +50,7 @@ pub fn write(w: *Writer, value: *const Expr) Error!void {
         .some => |some| try part(w, some.of, some.range),
         .entry => |entry| {
             if (entry.default != null) try w.print("(", .{});
-            try write(w, entry.of);
+            try seen(w, entry.of, &.{entry.key});
             try w.print(".get(", .{});
             try write(w, entry.key);
             try w.print(")", .{});
@@ -64,7 +64,7 @@ pub fn write(w: *Writer, value: *const Expr) Error!void {
         .call_value => |call| {
             try write(w, call.of);
             try w.print(".run(.{{", .{});
-            try several(w, call.values, write);
+            try severalSeen(w, call.values);
             try w.print("}})", .{});
         },
         .ask => |ask| try interfaces.ask(w, ask),
@@ -175,6 +175,18 @@ pub fn several(w: *Writer, list_: []const *const Expr, comptime one: fn (*Writer
     }
 }
 
+/// It is only looked at, together with what stands beside it.
+pub fn seen(w: *Writer, value: *const Expr, beside: []const *const Expr) Error!void {
+    try copiedIf(w, value, borrowing.isDisturbedBy(value, beside));
+}
+
+fn severalSeen(w: *Writer, list_: []const *const Expr) Error!void {
+    for (list_, 0..) |value, i| {
+        if (i > 0) try w.print(", ", .{});
+        try seen(w, value, list_);
+    }
+}
+
 fn inBrackets(w: *Writer, value: *const Expr) Error!void {
     try w.print("(", .{});
     try write(w, value);
@@ -204,7 +216,7 @@ pub fn place(w: *Writer, value: *const Expr) Error!void {
             }
         },
         .item => |item| {
-            try place(w, item.of);
+            if (borrowing.isDisturbedBy(item.of, &.{item.at})) try copiedIf(w, item.of, true) else try place(w, item.of);
             if (item.of.type.is == .list) try w.print(".items", .{});
             try w.print("[core.place(", .{});
             try write(w, item.at);
@@ -245,7 +257,7 @@ fn part(w: *Writer, of: *const Expr, range: code.Range) Error!void {
     try w.print("core.part(", .{});
     try types.write(w, if (is_list) of.type.is.list else of.type.is.array.of);
     try w.print(", {s}", .{if (is_list) "" else "&"});
-    try write(w, of);
+    try seen(w, of, &.{ range.from, range.to });
     try w.print("{s}, ", .{if (is_list) ".items" else ""});
     try write(w, range.from);
     try w.print(", ", .{});
@@ -347,9 +359,9 @@ fn between(w: *Writer, left: *const Expr, comptime sign: []const u8, right: *con
 
 fn called(w: *Writer, comptime function: []const u8, left: *const Expr, right: *const Expr) Error!void {
     try w.print(function ++ "(", .{});
-    try write(w, left);
+    try seen(w, left, &.{right});
     try w.print(", ", .{});
-    try write(w, right);
+    try seen(w, right, &.{left});
     try w.print(")", .{});
 }
 

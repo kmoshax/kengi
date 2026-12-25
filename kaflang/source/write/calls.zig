@@ -41,13 +41,13 @@ fn direct(w: *Writer, call: Call, type_: *const Type) Error!void {
         if (function.changes_self) {
             try w.print("&", .{});
             try values.place(w, self);
-        } else try values.copiedIf(w, self, borrowing.isDisturbedBy(self, call));
+        } else try values.copiedIf(w, self, borrowing.isDisturbedIn(call, self));
         try w.print(", ", .{});
     }
     // Native code that changes something keeps what it is given.
     const is_kept = function.native and function.changes_self;
     for (call.values) |value| {
-        try values.copiedIf(w, value, borrowing.isDisturbedBy(value, call) or (is_kept and borrowing.needsCopy(value)));
+        try values.copiedIf(w, value, borrowing.isDisturbedIn(call, value) or (is_kept and borrowing.needsCopy(value)));
         try w.print(", ", .{});
     }
     try end(w, function, type_);

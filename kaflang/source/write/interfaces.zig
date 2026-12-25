@@ -112,7 +112,7 @@ pub fn ask(w: *Writer, asked: @FieldType(Expr.Is, "ask")) Error!void {
     try values.write(w, asked.of);
     try w.print("; break :asked_{d} of_{d}.table.ask_{d}(of_{d}.value, ", .{ number, number, asked.promise, number });
     for (asked.values) |value| {
-        try values.write(w, value);
+        try values.seen(w, value, asked.values);
         try w.print(", ", .{});
     }
     try w.print("); }})", .{});

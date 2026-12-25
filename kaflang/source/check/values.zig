@@ -206,6 +206,7 @@ fn memberOf(body: *Body, written: *const tree.Expr) Error!*const Expr {
 
     if (of.type.is != .maybe) return body.fail(written.span, "{f} is never missing", .{of.type});
     const local = try hidden(body, of.type.is.maybe, member.of.span);
+    local.part_of = of;
     const inside = try valueMember(body, try body.expr(local.type, .{ .local = local }), name, member.name.span);
     return whenThere(body, of, local, inside);
 }

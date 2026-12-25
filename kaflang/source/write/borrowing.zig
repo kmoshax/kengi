@@ -2,8 +2,10 @@
 //! that nobody notices.
 const changes = @import("../check/changes.zig");
 const code = @import("../check/code.zig");
+const inside = @import("../check/inside.zig");
 const program = @import("../check/program.zig");
 const Expr = code.Expr;
+const Local = program.Local;
 const Type = @import("../check/types.zig").Type;
 
 /// When this value is kept somewhere, it still belongs to somebody else too.
@@ -23,11 +25,13 @@ fn isPlace(value: *const Expr) bool {
         .field => |field| isPlace(field.of),
         .some => |some| isPlace(some.of),
         .entry => |entry| isPlace(entry.of) or (entry.default != null and isPlace(entry.default.?)),
-        .convert => |inside| isPlace(inside),
+        .convert => |value_| isPlace(value_),
         .choice => |choice| isPlace(choice.yes) or isPlace(choice.no),
         .missing => |missing| isPlace(missing.of) or givesPlace(missing.then),
         .failed => |failed| givesPlace(failed.then),
         .there => |there| isPlace(there.then),
+        // What is written in Zig may give a part of what it was given.
+        .call => |call| call.function.native,
         .match => |match| for (match.arms) |arm| {
             if (givesPlace(arm.body)) break true;
         } else false,
@@ -42,17 +46,70 @@ fn givesPlace(block: code.Block) bool {
     return block.value != null and isPlace(block.value.?);
 }
 
-/// A call that changes a place cannot look at the same place through what it receives.
-pub fn isDisturbedBy(value: *const Expr, call: @FieldType(Expr.Is, "call")) bool {
+/// It is only looked at, while something that stands beside it changes the place that it is in.
+pub fn isDisturbedBy(value: *const Expr, beside: []const *const Expr) bool {
     if (isSmall(value.type) or !isPlace(value)) return false;
-    const root = changes.rootOf(value) orelse return false;
-
-    if (call.self) |self| if (call.function.changes_self and changes.rootOf(self) == root) return true;
-    for (call.values) |other| {
-        if (other.is == .lend and changes.rootOf(other.is.lend) == root) return true;
-    }
-    return false;
+    var changing: Changing = .{ .looked_at = value };
+    for (beside) |other| try changing.value(other);
+    return changing.found;
 }
+
+/// The same for what a call receives. The call itself may change the value that it is called on.
+pub fn isDisturbedIn(call: @FieldType(Expr.Is, "call"), value: *const Expr) bool {
+    if (isDisturbedBy(value, call.values)) return true;
+    const self = call.self orelse return false;
+    if (isDisturbedBy(value, &.{self})) return true;
+    return call.function.changes_self and value != self and !isSmall(value.type) and isPlace(value) and looksAt(value, changes.rootOf(self));
+}
+
+/// Looks for whatever changes the place of `looked_at`.
+const Changing = struct {
+    looked_at: *const Expr,
+    found: bool = false,
+
+    pub fn value(self: *Changing, other: *const Expr) error{}!void {
+        const changed = switch (other.is) {
+            .lend => |place| place,
+            .call => |call| if (call.function.changes_self) call.self else null,
+            else => null,
+        };
+        if (changed) |place| if (looksAt(self.looked_at, changes.rootOf(place))) {
+            self.found = true;
+        };
+        if (!self.found) try inside.ofValue(other, self);
+    }
+
+    pub fn block(self: *Changing, other: code.Block) error{}!void {
+        try inside.ofBlock(other, self);
+    }
+};
+
+fn looksAt(value: *const Expr, local: ?*const Local) bool {
+    var looking: Looking = .{ .local = local orelse return false };
+    try looking.value(value);
+    return looking.found;
+}
+
+const Looking = struct {
+    local: *const Local,
+    found: bool = false,
+
+    pub fn value(self: *Looking, other: *const Expr) error{}!void {
+        switch (other.is) {
+            .local => |local| {
+                if (local == self.local) self.found = true;
+                if (local.part_of) |place| try self.value(place);
+            },
+            // It may be the same place, and is seldom changed while it is used.
+            .before => self.found = true,
+            else => try inside.ofValue(other, self),
+        }
+    }
+
+    pub fn block(self: *Looking, other: code.Block) error{}!void {
+        try inside.ofBlock(other, self);
+    }
+};
 
 /// `list[0].add(more(&list))` moves the list while Zig already knows where its first item was.
 pub fn mayLosePlace(call: @FieldType(Expr.Is, "call")) bool {
@@ -79,7 +136,7 @@ fn isStill(value: *const Expr) bool {
     return switch (value.is) {
         .whole, .decimal, .text, .letter, .boolean, .null, .local, .constant => true,
         .field => |field| isStill(field.of),
-        .convert, .minus, .not => |inside| isStill(inside),
+        .convert, .minus, .not => |value_| isStill(value_),
         .two => |two| isStill(two.left) and isStill(two.right),
         else => false,
     };

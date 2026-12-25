@@ -169,4 +169,6 @@ pub const Local = struct {
     disturbed: bool = false,
     /// It belongs to somebody else: `self`, `&buffer`, and `ball` in `for &ball in balls`.
     lent: bool = false,
+    /// It is only another name for a part of this.
+    part_of: ?*const code.Expr = null,
 };
