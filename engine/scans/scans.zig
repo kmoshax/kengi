@@ -1,5 +1,5 @@
-//! Materials that were scanned from real ones. Each is a folder of pictures, and `making.zig` knows their names. What the GPU
-//! needs of them is made once, kept in a file, and made again when a picture changes.
+//! Materials that were scanned from real ones, and pictures that are painted over them. Each is a folder of pictures, and
+//! `making.zig` knows their names. What the GPU needs of them is made once, kept in a file, and made again when a picture changes.
 const std = @import("std");
 const making = @import("making.zig");
 const files = @import("packed.zig");
@@ -7,6 +7,9 @@ const files = @import("packed.zig");
 pub const Packed = files.Packed;
 pub const Head = files.Head;
 pub const Part = files.Part;
+pub const Name = files.Name;
+pub const Order = files.Order;
+pub const textOf = files.textOf;
 
 pub const Shelf = struct {
     gpa: std.mem.Allocator,
@@ -15,8 +18,38 @@ pub const Shelf = struct {
     pictures: []const u8,
     made: []const u8,
 
-    /// Makes what is missing or older than its pictures, all at the same time. A mistake is told with its file.
+    /// Makes what is missing or older than its pictures, also the scans that lie under painted ones. A mistake is told with its file.
     pub fn prepare(self: *const Shelf, names: []const []const u8) !void {
+        try self.prepareAll(names);
+
+        const heads = try self.gpa.alloc(Head, names.len);
+        defer self.gpa.free(heads);
+        var under: std.ArrayList([]const u8) = .empty;
+        defer under.deinit(self.gpa);
+        for (names, heads) |name, *head| {
+            head.* = self.headOf(name) orelse return error.OutdatedFile;
+            for ([_]*const Name{ &head.over, &head.second }) |other| {
+                if (other[0] != 0 and !isAmong(under.items, textOf(other))) try under.append(self.gpa, textOf(other));
+            }
+        }
+        if (under.items.len == 0) return;
+
+        try self.prepareAll(under.items);
+        for (under.items) |name| {
+            const head = self.headOf(name) orelse return error.OutdatedFile;
+            if (!head.isPainted()) continue;
+            std.log.err("{s} lies under a painted picture, but is painted itself", .{name});
+            return error.PaintedOverPainted;
+        }
+    }
+
+    fn isAmong(names: []const []const u8, wanted: []const u8) bool {
+        for (names) |name| if (std.mem.eql(u8, name, wanted)) return true;
+        return false;
+    }
+
+    /// All at the same time.
+    fn prepareAll(self: *const Shelf, names: []const []const u8) !void {
         const began = self.now();
         try std.Io.Dir.cwd().createDirPath(self.io, self.made);
 

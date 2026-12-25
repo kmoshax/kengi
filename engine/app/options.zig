@@ -18,6 +18,7 @@ pub const help =
     \\  --map <file>                       a .kengi map to play in
     \\  --characters <files>               .vrm files with commas between
     \\  --materials <folder>               scanned materials, and --packed <folder> for what is made of them
+    \\  --sounds <folder>                  recordings for the sounds of the game
     \\  --port <n>     --bots <n>          the match
     \\  --gpu <name>   --size <w>x<h>      the picture, and --fast to not wait for the screen
     \\  --delay <ms>   --loss <percent>    pretend to have a bad connection (delay counts both ways)
@@ -30,6 +31,8 @@ pub const help =
     \\  --stand <yaw,pitch,number,key...>  for check, the first player stands still, looks there, has pressed this number key
     \\                                     and presses the others once a second, such as left_mouse
     \\  --film <n>x<seconds>               put that many pictures, so far apart, on one sheet
+    \\  --blind                            for check, draw nothing: movement, the network and sound need no graphics card
+    \\  --heard <file>                     a .wav file with what the first player heard, for check
     \\  --problems <folder>                where check puts a picture of everything that looks wrong
     \\  --pose <name>                      with --eye, line up every character there: stand, back, run, hold, bend, fall,
     \\                                     lie, or an expression. With commas between, each gets a picture of its own
@@ -37,7 +40,7 @@ pub const help =
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "materials", "packed", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "fly", "picture", "problems", "pose", "turns" };
+const simple = .{ "game", "shaders", "map", "characters", "materials", "packed", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "fly", "picture", "heard", "problems", "pose", "turns" };
 
 pub const Options = struct {
     mode: Mode,
@@ -56,6 +59,7 @@ pub const Options = struct {
     /// Where the scanned materials are, and where what is made of them is kept.
     materials: []const u8 = "",
     @"packed": []const u8 = "",
+    sounds: []const u8 = "",
 
     gpu: []const u8 = "",
     width: u32 = 1920,
@@ -69,6 +73,8 @@ pub const Options = struct {
 
     seconds: f32 = 8,
     picture: []const u8 = "",
+    heard: []const u8 = "",
+    blind: bool = false,
     film: ?Film = null,
     problems: []const u8 = "",
     all_eyes: [max_eyes]Camera = undefined,
@@ -94,6 +100,10 @@ pub const Options = struct {
                 options.address = argument;
                 continue;
             }
+            if (std.mem.eql(u8, argument, "--blind")) {
+                options.blind = true;
+                continue;
+            }
             if (std.mem.eql(u8, argument, "--fast")) {
                 options.fast = true;
                 continue;
@@ -102,6 +112,8 @@ pub const Options = struct {
             try options.set(argument[2..], arguments[next]);
             next += 1;
         }
+        const wants_pictures = options.picture.len > 0 or options.film != null;
+        if (options.blind and wants_pictures) return error.UnknownOption;
         return options;
     }
 
