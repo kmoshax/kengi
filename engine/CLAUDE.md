@@ -9,6 +9,7 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | `shaders` | the core's own Slang shaders, and `layout.zig`: every struct and number that the GPU reads, written once |
 | `images` | reads and writes PNG, and packs pictures for the GPU |
 | `watch` | collects what looks wrong while a match goes on |
+| `hot` | the border around what LLVM compiles into fast parts. The files in it say what is hot. Everything else is compiled in seconds by Zig's own backend |
 | `scene` | `.kengi` files. `authoring/` writes them from levels made as TypeScript |
 | `physics` | moves boxes and sends rays through a world, and lets bodies fall, push each other and hang together (`Bodies`). It asks each part of the world two questions, `near` and `distance`, and knows none of them |
 | `pieces/map` | a map from a file, drawn as triangles |
@@ -54,6 +55,12 @@ see them, because the server and the client both ask the world of that tick (`wo
   how often, how bad, when and where, and puts a photograph of the worst moment, with the bones drawn over it, into `.made/problems/`.
   What a piece should look like is measured by the piece itself: see `pieces/people/examine.zig` and `watch/`. Things that physics moves
   are measured in `app/things.zig`: in walls, outside of the world, sudden jumps, and whether they ever lie still.
+- A function that works through many numbers is made hot with `hot.function` and named in one file of `hot/`. Give it whole lists, not
+  single items, because each call crosses a border. Its package must not need Vulkan.
+- Types that cross the border hold `[2]f32` instead of small vectors, and errors have a named set.
+- `zig build engine -Dwhole` lets LLVM compile the engine as one, which takes minutes. It is only for measuring the times of pictures, and
+  for giving the game to somebody.
+- No large tables worked out while compiling: they cost everybody time in every build.
 - `--film 9x0.06 --picture a.png` puts nine pictures, 0.06 seconds apart, on one sheet. Use it for everything that moves.
 - The game's Zig file is `.made/game.zig`. Read it when Zig has something to say about a library.
 - `tools/shaders.zig` turns every `layout.zig` into Slang while building, and `scene/authoring/layout.ts` reads the one in `shaders`.

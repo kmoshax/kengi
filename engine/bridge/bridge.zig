@@ -1,6 +1,7 @@
 //! The memory that the engine and the game program share.
 const std = @import("std");
 const math = @import("math");
+const hot = @import("hot");
 const gpu = @import("shaders");
 const pack = @import("scene");
 const physics = @import("physics");
@@ -20,6 +21,8 @@ pub const max_players = 64;
 pub const max_boxes = 131_072;
 pub const max_message = 128 * 1024;
 pub const max_solids = 131_072;
+/// That a map can have.
+pub const max_plants = 8192;
 /// Things in one picture that move and that nobody walks through.
 pub const max_things = 1024;
 pub const max_flats = 4096;
@@ -42,6 +45,9 @@ pub const Camera = extern struct {
     /// Top to bottom, in radians.
     view: f32 = 1.2,
 };
+
+/// Something of a map that the game knows by the name of its kind. Its size is compared with a grown one.
+pub const Plant = extern struct { position: [3]f32, yaw: f32, size: f32, kind: [12]u8 };
 
 /// Where a file is that lies beside the game.
 pub const File = extern struct {
@@ -207,10 +213,12 @@ pub const Shared = extern struct {
     solid_group_count: u32,
     plane_count: u32,
     place_count: u32,
+    plant_count: u32,
     solids: [max_solids]pack.Solid,
     solid_groups: [max_solids * 2]pack.solids.Group,
     planes: [max_solids * 8]physics.Plane,
     places: [256]pack.Place,
+    plants: [max_plants]Plant,
     /// What the game says about each piece of the world, by its name in the list. Zeros where it says nothing.
     pieces: Shares,
     /// What can be heard.
@@ -265,6 +273,25 @@ pub const Shared = extern struct {
         var all = self.walls();
         all[1] = .{};
         return all;
+    }
+
+    /// The distance to the first wall on this way, or `reach`.
+    pub const ray = hot.function("Shared.ray", rayNow);
+
+    fn rayNow(self: *Shared, from: V3, direction: V3, reach: f32) f32 {
+        return physics.ray(self.walls(), from, direction, reach);
+    }
+
+    /// The same without what moves, and what is hit there.
+    pub const rayToWhatStays = hot.function("Shared.rayToWhatStays", rayToWhatStaysNow);
+    pub const hitWhatStays = hot.function("Shared.hitWhatStays", hitWhatStaysNow);
+
+    fn rayToWhatStaysNow(self: *Shared, from: V3, direction: V3, reach: f32) f32 {
+        return physics.ray(self.wallsThatStay(), from, direction, reach);
+    }
+
+    fn hitWhatStaysNow(self: *Shared, from: V3, direction: V3, reach: f32) ?physics.Hit {
+        return physics.hit(self.wallsThatStay(), from, direction, reach);
     }
 
     /// Whether something keeps water out of a place that is lower than the water around it.

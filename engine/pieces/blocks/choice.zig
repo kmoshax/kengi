@@ -4,9 +4,12 @@
 const std = @import("std");
 const math = @import("math");
 const blocks = @import("blocks");
-const Node = @import("node.zig").Node;
+const hot = @import("hot");
 const Key = blocks.Key;
+pub const Node = @import("node.zig").Node;
+pub const Range = @import("node.zig").Range;
 const V3 = math.V3;
+const Allocator = std.mem.Allocator;
 
 /// Whoever stands at a border does not make parts come and go all the time.
 const stays_split = 1.1;
@@ -26,7 +29,6 @@ pub const Wish = struct {
 };
 
 pub const Choice = struct {
-    gpa: std.mem.Allocator,
     nodes: *Nodes,
     eye: V3,
     height: f32,
@@ -43,7 +45,9 @@ pub const Choice = struct {
     chosen: *std.ArrayList(*Node),
     wishes: *std.ArrayList(Wish),
 
-    pub fn make(self: *Choice) !void {
+    pub const make = hot.function("Choice.make", makeNow);
+
+    fn makeNow(self: *Choice, gpa: Allocator) Allocator.Error!void {
         for (self.chosen.items) |node| node.is_chosen = false;
         self.chosen.clearRetainingCapacity();
         self.wishes.clearRetainingCapacity();
@@ -56,7 +60,7 @@ pub const Choice = struct {
         const last: Key = .at(top, x + furthest, z + furthest);
         for (0..@intCast(last.z - first.z + 1)) |south| for (0..@intCast(last.x - first.x + 1)) |east| {
             const key = first.beside(@intCast(east), @intCast(south));
-            if (self.distanceTo(key) < self.reachOf(top)) _ = try self.cover(key);
+            if (self.distanceTo(key) < self.reachOf(top)) _ = try self.cover(gpa, key);
         };
 
         for (self.chosen.items) |node| node.is_chosen = true;
@@ -64,8 +68,8 @@ pub const Choice = struct {
     }
 
     /// Whether everything in this part can be seen now.
-    fn cover(self: *Choice, key: Key) error{OutOfMemory}!bool {
-        const node = try self.nodeOf(key);
+    fn cover(self: *Choice, gpa: Allocator, key: Key) error{OutOfMemory}!bool {
+        const node = try self.nodeOf(gpa, key);
         const was_needed = node.asked + 1 == self.count;
         if (!was_needed) node.wished = null;
         node.asked = self.count;
@@ -73,33 +77,33 @@ pub const Choice = struct {
         const longer: f32 = if (node.is_split) stays_split else 1;
         node.is_split = key.level > 0 and distance < self.reachOf(key.level - 1) * longer;
 
-        if (node.is_split and try self.coverWithFour(key)) {
+        if (node.is_split and try self.coverWithFour(gpa, key)) {
             // It is needed as soon as the eye goes away, or comes to where not everything is there yet.
             node.wished = null;
-            if (node.made == null) try self.wish(node, distance);
+            if (node.made == null) try self.wish(gpa, node, distance);
             return true;
         }
         if (node.isDue(self.version, self.now)) {
             if (node.wished == null) node.wished = self.now;
-            try self.wish(node, distance);
+            try self.wish(gpa, node, distance);
         }
         if (node.made != null) {
-            try self.chosen.append(self.gpa, node);
+            try self.chosen.append(gpa, node);
             return true;
         }
-        return !node.is_split and try self.coverWithOld(key);
+        return !node.is_split and try self.coverWithOld(gpa, key);
     }
 
-    fn coverWithFour(self: *Choice, key: Key) !bool {
+    fn coverWithFour(self: *Choice, gpa: Allocator, key: Key) !bool {
         const before = self.chosen.items.len;
         var is_covered = true;
-        for (0..4) |number| is_covered = try self.cover(key.child(@intCast(number))) and is_covered;
+        for (0..4) |number| is_covered = try self.cover(gpa, key.child(@intCast(number))) and is_covered;
         if (!is_covered) self.chosen.shrinkRetainingCapacity(before);
         return is_covered;
     }
 
     /// With finer parts that are still there from when the eye was nearer.
-    fn coverWithOld(self: *Choice, key: Key) error{OutOfMemory}!bool {
+    fn coverWithOld(self: *Choice, gpa: Allocator, key: Key) error{OutOfMemory}!bool {
         if (key.level == 0) return false;
         const before = self.chosen.items.len;
         for (0..4) |number| {
@@ -107,8 +111,8 @@ pub const Choice = struct {
             const node = self.nodes.get(child);
             if (node) |known| known.asked = self.count;
             if (node != null and node.?.made != null) {
-                try self.chosen.append(self.gpa, node.?);
-            } else if (node == null or !try self.coverWithOld(child)) {
+                try self.chosen.append(gpa, node.?);
+            } else if (node == null or !try self.coverWithOld(gpa, child)) {
                 self.chosen.shrinkRetainingCapacity(before);
                 return false;
             }
@@ -116,17 +120,17 @@ pub const Choice = struct {
         return true;
     }
 
-    fn wish(self: *Choice, node: *Node, distance: f32) !void {
+    fn wish(self: *Choice, gpa: Allocator, node: *Node, distance: f32) !void {
         if (node.is_busy) return;
         const size: f32 = @floatFromInt(node.key.size());
-        try self.wishes.append(self.gpa, .{ .node = node, .urgency = distance / size });
+        try self.wishes.append(gpa, .{ .node = node, .urgency = distance / size });
     }
 
-    fn nodeOf(self: *Choice, key: Key) !*Node {
-        const entry = try self.nodes.getOrPut(self.gpa, key);
+    fn nodeOf(self: *Choice, gpa: Allocator, key: Key) !*Node {
+        const entry = try self.nodes.getOrPut(gpa, key);
         if (!entry.found_existing) {
             errdefer _ = self.nodes.remove(key);
-            entry.value_ptr.* = try self.gpa.create(Node);
+            entry.value_ptr.* = try gpa.create(Node);
             entry.value_ptr.*.* = .{ .key = key, .needs = self.changes };
         }
         return entry.value_ptr.*;

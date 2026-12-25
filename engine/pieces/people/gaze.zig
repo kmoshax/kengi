@@ -42,15 +42,15 @@ pub const Gaze = struct {
     /// Whom it looks at. Nothing is a look into the distance.
     who: ?u32 = null,
     /// Where in the distance.
-    away: Angles = @splat(0),
+    away: [2]f32 = @splat(0),
     /// Eyes look at one side of a face and then at the other.
-    beside: Angles = @splat(0),
+    beside: [2]f32 = @splat(0),
     next_choice: f32 = 0,
     next_jump: f32 = 0,
     random: std.Random.DefaultPrng,
 
-    eyes: Angles = @splat(0),
-    head: Angles = @splat(0),
+    eyes: [2]f32 = @splat(0),
+    head: [2]f32 = @splat(0),
     /// How far the eyes just jumped.
     jumped: f32 = 0,
     /// The light that reaches the face, from 0 to 1.
@@ -67,11 +67,12 @@ pub const Gaze = struct {
         const goal = self.goalOf(body, look, around.sights);
         const free_neck = 1 - 0.85 * body.gait.holding;
         const head_goal = limited(goal * @as(Angles, @splat(0.6 * free_neck)), head_reach);
-        self.head += (head_goal - self.head) * @as(Angles, @splat(1 - @exp(-dt * 5)));
+        const head = @as(Angles, self.head) + (head_goal - @as(Angles, self.head)) * @as(Angles, @splat(1 - @exp(-dt * 5)));
+        self.head = head;
 
         // While the head turns, the eyes turn back and stay with what they look at.
-        const eyes_goal = limited(goal - self.head, eyes_reach) + self.beside;
-        const from = self.eyes;
+        const eyes_goal = limited(goal - head, eyes_reach) + @as(Angles, self.beside);
+        const from: Angles = self.eyes;
         self.eyes = math.approach(from, eyes_goal, eyes_speed * dt);
         self.jumped = math.length(eyes_goal - from);
     }

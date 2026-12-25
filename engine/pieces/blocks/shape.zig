@@ -1,5 +1,6 @@
-//! Makes what the GPU needs out of one part of the land, on a thread in the background.
+//! Makes what the GPU needs out of one part of the land.
 const std = @import("std");
+const hot = @import("hot");
 const math = @import("math");
 const blocks = @import("blocks");
 const Cover = blocks.layout.Cover;
@@ -18,7 +19,6 @@ const units = [3]Place{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } };
 const open_sky = [_]Run{.{ .kind = 0, .last = blocks.highest - 1 }};
 
 pub const Shape = struct {
-    gpa: std.mem.Allocator,
     /// What goes in.
     part: *blocks.Part = undefined,
     key: Key = .none,
@@ -42,43 +42,41 @@ pub const Shape = struct {
         hash: u64 = 0,
     };
 
-    pub fn free(self: *Shape) void {
+    pub fn free(self: *Shape, gpa: std.mem.Allocator) void {
         const made = &self.made;
-        inline for (.{ &self.solid, &self.clear, &made.solid, &made.clear, &made.columns, &made.covers, &made.lamps }) |list| list.deinit(self.gpa);
+        inline for (.{ &self.solid, &self.clear, &made.solid, &made.clear, &made.columns, &made.covers, &made.lamps }) |list| list.deinit(gpa);
     }
 
-    pub fn do(self: *Shape) void {
-        self.make() catch @panic("there is no memory left");
-    }
+    pub const make = hot.function("Shape.make", makeNow);
 
-    fn make(self: *Shape) !void {
+    fn makeNow(self: *Shape, gpa: std.mem.Allocator) std.mem.Allocator.Error!void {
         const made = &self.made;
         inline for (.{ &self.solid, &self.clear, &made.solid, &made.clear, &made.columns, &made.covers, &made.lamps }) |list| list.clearRetainingCapacity();
 
         made.hash = self.part.hash();
-        try self.packColumns();
-        if (self.key.level > 0) try self.packCovers();
-        for (0..wide) |z| for (0..wide) |x| try self.addColumn(@intCast(x), @intCast(z));
-        try merging.merge(self.gpa, self.solid.items, &made.solid);
-        try merging.merge(self.gpa, self.clear.items, &made.clear);
+        try self.packColumns(gpa);
+        if (self.key.level > 0) try self.packCovers(gpa);
+        for (0..wide) |z| for (0..wide) |x| try self.addColumn(gpa, @intCast(x), @intCast(z));
+        try merging.merge(gpa, self.solid.items, &made.solid);
+        try merging.merge(gpa, self.clear.items, &made.clear);
     }
 
-    fn packColumns(self: *Shape) !void {
+    fn packColumns(self: *Shape, gpa: std.mem.Allocator) !void {
         const columns = &self.made.columns;
         self.made.top = 0;
         var start: u32 = 0;
         for (0..wide) |z| for (0..wide) |x| {
             const runs = self.part.column(@intCast(x), @intCast(z));
             const top: u32 = @intCast(self.part.heightAt(@intCast(x), @intCast(z)));
-            try columns.append(self.gpa, start | top << column_start_bits);
+            try columns.append(gpa, start | top << column_start_bits);
             start += @intCast(runs.len);
             self.made.top = @max(self.made.top, top);
         };
-        try columns.append(self.gpa, start);
+        try columns.append(gpa, start);
 
         const first_run = columns.items.len * 2;
         // An even count, because the GPU gets them as pairs.
-        try columns.appendNTimes(self.gpa, 0, (start + 1) / 2 | 1);
+        try columns.appendNTimes(gpa, 0, (start + 1) / 2 | 1);
         const halves: []Run = @ptrCast(columns.items);
         var next = first_run;
         for (0..wide) |z| for (0..wide) |x| {
@@ -88,8 +86,8 @@ pub const Shape = struct {
         };
     }
 
-    fn packCovers(self: *Shape) !void {
-        for (0..wide) |z| for (0..wide) |x| try self.made.covers.append(self.gpa, .{
+    fn packCovers(self: *Shape, gpa: std.mem.Allocator) !void {
+        for (0..wide) |z| for (0..wide) |x| try self.made.covers.append(gpa, .{
             .tops = self.part.topsAt(@intCast(x), @intCast(z)),
             .facing = self.facingAt(@intCast(x), @intCast(z)),
         });
@@ -110,7 +108,7 @@ pub const Shape = struct {
         return @bitCast(numbers);
     }
 
-    fn addColumn(self: *Shape, x: i32, z: i32) !void {
+    fn addColumn(self: *Shape, gpa: std.mem.Allocator, x: i32, z: i32) !void {
         const runs = self.part.column(x, z);
         var low: i32 = 0;
         for (runs, 0..) |run, number| {
@@ -121,48 +119,48 @@ pub const Shape = struct {
 
             const above = if (number + 1 < runs.len) runs[number + 1].kind else 0;
             const below = if (number > 0) runs[number - 1].kind else 0;
-            if (!self.isHidden(run.kind, above)) try self.addShaded(.{ x, high - 1, z }, 2, if (above == 0) self.coverAt(x, high - 1, z, run.kind) else run.kind);
-            if (low > 0 and !self.isHidden(run.kind, below)) try self.addShaded(.{ x, low, z }, 3, run.kind);
-            for ([_]Side{ 0, 1, 4, 5 }) |side| try self.addWall(.{ x, low, z }, high, side, run.kind);
-            if (self.key.level == 0 and self.kinds[run.kind].glow > 0) try self.addLamps(.{ x, low, z }, high);
+            if (!self.isHidden(run.kind, above)) try self.addShaded(gpa, .{ x, high - 1, z }, 2, if (above == 0) self.coverAt(x, high - 1, z, run.kind) else run.kind);
+            if (low > 0 and !self.isHidden(run.kind, below)) try self.addShaded(gpa, .{ x, low, z }, 3, run.kind);
+            for ([_]Side{ 0, 1, 4, 5 }) |side| try self.addWall(gpa, .{ x, low, z }, high, side, run.kind);
+            if (self.key.level == 0 and self.kinds[run.kind].glow > 0) try self.addLamps(gpa, .{ x, low, z }, high);
         }
     }
 
     /// What nothing hides of one side, from `place` up to `high`. At the edge of a part also the rest, because the part beside it may
     /// be a coarser one.
-    fn addWall(self: *Shape, place: Place, high: i32, side: Side, kind: u8) !void {
+    fn addWall(self: *Shape, gpa: std.mem.Allocator, place: Place, high: i32, side: Side, kind: u8) !void {
         const x, var y, const z = place;
         const front = place + toward(side);
         const is_edge = front[0] < 0 or front[2] < 0 or front[0] >= wide or front[2] >= wide;
         const needs_skirt = is_edge and !self.isClear(kind);
-        if (needs_skirt and self.key.level > 0) return self.addPlain(place, high, side, kind);
+        if (needs_skirt and self.key.level > 0) return self.addPlain(gpa, place, high, side, kind);
 
         for ([_][]const Run{ self.part.column(front[0], front[2]), &open_sky }) |runs| for (runs) |run| {
             const end = @min(high, @as(i32, run.last) + 1);
             if (end <= y) continue;
             const is_hidden = self.isHidden(kind, run.kind);
             if (is_hidden) {
-                if (needs_skirt) try self.addPlain(.{ x, y, z }, end, side, kind);
+                if (needs_skirt) try self.addPlain(gpa, .{ x, y, z }, end, side, kind);
             } else if (self.key.level > 0) {
-                try self.addPlain(.{ x, y, z }, end, side, kind);
-            } else for (@intCast(y)..@intCast(end)) |at| try self.addShaded(.{ x, @intCast(at), z }, side, kind);
+                try self.addPlain(gpa, .{ x, y, z }, end, side, kind);
+            } else for (@intCast(y)..@intCast(end)) |at| try self.addShaded(gpa, .{ x, @intCast(at), z }, side, kind);
             y = end;
         };
     }
 
     /// A step of far columns that is not higher than they are wide belongs to a slope, so its side shows what lies on top.
-    fn addPlain(self: *Shape, place: Place, high: i32, side: Side, kind: u8) !void {
+    fn addPlain(self: *Shape, gpa: std.mem.Allocator, place: Place, high: i32, side: Side, kind: u8) !void {
         const x, const y, const z = place;
         const border = std.math.clamp(self.part.heightAt(x, z) - self.key.scale(), y, high);
-        try self.addFlat(place, border, side, kind);
-        try self.addFlat(.{ x, border, z }, high, side, self.coverAt(x, border, z, kind));
+        try self.addFlat(gpa, place, border, side, kind);
+        try self.addFlat(gpa, .{ x, border, z }, high, side, self.coverAt(x, border, z, kind));
     }
 
-    fn addFlat(self: *Shape, place: Place, high: i32, side: Side, kind: u8) !void {
+    fn addFlat(self: *Shape, gpa: std.mem.Allocator, place: Place, high: i32, side: Side, kind: u8) !void {
         if (high <= place[1]) return;
         var rectangle = rectangleAt(place, side, .{ .kind = kind });
         rectangle.more_high = @intCast(high - place[1] - 1);
-        try self.add(rectangle);
+        try self.add(gpa, rectangle);
     }
 
     /// Kind 0 stands for the cover of a far column. Lamps shine through it.
@@ -171,22 +169,22 @@ pub const Shape = struct {
         return if (is_covered and self.kinds[kind].glow == 0) 0 else kind;
     }
 
-    fn addShaded(self: *Shape, place: Place, side: Side, kind: u8) !void {
+    fn addShaded(self: *Shape, gpa: std.mem.Allocator, place: Place, side: Side, kind: u8) !void {
         const is_shaded = self.key.level == 0 and !self.isClear(kind);
         const look: Rectangle.Look = if (is_shaded) self.shadedLook(place, side, kind) else .{ .kind = kind };
-        try self.add(rectangleAt(place, side, look));
+        try self.add(gpa, rectangleAt(place, side, look));
     }
 
-    fn add(self: *Shape, rectangle: Rectangle) !void {
+    fn add(self: *Shape, gpa: std.mem.Allocator, rectangle: Rectangle) !void {
         const list = if (self.isClear(rectangle.look.kind)) &self.clear else &self.solid;
-        try list.append(self.gpa, rectangle);
+        try list.append(gpa, rectangle);
     }
 
-    fn addLamps(self: *Shape, place: Place, high: i32) !void {
+    fn addLamps(self: *Shape, gpa: std.mem.Allocator, place: Place, high: i32) !void {
         const corner_x, const corner_z = self.key.corner();
         for (@intCast(place[1])..@intCast(high)) |y| {
             const lamp = Place{ corner_x + place[0], @intCast(y), corner_z + place[2] };
-            try self.made.lamps.append(self.gpa, @as(V3, @floatFromInt(lamp)) + math.splat(0.5));
+            try self.made.lamps.append(gpa, @as(V3, @floatFromInt(lamp)) + math.splat(0.5));
         }
     }
 
