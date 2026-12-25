@@ -231,7 +231,12 @@ pub const Change = struct {
 
 pub const Operator = enum { @"||", @"&&", @"==", @"!=", @"<", @">", @"<=", @">=", @"..<", @"..=", @"+", @"-", @"|", @"^", @"+%", @"-%", @"*", @"*%", @"/", @"%", @"&", @"<<", @">>" };
 
-pub const Argument = struct { name: ?Name, value: *const Expr };
+pub const Argument = struct {
+    name: ?Name,
+    value: *const Expr,
+    /// It stands in braces behind the call.
+    is_contents: bool = false,
+};
 
 pub const Expr = struct {
     span: Span,

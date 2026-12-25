@@ -24,8 +24,8 @@ pub const Body = struct {
     loops: usize = 0,
     /// Set after a `try`, which hands on whatever fails. It is told when something may.
     tries: ?*bool = null,
-    /// Inside `defer`, which cannot leave.
-    stays: bool = false,
+    /// What cannot leave the function, in words, while inside of it.
+    stays: ?[]const u8 = null,
     inner: ?*Inner = null,
     /// What is being looked at begins here.
     at: u32 = 0,
@@ -34,6 +34,8 @@ pub const Body = struct {
     pub const Inner = struct {
         first_local: usize,
         uses: std.ArrayList(*Local) = .empty,
+        /// It looks at what is around it, and has no copies.
+        is_lent: bool,
         outside: ?*Inner,
 
         /// How many functions it is inside of.
@@ -75,8 +77,16 @@ pub const Body = struct {
 
     pub fn addLocal(self: *Body, local: *Local) Error!void {
         const is_own_name = self.scope.module.names.contains(local.name);
-        if (is_own_name or self.find(local.name) != null) return self.fail(local.span, "there is already a {s}", .{local.name});
+        const is_taken = is_own_name or self.find(local.name) != null or self.isAround(local.name);
+        if (is_taken) return self.fail(local.span, "there is already a {s}", .{local.name});
         try self.locals.append(self.checker.arena, local);
+    }
+
+    fn isAround(self: *const Body, name: []const u8) bool {
+        const function = self.function orelse return false;
+        const around = function.around orelse return false;
+        for (around.names) |each| if (std.mem.eql(u8, each, name)) return true;
+        return false;
     }
 
     fn find(self: *const Body, name: []const u8) ?usize {
@@ -84,11 +94,15 @@ pub const Body = struct {
         return null;
     }
 
+    pub fn known(self: *const Body, name: []const u8) ?*Local {
+        return self.locals.items[self.find(name) orelse return null];
+    }
+
     /// Inner functions remember what they use from outside.
     pub fn use(self: *Body, name: []const u8) Error!?*Local {
         const index = self.find(name) orelse return null;
         const local = self.locals.items[index];
-        try self.remember(local, index);
+        if (local.function == null) try self.remember(local, index);
         return local;
     }
 
@@ -112,6 +126,15 @@ pub const Body = struct {
             const is_new = std.mem.indexOfScalar(*Local, each.uses.items, local) == null;
             if (is_outside and is_new) try each.uses.append(self.checker.arena, local);
         }
+    }
+
+    /// Whether something in here only has a copy of it.
+    pub fn isCopied(self: *const Body, local: *const Local) bool {
+        var inner = self.inner;
+        while (inner) |each| : (inner = each.outside) {
+            if (!each.is_lent and std.mem.indexOfScalar(*const Local, each.uses.items, local) != null) return true;
+        }
+        return false;
     }
 
     pub fn mark(self: *const Body) usize {

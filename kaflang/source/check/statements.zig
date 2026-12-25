@@ -6,6 +6,7 @@ const code = @import("code.zig");
 const handlers = @import("handlers.zig");
 const interfaces = @import("interfaces.zig");
 const names = @import("names.zig");
+const nested = @import("nested.zig");
 const operators = @import("operators.zig");
 const values = @import("values.zig");
 const Body = @import("body.zig").Body;
@@ -21,9 +22,13 @@ pub fn block(body: *Body, written: []const tree.Statement) Error!code.Block {
 
     var list: std.ArrayList(code.Statement) = .empty;
     var leaves = false;
-    for (written) |each| {
+    for (written) |*each| {
+        if (each.is == .function) {
+            try nested.declare(body, &each.is.function);
+            continue;
+        }
         if (leaves) return body.fail(each.span, "nothing gets here", .{});
-        const found = try statement(body, each);
+        const found = try statement(body, each.*);
         leaves = alwaysLeaves(found);
         try list.append(body.checker.arena, found);
     }
@@ -68,16 +73,21 @@ fn statement(body: *Body, written: tree.Statement) Error!code.Statement {
         .later => |value| .{ .later = try atTheEnd(body, value) },
         .do => |value| .{ .do = try values.done(body, value) },
         .change => |change| makeChange(body, change, written.span),
-        .function => body.fail(written.span, "the compiler cannot do functions inside functions yet. Write let name = (a) => ...", .{}),
+        .function => unreachable,
         .send => |call| handlers.send(body, call),
-        .handler => body.fail(written.span, "the compiler cannot give contents to a call yet", .{}),
+        .handler => body.fail(written.span, "only a thing has something that is reached from outside", .{}),
     };
 }
 
 fn atTheEnd(body: *Body, value: *const tree.Expr) Error!*const Expr {
-    const before = body.stays;
-    body.stays = true;
-    defer body.stays = before;
+    const stays = body.stays;
+    const loops = body.loops;
+    defer {
+        body.stays = stays;
+        body.loops = loops;
+    }
+    body.stays = "what happens at the end";
+    body.loops = 0;
     return values.done(body, value);
 }
 
@@ -186,10 +196,11 @@ fn itemTypes(body: *Body, type_: *const Type, loop: tree.For) Error![]const *con
 }
 
 pub fn leaving(body: *Body, written: tree.Leave, span: Span) Error!code.Leave {
-    if (body.stays) return body.fail(span, "what happens at the end cannot leave", .{});
+    const is_in_loop = body.loops > 0 and (written.how == .@"break" or written.how == .@"continue");
+    if (body.stays) |stays| if (!is_in_loop) return body.fail(span, "{s} cannot leave", .{stays});
     switch (written.how) {
         .@"break", .@"continue" => {
-            if (body.loops == 0) return body.fail(span, "there is no loop here", .{});
+            if (!is_in_loop) return body.fail(span, "there is no loop here", .{});
             return if (written.how == .@"break") .@"break" else .@"continue";
         },
         .@"return" => return .{ .@"return" = try returned(body, written.value, span) },

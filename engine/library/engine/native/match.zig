@@ -26,7 +26,7 @@ const Past = struct { tick: u32, world: *World };
 
 /// One tick ago.
 var before: *World = undefined;
-/// The last ticks, to look at the world as somebody with a slow connection saw it.
+/// The last ticks, to look at the world as somebody with a slow connection saw it. A player has those that were shown.
 var history: [history_ticks]Past = undefined;
 /// On the computer of a player, others are drawn between these two worlds from the server.
 var from_server: struct { before: *World, after: *World, is_known: bool = false } = undefined;
@@ -34,6 +34,8 @@ var from_server: struct { before: *World, after: *World, is_known: bool = false 
 var drift: Drift = undefined;
 /// Between two ticks, only for a picture.
 var shown: *World = undefined;
+/// Between two ticks that the server sent, for our own player to bump into.
+var seen: *World = undefined;
 
 pub fn main(arguments: core.List(core.Text)) void {
     const shared = open(arguments) orelse return core.complain(.fixed("the engine starts a game: engine/kengi play <its folder>"));
@@ -88,6 +90,7 @@ fn makeWorlds() void {
     work.now = newWorld();
     before = newWorld();
     shown = newWorld();
+    seen = newWorld();
     from_server = .{ .before = newWorld(), .after = newWorld() };
     drift = .{ .shown = newWorld(), .right = newWorld(), .waiting = newWorld() };
     for (&history) |*past| past.* = .{ .tick = 0, .world = newWorld() };
@@ -127,6 +130,7 @@ fn run(command: bridge.Command) void {
             std.mem.swap(*World, &from_server.before, &from_server.after);
             saving.receive(from_server.after);
             from_server.is_known = true;
+            keepPast(work.shared.tick, from_server.after);
         },
     }
     switch (command) {
@@ -143,6 +147,15 @@ fn start() void {
     work.shared.dropped = 0;
     walls.begin(true);
     marks.begin();
+
+    inline for (things) |Known| if (Known.table.on_start) |_| {
+        if (!Known.can_begin) @compileError("nobody says what a " ++ Known.word ++ " begins with, so every field of it needs a value");
+        for (0..Known.max) |slot| {
+            const at = work.now.pool(Known).put(slot, Known.begin());
+            act(at, Known.table.on_start, .{});
+        }
+    };
+    messages.deliver();
 }
 
 fn join() void {
@@ -177,6 +190,7 @@ fn tick() void {
         work.do(next, thing.table.on_update, .{ keys.given(input), work.shared.dt });
     }
     messages.deliver();
+    walls.step(work.shared.dt);
 }
 
 fn act(who: At, handler: anytype, given: anytype) void {
@@ -191,9 +205,13 @@ fn inputOf(at: At) Input {
 fn remember() void {
     const last_tick = work.shared.tick -% 1;
     before.* = work.now.*;
-    const past = &history[last_tick % history_ticks];
-    past.tick = last_tick;
-    past.world.* = work.now.*;
+    keepPast(last_tick, work.now);
+}
+
+fn keepPast(number: u32, world: *const World) void {
+    const past = &history[number % history_ticks];
+    past.tick = number;
+    past.world.* = world.*;
 }
 
 /// The world after tick `wanted`. A slower connection than we remember gets the oldest world that we have.
@@ -207,6 +225,29 @@ fn worldAt(wanted: u32) *World {
     return work.now;
 }
 
+/// The world that our own player saw at that tick, which is what the server lets them bump into. Not every tick was sent.
+fn worldSeenAt(wanted: u32) *World {
+    var earlier: ?Past = null;
+    var later: ?Past = null;
+    for (history) |past| {
+        if (past.tick == 0) continue;
+        if (past.tick <= wanted and past.tick > if (earlier) |known| known.tick else 0) earlier = past;
+        if (past.tick >= wanted and past.tick < if (later) |known| known.tick else std.math.maxInt(u32)) later = past;
+    }
+    const from = earlier orelse return work.now;
+    const to = later orelse return from.world;
+    if (from.tick == to.tick) return from.world;
+
+    const part = @as(f64, @floatFromInt(wanted - from.tick)) / @as(f64, @floatFromInt(to.tick - from.tick));
+    const clock = @as(f64, @floatFromInt(wanted)) * work.shared.dt;
+    inline for (things) |Known| {
+        for (&seen.pool(Known).places, &from.world.pool(Known).places, &to.world.pool(Known).places) |*place, *was, *is| {
+            place.* = placeBetween(Known, was, is, part, clock);
+        }
+    }
+    return seen;
+}
+
 /// Plays our own part ahead of the server. Nobody else changes.
 fn predict() void {
     const shared = work.shared;
@@ -215,14 +256,15 @@ fn predict() void {
         before.pool(Known).places[shared.me] = place.*;
         if (!place.isThere()) return;
 
+        const input = shared.inputs[shared.me];
         const next: work.Work = .{
             .who = work.now.pool(Known).at(shared.me),
             .own = work.now,
-            .others = work.now,
+            .others = if (input.seen == 0) work.now else worldSeenAt(input.seen),
             .clock = shared.clock_ahead,
             .is_guess = true,
         };
-        work.do(next, Known.table.on_update, .{ keys.given(shared.inputs[shared.me]), shared.dt });
+        work.do(next, Known.table.on_update, .{ keys.given(input), shared.dt });
     };
 }
 
@@ -239,23 +281,32 @@ fn view() void {
         next.clock = if (work.isLocal(thing.at)) work.shared.clock_ahead else work.shared.clock;
         work.do(next, thing.table.on_view, .{});
     }
+    walls.show();
 }
 
 /// Our own part is ahead of the server. Everything else is where the server last said.
-fn shownNow(comptime Known: type, slot: usize) worlds.Pool(Known).Place {
+fn shownNow(comptime Known: type, slot: usize) Place(Known) {
     const shared = work.shared;
     const is_own = Known.is_played and slot == shared.me;
     const is_told = from_server.is_known and !is_own;
     const earlier = &(if (is_told) from_server.before else before).pool(Known).places[slot];
     const later = &(if (is_told) from_server.after else work.now).pool(Known).places[slot];
-    if (!later.isThere()) return .{};
+    var place = if (is_told)
+        placeBetween(Known, earlier, later, shared.blend_others, shared.clock)
+    else
+        placeBetween(Known, earlier, later, shared.blend, shared.clock_ahead);
+    if (is_own and place.isThere()) drift.move(Known, &place, slot, shared.clock_ahead);
+    return place;
+}
 
+fn placeBetween(comptime Known: type, earlier: *const Place(Known), later: *const Place(Known), part: f64, clock: f64) Place(Known) {
+    if (!later.isThere()) return .{};
     var place = later.*;
     const was_there = earlier.isThere() and earlier.life == later.life;
-    if (was_there) place.data = if (is_told)
-        between(earlier.data, later.data, shared.blend_others, shared.clock)
-    else
-        between(earlier.data, later.data, shared.blend, shared.clock_ahead);
-    if (is_own) drift.move(Known, &place, slot, shared.clock_ahead);
+    if (was_there) place.data = between(earlier.data, later.data, part, clock);
     return place;
+}
+
+fn Place(comptime Known: type) type {
+    return worlds.Pool(Known).Place;
 }

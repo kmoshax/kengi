@@ -18,6 +18,8 @@ pub const Needed = struct {
     /// Missing when somebody waits or sends. Others are at work meanwhile, and may change whatever things hold.
     place: ?*const Expr,
     is_send: bool = false,
+    /// Or when this is done by whoever gave their contents to this function.
+    is_contents: bool = false,
     /// The same number for everything that one call lends.
     call: usize,
     /// Missing when the place is changed for sure.
@@ -31,14 +33,14 @@ pub const Needed = struct {
     span: Span,
 
     fn happens(self: Needed) bool {
-        if (self.place == null) return self.waits() or self.sends();
+        if (self.place == null) return self.is_contents or self.waits() or self.sends();
         const function = self.called orelse return true;
         return function.changes_self;
     }
 
     fn waits(self: Needed) bool {
         if (self.asked) |asked| return asked.does(.waits);
-        return if (self.called) |function| function.waits else !self.is_send;
+        return if (self.called) |function| function.waits else !self.is_send and !self.is_contents;
     }
 
     fn sends(self: Needed) bool {
@@ -48,7 +50,7 @@ pub const Needed = struct {
 
     /// Nobody else works before the function has ended in which this stands.
     fn isLater(self: Needed) bool {
-        return self.place == null and !self.waits() and isAtWork(self.by);
+        return self.place == null and !self.is_contents and !self.waits() and isAtWork(self.by);
     }
 };
 
@@ -104,6 +106,11 @@ pub fn needSend(body: *Body, span: Span) Error!void {
     return needOthers(body, .{ .is_send = true }, span);
 }
 
+/// A function that was lent to this one is called here, or lent on.
+pub fn needContents(body: *Body, span: Span) Error!void {
+    return needOthers(body, .{ .is_contents = true }, span);
+}
+
 /// Somewhere in this function there may be a `wait` or a `send`.
 pub fn needCall(body: *Body, function: *const Function, span: Span) Error!void {
     if (!function.native) return needOthers(body, .{ .called = function }, span);
@@ -114,12 +121,13 @@ pub fn needAsk(body: *Body, of: *const Expr, promise: usize, span: Span) Error!v
     return needOthers(body, .{ .asked = .{ .of = of.type, .promise = promise } }, span);
 }
 
-const Others = struct { called: ?*const Function = null, asked: ?Asked = null, is_send: bool = false };
+const Others = struct { called: ?*const Function = null, asked: ?Asked = null, is_send: bool = false, is_contents: bool = false };
 
 fn needOthers(body: *Body, others: Others, span: Span) Error!void {
     try body.checker.changes.append(body.checker.arena, .{
         .place = null,
         .is_send = others.is_send,
+        .is_contents = others.is_contents,
         .call = body.checker.newId(),
         .called = others.called,
         .asked = others.asked,
@@ -131,9 +139,8 @@ fn needOthers(body: *Body, others: Others, span: Span) Error!void {
 }
 
 fn isOutside(body: *const Body, place: *const Expr) bool {
-    const inner = body.inner orelse return false;
     const local = rootOf(place) orelse return false;
-    return std.mem.indexOfScalar(*const Local, inner.uses.items, local) != null;
+    return (local.outside and !local.lent) or body.isCopied(local);
 }
 
 /// Something has a name of its own while the place that it is in may change.
@@ -159,6 +166,19 @@ pub fn watch(body: *const Body) Watch {
     return .{ .from = body.checker.changes.items.len };
 }
 
+/// The changes from one number to another.
+pub const Some = struct {
+    from: usize,
+    to: usize,
+
+    fn of(self: Some, checker: *const Checker) []const Needed {
+        return checker.changes.items[self.from..self.to];
+    }
+};
+
+/// The contents of a call run while it does.
+pub const Contents = struct { call: usize, in_call: Some, inside: Some };
+
 pub fn checkAll(checker: *Checker) error{OutOfMemory}!void {
     findWhatFunctionsDo(checker);
     for (checker.watched.items) |watched| try checkWatched(checker, watched);
@@ -166,6 +186,7 @@ pub fn checkAll(checker: *Checker) error{OutOfMemory}!void {
         try checkPlace(checker, needed);
         try checkLentOnce(checker, checker.changes.items[0..i], needed);
     };
+    for (checker.contents.items) |contents| try checkContents(checker, contents);
     for (checker.program.interfaces.items) |interface| {
         for (interface.answers.items) |answer| for (answer.parts) |part| {
             if (part == .function) try checkAnswer(checker, interface.name, part.function);
@@ -296,6 +317,21 @@ fn checkLentOnce(checker: *Checker, earlier: []const Needed, needed: Needed) err
         if (!is_twice) continue;
         const name = rootOf(needed.place.?).?.name;
         return checker.mistakes.add(needed.scope.file.source, needed.span, "this call changes {s} already, and nothing is lent twice at once", .{name});
+    }
+}
+
+/// What is lent to a call belongs to it alone, until it ends.
+fn checkContents(checker: *Checker, contents: Contents) error{OutOfMemory}!void {
+    for (contents.in_call.of(checker)) |lent| {
+        // A thing is not lent. It only changes itself, also from here.
+        const is_lent = lent.call == contents.call and lent.place != null and !lent.place.?.type.isThing();
+        if (!is_lent or !lent.happens()) continue;
+        for (contents.inside.of(checker)) |needed| {
+            const is_both = needed.place != null and needed.happens() and overlap(lent.place.?, needed.place.?);
+            if (!is_both) continue;
+            const name = rootOf(needed.place.?).?.name;
+            return checker.mistakes.add(needed.scope.file.source, needed.span, "{s} is lent to this call, so its contents cannot change it", .{name});
+        }
     }
 }
 

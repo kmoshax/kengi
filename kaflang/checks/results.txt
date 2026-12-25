@@ -1973,3 +1973,491 @@ fn main() {
     print("{name} {words} {pack}")
 }
 -- ab! ["cd"] Pack(name: "ef", words: ["gh"])
+
+== a name with brackets means what can be called
+kind actor(max: int = 8) {
+    on ask -> int
+}
+
+actor Player(max: 4) {
+    score = 30
+    on ask => max(score, max) + max
+}
+
+/// Of the program itself, beside a field of the same name.
+fn count(text: string) -> int => text.letters.count
+
+struct Limits {
+    max: int
+    count: int
+    floor = 0.5
+    crash: string => "no crash"
+
+    fn of(value: int) -> int => max(value, max) + count("abc") + count + floor(floor)
+}
+
+struct Inside {
+    using limits: Limits
+    abs: fn(int) -> int
+
+    fn of(value: int) -> string => "{max(value, 1)} {max} {abs(value)}"
+}
+
+fn main() {
+    let max = max(1, 2)
+    print("{max} {max(max, 3)} {["a", "b"].map(word => max(word, "aa"))}")
+
+    let limits = Limits(max: 5, count: 1)
+    print("{limits.of(2)} {limits.crash}")
+    print(Inside(limits, abs: value => value * 100).of(7))
+
+    let player = Player()
+    print("{player.score} {wait player.ask()}")
+}
+-- 2 3 ["aa", "b"]
+-- 9 no crash
+-- 7 5 700
+-- 30 34
+
+== functions inside functions
+struct Point {
+    x: int
+    y = 2
+}
+
+struct Counter {
+    count = 0
+    names: [string] = []
+
+    fn add(words: [string]) {
+        fn one(word: string) {
+            count += word.letters.count
+            names.append(word)
+        }
+
+        for word in words { one(word) }
+        one("last")
+    }
+}
+
+fn sum(using point: Point, by: int) -> int {
+    fn scaled(value: int, more: int = 1) -> int => value * by + more
+
+    fn both() -> int => scaled(x) + scaled(y, more: 10)
+
+    return both()
+}
+
+fn factorial(of: int) -> int {
+    fn next(value: int, result: int) -> int {
+        if value <= 1 { return result }
+        return next(value - 1, result: result * value)
+    }
+
+    return next(of, result: 1)
+}
+
+fn risky(words: [string]) -> [int]! {
+    fn read(word: string) -> int! {
+        return word.toInt() ?? fail Failure("no number")
+    }
+
+    var found: [int] = []
+    for word in words { found.append(try read(word)) }
+    return found
+}
+
+fn main() {
+    var counter = Counter()
+    counter.add(["a", "bc"])
+    print(counter)
+    print(sum(Point(x: 3), by: 5))
+    print(factorial(5))
+
+    var prefix = "x"
+    fn shout(word: string) -> string => "{prefix}{word}!"
+
+    print(shout("one"))
+    prefix = "y"
+    print(["a", "b"].map(shout))
+    print(shout("two"))
+
+    if prefix == "y" {
+        fn deep(word: string) -> string => shout(shout(word))
+        print(deep("z"))
+    }
+
+    let kept = shout
+    prefix = "w"
+    print(kept("k"))
+    print(shout("k"))
+    print(risky(["1", "2"]) catch [0])
+    print(risky(["1", "a"]) catch [0])
+}
+-- Counter(count: 7, names: ["a", "bc", "last"])
+-- 36
+-- 120
+-- xone!
+-- ["ya!", "yb!"]
+-- ytwo!
+-- yyz!!
+-- yk!
+-- wk!
+-- [1, 2]
+-- [0]
+
+== functions inside functions that use a page, or change what they are lent
+struct Page {
+    title: string
+    fn shown(word: string) -> string => "{title}: {word}"
+}
+
+struct Tone {
+    loud: bool
+    fn said(word: string) -> string => loud ? "{word}!" : word
+}
+
+fn show(using page: Page, words: [string]) -> [string] {
+    fn one(using tone: Tone, word: string, times: int) -> string {
+        if times == 0 { return shown(said(word)) }
+        fn again() -> string => one(tone, word: word, times: times - 1)
+        return again() + title
+    }
+
+    fn all(tone: Tone) -> [string] => words.map(word => one(tone, word: word, times: 1))
+
+    return all(Tone(loud: true))
+}
+
+fn grow(list: [int]) -> [int] {
+    var numbers = list
+    fn total(others: &[int]) -> int {
+        others.append(1)
+        var sum = 0
+        for number in numbers { sum += number }
+        return sum + others.count
+    }
+    print(total(&numbers))
+    print(total(&numbers))
+    return numbers
+}
+
+fn main() {
+    print(show(Page(title: "news"), words: ["a", "b"]))
+    print(grow([5, 6]))
+}
+-- ["news: a!news", "news: b!news"]
+-- 14
+-- 16
+-- [5, 6, 1, 1]
+
+== functions inside handlers, loops, and functions for any type
+kind actor(max: int = 8) {
+    on ask -> int
+}
+
+actor Slow {
+    parts = [1, 2]
+
+    on ask {
+        fn grow(by: int) { parts.append(by) }
+
+        grow(3)
+        return parts.count
+    }
+}
+
+actor Fast {
+    on ask {
+        fn both(one: Slow) -> int => wait one.ask() + wait one.ask()
+
+        let slow = Slow()
+        return both(slow)
+    }
+}
+
+fn pairs<T>(items: [T]) -> [(T, T)] {
+    fn pair(item: T) -> (T, T) => (item, item)
+    return items.map(pair)
+}
+
+fn main() {
+    let fast = Fast()
+    print(wait fast.ask())
+    print(pairs([1, 2]))
+    print(pairs(["a"]))
+
+    var texts: [string] = []
+    for word in ["a", "b"] {
+        fn twice() -> string => word + word
+        texts.append(twice())
+        let later = [1].map(_ => twice())
+        texts.append(later[0])
+    }
+    print(texts)
+
+    let outer = ["x"].map(letter => {
+        fn more(count: int) -> string => count == 0 ? letter : more(count - 1) + letter
+        return more(2)
+    })
+    print(outer)
+}
+-- 7
+-- [(1, 1), (2, 2)]
+-- [("a", "a")]
+-- ["aa", "aa", "bb", "bb"]
+-- ["xxx"]
+
+== contents that are given to a call
+struct Page {
+    lines: [string] = []
+    depth = 0
+
+    fn line(word: string) {
+        lines.append("{depth} {word}")
+    }
+
+    fn group(title: string, contents: &fn()) {
+        line(title)
+        depth += 1
+        contents()
+        depth -= 1
+    }
+}
+
+fn twice(contents: &fn()) {
+    contents()
+    contents()
+}
+
+fn around(word: string, contents: &fn()) {
+    print("<{word}>")
+    twice {
+        inside(&contents)
+    }
+    print("</{word}>")
+}
+
+fn inside(contents: &fn()) {
+    fn again() { contents() }
+    again()
+}
+
+struct Buttons {
+    presses: [fn()] = []
+
+    fn button(press: fn()) { presses.append(press) }
+
+    fn maybe(press: (fn())? = null) {
+        if let there = press { there() } else { print("nothing") }
+    }
+}
+
+fn each(words: [string], contents: &fn()) {
+    for word in words { contents() }
+}
+
+fn main() {
+    var page = Page()
+    page.group("first") {
+        print("first")
+    }
+    print(page)
+
+    var total = 0
+    twice { total += 1 }
+    around("a") {
+        total += 10
+        let word = "in here"
+        print("{word} {total}")
+    }
+    print(total)
+
+    var words = ["one"]
+    each(words) {
+        words.append("more {words.count}")
+        for word in words {
+            if word == "one" { continue }
+            print(word)
+            break
+        }
+    }
+    print(words)
+
+    for word in words {
+        twice {
+            words = [word]
+            twice { words.append(word + "!") }
+        }
+        print("{word} {words}")
+    }
+
+    var buttons = Buttons()
+    buttons.button { print("kept {total}") }
+    buttons.maybe()
+    buttons.maybe { print("there") }
+    total = 0
+    let press = buttons.presses[0]
+    press()
+    twice(&press)
+
+    let made = ["x", "y"].map(name => {
+        var parts: [string] = []
+        twice { parts.append(name) }
+        return parts
+    })
+    print(made)
+    print(total)
+}
+-- first
+-- Page(lines: ["0 first"], depth: 0)
+-- <a>
+-- in here 12
+-- in here 22
+-- </a>
+-- 22
+-- more 1
+-- ["one", "more 1"]
+-- one ["one", "one!", "one!"]
+-- more 1 ["more 1", "more 1!", "more 1!"]
+-- nothing
+-- there
+-- kept 22
+-- kept 22
+-- kept 22
+-- [["x", "x"], ["y", "y"]]
+-- 0
+
+== contents of calls inside things
+kind actor(max: int = 8) {
+    on ask -> int
+    on grow
+}
+
+actor Store {
+    items = ["a", "b"]
+    seen: [string] = []
+
+    fn all(contents: &fn()) {
+        for item in items {
+            contents()
+            seen.append(item)
+        }
+    }
+
+    on ask {
+        all { items.append("more") }
+        for item in items {
+            all { items = [item] }
+        }
+        return items.count * 100 + seen.count
+    }
+
+    on grow { items.append("grown") }
+}
+
+actor Asker {
+    others: [int] = []
+    state calm { count = 5 }
+    state busy {}
+
+    fn group(contents: &fn()) { contents() }
+
+    on ask {
+        let store = Store()
+        group { others.append(wait store.ask()) }
+        group { send store.grow() }
+        group { others.append(wait store.ask()) }
+        return others[0] * 10_000 + others[1]
+    }
+}
+
+fn main() {
+    print(wait Asker().ask())
+}
+-- 1090113
+
+== who owns what inside the contents of a call
+struct Shelf {
+    books: [string] = []
+
+    /// It keeps the words, and its contents run before and after that.
+    fn keep(words: [string], contents: &fn()) {
+        contents()
+        books = words
+        contents()
+    }
+
+    fn read(contents: &fn()) -> int {
+        contents()
+        return books.count
+    }
+}
+
+fn given(words: [string], contents: &fn()) -> [string] {
+    contents()
+    return words
+}
+
+fn swapped(first: &[string], second: [string], contents: &fn()) {
+    contents()
+    first = second
+    contents()
+}
+
+fn main() {
+    var words = ["a", "b"]
+    var shelf = Shelf()
+    shelf.keep(words) {
+        words.append("c")
+        words = words.map(word => word + word)
+    }
+    print("{words} {shelf}")
+
+    // What the call gives is dropped, and so are the words that it had.
+    given(words) { words = [] }
+    print(words)
+
+    var first = ["1"]
+    var second = ["2"]
+    swapped(&first, second: second) {
+        second.append("3")
+        let third = second
+        second = third
+    }
+    print("{first} {second}")
+
+    shelf.read {
+        let taken = shelf.books
+        words = taken
+    }
+    print(words)
+
+    for word in ["x", "y"] {
+        var mine: string? = word + "!"
+        given([word]) {
+            if let there = mine { words.append(there) }
+            mine = null
+        }
+        print("{mine} {words}")
+    }
+
+    let pair = (["left"], 3)
+    let left, count = pair
+    given(left) {
+        words = left
+        given(words) {
+            let inner: fn() -> [string] = () => words
+            words = inner()
+            words.append("{count}")
+        }
+    }
+    print(words)
+}
+-- ["aaaa", "bbbb", "cccc", "cc"] Shelf(books: ["a", "b"])
+-- []
+-- ["2"] ["2", "3", "3"]
+-- ["a", "b"]
+-- null ["a", "b", "x!"]
+-- null ["a", "b", "x!", "y!"]
+-- ["left", "3"]

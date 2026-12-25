@@ -1,57 +1,119 @@
 //! What stops movement and rays.
+//!
+//! A library puts something into the world with a struct `PartOfWorld`:
+//!
+//!   now()                  what of it is there, as `physics` wants to ask it
+//!   begin(is_new)          the match is new, or goes on with what the program before this one had
+//!
+//! and, when it needs them:
+//!
+//!   is_entities            what is there are entities
+//!   walked(Walk) V3        somebody has moved among all this. Gives how fast that goes on which was in their way
+//!   changed(low, high)     something was put there or taken away between these corners
+//!   step(seconds)          every entity has had its update
+//!   show()                 the engine wants to know what is in the picture
 const math = @import("math");
 const physics = @import("physics");
 const Solids = @import("scene").Solids;
+const anglesOf = @import("blend.zig").anglesOf;
 const work = @import("work.zig");
+const V3 = math.V3;
 
 /// The game calculates with twice as many digits.
 const Place = @Vector(3, f64);
 
+/// Somebody's way through one tick. `wanted` and `got` are how fast they were going before and after.
+pub const Walk = struct { to: V3, size: V3, wanted: V3, got: V3, seconds: f32 };
+
+const libraries = @import("root").libraries;
+
 /// What the libraries of this game have put into the world.
-const added = found: {
+const added = partsOfWorld(.all);
+
+/// The same without entities.
+const lasting = partsOfWorld(.lasting);
+
+fn partsOfWorld(comptime which: enum { all, lasting }) []const type {
     var found: []const type = &.{};
-    for (@import("root").libraries) |library| {
-        if (@hasDecl(library, "PartOfWorld")) found = found ++ .{library.PartOfWorld};
+    for (libraries) |library| {
+        if (!@hasDecl(library, "PartOfWorld")) continue;
+        const Part = library.PartOfWorld;
+        const is_entities = @hasDecl(Part, "is_entities") and Part.is_entities;
+        if (which == .all or !is_entities) found = found ++ .{Part};
     }
-    break :found found;
-};
+    return found;
+}
 
 /// The map, and everything that was added to it.
-const World = @Tuple(types: {
+fn World(comptime parts: []const type) type {
     var types: []const type = &.{Solids};
-    for (added) |Part| types = types ++ .{@TypeOf(Part.now())};
-    break :types types;
-});
+    for (parts) |Part| types = types ++ .{@TypeOf(Part.now())};
+    return @Tuple(types);
+}
 
-/// The match is new, or goes on with what the program before this one had.
+fn worldOf(comptime parts: []const type) World(parts) {
+    const shared = work.shared;
+    var world: World(parts) = undefined;
+    world[0] = .{ .list = shared.solids[0..shared.solid_count], .planes = shared.planes[0..shared.plane_count] };
+    inline for (parts, 1..) |Part, index| world[index] = Part.now();
+    return world;
+}
+
+/// Everything but entities.
+pub fn withoutEntities() World(lasting) {
+    return worldOf(lasting);
+}
+
 pub fn begin(is_new: bool) void {
     inline for (added) |Part| Part.begin(is_new);
 }
 
-fn all() World {
-    const shared = work.shared;
-    var world: World = undefined;
-    world[0] = .{ .list = shared.solids[0..shared.solid_count], .planes = shared.planes[0..shared.plane_count] };
-    inline for (added, 1..) |Part, index| world[index] = Part.now();
-    return world;
+pub fn changed(low: V3, high: V3) void {
+    tell("changed", .{ low, high });
 }
 
-pub fn slide(from: Place, speed: Place, dt: f64, size: Place, step: f64) struct { Place, Place, bool } {
-    const moved = physics.slide(all(), @floatCast(from), @floatCast(speed), @floatCast(size), @floatCast(step), @floatCast(dt));
-    return .{ @as(math.V3, moved.position), @as(math.V3, moved.velocity), moved.grounded };
+pub fn step(seconds: f32) void {
+    tell("step", .{seconds});
+}
+
+pub fn show() void {
+    work.shared.thing_count = 0;
+    tell("show", .{});
+}
+
+fn tell(comptime what: []const u8, given: anytype) void {
+    inline for (added) |Part| if (@hasDecl(Part, what)) @call(.auto, @field(Part, what), given);
+}
+
+pub fn slide(from: Place, speed: Place, dt: f64, size: Place, highest_step: f64) struct { Place, Place, bool } {
+    const wanted: V3 = @floatCast(speed);
+    const moved = physics.slide(worldOf(added), @floatCast(from), wanted, @floatCast(size), @floatCast(highest_step), @floatCast(dt));
+    const walk: Walk = .{ .to = moved.position, .size = @floatCast(size), .wanted = wanted, .got = moved.velocity, .seconds = @floatCast(dt) };
+    var velocity: V3 = moved.velocity;
+    inline for (added) |Part| if (@hasDecl(Part, "walked")) {
+        velocity += Part.walked(walk);
+    };
+    return .{ @as(V3, moved.position), velocity, moved.grounded };
 }
 
 pub fn distanceToWall(from: Place, along: Place, reach: f64) f64 {
-    return physics.ray(all(), @floatCast(from), @floatCast(along), @floatCast(reach));
+    return physics.ray(worldOf(added), @floatCast(from), @floatCast(along), @floatCast(reach));
 }
 
-pub fn distanceToBox(from: Place, along: Place, center: Place, size: Place) ?f64 {
-    return physics.rayBox(@floatCast(from), @floatCast(along), @floatCast(center), @floatCast(size)) orelse null;
+pub fn distanceToMap(from: Place, along: Place, reach: f64) f64 {
+    return physics.ray(withoutEntities(), @floatCast(from), @floatCast(along), @floatCast(reach));
 }
 
-/// The way out of the wall that is hit there, if it is flat all around the place.
+pub fn distanceToBox(from: Place, along: Place, box: anytype) ?f64 {
+    const back = math.rotation.back(math.rotation.ofAngles(anglesOf(box.facing)));
+    const start = math.rotation.turn(back, @floatCast(from - box.center));
+    const way = math.rotation.turn(back, @floatCast(along));
+    return physics.rayBox(start, way, @splat(0), @floatCast(box.size)) orelse null;
+}
+
+/// The way out of the wall that is hit there, if it is flat all around the place. Entities are no walls: they move.
 pub fn flatSide(at: Place, along: Place, width: f64) ?math.V3 {
-    const world = all();
+    const world = withoutEntities();
     const place: math.V3 = @floatCast(at);
     const way: math.V3 = math.normalize(@as(math.V3, @floatCast(along)));
     const aside = math.normalize(math.cross(way, if (@abs(way[1]) > 0.9) .{ 1, 0, 0 } else .{ 0, 1, 0 }));
@@ -75,7 +137,7 @@ pub fn flatSide(at: Place, along: Place, width: f64) ?math.V3 {
     return out;
 }
 
-fn hitFrom(world: World, from: math.V3, way: math.V3) ?math.V3 {
+fn hitFrom(world: anytype, from: math.V3, way: math.V3) ?math.V3 {
     const reach = 0.4;
     const far = physics.ray(world, from, way, reach);
     return if (far < reach) from + way * math.splat(far) else null;
@@ -84,7 +146,7 @@ fn hitFrom(world: World, from: math.V3, way: math.V3) ?math.V3 {
 pub fn placeOnMap(number: i64) Place {
     const places = work.shared.places[0..work.shared.place_count];
     if (places.len == 0) return .{ 0, 2, 0 };
-    return @as(math.V3, places[@intCast(@mod(number, @as(i64, @intCast(places.len))))].position);
+    return @as(V3, places[@intCast(@mod(number, @as(i64, @intCast(places.len))))].position);
 }
 
 pub fn noise(point: Place) f64 {

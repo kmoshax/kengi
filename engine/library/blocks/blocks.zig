@@ -155,7 +155,11 @@ pub fn Blocks(comptime Kind: type) type {
         pub fn put(_: Self, kind: Kind, place: Place) void {
             if (engine.isGuess()) return;
             const x, const y, const z = cells.place(@floatCast(place));
-            if (cells.holds(x, y, z)) engine.shared.*.change(cells.index(x, y, z), @backingInt(kind));
+            if (!cells.holds(x, y, z)) return;
+            engine.shared.*.change(cells.index(x, y, z), @backingInt(kind));
+
+            const middle = cells.middle(.{ x, y, z });
+            engine.changed(middle - math.splat(0.5), middle + math.splat(0.5));
         }
     };
 }

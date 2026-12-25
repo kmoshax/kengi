@@ -1,0 +1,34 @@
+import engine.*
+import math.*
+import physics.*
+
+const wide = 0.7m
+
+/// Where each of them stands in the heap, counted in blocks: three, two on top, and one.
+const heap: [vec3] = [(0, 0, -1.05), (0, 0, 0), (0, 0, 1.05), (0, 1, -0.55), (0, 1, 0.55), (0, 2, 0)]
+
+/// Somebody runs into the heap again and again, and after a while it is built up anew.
+entity Block(max: 6) {
+    using body = Body(size: (wide, wide, wide), mass: 20kg)
+    rest = Timer()
+
+    on start {
+        build()
+    }
+
+    on update {
+        if rest.isOver { build() }
+    }
+
+    fn build() {
+        rest = after(12s)
+        position = (0, 0.35, -9)m + heap[slot] * wide
+        facing = Look()
+        velocity = 0
+        spin = 0
+    }
+
+    on view {
+        box(at: position, size, rgb(0xb0623a) * (0.8 + slot * 0.08), facing)
+    }
+}

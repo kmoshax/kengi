@@ -36,6 +36,7 @@ pub const Checker = struct {
     unchecked_things: std.ArrayList(*program.Thing) = .empty,
     changes: std.ArrayList(changes.Needed) = .empty,
     watched: std.ArrayList(changes.Watched) = .empty,
+    contents: std.ArrayList(changes.Contents) = .empty,
 
     pub fn init(arena: std.mem.Allocator, mistakes: *Mistakes, core: *Module) Checker {
         return .{ .arena = arena, .mistakes = mistakes, .core = core, .types = .{ .arena = arena } };

@@ -3,6 +3,7 @@ const std = @import("std");
 const math = @import("math");
 const gpu = @import("shaders");
 const Shared = @import("bridge").Shared;
+const anglesOf = @import("blend.zig").anglesOf;
 const work = @import("work.zig");
 
 const Vec2 = @Vector(2, f64);
@@ -39,7 +40,7 @@ pub fn camera(eye: Vec3, look: anytype) void {
 
 pub fn box(at: Vec3, size: Vec3, color: Vec3, facing: anytype) void {
     const to = canvas() orelse return;
-    to.shared.box(@floatCast(at), @floatCast(size), @floatCast(facing.yaw), @floatCast(facing.pitch), @floatCast(color));
+    to.shared.box(@floatCast(at), @floatCast(size), anglesOf(facing), @floatCast(color));
 }
 
 pub fn panel(at: Vec2, size: Vec2, color: Vec3) void {

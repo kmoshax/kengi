@@ -246,6 +246,17 @@ pub const Function = struct {
     waits: bool = false,
     /// The same, unless a handler has called it. What a handler sends arrives when that has ended.
     sends: bool = false,
+    /// Filled when it is written inside another one.
+    around: ?Around = null,
+
+    pub const Around = struct {
+        /// What it uses from there, first what is there with `using`. It stands behind everything else that it receives.
+        receives: []const Received,
+        /// Others from there that it can call, and itself.
+        functions: []const *Local,
+        /// Everything that has a name there, so that nothing in here hides it.
+        names: []const []const u8,
+    };
 
     pub const Declared = union(enum) {
         function: *const tree.Function,
@@ -278,6 +289,12 @@ pub const Local = struct {
     lent: bool = false,
     /// What is in it can be used without its name.
     using: bool = false,
+    /// A function that may use what is around it, because it is gone before that is: `contents: &fn()`.
+    is_only_called: bool = false,
+    /// It belongs to the function around the one that receives it.
+    outside: bool = false,
+    /// It is the name of a function that is written here.
+    function: ?*Function = null,
     /// It is only another name for a part of this.
     part_of: ?*const code.Expr = null,
 };

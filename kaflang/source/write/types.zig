@@ -77,8 +77,9 @@ pub fn anyMistake(w: *const Writer) *const Type {
     return w.program.failure.?.is.structure.follows[0].type;
 }
 
-/// What a function is given, as one tuple.
+/// What a function is given, as one tuple. Each empty struct would be another type.
 pub fn given(w: *Writer, receives: []const *const Type) Error!void {
+    if (receives.len == 0) return w.print("@TypeOf(.{{}})", .{});
     try w.print("struct {{ ", .{});
     for (receives, 0..) |type_, i| {
         if (i > 0) try w.print(", ", .{});

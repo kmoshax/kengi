@@ -70,9 +70,11 @@ entity Player(max: 64) {
 
     fn shoot() {
         let hit = ray(eye, look.forward, reach: 200m, past: self)
-        let enemy = hit?.entity as? Player
-        shot = now(Impact(place: hit?.place ?? eye + look.forward * 200m, victim: enemy))
-        if let victim = enemy { send victim.hurt(40, from: self) }
+        let target = hit?.entity as? Player
+        let end = hit?.place ?? eye + look.forward * 200m
+        shot = now(Impact(place: end, victim: target))
+        if let victim = target { send victim.hurt(40, from: self) }
+        if let crate = hit?.entity as? Crate { send crate.shot(at: end, along: look.forward) }
     }
 
     on view {
@@ -96,11 +98,12 @@ entity Player(max: 64) {
 
     /// Whoever has died sees from above how they fall. The bullet pushes them that way.
     fn watchBody() {
-        let far = ramp(blow?.age ?? 1s, from: 0s, to: 0.8s)
+        let far = ramp(blow?.age ?? 1s, from: 0s, to: 0.6s)
         let part = far * far * (3 - 2 * far)
         let push = blow?.what ?? 0
         let body = feet + push * distanceToWall(position, push, reach: 0.7m)
-        let place = inFrontOfWalls(mix(eye, to: body - look.flat * 2.2m + up * 2.3m, part))
+        let begin = eye - look.flat * 0.8m + up * 0.5m
+        let place = inFrontOfWalls(mix(begin, to: body - look.flat * 2.2m + up * 2.3m, part))
         let way = mix(eye + look.forward * 3m, to: body, part) - place
         let level: vec2<m> = (way.x, way.z)
         camera(place, Look(yaw: angle((-way.z, -way.x)), pitch: angle((level.length, way.y))))

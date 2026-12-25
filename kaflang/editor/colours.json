@@ -1,0 +1,119 @@
+{
+  "scopeName": "source.kaflang",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#texts" },
+    { "include": "#declarations" },
+    { "include": "#words" },
+    { "include": "#numbers" },
+    { "include": "#names" },
+    { "include": "#signs" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.documentation.kaflang", "match": "///.*$" },
+        { "name": "comment.line.double-slash.kaflang", "match": "//.*$" }
+      ]
+    },
+    "texts": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.kaflang",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [{ "include": "#inTexts" }]
+        },
+        {
+          "name": "string.quoted.double.kaflang",
+          "begin": "\"",
+          "end": "\"|$",
+          "patterns": [{ "include": "#inTexts" }]
+        },
+        { "name": "string.quoted.single.kaflang", "match": "'(\\\\u\\{[^}]*\\}|\\\\.|[^'\\\\])'" }
+      ]
+    },
+    "inTexts": {
+      "patterns": [
+        { "name": "constant.character.escape.kaflang", "match": "\\\\(u\\{[^}]*\\}|.)" },
+        {
+          "contentName": "meta.embedded.kaflang",
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": { "0": { "name": "punctuation.section.embedded.kaflang" } },
+          "endCaptures": { "0": { "name": "punctuation.section.embedded.kaflang" } },
+          "patterns": [{ "include": "#braces" }, { "include": "$self" }]
+        }
+      ]
+    },
+    "braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [{ "include": "#braces" }, { "include": "$self" }]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_]\\w*)",
+          "captures": { "1": { "name": "storage.type.kaflang" }, "2": { "name": "entity.name.function.kaflang" } }
+        },
+        {
+          "match": "\\b(on)\\s+([a-z]\\w*)(?=\\s*([({]|->|=>|$))",
+          "captures": { "1": { "name": "storage.type.kaflang" }, "2": { "name": "entity.name.function.kaflang" } }
+        },
+        {
+          "match": "\\b(state)\\s+([a-z]\\w*)(?=\\s*[({])",
+          "captures": { "1": { "name": "storage.type.kaflang" }, "2": { "name": "entity.name.type.kaflang" } }
+        },
+        {
+          "match": "\\b(kind|unit)\\s+([a-z]\\w*)(?=\\s*([({:=]|$))",
+          "captures": { "1": { "name": "storage.type.kaflang" }, "2": { "name": "entity.name.type.kaflang" } }
+        },
+        {
+          "match": "\\b(import)\\s+([a-z]\\w*)",
+          "captures": { "1": { "name": "keyword.control.kaflang" }, "2": { "name": "entity.name.namespace.kaflang" } }
+        },
+        {
+          "comment": "struct Circle, and also what a library adds, such as actor Player",
+          "match": "^\\s*(?:(pub)\\s+)?(?:(native)\\s+)?(?!(?:return|fail|wait|send|try|defer|else|in|as|if|while|for|catch|match)\\b)([a-z]\\w*)\\s+([A-Z]\\w*)",
+          "captures": {
+            "1": { "name": "storage.modifier.kaflang" },
+            "2": { "name": "storage.modifier.kaflang" },
+            "3": { "name": "storage.type.kaflang" },
+            "4": { "name": "entity.name.type.kaflang" }
+          }
+        }
+      ]
+    },
+    "words": {
+      "patterns": [
+        {
+          "name": "keyword.control.kaflang",
+          "match": "\\b(if|else|for|in|while|return|break|continue|defer|try|catch|fail|wait|import)\\b"
+        },
+        { "name": "keyword.control.kaflang", "match": "\\bsend\\b(?=\\s+\\w)|\\bmatch\\b(?=\\s+[^=.,:)\\s])" },
+        { "name": "storage.type.kaflang", "match": "\\b(let|var|const|fn|struct|enum)\\b" },
+        { "name": "storage.modifier.kaflang", "match": "\\b(pub)\\b|\\b(native|using)\\b(?=\\s+\\w)" },
+        { "name": "keyword.operator.kaflang", "match": "\\b(as)\\b" },
+        { "name": "constant.language.kaflang", "match": "\\b(true|false|null)\\b" },
+        { "name": "variable.language.kaflang", "match": "\\b(self)\\b" }
+      ]
+    },
+    "numbers": {
+      "match": "\\b(0x[\\h_]+|0b[01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:e[+-]?\\d+)?)([A-Za-z]+(?:[*/][A-Za-z]+)*)?",
+      "captures": { "1": { "name": "constant.numeric.kaflang" }, "2": { "name": "keyword.other.unit.kaflang" } }
+    },
+    "names": {
+      "patterns": [
+        { "name": "support.type.kaflang", "match": "\\b(int|float|string|char|bool|void|[iu](8|16|32|64)|f(32|64)|vec[234])\\b" },
+        { "name": "entity.name.type.kaflang", "match": "\\b[A-Z]\\w*" },
+        {
+          "match": "(?<![\\w)\\]?!}])\\.([a-z]\\w*)",
+          "captures": { "1": { "name": "variable.other.enummember.kaflang" } }
+        },
+        { "name": "entity.name.function.kaflang", "match": "\\b[a-z_]\\w*(?=\\()" }
+      ]
+    },
+    "signs": { "name": "keyword.operator.kaflang", "match": "=>|->|\\.\\.[<=]|\\?\\?|&&|\\|\\||[-+*/%=<>!&|^~?]+" }
+  }
+}

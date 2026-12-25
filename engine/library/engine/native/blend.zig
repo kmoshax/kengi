@@ -1,5 +1,6 @@
 //! What is seen between two ticks.
 const std = @import("std");
+const rotation = @import("math").rotation;
 const Input = @import("keys.zig").Input;
 
 const Look = @FieldType(Input, "look");
@@ -14,7 +15,7 @@ pub fn between(before: anytype, after: @TypeOf(before), part: f64, clock: f64) @
     const reached = if (part < 1) before else after;
     if (comptime isNamed(T, "Timer")) return reached;
     if (comptime isNamed(T, "Moment")) return if (after.began <= clock) after else before;
-    if (T == Look) return .{ .yaw = turned(before.yaw, after.yaw, part), .pitch = turned(before.pitch, after.pitch, part) };
+    if (T == Look) return lookBetween(before, after, part);
 
     switch (@typeInfo(T)) {
         .float => return before + (after - before) * @as(T, @floatCast(part)),
@@ -74,6 +75,21 @@ pub fn shifted(value: anytype, right: @TypeOf(value), wrong: @TypeOf(value), par
 /// Whether it is this struct of our own library.
 fn isNamed(comptime T: type, comptime name: []const u8) bool {
     return @typeInfo(T) == .@"struct" and @hasDecl(T, "kaf_name") and std.mem.eql(u8, T.kaf_name, name);
+}
+
+/// Whoever only looks around keeps the head upright on the way. What tumbles turns around any axis.
+fn lookBetween(before: Look, after: Look, part: f64) Look {
+    const is_upright = before.roll == 0 and after.roll == 0;
+    if (is_upright) return .{ .yaw = turned(before.yaw, after.yaw, part), .pitch = turned(before.pitch, after.pitch, part), .roll = 0 };
+
+    const way = rotation.mix(rotation.ofAngles(anglesOf(before)), rotation.ofAngles(anglesOf(after)), @floatCast(part));
+    const angles = rotation.toAngles(way);
+    return .{ .yaw = angles.yaw, .pitch = angles.pitch, .roll = angles.roll };
+}
+
+/// A `Look` with half as many digits.
+pub fn anglesOf(look: anytype) rotation.Angles {
+    return .{ .yaw = @floatCast(look.yaw), .pitch = @floatCast(look.pitch), .roll = @floatCast(look.roll) };
 }
 
 /// The short way round.

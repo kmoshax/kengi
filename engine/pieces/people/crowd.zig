@@ -66,6 +66,7 @@ pub const Crowd = struct {
         const casts = shot.room.take(layout.Cast, looks.len) orelse return error.NoRoom;
         self.shown_count = 0;
         self.leaveUnseen(shot.count);
+        self.pile.notice(shot.shared.movingThings());
         self.pile.step(shot.shared.walls(), shot.dt);
         for (looks) |look| {
             if (look.model >= self.dolls.len) continue;

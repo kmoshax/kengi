@@ -422,7 +422,8 @@ fn local(w: *Writer, used: *const Local) Error!void {
         const is_from_outside = std.mem.indexOfScalar(*const Local, inner.uses, used) != null;
         if (is_from_outside) try w.print("uses_{d}.", .{inner.number});
         try w.name(used.name, used.id);
-        if (!is_from_outside and isPointer(w, used)) try w.print(".*", .{});
+        const is_pointer = if (is_from_outside) inner.is_lent else isPointer(w, used);
+        if (is_pointer) try w.print(".*", .{});
         return;
     }
     try w.name(used.name, used.id);

@@ -1,0 +1,69 @@
+{
+  "name": "kaflang",
+  "displayName": "kaflang",
+  "description": "Colours, format on save, and what kaf says is wrong. To try it: bun run build && code --extensionDevelopmentPath=$PWD ..",
+  "version": "0.0.1",
+  "publisher": "kaflang",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./.made/extension.js",
+  "scripts": {
+    "build": "bun build extension.ts --target node --format cjs --external vscode --outfile .made/extension.js"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "A folder that is not trusted cannot say which program is started as kaf.",
+      "restrictedConfigurations": [
+        "kaflang.kaf",
+        "kaflang.libraries"
+      ]
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "kaflang",
+        "extensions": [
+          ".kf"
+        ],
+        "configuration": "./language.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "kaflang",
+        "scopeName": "source.kaflang",
+        "path": "./colours.json"
+      }
+    ],
+    "configuration": {
+      "title": "kaflang",
+      "properties": {
+        "kaflang.kaf": {
+          "type": "string",
+          "default": "",
+          "description": "Where kaf is. When this is empty, it is the one that zig build makes beside this extension."
+        },
+        "kaflang.libraries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Folders with more libraries, seen from the folder that is open."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[kaflang]": {
+        "editor.formatOnSave": true,
+        "editor.defaultFormatter": "kaflang.kaflang",
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true
+      }
+    }
+  }
+}

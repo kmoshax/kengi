@@ -2,29 +2,33 @@ import math.*
 
 pub const up: vec3 = (0, 1, 0)
 
-/// Where somebody looks.
+/// Where somebody looks, or how something is turned.
 pub struct Look {
-    /// To the left, and up.
+    /// To the left, up, and leaning to the left.
     pub yaw: rad = 0
     pub pitch: rad = 0
+    pub roll: rad = 0
 
     pub forward: vec3 => flat * cos(pitch) + up * sin(pitch)
     /// Forward along the ground.
     pub flat: vec3 => (-sin(yaw), 0, -cos(yaw))
-    pub right: vec3 => (cos(yaw), 0, -sin(yaw))
+    pub right: vec3 => aside * cos(roll) + aside.cross(forward) * sin(roll)
     pub above: vec3 => right.cross(forward)
+    aside: vec3 => (cos(yaw), 0, -sin(yaw))
 
     /// A place that is so far to the right, up and forward.
     pub fn *(_ away: vec3<m>) -> vec3<m> => right * away.x + above * away.y + forward * away.z
 
     /// The same, looking up a little more.
-    pub fn tilted(_ by: rad) -> Look => Look(yaw: yaw, pitch: pitch + by)
+    pub fn tilted(_ by: rad) -> Look => Look(yaw: yaw, pitch: pitch + by, roll: roll)
 }
 
-/// It stands upright and is not turned.
 pub struct Box {
     pub center: vec3<m>
     pub size: vec3<m>
+    pub facing = Look()
+    /// Nobody can walk through it. Others are only kept apart from each other.
+    pub isSolid = false
 }
 
 pub struct Hit {
@@ -36,12 +40,12 @@ pub struct Hit {
 
 /// The first thing on this way, as whoever shoots saw it. It goes through `past`.
 pub fn ray(from: vec3<m>, along: vec3, reach: m, past: Entity? = null) -> Hit? {
-    var nearest = distanceToWall(from, along, reach: reach)
+    var nearest = distanceToMap(from, along, reach: reach)
     var found: Entity? = null
     for entity in Entity.all {
         if entity == past { continue }
         let bounds = entity.bounds ?? continue
-        let distance = distanceToBox(from, along, bounds.center, bounds.size) ?? continue
+        let distance = distanceToBox(from, along, bounds) ?? continue
         if distance < nearest {
             nearest = distance
             found = entity
@@ -52,7 +56,9 @@ pub fn ray(from: vec3<m>, along: vec3, reach: m, past: Entity? = null) -> Hit? {
 
 /// `reach` when nothing is in the way.
 pub native fn distanceToWall(_ from: vec3<m>, _ along: vec3, reach: m) -> m
-native fn distanceToBox(_ from: vec3<m>, _ along: vec3, _ center: vec3<m>, _ size: vec3<m>) -> m?
+/// The same, but goes through everything that is an entity.
+native fn distanceToMap(_ from: vec3<m>, _ along: vec3, reach: m) -> m
+native fn distanceToBox(_ from: vec3<m>, _ along: vec3, _ box: Box) -> m?
 
 /// Stairs lift a body at once. Its feet and its eyes follow smoothly with this, and are not left behind on a long way up.
 pub struct Climb {
@@ -81,6 +87,7 @@ pub fn keepApart(_ velocity: vec3<m/s>, _ body: Box, past: Entity) -> vec3<m/s> 
     for entity in Entity.all {
         if entity == past { continue }
         let other = entity.bounds ?? continue
+        if other.isSolid { continue }
         let away = body.center - other.center
         if abs(away.y) >= (body.size.y + other.size.y) / 2 { continue }
 

@@ -144,7 +144,7 @@ const Search = struct {
         for (wanted.receives, receives) |received, *to| to.* = try names.typeOf(self.body.checker, scope, received);
 
         const function = value.is.function;
-        const found = try values.innerFunction(self.body, function.receives, function.body, receives, null, value.span);
+        const found = try values.innerFunction(self.body, .{ .receives = function.receives, .types = receives, .inside = function.body, .gives = null, .span = value.span });
         if (wanted.gives) |gives| try self.compare(gives, found.type.is.function.gives);
         return found;
     }
