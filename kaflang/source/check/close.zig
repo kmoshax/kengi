@@ -1,0 +1,137 @@
+//! What was probably meant by a name that does not exist: `count` when somebody wrote `cuont`.
+const std = @import("std");
+const tree = @import("../tree.zig");
+const members = @import("members.zig");
+const program = @import("program.zig");
+const Body = @import("body.zig").Body;
+const Checker = @import("checker.zig").Checker;
+const Module = @import("modules.zig").Module;
+const Scope = program.Scope;
+const Type = @import("types.zig").Type;
+
+/// Written behind what is said about the wrong name, and empty when nothing comes close.
+pub const Close = struct {
+    wrong: []const u8,
+    best: ?[]const u8 = null,
+    best_distance: usize = 0,
+
+    pub fn format(self: Close, out: *std.Io.Writer) std.Io.Writer.Error!void {
+        if (self.best) |name| try out.print(", but there is {s}", .{name});
+    }
+
+    fn look(self: *Close, name: []const u8) void {
+        const limit = @min(2, self.wrong.len / 3);
+        const distance = distanceOf(self.wrong, name, limit) orelse return;
+        const is_better = self.best == null or distance < self.best_distance or
+            (distance == self.best_distance and std.mem.lessThan(u8, name, self.best.?));
+        if (!is_better) return;
+        self.best = name;
+        self.best_distance = distance;
+    }
+
+    fn lookAtMembers(self: *Close, list: []const tree.Member) void {
+        for (list) |member| switch (member) {
+            .function => |function| self.look(function.name.text),
+            .field => |field| self.look(field.name.text),
+            else => {},
+        };
+    }
+
+    fn lookAtItems(self: *Close, module: *const Module, only: enum { all, public, types, public_types }) void {
+        for (module.files) |file| for (file.tree.items) |item| {
+            const is_type = switch (item.is) {
+                .structure, .interface, .enumeration => true,
+                else => false,
+            };
+            const must_be_type = only == .types or only == .public_types;
+            const must_be_public = only == .public or only == .public_types;
+            if ((is_type or !must_be_type) and (item.public or !must_be_public)) self.look(item.name().text);
+        };
+    }
+};
+
+/// Of the things in a list that have names.
+pub fn among(wrong: []const u8, list: anytype) Close {
+    var close: Close = .{ .wrong = wrong };
+    for (list) |each| close.look(each.name);
+    return close;
+}
+
+pub fn inModule(wrong: []const u8, module: *const Module) Close {
+    var close: Close = .{ .wrong = wrong };
+    close.lookAtItems(module, .public);
+    return close;
+}
+
+/// Whatever can stand alone inside a function.
+pub fn toValue(body: *Body, wrong: []const u8) Close {
+    var close: Close = .{ .wrong = wrong };
+    for (body.locals.items) |local| close.look(local.name);
+    if (body.function) |function| if (function.self) |self| lookInside(body.checker, &close, self.type);
+
+    const scope = body.scope;
+    for (scope.given) |given| close.look(given.name);
+    close.lookAtItems(scope.module, .all);
+    for (scope.file.open.items) |module| close.lookAtItems(module, .public);
+    close.lookAtItems(body.checker.core, .public);
+    return close;
+}
+
+pub fn toMember(checker: *Checker, wrong: []const u8, type_: *const Type) Close {
+    var close: Close = .{ .wrong = wrong };
+    lookInside(checker, &close, type_);
+    return close;
+}
+
+pub fn toType(checker: *const Checker, scope: Scope, wrong: []const u8) Close {
+    var close: Close = .{ .wrong = wrong };
+    for ([_][]const u8{ "int", "float", "string", "char", "bool" }) |name| close.look(name);
+    for (scope.given) |given| close.look(given.name);
+    close.lookAtItems(scope.module, .types);
+    for (scope.file.open.items) |module| close.lookAtItems(module, .public_types);
+    close.lookAtItems(checker.core, .public_types);
+    return close;
+}
+
+fn lookInside(checker: *Checker, close: *Close, type_: *const Type) void {
+    switch (type_.is) {
+        .structure => |structure| close.lookAtMembers(structure.declared.members),
+        .enumeration => |enumeration| {
+            for (enumeration.has) |field| close.look(field.name);
+            close.lookAtMembers(enumeration.declared.members);
+        },
+        .interface => |interface| for (interface.promises) |promise| close.look(promise.name),
+        else => {
+            const structure = (members.coreStruct(checker, type_) catch return) orelse return;
+            close.lookAtMembers(structure.declared.members);
+        },
+    }
+}
+
+/// How many letters are wrong, missing, too many, or in the place of their neighbour. Nothing when there are more
+/// than `limit`. Large and small letters are the same.
+fn distanceOf(one: []const u8, other: []const u8, limit: usize) ?usize {
+    const longest = 40;
+    if (one.len > longest or other.len > longest or @max(one.len, other.len) - @min(one.len, other.len) > limit) return null;
+
+    // `row[i]` is the distance between the beginning of `one` and the first `i` letters of `other`.
+    var rows: [3][longest + 1]usize = undefined;
+    for (&rows[1], 0..) |*to, i| to.* = i;
+    for (one, 0..) |letter, i| {
+        const before = rows[(i + 1) % 3];
+        const row = &rows[(i + 2) % 3];
+        row[0] = i + 1;
+        for (other, 0..) |same, j| {
+            const is_wrong = !isSame(letter, same);
+            row[j + 1] = @min(before[j] + @intFromBool(is_wrong), before[j + 1] + 1, row[j] + 1);
+            const is_swapped = i > 0 and j > 0 and isSame(letter, other[j - 1]) and isSame(one[i - 1], same);
+            if (is_swapped) row[j + 1] = @min(row[j + 1], rows[i % 3][j - 1] + 1);
+        }
+    }
+    const distance = rows[(one.len + 1) % 3][other.len];
+    return if (distance <= limit) distance else null;
+}
+
+fn isSame(one: u8, other: u8) bool {
+    return std.ascii.toLower(one) == std.ascii.toLower(other);
+}

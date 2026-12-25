@@ -3,6 +3,7 @@ const std = @import("std");
 const tree = @import("../tree.zig");
 const arguments = @import("arguments.zig");
 const changes = @import("changes.zig");
+const close = @import("close.zig");
 const constants = @import("constants.zig");
 const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
@@ -49,7 +50,7 @@ fn byName(body: *Body, written: @FieldType(tree.Expr.Is, "name"), given: Argumen
     if (std.meta.stringToEnum(Known, name)) |known| return known.call(body, given, span);
 
     const found = try names.find(body.checker, body.scope, name, name_span) orelse
-        return body.fail(name_span, "there is no {s} here", .{name});
+        return body.fail(name_span, "there is no {s} here{f}", .{ name, close.toValue(body, name) });
     return switch (found) {
         .declared => |declared| onItem(body, declared, written.types, given, wanted, span),
         .given => |each| if (each.is == .type) make(body, each.is.type, given, span) else body.fail(name_span, "{s} is a number", .{name}),
@@ -64,7 +65,7 @@ fn byMember(body: *Body, written: Call, wanted: ?*const Type, span: Span) Error!
         .type => |type_| return caseOf(body, type_, name, written.values, span),
         .module => |module| {
             const declared = names.publicName(module, name) orelse
-                return body.fail(member.name.span, "{s} has nothing called {s}", .{ module.name, name });
+                return body.fail(member.name.span, "{s} has nothing called {s}{f}", .{ module.name, name, close.inModule(name, module) });
             return onItem(body, declared, member.types, written.values, wanted, span);
         },
     };
@@ -82,7 +83,7 @@ fn byMember(body: *Body, written: Call, wanted: ?*const Type, span: Span) Error!
 fn onNamedMember(body: *Body, of: *const Expr, name: tree.Name, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
     const found = try values.memberFrom(body, of, name.text) orelse {
         if (of.type.is == .maybe) return body.fail(name.span, "{f} may be missing. Write ?.{s}", .{ of.type, name.text });
-        return body.fail(name.span, "{f} has no {s}", .{ of.type, name.text });
+        return body.fail(name.span, "{f} has no {s}{f}", .{ of.type, name.text, close.toMember(body.checker, name.text, of.type) });
     };
     return onMember(body, of, found, name.text, given, wanted, name.span, span);
 }
@@ -260,7 +261,8 @@ pub fn caseOf(body: *Body, type_: *const Type, name: []const u8, given: Argument
     if (type_.is != .enumeration) return body.fail(span, "{f} has no .{s}", .{ type_, name });
     const enumeration = type_.is.enumeration;
     try declarations.readyEnum(body.checker, enumeration);
-    const index = enumeration.caseIndex(name) orelse return body.fail(span, "{f} has no .{s}", .{ type_, name });
+    const index = enumeration.caseIndex(name) orelse
+        return body.fail(span, "{f} has no .{s}{f}", .{ type_, name, close.among(name, enumeration.cases) });
     const filled = try fields(body, enumeration.cases[index].carries, given, span);
     return body.expr(type_, .{ .case = .{ .index = index, .carries = filled.values } });
 }

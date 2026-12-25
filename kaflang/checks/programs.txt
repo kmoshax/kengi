@@ -922,3 +922,41 @@ fn main() {
 -- 12:51 both One and Two have a size. Say which one is meant
 -- 13:29 one cannot change. Make it with var, or receive it as &
 -- 16:10 both cannot change. Make it with var, or receive it as &
+
+== a name that is nearly right
+import file
+
+enum Light {
+    red
+    green
+}
+
+struct Lamp {
+    colour: Light
+    fn turnOff() { }
+}
+
+fn show(lamp: Lamp, brightness: int) { }
+
+fn a(count: int) => cuont + 1
+fn b(count: Int) { }
+fn c(lamp: Lamp) => lamp.color
+fn d(lamp: Lamp) { lamp.turnof() }
+fn e() -> Light => .gren
+fn f(lamp: Lamp) { shwo(lamp, 3) }
+fn g(lamp: Lamp) { show(lamp, brightnes: 3) }
+fn h() -> string! => try file.raed("a")
+fn i(lamps: [Lamp]) => lamps.cout
+fn j(lamp: Lamp) => lamp.price
+fn k(at: int) => ad + 1
+-- 15:21 there is no cuont here, but there is count
+-- 16:13 there is no type called Int, but there is int
+-- 17:26 Lamp has no color, but there is colour
+-- 18:25 Lamp has no turnof, but there is turnOff
+-- 19:20 Light has no .gren, but there is green
+-- 20:20 there is no shwo here, but there is show
+-- 21:31 there is no brightnes to give, but there is brightness
+-- 22:31 file has nothing called raed, but there is read
+-- 23:30 [Lamp] has no cout, but there is count
+-- 24:26 Lamp has no price
+-- 25:18 there is no ad here

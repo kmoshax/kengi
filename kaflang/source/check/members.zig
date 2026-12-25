@@ -136,7 +136,7 @@ pub fn builtInOf(checker: *Checker, made: *const Type) Error!?*const Type {
 }
 
 /// The core library says what lists, texts and letters can do, in structs of these names.
-fn coreStruct(checker: *Checker, type_: *const Type) Error!?*const program.Struct {
+pub fn coreStruct(checker: *Checker, type_: *const Type) Error!?*const program.Struct {
     const name: []const u8, const given: []const Given = switch (type_.is) {
         .text => .{ "Text", &.{} },
         .letter => .{ "Letter", &.{} },

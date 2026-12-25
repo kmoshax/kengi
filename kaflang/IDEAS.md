@@ -12,7 +12,7 @@ What is marked "secondhand" was read in a summary or a wiki, and not in the sour
 | 5 | A function that is passed down needs no memory | `map` and `filter` cost less | a guess | medium | no | apply, after 3 |
 | 6 | Crashes name the .kf line | finding a mistake at once | measured | medium | no | **applied** |
 | 7 | A mistake inside kaf is said shortly, with the .kf line | less noise | tried | small, after 6 | no | **applied** |
-| 8 | "There is no cuont here", and that `count` is close | quicker repair | known from Rust, Elm | small | no | apply |
+| 8 | "There is no cuont here, but there is count" | quicker repair | known from Rust, Elm | small | no | **applied** |
 | 9 | Leave out what Zig needs to print stack traces | about 80 ms less for each change | measured on an empty program | medium | no | wait |
 | 10 | `kaf watch`, with Zig's incremental building | perhaps 30 to 60 ms after a change | known from Zig, not tried here | medium | no | wait: measure first |
 | 11 | Texts that are counted | cheaper copies of texts | known from Swift | medium | no, but breaks "no counting" in DESIGN.md | the owner decides |
@@ -147,11 +147,17 @@ lets the program itself find the line when it crashes. The same comments show wh
   Zig cannot see functions that were put into each other. The line of the crash itself is there.
 - **Proven wrong by:** a wrong line. `checks/results.txt` has seven crashes with their lines.
 
-## 8. Names that are nearly right
-"there is no cuont here. count is close". Rust states what is similar and does not ask (secondhand).
-[Elm](https://elm-lang.org/news/compiler-errors-for-humans) shows what good messages do.
-- **Against it:** a wrong hint is worse than none, so only very close names count.
-- **Proven wrong by:** wrong hints in `slips/`.
+## 8. Names that are nearly right (applied)
+```
+4:11: there is no cuont here, but there is count
+1:12: there is no type called Int, but there is int
+17:26: Lamp has no color, but there is colour
+```
+At most one letter in three may be wrong, and never more than two. Large and small letters count as the same.
+Rust states what is similar and does not ask (secondhand). [Elm](https://elm-lang.org/news/compiler-errors-for-humans) shows what good
+messages do.
+- **Against it:** a wrong hint is worse than none. `length` instead of `count` gets no hint, because the words only mean the same.
+- **Proven wrong by:** a wrong hint. None of the 80 older checks of refused programs got one.
 
 ## 9 and 10. Quicker after a change
 - About 80 of the 230 ms are Zig's stack traces. If kaf explained crashes itself, programs would not need them. **Against it:** a program that

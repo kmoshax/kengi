@@ -2,6 +2,7 @@
 const std = @import("std");
 const tree = @import("../tree.zig");
 const changes = @import("changes.zig");
+const close = @import("close.zig");
 const code = @import("code.zig");
 const declarations = @import("declarations.zig");
 const values = @import("values.zig");
@@ -107,7 +108,8 @@ fn casePattern(body: *Body, name: tree.Name, carries: []const tree.Name, type_: 
     }
 
     const enumeration = type_.is.enumeration;
-    const index = enumeration.caseIndex(name.text) orelse return body.fail(name.span, "{f} has no .{s}", .{ type_, name.text });
+    const index = enumeration.caseIndex(name.text) orelse
+        return body.fail(name.span, "{f} has no .{s}{f}", .{ type_, name.text, close.among(name.text, enumeration.cases) });
     const fields = enumeration.cases[index].carries;
     if (carries.len == 0) return .{ .case = .{ .index = index, .carries = &.{} } };
     if (shares_answer) return body.fail(name.span, "one answer for several cases cannot use what they carry", .{});

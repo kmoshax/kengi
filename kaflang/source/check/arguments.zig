@@ -2,6 +2,7 @@
 const std = @import("std");
 const tree = @import("../tree.zig");
 const changes = @import("changes.zig");
+const close = @import("close.zig");
 const values = @import("values.zig");
 const Body = @import("body.zig").Body;
 const Error = @import("checker.zig").Error;
@@ -42,7 +43,7 @@ fn placeOf(body: *Body, places: []const Place, next: usize, name: tree.Name) Err
         if (!std.mem.eql(u8, place.name, name.text)) continue;
         return if (i >= next) i else body.fail(name.span, "{s} comes earlier", .{name.text});
     }
-    return body.fail(name.span, "there is no {s} to give", .{name.text});
+    return body.fail(name.span, "there is no {s} to give{f}", .{ name.text, close.among(name.text, places) });
 }
 
 /// Two neighbours of the same type could be swapped unnoticed, so the second says what it is.

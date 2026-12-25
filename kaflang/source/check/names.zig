@@ -1,6 +1,7 @@
 //! What names mean, and which types they are.
 const std = @import("std");
 const tree = @import("../tree.zig");
+const close = @import("close.zig");
 const constants = @import("constants.zig");
 const declarations = @import("declarations.zig");
 const units = @import("units.zig");
@@ -44,7 +45,7 @@ pub fn findDotted(checker: *Checker, scope: Scope, text: []const u8, span: Span)
     const module = scope.file.short.get(text[0..dot]) orelse
         return checker.fail(scope, span, "there is no library called {s} here", .{text[0..dot]});
     const declared = publicName(module, text[dot + 1 ..]) orelse
-        return checker.fail(scope, span, "{s} has nothing called {s}", .{ module.name, text[dot + 1 ..] });
+        return checker.fail(scope, span, "{s} has nothing called {s}{f}", .{ module.name, text[dot + 1 ..], close.inModule(text[dot + 1 ..], module) });
     return .{ .declared = declared };
 }
 
@@ -131,7 +132,7 @@ fn namedType(checker: *Checker, scope: Scope, name: []const u8, of: []const tree
 }
 
 fn noType(checker: *Checker, scope: Scope, name: []const u8, span: Span) Error {
-    return checker.fail(scope, span, "there is no type called {s}", .{name});
+    return checker.fail(scope, span, "there is no type called {s}{f}", .{ name, close.toType(checker, scope, name) });
 }
 
 /// What stands in `<u8, 64>`. The names are filled in by whoever knows the declaration.

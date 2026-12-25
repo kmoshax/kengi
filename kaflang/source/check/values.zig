@@ -2,6 +2,7 @@
 const std = @import("std");
 const tree = @import("../tree.zig");
 const calls = @import("calls.zig");
+const close = @import("close.zig");
 const constants = @import("constants.zig");
 const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
@@ -159,7 +160,7 @@ fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
     if (try ofSelf(body, name, span)) |value| return value;
     if (try ofUsed(body, name, span)) |found| return ofValue(body, found.of, found.member, name, span);
 
-    const found = try names.find(body.checker, body.scope, name, span) orelse return body.fail(span, "there is no {s} here", .{name});
+    const found = try names.find(body.checker, body.scope, name, span) orelse return body.fail(span, "there is no {s} here{f}", .{ name, close.toValue(body, name) });
     switch (found) {
         .given => |given| switch (given.is) {
             .number => |number| return body.expr(try body.checker.types.number(.int), .{ .whole = number }),
@@ -240,7 +241,7 @@ fn memberOf(body: *Body, written: *const tree.Expr) Error!*const Expr {
     if (try outsideName(body, member.of)) |outside| switch (outside) {
         .module => |module| {
             const declared = names.publicName(module, name) orelse
-                return body.fail(member.name.span, "{s} has nothing called {s}", .{ module.name, name });
+                return body.fail(member.name.span, "{s} has nothing called {s}{f}", .{ module.name, name, close.inModule(name, module) });
             return try valueOfItem(body, declared) orelse body.fail(member.name.span, "{s} is no value", .{name});
         },
         .type => |type_| return calls.caseOf(body, type_, name, &.{}, written.span),
@@ -297,7 +298,7 @@ pub fn valueMember(body: *Body, of: *const Expr, name: []const u8, span: Span) E
     }
     const found = try memberFrom(body, of, name) orelse {
         if (of.type.is == .maybe) return body.fail(span, "{f} may be missing. Write ?.{s}", .{ of.type, name });
-        return body.fail(span, "{f} has no {s}", .{ of.type, name });
+        return body.fail(span, "{f} has no {s}{f}", .{ of.type, name, close.toMember(body.checker, name, of.type) });
     };
     return ofValue(body, of, found, name, span);
 }
