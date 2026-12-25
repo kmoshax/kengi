@@ -17,6 +17,7 @@ pub const help =
     \\  --game <file>  --shaders <folder>  what to run
     \\  --map <file>                       a .kengi map to play in
     \\  --characters <files>               .vrm files with commas between
+    \\  --shapes <files>                   .kengi files of things that the game can draw, with commas between
     \\  --materials <folder>               scanned materials, and --packed <folder> for what is made of them
     \\  --sounds <folder>                  recordings for the sounds of the game
     \\  --port <n>     --bots <n>          the match
@@ -26,6 +27,7 @@ pub const help =
     \\  --seconds <n>  --picture <file>    for check, and --eye <x,y,z,yaw,pitch,view> to look from a fixed place.
     \\                                     The view is 1.2 from top to bottom, and less looks closer. Each further --eye
     \\                                     gets a picture and times of its own after the match, such as a-2.png
+    \\  --fly <metres per second>          with --eye, each flies ahead as soon as it is looked from
     \\  --turns <folder>                   for check, measure times while no other check with this folder draws
     \\  --stand <yaw,pitch,number,key...>  for check, the first player stands still, looks there, has pressed this number key
     \\                                     and presses the others once a second, such as left_mouse
@@ -39,7 +41,7 @@ pub const help =
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "materials", "packed", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "picture", "heard", "problems", "pose", "turns" };
+const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "fly", "picture", "heard", "problems", "pose", "turns" };
 
 pub const Options = struct {
     mode: Mode,
@@ -54,6 +56,12 @@ pub const Options = struct {
     characters: []const u8 = "",
     /// Read from those files, wherever there is a picture to draw.
     models: []const Model = &.{},
+
+    shapes: []const u8 = "",
+    /// Read from those files, wherever there is a picture to draw.
+    shape_files: []const scene.Map = &.{},
+    /// What all those files name.
+    scans: []const scene.Scan = &.{},
 
     /// Where the scanned materials are, and where what is made of them is kept.
     materials: []const u8 = "",
@@ -78,6 +86,7 @@ pub const Options = struct {
     problems: []const u8 = "",
     all_eyes: [max_eyes]Camera = undefined,
     eye_count: usize = 0,
+    fly: f32 = 0,
     stand: ?Input = null,
     pose: []const u8 = "",
     turns: []const u8 = "",
@@ -169,15 +178,22 @@ pub const Options = struct {
         return self.all_eyes[0..self.eye_count];
     }
 
-    pub fn characterFiles(self: Options) std.mem.TokenIterator(u8, .scalar) {
-        return std.mem.tokenizeScalar(u8, self.characters, ',');
+    /// The names in a list with commas between.
+    pub fn filesOf(list: []const u8) std.mem.TokenIterator(u8, .scalar) {
+        return std.mem.tokenizeScalar(u8, list, ',');
     }
 
-    pub fn characterCount(self: Options) u32 {
-        var files = self.characterFiles();
+    pub fn countOf(list: []const u8) u32 {
+        var files = filesOf(list);
         var count: u32 = 0;
         while (files.next()) |_| count += 1;
         return count;
+    }
+
+    /// Tells a game what it can draw.
+    pub fn describe(self: Options, pieces: anytype) void {
+        pieces.people.model_count = countOf(self.characters);
+        pieces.shapes.count = countOf(self.shapes);
     }
 
     pub fn makeWorse(self: Options, wire: *net.Wire) void {

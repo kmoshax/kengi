@@ -1,0 +1,49 @@
+import engine.*
+import math.*
+import people
+import shapes
+
+/// How a gun is built. Everything is measured to the right, up and ahead from where its stock ends, along the barrel.
+struct Make {
+    shape: Shape
+    muzzle: m
+    /// The two that an eye brings in line.
+    rear: vec3<m>
+    front: vec3<m>
+    right: people.Grip
+    left: people.Grip
+    /// From the eye to the rear sight, for somebody who aims.
+    relief: m = 0.2m
+
+    isPistol: bool => muzzle < 0.4m
+    /// How far the line of the sights rises above the barrel. Whoever aims holds the barrel lower by it.
+    slope: rad => angle((front.z - rear.z, front.y - rear.y))
+
+    /// Where the stock ends when the rear sight is in front of the eye.
+    atEye: vec3<m> => (-rear.x, rear.z * sin(slope) - rear.y * cos(slope), relief - rear.z * cos(slope) - rear.y * sin(slope))
+    /// Where it ends when the gun is only held.
+    atHip: vec3<m> => isPistol ? (0.13, -0.15, 0.4)m : (0.13, -0.16, -0.06)m
+    /// How far in front of the shoulder it ends. Pistols are held with long arms.
+    ahead: m => isPistol ? 0.42m : 0m
+
+    /// How much room it needs in front of the eye.
+    long: m => ahead + muzzle + 0.1m
+}
+
+/// The thin part of a stock, behind the trigger.
+fn neck(_ place: vec3<m>, trigger: vec3<m>) -> people.Grip => people.Grip(place, thick: 0.052m, stands: 0.35rad, pointsAt: trigger)
+fn handle(_ place: vec3<m>, trigger: vec3<m>) -> people.Grip => people.Grip(place, thick: 0.04m, stands: 1.3rad, pointsAt: trigger)
+/// The other hand lies around the first one.
+fn overHand(_ place: vec3<m>) -> people.Grip => people.Grip(place, thick: 0.07m, stands: 1.3rad)
+fn under(_ place: vec3<m>, thick: m = 0.05m) -> people.Grip => people.Grip(place, thick)
+
+fn makeOf(_ gun: Gun) -> Make => match gun {
+    garand => Make(shapes.garand, 1.1m, rear: (0, 0.032, 0.346)m, front: (0, 0.0305, 1.068)m, right: neck((0, -0.054, 0.262)m, trigger: (0.022, -0.055, 0.345)m), left: under((0, -0.025, 0.703)m))
+    thompson => Make(shapes.thompson, 0.81m, rear: (0, 0.0235, 0.283)m, front: (0, 0.0234, 0.803)m, right: handle((0, -0.085, 0.345)m, trigger: (0.022, -0.058, 0.41)m), left: under((0, -0.023, 0.666)m))
+    bar => Make(shapes.bar, 1.21m, rear: (0, 0.03, 0.345)m, front: (0, 0.0397, 1.1)m, right: handle((0, -0.048, 0.268)m, trigger: (0.022, -0.04, 0.33)m), left: under((0, -0.039, 0.642)m, thick: 0.06m))
+    colt => Make(shapes.colt, 0.219m, rear: (0, 0.0142, 0.04)m, front: (0, 0.015, 0.205)m, right: handle((0, -0.054, 0.038)m, trigger: (0.022, -0.028, 0.1)m), left: overHand((0, -0.072, 0.045)m), relief: 0.5m)
+    kar98 => Make(shapes.kar98, 1.11m, rear: (0, 0.0165, 0.5)m, front: (0, 0.0165, 1.08)m, right: neck((0, -0.052, 0.258)m, trigger: (0.022, -0.052, 0.34)m), left: under((0, -0.033, 0.645)m), relief: 0.32m)
+    mp40 => Make(shapes.mp40, 0.833m, rear: (0, 0.0292, 0.412)m, front: (0, 0.0305, 0.806)m, right: handle((0, -0.095, 0.258)m, trigger: (0.022, -0.066, 0.325)m), left: under((0, -0.048, 0.465)m), relief: 0.26m)
+    mp44 => Make(shapes.mp44, 0.94m, rear: (-0.0038, 0.071, 0.5)m, front: (-0.004, 0.0567, 0.923)m, right: handle((0, -0.075, 0.29)m, trigger: (0.022, -0.045, 0.36)m), left: under((0, -0.014, 0.656)m), relief: 0.32m)
+    p38 => Make(shapes.p38, 0.216m, rear: (0, 0.011, 0.022)m, front: (0, 0.0133, 0.208)m, right: handle((0, -0.053, 0.033)m, trigger: (0.022, -0.028, 0.096)m), left: overHand((0, -0.07, 0.04)m), relief: 0.5m)
+}

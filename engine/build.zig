@@ -15,9 +15,11 @@ const packages = .{
     .images = .{ "images/images.zig", .{} },
     .scans = .{ "scans/scans.zig", .{.images} },
     .scene = .{ "scene/scene.zig", .{ .math, .shaders, .physics } },
+    .crew = .{ "crew/crew.zig", .{} },
     .blocks = .{ "pieces/blocks/blocks.zig", .{ .math, .shaders, .physics } },
     .hills = .{ "pieces/hills/hills.zig", .{ .math, .shaders, .physics } },
     .map = .{ "pieces/map/map.zig", .{.shaders} },
+    .shapes = .{ "pieces/shapes/shapes.zig", .{.shaders} },
     .plants = .{ "pieces/plants/plants.zig", .{ .math, .shaders, .physics } },
     .water = .{ "pieces/water/water.zig", .{ .math, .shaders } },
     .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .physics, .scene, .sound, .shares } },
@@ -29,8 +31,9 @@ const packages = .{
     .drawing = .{ "drawing/drawing.zig", .{ .math, .watch, .shaders, .bridge, .vulkan } },
     .map_drawing = .{ "pieces/map/drawing.zig", .{ .math, .shaders, .scene, .bridge, .vulkan, .drawing, .map } },
     .people_drawing = .{ "pieces/people/drawing.zig", .{ .math, .images, .shaders, .bridge, .vulkan, .drawing, .people } },
-    .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .blocks } },
+    .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .math, .crew, .watch, .shaders, .bridge, .vulkan, .drawing, .blocks } },
     .hills_drawing = .{ "pieces/hills/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .hills } },
+    .shapes_drawing = .{ "pieces/shapes/drawing.zig", .{ .math, .shaders, .scene, .bridge, .vulkan, .drawing, .shapes } },
     .plants_drawing = .{ "pieces/plants/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .plants } },
     .water_drawing = .{ "pieces/water/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .water } },
     .renderer = .{ "renderer/renderer.zig", .{ .math, .watch, .images, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces } },
@@ -43,7 +46,7 @@ const Package = std.meta.FieldEnum(@TypeOf(packages));
 const libraries = .{
     .engine = .{ .math, .input, .physics, .scene, .shaders, .bridge },
     .people = .{.math},
-    .blocks = .{ .math, .shaders, .blocks },
+    .blocks = .{ .math, .crew, .shaders, .blocks },
     .hills = .{ .math, .shaders, .hills },
     .plants = .{ .math, .shaders, .plants },
     .water = .{ .math, .water },
@@ -54,7 +57,7 @@ const libraries = .{
 /// What the world can be made of. This is the only list of them, and the order in which they are asked and drawn. Water comes
 /// first, because glass and hair let it shine through. Each has a folder in pieces/, a package with a `layout` for the GPU and a `Share` for
 /// the game, which has `walls` if they stop anybody, and a package that draws it.
-const pieces = .{ .water, .map, .people, .blocks, .plants, .hills };
+const pieces = .{ .water, .map, .people, .shapes, .blocks, .plants, .hills };
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -178,13 +181,22 @@ fn buildGame(settings: Maker, code: []const u8, kaflang: []const u8) void {
         earlier[number] = library;
     }
 
+    game.addObject(quickPart(maker));
     const program = b.addExecutable(.{ .name = "game", .root_module = game });
     b.step("game", "Compile the game").dependOn(&b.addInstallArtifact(program, .{}).step);
 }
 
+/// The same in every game, however that is compiled.
+fn quickPart(settings: Maker) *std.Build.Step.Compile {
+    var maker: Maker = .{ .b = settings.b, .target = settings.target, .mode = .safe };
+    const quick = maker.file(maker.b.path("library/quick.zig"));
+    quick.addImport("math", maker.module(.math));
+    return maker.b.addObject(.{ .name = "quick", .root_module = quick });
+}
+
 /// The core's own shaders. Each file is compiled by itself, so a mistake in one holds up no other, and only what changed is
 /// made again.
-const shader_files = [_][]const u8{ "atmosphere", "probes", "boxes", "marks", "puffs", "background", "finish" };
+const shader_files = [_][]const u8{ "atmosphere", "lamps", "probes", "boxes", "marks", "puffs", "background", "finish" };
 
 fn buildShaders(b: *std.Build) void {
     const step = b.step("shaders", "Compile the shaders");

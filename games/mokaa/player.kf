@@ -40,17 +40,21 @@ entity Player(max: 64) {
     tight: m = 0
     /// The gun points down while it is loaded, from 0 to 1.
     lowered = 0.0
+    /// How far it is out of sight while the hands take another one, from 0 to 1.
+    hidden = 0.0
     /// How far the gun is up at the eye, from 0 to 1. Whoever aims shoots more exactly and walks more slowly.
     raised = 0.0
     loose: float => 1 - raised * 0.85
     /// It is held down in front of a wall.
-    aim: Look => sway.late(sight().tilted(kick * loose * 0.03rad - tight / long * 0.6rad - lowered * 0.5rad), loose)
+    aim: Look => sway.late(sight().tilted(rise).leaning(lowered * 0.4rad - inHand.knock * 0.05rad), loose)
+    rise: rad => kick * loose * 0.03rad - tight / make.long * 0.6rad - lowered * 0.3rad - hidden * 0.4rad - raised * make.slope + inHand.knock * 0.035rad
 
     /// Another one comes with the next life.
     main = full(.garand)
     side = full(.colt)
     hasSide = false
     inHand: Held => hasSide ? side : main
+    make: Make => makeOf(inHand.gun)
     /// What the number keys said last.
     pick = 0
 
@@ -69,8 +73,10 @@ entity Player(max: 64) {
             changeHands(wantsSide: pick == 3)
             sway.follow(from: look, to: input.look, speed: isGrounded ? flat.length : 0m/s, dt)
             walk(input, dt, past: self, pace: inHand.gun.pace * mix(1.0, to: 0.55, raised))
-            tight = approach(tight, to: long - distanceToWall(eye, look.forward, reach: long), by: 5m/s * dt)
+            if velocity.y < -deadly { die() }
+            tight = approach(tight, to: make.long - distanceToWall(eye, look.forward, reach: make.long), by: 5m/s * dt)
             lowered = approach(lowered, to: inHand.isLoading ? 1 : 0, by: dt / 0.25s)
+            hidden = approach(hidden, to: inHand.isComing ? 1 : 0, by: dt / 0.18s)
             raised = approach(raised, to: input.holds(aimed) && canAim ? 1 : 0, by: dt / 0.17s)
             let isPulled = input.holds(fire)
             let wantsLoad = input.holds(load)
@@ -94,8 +100,12 @@ entity Player(max: 64) {
             blow = now((position - from.position).direction)
             if health > 0 { return }
 
-            deaths += 1
             send from.scored()
+            die()
+        }
+
+        fn die() {
+            deaths += 1
             state = .dead
         }
     }
@@ -149,7 +159,7 @@ entity Player(max: 64) {
 
     on view {
         if isLocal {
-            sky(sun: placeOnMap("sun", 0)?.look ?? Look(yaw: 2.2rad, pitch: 0.5rad), dust: 0.12)
+            sky(sun: placeOnMap("sun", 0)?.look ?? Look(yaw: 2.2rad, pitch: 0.5rad), dust: 0.3)
             if alive == null { watchBody() } else { lookOut() }
         } else if people.count > 0 {
             drawPerson()
@@ -159,9 +169,12 @@ entity Player(max: 64) {
     }
 
     fn lookOut() {
-        let part = raised * raised * (3 - 2 * raised)
+        let part = ramp(raised, from: 0, to: 1)
+        let below = up * (ramp(hidden, from: 0, to: 1) * 0.35m + lowered * 0.05m + inHand.knock * 0.012m)
         camera(eye, sight(), view: mix(1.2rad, to: 0.86rad, part))
-        drawRifle(at: eye + sight() * (sway.step() * loose + mix(atHip, to: atEye, part)))
+        let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below)
+        drawGun(at: place)
+        if people.count > 0 { people.Arms(model: slot, eye, look: sight(), holds: holdsAt(place)).draw() }
         if raised < 0.3 { drawAimMarks() }
         for shot in shots.all() {
             if shot.what.victim != null { drawHitMarks(shot.age, shot.what.spot) }
@@ -184,7 +197,7 @@ entity Player(max: 64) {
 
     fn drawPerson() {
         let push = (blow?.what ?? 0) * pushOf(blow?.age ?? 1s) - look.forward * kick * 0.5
-        let shoulder = eye + look.right * 0.13m - up * 0.24m
+        let shoulder = eye + look.right * (make.isPistol ? 0.03m : 0.13m) - up * (make.isPistol ? 0.12m : 0.24m)
         let isDead = alive == null
         people.Person(
             model: slot,
@@ -195,20 +208,22 @@ entity Player(max: 64) {
             bent: isCrouching ? 1 : 0,
             limp: isDead,
             pushed: push,
-            holds: isDead ? null : people.Bar(stock(shoulder), along: aim, right: rightHand, left: leftHand),
+            holds: isDead ? null : holdsAt(shoulder + aim.forward * make.ahead),
         ).draw()
-        if !isDead { drawRifle(at: shoulder) }
+        if !isDead { drawGun(at: shoulder + aim.forward * make.ahead) }
     }
+
+    fn holdsAt(_ place: vec3<m>) -> people.Bar => people.Bar(stock(place), along: aim, right: make.right, left: make.left)
 
     /// Where the gun begins when it has room at that place.
     fn stock(_ place: vec3<m>) -> vec3<m> {
         return place - aim.forward * (kick * loose * 0.06m + tight * 0.45)
     }
 
-    fn drawRifle(at: vec3<m>) {
+    fn drawGun(at: vec3<m>) {
         let begin = stock(at)
-        draw(rifle, at: begin, facing: aim)
-        let end = inFrontOfWalls(begin + aim * muzzle)
+        make.shape.draw(at: begin, facing: aim)
+        let end = inFrontOfWalls(begin + aim.forward * make.muzzle)
         for shot in shots.all() { drawShot(shot.what, shot.age, from: end) }
     }
 
