@@ -1,6 +1,7 @@
 // The map.
 import materials;
 import map.rays;
+import seeing;
 import sights;
 
 static Map map = readMap();
@@ -27,7 +28,7 @@ MeshPoint meshVertex(uint vertex : SV_VertexID, uint material : SV_VulkanInstanc
 
 [shader("vertex")]
 float4 meshShadowVertex(uint vertex : SV_VertexID) : SV_Position {
-    return mul(frame.sun, float4(map.vertices[vertex].position, 1));
+    return inShadowMap(map.vertices[vertex].position);
 }
 
 /// Of the pictures on it, for shadows of what has holes.
@@ -42,7 +43,7 @@ HolePoint holeShadowVertex(uint vertex : SV_VertexID, uint material : SV_VulkanI
     return { meshShadowVertex(vertex), map.vertices[vertex].uv, material };
 }
 
-/// The wires of a fence that is made from numbers, 12 for each metre.
+/// The wires of a netting that is made from numbers, 12 for each metre.
 float wiresAt(float2 uv) {
     float2 across = float2(uv.x + uv.y, uv.x - uv.y) * 12;
     float2 to_wire = 0.5 - abs(frac(across) - 0.5);
@@ -56,7 +57,7 @@ float wiresAt(float2 uv) {
 
 /// How much of the pixel is there.
 float coverOfMap(Material material, float2 uv) {
-    if (material.kind == fence) return wiresAt(uv);
+    if (material.kind == netting) return wiresAt(uv);
     return coverAt(material, isPainted(scanOf(material)) ? uv : uv * scanOf(material).per_metre);
 }
 

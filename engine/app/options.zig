@@ -5,6 +5,8 @@ const scene = @import("scene");
 const Camera = @import("bridge").Camera;
 const Model = @import("people").Model;
 const Film = @import("film.zig").Film;
+const Input = @import("input").Input;
+const Key = @import("input").Key;
 
 pub const help =
     \\kengi play              start a match and join it
@@ -21,7 +23,11 @@ pub const help =
     \\  --delay <ms>   --loss <percent>    pretend to have a bad connection (delay counts both ways)
     \\  --clock <seconds>                  start at another time of the game's day
     \\  --seconds <n>  --picture <file>    for check, and --eye <x,y,z,yaw,pitch,view> to look from a fixed place.
-    \\                                     The view is 1.2 from top to bottom, and less looks closer
+    \\                                     The view is 1.2 from top to bottom, and less looks closer. Each further --eye
+    \\                                     gets a picture and times of its own after the match, such as a-2.png
+    \\  --turns <folder>                   for check, measure times while no other check with this folder draws
+    \\  --stand <yaw,pitch,number,key...>  for check, the first player stands still, looks there, has pressed this number key
+    \\                                     and presses the others once a second, such as left_mouse
     \\  --film <n>x<seconds>               put that many pictures, so far apart, on one sheet
     \\  --problems <folder>                where check puts a picture of everything that looks wrong
     \\  --pose <name>                      with --eye, line up every character there: stand, back, run, hold, bend, fall,
@@ -30,7 +36,7 @@ pub const help =
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "materials", "packed", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "picture", "problems", "pose" };
+const simple = .{ "game", "shaders", "map", "characters", "materials", "packed", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "picture", "problems", "pose", "turns" };
 
 pub const Options = struct {
     mode: Mode,
@@ -64,8 +70,13 @@ pub const Options = struct {
     picture: []const u8 = "",
     film: ?Film = null,
     problems: []const u8 = "",
-    eye: ?Camera = null,
+    all_eyes: [max_eyes]Camera = undefined,
+    eye_count: usize = 0,
+    stand: ?Input = null,
     pose: []const u8 = "",
+    turns: []const u8 = "",
+
+    const max_eyes = 32;
 
     const Mode = enum { play, serve, join, check };
 
@@ -94,7 +105,8 @@ pub const Options = struct {
 
     fn set(self: *Options, name: []const u8, value: []const u8) !void {
         if (std.mem.eql(u8, name, "size")) return self.setSize(value);
-        if (std.mem.eql(u8, name, "eye")) return self.setEye(value);
+        if (std.mem.eql(u8, name, "eye")) return self.addEye(value);
+        if (std.mem.eql(u8, name, "stand")) return self.setStand(value);
         if (std.mem.eql(u8, name, "film")) {
             self.film = try .parse(value);
             return;
@@ -120,13 +132,29 @@ pub const Options = struct {
         self.height = try std.fmt.parseInt(u32, height, 10);
     }
 
-    fn setEye(self: *Options, value: []const u8) !void {
+    fn addEye(self: *Options, value: []const u8) !void {
+        if (self.eye_count == max_eyes) return error.UnknownOption;
         const usual: Camera = .{};
         var numbers: [6]f32 = .{ 0, 0, 0, 0, 0, usual.view };
         var texts = std.mem.splitScalar(u8, value, ',');
         for (&numbers) |*number| number.* = try std.fmt.parseFloat(f32, texts.next() orelse break);
         const x, const y, const z, const yaw, const pitch, const view = numbers;
-        self.eye = .{ .position = .{ x, y, z }, .yaw = yaw, .pitch = pitch, .view = view };
+        self.all_eyes[self.eye_count] = .{ .position = .{ x, y, z }, .yaw = yaw, .pitch = pitch, .view = view };
+        self.eye_count += 1;
+    }
+
+    fn setStand(self: *Options, value: []const u8) !void {
+        var texts = std.mem.splitScalar(u8, value, ',');
+        var hands: Input = .{};
+        hands.yaw = try std.fmt.parseFloat(f32, texts.first());
+        hands.pitch = try std.fmt.parseFloat(f32, texts.next() orelse "0");
+        hands.pick = try std.fmt.parseInt(@TypeOf(hands.pick), texts.next() orelse "0", 10);
+        while (texts.next()) |key| hands.press(std.meta.stringToEnum(Key, key) orelse return error.UnknownOption);
+        self.stand = hands;
+    }
+
+    pub fn eyes(self: *const Options) []const Camera {
+        return self.all_eyes[0..self.eye_count];
     }
 
     pub fn characterFiles(self: Options) std.mem.TokenIterator(u8, .scalar) {

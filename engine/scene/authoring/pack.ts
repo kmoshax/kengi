@@ -55,16 +55,16 @@ export class Pack {
     this.sections.set(name, { bytes: new Bytes().add(bytes), count: bytes.length });
   }
 
-  /** Starts with "KENGI001" and the number of sections, then the name in 8 letters, place and size of each. */
+  /** Starts with "KENGI002" and the number of sections, then the name in 8 letters, place, size and mark of each. */
   async write(path: string): Promise<number> {
     const file = new Bytes();
-    file.add(new TextEncoder().encode("KENGI001")).u32(this.sections.size, 0);
+    file.add(new TextEncoder().encode("KENGI002")).u32(this.sections.size, 0);
 
-    let at = 16 + this.sections.size * 16;
-    for (const [name, { bytes }] of this.sections) {
+    let at = 16 + this.sections.size * 32;
+    for (const [name, { field, bytes }] of this.sections) {
       if (name.length > 8) throw new Error(`section name too long: ${name}`);
       at = (at + 15) & ~15;
-      file.add(new TextEncoder().encode(name.padEnd(8, "\0"))).u32(at, bytes.size);
+      file.add(new TextEncoder().encode(name.padEnd(8, "\0"))).u32(at, bytes.size, field ? markOf(field.type) : 0, 0, 0, 0);
       at += bytes.size;
     }
 
@@ -82,6 +82,18 @@ export class Pack {
     if (!section) throw new Error(`there is no section called ${name}`);
     return section;
   }
+}
+
+/** The same as `markOf` in scene.zig: it changes with every field. */
+function markOf(type: Type): number {
+  const text = type.kind === "struct" ? type.fields.map(field => `${field.name} ${sizeOf(field.type)}, `).join("") : `${sizeOf(type)}`;
+  return new TextEncoder().encode(text).reduce((mark, byte) => Math.imul(mark ^ byte, 0x01000193) >>> 0, 0x811c9dc5);
+}
+
+function sizeOf(type: Type): number {
+  if (type.kind === "struct") return type.fields.reduce((size, field) => size + sizeOf(field.type), 0);
+  if (type.kind === "enum" || type.kind === "bits") return 4;
+  return type.count * (type.kind === "u8" ? 1 : 4);
 }
 
 /** `where` names the value in messages. */

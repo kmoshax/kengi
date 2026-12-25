@@ -50,7 +50,7 @@ pub const Solids = struct {
     }
 
     fn shapeOf(self: Solids, solid: Solid) physics.Shape {
-        return .{ .low = solid.low, .high = solid.high, .planes = self.planes[solid.first..][0..solid.planes.count] };
+        return .{ .low = solid.low, .high = solid.high, .planes = self.planes[solid.first..][0..solid.planes.count], .stuff = solid.stuff };
     }
 };
 

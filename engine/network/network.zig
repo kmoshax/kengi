@@ -10,7 +10,8 @@ pub const Client = @import("client.zig").Client;
 pub const Wire = @import("wire.zig").Wire;
 pub const Host = @import("host").Host;
 pub const bots = @import("bots.zig");
-pub const now = @import("wire.zig").now;
+pub const Clock = @import("wire.zig").Clock;
+pub const realNow = @import("wire.zig").realNow;
 
 /// Computers can only play together when their games send the same things and start from the same bytes.
 pub fn versionOf(shared: *const @import("bridge").Shared) u64 {

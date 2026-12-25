@@ -37,10 +37,9 @@ pub const Piece = struct {
         const share = &shot.shared.pieces.hills;
         const is_outdated = if (self.land) |*land| land.version != share.version else true;
         if (is_outdated) {
-            shot.gpu.waitUntilIdle();
-            if (self.land) |*land| land.free(shot.gpu);
-            self.land = null;
-            self.land = try .init(shot.gpa, shot.gpu, share);
+            const land: Land = try .init(shot.gpa, shot.gpu, share);
+            if (self.land) |*old| old.free(shot.gpu);
+            self.land = land;
         }
         const land = &self.land.?;
 
@@ -62,7 +61,7 @@ pub const Piece = struct {
             .solid => .solid,
             .clear => return,
         }));
-        land.draw(canvas, stage);
+        land.draw(canvas);
     }
 };
 

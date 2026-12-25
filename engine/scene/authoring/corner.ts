@@ -3,7 +3,7 @@ import type { Vector2, Vector3 } from "./vectors.ts";
 
 /** A corner of something that does not move by itself. */
 export function corner(position: Vector3, normal: Vector3, uv: Vector2): Row {
-  return { position, normal, uv, open: 0, color: 0xffffffff, joints: [0, 0, 0, 0], weights: [255, 0, 0, 0] };
+  return { position, normal, uv, color: 0xffffffff, joints: [0, 0, 0, 0], weights: [255, 0, 0, 0], open: 0 };
 }
 
 /** Lays a picture over walls and floors so that it repeats every metre of the world. */

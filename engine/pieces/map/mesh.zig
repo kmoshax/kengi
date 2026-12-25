@@ -71,7 +71,7 @@ pub const Mesh = struct {
 
     fn hasHoles(material: shaders.Material, scans: []const shaders.Scan) bool {
         const kind = @backingInt(material.kind);
-        return material.kind == .fence or (kind >= shaders.first_scan and scans[kind - shaders.first_scan].has_holes != 0);
+        return material.kind.hasHoles() or (kind >= shaders.first_scan and scans[kind - shaders.first_scan].has_holes != 0);
     }
 
     pub fn free(self: Mesh, gpu: *vk.Gpu) void {

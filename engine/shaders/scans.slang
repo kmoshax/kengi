@@ -16,7 +16,7 @@ bool isPainted(Scan scan) {
 
 /// Whether there is nothing in some places.
 bool hasHoles(Material material) {
-    return material.kind == fence || (isScan(material.kind) && scanOf(material).has_holes != 0);
+    return material.kind == netting || (isScan(material.kind) && scanOf(material).has_holes != 0);
 }
 
 /// What the colours in the pictures of a scan are multiplied with.

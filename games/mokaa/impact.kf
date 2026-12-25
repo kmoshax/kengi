@@ -1,0 +1,109 @@
+import engine.*
+import math.*
+
+const blood = rgb(0x4a0d0a)
+
+/// What a bullet throws out of something.
+struct Burst {
+    dust: vec3
+    /// How much of what is behind it cannot be seen through it.
+    thick: float
+    /// How high it is thrown, and how long it hangs in the air.
+    throw: m = 0.5m
+    stays: s = 1s
+    /// Small pieces that fly and fall.
+    chip: vec3 = 0
+    chips: int = 0
+    sparks: int = 0
+    hole: m = 0.1m
+}
+
+fn burstOf(_ stuff: Stuff) -> Burst => match stuff {
+    unknown, stone => Burst(rgb(0xa79f92), thick: 0.6, chip: rgb(0x8c857a), chips: 8, sparks: 3)
+    wood => Burst(rgb(0x8a6f4e), thick: 0.35, throw: 0.35m, stays: 0.6s, chip: rgb(0xa9814f), chips: 10, hole: 0.06m)
+    metal => Burst(rgb(0x55565a), thick: 0.15, throw: 0.2m, stays: 0.4s, sparks: 14, hole: 0.045m)
+    earth => Burst(rgb(0x5b4632), thick: 0.75, throw: 1.1m, stays: 1.3s, chip: rgb(0x3f2f20), chips: 10, hole: 0.16m)
+    sand => Burst(rgb(0xb39a70), thick: 0.75, throw: 1.2m, stays: 1.4s, chip: rgb(0x9c8259), chips: 6, hole: 0.18m)
+    snow => Burst(rgb(0xe6ebf0), thick: 0.7, throw: 1m, stays: 1.2s, chip: rgb(0xf0f4f8), chips: 10, hole: 0.16m)
+    grass, leaves => Burst(rgb(0x4d4a30), thick: 0.4, throw: 0.7m, stays: 0.8s, chip: rgb(0x47592c), chips: 12, hole: 0.12m)
+    cloth => Burst(rgb(0x9a9388), thick: 0.3, throw: 0.25m, stays: 0.7s, hole: 0.05m)
+    glass => Burst(rgb(0xc8d4d8), thick: 0.15, throw: 0.3m, stays: 0.4s, chip: rgb(0xd8e6ea), chips: 12, hole: 0.08m)
+    water => Burst(rgb(0xdfe8ec), thick: 0.6, throw: 1.3m, stays: 0.7s, chip: rgb(0xe8f0f4), chips: 8, hole: 0m)
+}
+
+fn drawImpact(_ shot: Shot, age: s) {
+    let burst = burstOf(shot.stuff)
+    if burst.hole > 0m { leaveMark(shot.place, along: -shot.out, width: burst.hole) }
+
+    /// Most of it comes out of the wall, and a little goes back to where the bullet came from.
+    let away = (shot.out - shot.way * 0.35).direction
+    drawJet(shot, burst, away, age)
+    drawCloud(shot, burst, away, age)
+    drawChips(shot, burst, away, age)
+    drawSparks(shot, burst.sparks, away, age)
+}
+
+/// The first tenths of a second: thin, fast and straight out.
+fn drawJet(_ shot: Shot, _ burst: Burst, _ away: vec3, age: s) {
+    let left = 1 - ramp(age, from: 0.04s, to: 0.35s)
+    if left == 0 { return }
+
+    let far = 1 - exp(-age / 0.07s)
+    for i in 0..<4 {
+        let place = shot.place + around(away, i * 1.7rad, apart: 0.15) * burst.throw * far * (0.25 + i * 0.25)
+        smoke(place, width: 0.05m + burst.throw * far * (0.14 + i * 0.05), burst.dust * 0.9, thickness: burst.thick * left)
+    }
+}
+
+/// What hangs in the air afterwards, wider and thinner all the time.
+fn drawCloud(_ shot: Shot, _ burst: Burst, _ away: vec3, age: s) {
+    let left = 1 - ramp(age, from: 0s, to: burst.stays)
+    if left == 0 { return }
+
+    let far = 1 - exp(-age / 0.18s)
+    for i in 0..<3 {
+        let way = around(away, chance(shot.seed + i) * 6rad, apart: 0.5)
+        let place = shot.place + way * burst.throw * far * (0.3 + i * 0.2) + up * age * 0.12m/s
+        smoke(place, width: 0.1m + burst.throw * (far * 0.45 + age / burst.stays * 0.4), burst.dust, thickness: burst.thick * 0.45 * left * left)
+    }
+}
+
+fn drawChips(_ shot: Shot, _ burst: Burst, _ away: vec3, age: s) {
+    let left = 1 - ramp(age, from: 0.45s, to: 0.75s)
+    if left == 0 { return }
+
+    for i in 0..<burst.chips {
+        let luck = chance(shot.seed + i * 7)
+        let way = around(away, i * 2.4rad, apart: 0.2 + chance(shot.seed + i * 7 + 1) * 0.9)
+        let speed = way * (1.4 + luck * 3) * 1m/s * (0.6 + burst.throw / 1m * 0.6)
+        let size = (0.006 + luck * 0.016) * 1m * left
+        let turned = Look(yaw: (luck * 6 + age / 1s * 19) * 1rad, pitch: (age / 1s * 27 + i) * 1rad)
+        box(at: flown(shot.place, speed, age), size: (size, size * 0.6, size * (1 + luck * 2)), burst.chip, turned)
+    }
+}
+
+fn drawSparks(_ shot: Shot, _ count: int, _ away: vec3, age: s) {
+    if age > 0.4s { return }
+
+    for i in 0..<count {
+        let luck = chance(shot.seed + i * 5)
+        let left = 1 - ramp(age, from: 0.06s, to: 0.14s + luck * 0.24s)
+        if left == 0 { continue }
+
+        let speed = around(away, i * 2.4rad, apart: 0.25 + i % 4 * 0.3) * (2.5m/s + luck * 5m/s)
+        let before = max(0s, age - 0.018s)
+        glow(from: flown(shot.place, speed, age), to: flown(shot.place, speed, before), width: 0.007m, (18, 8.5, 2.4) * left)
+    }
+}
+
+fn drawBlood(_ shot: Shot, age: s) {
+    let left = 1 - ramp(age, from: 0s, to: 0.45s)
+    if left == 0 { return }
+
+    /// Some comes back, and more goes on with the bullet.
+    for i in 0..<5 {
+        let way = around(i < 2 ? -shot.way : shot.way, chance(shot.seed + i) * 6rad, apart: 0.4)
+        let place = flown(shot.place, way * (0.7m/s + i * 0.5m/s), age)
+        smoke(place, width: 0.06m + age * (0.6m/s + i * 0.25m/s), blood, thickness: left * left * 0.6)
+    }
+}

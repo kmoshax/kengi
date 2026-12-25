@@ -206,8 +206,6 @@ pub const Scans = struct {
         const made = shelf.read(scans.textOf(&known.name)) catch return;
         defer made.free(shot.gpa);
 
-        // A picture that is still being drawn needs the list as it was.
-        shot.gpu.waitUntilIdle();
         const has_places = known.count >= made.head.part_count;
         const first = if (has_places) known.first.? else @as(u32, @intCast(shot.bindings.pictures.items.len));
         for (0..made.head.part_count) |part| {
