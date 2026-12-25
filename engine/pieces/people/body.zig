@@ -145,6 +145,11 @@ pub const Body = struct {
         return self.toWorld(head.p + rotation.turn(head.q, self.model.sees_from));
     }
 
+    /// Where its hips are, in the world.
+    pub fn middle(self: *const Body) V3 {
+        return self.toWorld(self.places[self.model.node(.hips).?].p);
+    }
+
     pub fn toWorld(self: *const Body, position: V3) V3 {
         return self.feet + rotation.turn(rotation.ry(self.yaw), position * splat(self.model.scale));
     }

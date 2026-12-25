@@ -39,21 +39,31 @@ pub fn main(init: std.process.Init) !u8 {
     return 0;
 }
 
+/// Reads all of them at the same time.
 fn readCharacters(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, options: Options) ![]const Model {
     const models = try arena.alloc(Model, options.characterCount());
+    const results = try gpa.alloc(anyerror!void, models.len);
+    defer gpa.free(results);
+
+    var group: std.Io.Group = .init;
+    defer group.cancel(io);
     var files = options.characterFiles();
-    for (models) |*model| {
-        const path = files.next().?;
-        model.* = readCharacter(arena, gpa, io, path) catch |reason| {
-            std.log.err("cannot use the character {s}: {t}", .{ path, reason });
-            return reason;
-        };
-    }
+    for (models, results) |*model, *result| group.async(io, readInto, .{ arena, gpa, io, files.next().?, model, result });
+    try group.await(io);
+
+    for (results) |result| try result;
     return models;
+}
+
+fn readInto(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, path: []const u8, model: *Model, result: *anyerror!void) void {
+    result.* = if (readCharacter(arena, gpa, io, path)) |known| {
+        model.* = known;
+    } else |reason| reason;
+    result.* catch |reason| std.log.err("cannot use the character {s}: {t}", .{ path, reason });
 }
 
 fn readCharacter(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Model {
     const file = try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited);
     defer gpa.free(file);
-    return .init(arena, try vrm.read(arena, gpa, io, file));
+    return .init(arena, gpa, try vrm.read(arena, gpa, io, file));
 }

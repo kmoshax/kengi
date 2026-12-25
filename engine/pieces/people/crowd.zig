@@ -19,10 +19,12 @@ const V3 = math.V3;
 const c = vk.c;
 const device = vk.device;
 
-/// Faces only move this near, in metres. Further away nobody can tell.
-const face_reach = 14;
-/// What eyes mirror is seen this near, where the picture is as high as it is far away. A closer look sees it from further.
-const wet_reach = 3.6;
+/// Faces move where a metre is at least so many pixels long. If it is shorter, nobody can tell.
+const face_pixels = 55;
+/// The same for what eyes mirror.
+const wet_pixels = 150;
+/// Everybody is inside of a ball around the hips that is so large, whatever arms and legs do, in metres.
+const ball = 1.5;
 /// A body that was not drawn for so many pictures is forgotten.
 const patience = 600;
 
@@ -41,20 +43,27 @@ pub const Crowd = struct {
     pile: *Pile,
     /// Where the points of one face are added up. The memory of the graphics card is slow to read, so it only gets the sums.
     sums: []layout.Soft,
-    /// Whose models to draw now.
-    shown: [max_bodies]*const Doll = undefined,
-    /// Whether what their eyes mirror can be seen.
-    are_wet: [max_bodies]bool = undefined,
+    shown: [max_bodies]Shown = undefined,
     shown_count: usize = 0,
 
     const Key = struct { model: u32, key: u32 };
+
+    /// Somebody who is in this picture.
+    const Shown = struct {
+        doll: *const Doll,
+        middle: V3,
+        /// Where the eye sees them. A shadow never needs more.
+        level: usize,
+        /// Whether what their eyes mirror can be seen.
+        is_wet: bool,
+    };
 
     /// The models must live as long as this does.
     pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model) !Crowd {
         const pile: *Pile = try .create(gpa);
         errdefer gpa.destroy(pile);
         var most_soft: usize = 0;
-        for (models) |model| most_soft = @max(most_soft, model.soft_count);
+        for (models) |model| most_soft = @max(most_soft, model.levels[0].soft_count);
         const sums = try gpa.alloc(layout.Soft, most_soft);
         errdefer gpa.free(sums);
         const dolls = try gpa.alloc(Doll, models.len);
@@ -100,10 +109,15 @@ pub const Crowd = struct {
             body.step(look, around, shot.shared.walls(), self.pile, shot.dt);
             if (shot.watch) |watch| body.examination.look(body, look, shot.shared.walls(), watch, shot.dt);
 
-            const is_near = math.length(@as(V3, look.feet) - eye) < face_reach;
-            casts.items[self.shown_count] = self.describe(shot.room, doll, body, is_near) orelse break;
-            self.shown[self.shown_count] = doll;
-            self.are_wet[self.shown_count] = math.length(body.eyes() - eye) * shot.frame.tan_y < wet_reach;
+            const pixels = pixelsInMetre(shot.frame, math.length(body.eyes() - eye));
+            const shown: Shown = .{
+                .doll = doll,
+                .middle = body.middle(),
+                .level = doll.model.levelFor(pixels),
+                .is_wet = pixels > wet_pixels,
+            };
+            casts.items[self.shown_count] = self.describe(shot.room, shown, body, pixels > face_pixels) orelse break;
+            self.shown[self.shown_count] = shown;
             self.shown_count += 1;
         }
         if (shot.count % 256 == 0) self.forgetOld(shot.count);
@@ -143,18 +157,20 @@ pub const Crowd = struct {
     }
 
     /// Nothing when there is no room left.
-    fn describe(self: *Crowd, room: *Room, doll: *const Doll, body: *const Body, is_near: bool) ?layout.Cast {
+    fn describe(self: *Crowd, room: *Room, shown: Shown, body: *const Body, moves: bool) ?layout.Cast {
+        const doll = shown.doll;
         const model = doll.model;
-        const has_face = is_near and model.soft_count > 0;
+        const level = model.levels[shown.level];
+        const has_face = moves and level.soft_count > 0;
         const joints = room.take(layout.Bone, model.parts.joints.len) orelse return null;
-        const soft = room.take(layout.Soft, if (has_face) model.soft_count else 0) orelse return null;
+        const soft = room.take(layout.Soft, if (has_face) level.soft_count else 0) orelse return null;
         // Up close every character has materials of its own, because expressions may change them.
         const toons = room.take(layout.Toon, if (has_face) model.parts.materials.len else 0) orelse return null;
 
         body.writeJoints(joints.items);
         if (has_face) {
             body.face.writeMaterials(body, toons.items);
-            const sums = self.sums[0..model.soft_count];
+            const sums = self.sums[0..level.soft_count];
             body.face.addPoints(body, sums);
             @memcpy(soft.items, sums);
         }
@@ -168,6 +184,7 @@ pub const Crowd = struct {
             .soft_count = @intCast(soft.items.len),
             .picture = doll.picture,
             .mouth = body.face.mouthOpen(model.parts.faces),
+            .hair_width = level.hair_width,
         };
     }
 
@@ -186,11 +203,12 @@ pub const Crowd = struct {
 
     /// Over the eyes that are drawn already.
     pub fn drawWet(self: *const Crowd, canvas: *const drawing.Canvas) void {
-        for (self.shown[0..self.shown_count], self.are_wet[0..self.shown_count], 0..) |doll, is_wet, who| {
-            if (!is_wet) continue;
+        for (self.shown[0..self.shown_count], 0..) |shown, who| {
+            const wet = shown.doll.model.levels[shown.level].wet;
+            if (!shown.is_wet or wet.count == 0) continue;
             device.CmdSetCullMode(canvas.commands, c.VK_CULL_MODE_NONE);
             canvas.say(@intCast(who), .{ 0, 0 });
-            device.CmdDraw(canvas.commands, @intCast(doll.model.eyes.wet.len), 1, 0, 0);
+            device.CmdDraw(canvas.commands, wet.count, 1, wet.first, 0);
         }
     }
 
@@ -200,8 +218,8 @@ pub const Crowd = struct {
 
     /// Whether anybody has some of it.
     pub fn shows(self: *const Crowd, tissue: Tissue) bool {
-        for (self.shown[0..self.shown_count]) |doll| {
-            for (doll.model.parts.materials) |material| if (material.mode.tissue == tissue) return true;
+        for (self.shown[0..self.shown_count]) |shown| {
+            for (shown.doll.model.parts.materials) |material| if (material.mode.tissue == tissue) return true;
         }
         return false;
     }
@@ -213,13 +231,15 @@ pub const Crowd = struct {
 
     fn drawPieces(self: *const Crowd, canvas: *const drawing.Canvas, what: What, tissue: Tissue) void {
         const commands = canvas.commands;
-        for (self.shown[0..self.shown_count], 0..) |doll, who| {
-            const parts = doll.model.parts;
-            device.CmdBindIndexBuffer(commands, doll.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
-            for (parts.pieces) |piece| {
-                const toon = parts.materials[piece.material];
-                const only_for_own_eyes = piece.seen_by == .self;
-                if (only_for_own_eyes or !belongs(toon, what, tissue)) continue;
+        const view: drawing.View = .{ .frame = canvas.frame, .shadow = what == .shadow };
+        for (self.shown[0..self.shown_count], 0..) |shown, who| {
+            if (view.sees(shown.middle, ball) == null) continue;
+            const model = shown.doll.model;
+            const level = if (view.shadow) @max(shown.level, model.levelFor(texelsInMetre(canvas.frame))) else shown.level;
+            device.CmdBindIndexBuffer(commands, shown.doll.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
+            for (model.levels[level].pieces) |piece| {
+                const toon = model.parts.materials[piece.material];
+                if (!belongs(toon, what, tissue)) continue;
 
                 device.CmdSetCullMode(commands, hiddenSide(toon, what));
                 canvas.say(@intCast(who), .{ piece.first_joint, piece.material });
@@ -228,6 +248,18 @@ pub const Crowd = struct {
         }
     }
 };
+
+/// How long something is on the screen that is one metre long and so far away.
+fn pixelsInMetre(frame: *const shaders.Frame, far: f32) f32 {
+    const high: f32 = @floatFromInt(frame.drawn[1]);
+    return high / (2 * frame.tan_y * @max(far, 0.01));
+}
+
+/// The same in the shadow map that is drawn now.
+fn texelsInMetre(frame: *const shaders.Frame) f32 {
+    const across: V3 = .{ frame.sun[0], frame.sun[4], frame.sun[8] };
+    return math.length(across) / (2 * frame.shadow_texel);
+}
 
 fn belongs(toon: layout.Toon, what: What, tissue: Tissue) bool {
     if (what == .shadow) return !toon.clear();

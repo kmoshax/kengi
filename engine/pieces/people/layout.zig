@@ -18,7 +18,9 @@ pub const Cast = extern struct {
     mouth: f32 = 0,
     /// The size of the pupils, as a share of what is coloured around them.
     pupil: f32 = 0.35,
-    unused: [3]f32 = @splat(0),
+    /// How many times as wide as in the file each hair is, because it stands for others that are left out.
+    hair_width: f32 = 1,
+    unused: [2]f32 = @splat(0),
     features: Features = .{},
 };
 

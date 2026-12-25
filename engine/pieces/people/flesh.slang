@@ -105,6 +105,13 @@ float3 insideLight(Flesh flesh, float3 color) {
     return light * color;
 }
 
+/// How much of the world is seen in what a place mirrors. From the side, folds and jaws see only what hides the world from them (Jimenez
+/// and von der Pahlen, "Next-Generation Character Rendering", 2013).
+float seenPastEdge(Flesh flesh) {
+    float facing = saturate(dot(flesh.fine_normal, flesh.to_eye));
+    return lerp(pow(flesh.open.w, 8), flesh.open.w, saturate(facing * facing - 0.3));
+}
+
 /// Bumps that are smaller than a pixel make it rougher (Toksvig, "Mipmapping Normal Maps", 2005). `grain` is how much they tilt, squared.
 float withGrain(float rough, float grain) {
     float alpha = rough * rough;
@@ -112,7 +119,7 @@ float withGrain(float rough, float grain) {
 }
 
 /// What mirrors on top, in two layers. The upper one is thin and much smoother, and its numbers follow from the lower one (Jimenez and von
-/// der Pahlen, "Next-Generation Character Rendering", 2013).
+/// der Pahlen, 2013).
 float3 outsideShine(Flesh flesh, float lower_rough, float grain) {
     static const float3 straight = float3(0.028);
     static const float upper_share = 0.15;
@@ -130,13 +137,10 @@ float3 outsideShine(Flesh flesh, float lower_rough, float grain) {
         sum += 3.14159 * shining * frame.sun_light * light * sun;
     }
 
-    // The mirror picture of everything around. Seen from the side, folds and jaws mirror only what hides the world from them (Jimenez and
-    // von der Pahlen, 2013).
+    // The mirror picture of everything around.
     float3 mirror = reflect(-to_eye, normal);
     float3 share = straight + (1 - straight) * grazing(normal, to_eye) * (1 - rough) * 0.7;
-    float facing = saturate(dot(normal, to_eye));
-    float seen = lerp(pow(flesh.open.w, 8), flesh.open.w, saturate(facing * facing - 0.3));
-    return sum + share * bouncedAround(flesh.world, normalize(lerp(mirror, normal, rough * rough))) * seen;
+    return sum + share * bouncedAround(flesh.world, normalize(lerp(mirror, normal, rough * rough))) * seenPastEdge(flesh);
 }
 
 float4 seenFlesh(Flesh flesh, float3 color) {
