@@ -1,6 +1,8 @@
 // From light to the colours of the screen: air, glow, brightness, film colours and panels.
 import frame;
 import noise;
+import shadows;
+import spline;
 
 /// Which of the pictures of what shines is made.
 static uint glow_level = thing;
@@ -50,30 +52,19 @@ float3 readBetweenPixels(int which, float2 position, float2 size) {
     return textures[which].SampleLevel(smooth, (position + 0.5) / size, 0).rgb;
 }
 
-/// A small picture made large without showing its squares: a cubic B-spline over 16 pixels, from four smooth reads.
+/// A small picture made large without showing its squares.
 float3 enlarged(int which, float2 uv) {
     uint width, height;
     textures[which].GetDimensions(width, height);
     float2 size = float2(width, height);
-    float2 position = uv * size - 0.5;
-    float2 inside = frac(position);
-    float2 low = floor(position);
 
-    float2 weight0 = (1 - inside) * (1 - inside) * (1 - inside) / 6;
-    float2 weight1 = (4 - 6 * inside * inside + 3 * inside * inside * inside) / 6;
-    float2 weight3 = inside * inside * inside / 6;
-    float2 weight2 = 1 - weight0 - weight1 - weight3;
-
-    float2 first = low - 0.5 + weight1 / (weight0 + weight1);
-    float2 second = low + 1.5 + weight3 / (weight2 + weight3);
-    float2 first_weight = weight0 + weight1;
-    float2 second_weight = weight2 + weight3;
-
-    float3 upper = readBetweenPixels(which, float2(first.x, first.y), size) * first_weight.x
-        + readBetweenPixels(which, float2(second.x, first.y), size) * second_weight.x;
-    float3 lower = readBetweenPixels(which, float2(first.x, second.y), size) * first_weight.x
-        + readBetweenPixels(which, float2(second.x, second.y), size) * second_weight.x;
-    return upper * first_weight.y + lower * second_weight.y;
+    TwoReads across = readsAt(uv.x * width - 0.5);
+    TwoReads down = readsAt(uv.y * height - 0.5);
+    float3 color = 0;
+    for (int y = 0; y < 2; y++) {
+        for (int x = 0; x < 2; x++) color += readBetweenPixels(which, float2(across.at[x], down.at[y]), size) * across.weight[x] * down.weight[y];
+    }
+    return color;
 }
 
 /// Eyes adjust to the dark, slowly and only so far, so that nobody goes blind in a doorway.
@@ -190,10 +181,8 @@ float sunInAir(float3 way, float far, float turn) {
     float last = 0;
     for (int i = 0; i < step_count; i++) {
         float here = end * pow((i + turn) / step_count, 1.5);
-        float4 in_shadow_map = mul(frame.sun, float4(frame.eye + way * here, 1));
-        float2 uv = in_shadow_map.xy * 0.5 + 0.5;
-        bool outside = any(uv < 0) || any(uv > 1);
-        light += (here - last) * (outside ? 1 : textures[shadow_map].SampleCmpLevelZero(compare, uv, in_shadow_map.z + 0.0005));
+        InShadowMap there = finestShadowMap(frame.eye + way * here);
+        light += (here - last) * lightAtTexel(there.map, (there.place.xy * 0.5 + 0.5) / frame.shadow_texel - 0.5, there.place.z);
         last = here;
     }
     return light * length(way);

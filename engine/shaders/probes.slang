@@ -22,7 +22,7 @@ float3 lightAlong(float3 from, float3 direction, Hit hit) {
     else {
         float3 position = from + direction * hit.far + hit.normal * 0.01;
         float sun = saturate(dot(hit.normal, frame.sun_direction));
-        if (sun > 0 && trace(position, frame.sun_direction, probe_ray_reach, frame.traced).far < probe_ray_reach) sun = 0;
+        if (sun > 0) sun *= sunlit(position, hit.normal, 0);
         // Last time's probes light what we hit, so light keeps bouncing.
         light = hit.color * (frame.sun_light * sun + lamplight(position, hit.normal) + bounced(position, hit.normal));
     }
@@ -41,6 +41,30 @@ void measureWalls(float3 from, inout Probe probe) {
     }
 }
 
+/// One of `count` directions that are spread evenly over a ball. `turned` is a different way to turn all of them, from 0 to 1.
+float3 spreadDirection(uint i, uint count, float2 turned) {
+    float height = 1 - 2 * frac((i + 0.5) / count + turned.y);
+    // Turning by the golden angle never repeats a direction.
+    float angle = 6.283 * turned.x + i * 2.39996323;
+    float radius = sqrt(1 - height * height);
+    return float3(cos(angle) * radius, height, sin(angle) * radius);
+}
+
+/// The light on open land comes from the sky and from the ground, and nothing is in its way.
+[shader("compute")] [numthreads(1, 1, 1)]
+void lookAtSky() {
+    static const uint direction_count = 256;
+
+    Probe probe = {};
+    for (uint i = 0; i < direction_count; i++) {
+        float3 direction = spreadDirection(i, direction_count, 0);
+        float4 light = float4(min(sky(direction), 4), 0) / direction_count;
+        probe.all += light;
+        for (int axis = 0; axis < 3; axis++) probe.side[axis] += light * direction[axis] * 3;
+    }
+    *frame.open = probe;
+}
+
 [shader("compute")] [numthreads(16, 1, 1)]
 void updateProbes(uint3 id : SV_DispatchThreadID) {
     uint probe_count = frame.grid.x * frame.grid.y * frame.grid.z;
@@ -54,8 +78,7 @@ void updateProbes(uint3 id : SV_DispatchThreadID) {
     // On a weak GPU one long row of rays holds up the whole picture, so it takes fewer and needs more time to settle.
     uint ray_count = is_strong ? 48u : 24u;
     // The same even spread of directions, turned a different way every time.
-    float first_angle = 6.283 * hash(float3(which % 977, frame.tick % 1009, 1));
-    float first_height = hash(float3(which % 983, frame.tick % 1013, 2));
+    float2 turned = float2(hash(float3(which % 977, frame.tick % 1009, 1)), hash(float3(which % 983, frame.tick % 1013, 2)));
 
     // Light in rgb and distance in w, as in Probe.
     float4 all = 0;
@@ -64,12 +87,7 @@ void updateProbes(uint3 id : SV_DispatchThreadID) {
     float4 along_z = 0;
     uint back_sides = 0;
     for (uint i = 0; i < ray_count; i++) {
-        float height = 1 - 2 * frac((i + 0.5) / ray_count + first_height);
-        // Turning by the golden angle never repeats a direction.
-        float angle = first_angle + i * 2.39996323;
-        float radius = sqrt(1 - height * height);
-        float3 direction = float3(cos(angle) * radius, height, sin(angle) * radius);
-
+        float3 direction = spreadDirection(i, ray_count, turned);
         Hit hit = trace(from, direction, probe_ray_reach, frame.traced);
         if (hit.far == 0) {
             // Inside something solid. Without a count nobody uses it.
