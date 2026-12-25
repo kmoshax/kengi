@@ -12,11 +12,23 @@ const Place = @Vector(3, f64);
 /// Kilograms in a cubic metre of the sea.
 const salty = 1025;
 
-const Wanted = struct { look: piece.Look, ground: piece.Coast.Ground };
-var wanted: ?Wanted = null;
+/// What the game said about its sea, and about the water with each name on the map.
+var sea: @FieldType(piece.Wanted, "sea") = null;
+var kinds: [16]Kind = undefined;
+var kind_count: usize = 0;
+
+const Kind = struct {
+    name_room: [12]u8 = @splat(0),
+    look: piece.Look,
+
+    fn isOf(self: *const Kind, water_on_map: *const OnMap) bool {
+        return std.mem.eql(u8, &self.name_room, &water_on_map.name);
+    }
+};
+const OnMap = @typeInfo(@TypeOf(engine.shared.*.waters)).array.child;
 
 pub fn water(level: f64, waves: f64, color: Place, sight: f64, ground: anytype) Water {
-    if (wanted != null) @panic("a game has only one water");
+    if (sea != null) @panic("a game has only one sea");
     const Asking = struct {
         var asked: @TypeOf(ground) = undefined;
 
@@ -25,22 +37,54 @@ pub fn water(level: f64, waves: f64, color: Place, sight: f64, ground: anytype) 
         }
     };
     Asking.asked = ground;
-    wanted = .{ .ground = Asking.at, .look = .{
+    sea = .{ .ground = Asking.at, .look = lookOf(level, waves, color, sight) };
+    return .{};
+}
+
+pub fn waterOnMap(name: anytype, waves: f64, color: Place, sight: f64) Water {
+    const letters = name.slice();
+    if (kind_count == kinds.len) @panic("the game names too many kinds of water");
+    const kind = &kinds[kind_count];
+    kind.* = .{ .look = lookOf(0, waves, color, sight) };
+    if (letters.len > kind.name_room.len) @panic("a name on the map has at most 12 letters");
+    @memcpy(kind.name_room[0..letters.len], letters);
+    kind_count += 1;
+    return .{};
+}
+
+fn lookOf(level: f64, waves: f64, color: Place, sight: f64) piece.Look {
+    return .{
         .level = @floatCast(level),
         .height = @floatCast(waves),
         .color = engine.brightnessOf(@floatCast(color)),
         .sight = @floatCast(sight),
-    } };
-    return .{};
+    };
+}
+
+/// Every water of the map that the game has named.
+fn poolsOnMap(room: *[piece.most_pools]piece.Pool) []const piece.Pool {
+    var count: usize = 0;
+    for (engine.shared.*.waters[0..engine.shared.*.water_count]) |*on_map| {
+        for (kinds[0..kind_count]) |*kind| {
+            if (!kind.isOf(on_map)) continue;
+            room[count] = .{ .low = on_map.low, .high = on_map.high, .look = kind.look };
+            room[count].look.level = on_map.high[1];
+            count += 1;
+            break;
+        }
+    }
+    return room[0..count];
 }
 
 fn share() *piece.Share {
     return &engine.shared.*.pieces.water;
 }
 
-/// Whether something keeps the water out there. Above the calm surface nobody knows, so that is asked just below it.
+/// Whether there is no water, or something keeps it out there. Above the calm surface nobody knows, so that is asked just below it.
 pub fn isDry(place: V3) bool {
-    return engine.shared.*.isDry(.{ place[0], @min(place[1], share().look.level - 0.01), place[2] });
+    if (!share().is_there) return true;
+    const look = share().lookAt(place) orelse return true;
+    return engine.shared.*.isDry(.{ place[0], @min(place[1], look.level - 0.01), place[2] });
 }
 
 /// What the engine's library asks.
@@ -49,26 +93,31 @@ pub const PartOfWorld = struct {
     var runs_the_match = false;
 
     pub fn begin(is_new: bool) void {
-        const new = wanted orelse return;
-        if (!share().isMade(new.look, new.ground)) share().make(new.look, new.ground);
+        var room: [piece.most_pools]piece.Pool = undefined;
+        const wanted: piece.Wanted = .{ .sea = sea, .pools = poolsOnMap(&room) };
+        if (sea == null and wanted.pools.len == 0) {
+            share().is_there = false;
+            return;
+        }
+        if (!share().isMade(wanted)) share().make(wanted);
         if (is_new) share().pushes.clear();
         movers.forget();
     }
 
     pub fn step(_: f32) void {
-        if (wanted == null) return;
+        if (!share().is_there) return;
         runs_the_match = true;
         movers.follow(share(), engine.shared.*.clock);
     }
 
     pub fn fluid(place: V3) ?engine.Fluid {
-        if (wanted == null or isDry(place)) return null;
+        if (isDry(place)) return null;
         const surface = share().surface(place, engine.shared.*.clock);
         return .{ .surface = .{ place[0], surface.height, place[2] }, .away = surface.away, .flow = surface.flow, .density = salty };
     }
 
     pub fn show() void {
-        if (wanted != null and !runs_the_match) movers.follow(share(), engine.shared.*.clock_ahead);
+        if (share().is_there and !runs_the_match) movers.follow(share(), engine.shared.*.clock_ahead);
     }
 };
 
@@ -82,11 +131,13 @@ pub const Water = struct {
     }
 
     pub fn flow(_: Self, place: Place) Place {
-        return share().surface(@floatCast(place), engine.clock()).flow;
+        const near: V3 = @floatCast(place);
+        return if (isDry(near)) @splat(0) else share().surface(near, engine.clock()).flow;
     }
 
     pub fn risen(_: Self, place: Place) f64 {
         const near: V3 = @floatCast(place);
+        if (isDry(near)) return 0;
         return share().surface(near, engine.shared.*.clock_ahead).height - share().surface(near, engine.clock()).height;
     }
 };

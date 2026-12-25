@@ -55,6 +55,12 @@ CoastHere coastAt(Sea sea, float2 place) {
     return { point, onward / sea.coast_spacing };
 }
 
+/// A pool is equally deep everywhere and has no shore.
+CoastHere coastOf(Sea sea, Body body, float2 place) {
+    if (body.is_sea != 0) return coastAt(sea, place);
+    return { { body.depth, 0, body.share, 0 }, float2(0) };
+}
+
 /// One wave that comes in at a beach, at one place.
 struct Breaker {
     /// From trough to crest, and 0 where there is none.
@@ -81,6 +87,11 @@ Breaker breakerAt(Sea sea, CoastPoint point, int before = 0) {
     float too_high = risen / most;
     float height = risen / pow(1 + pow(too_high, 4), 0.25);
     return { height, since - number, smoothstep(0.6, 1.1, too_high), in_period };
+}
+
+Breaker breakerOf(Sea sea, Body body, CoastPoint point) {
+    if (body.is_sea != 0) return breakerAt(sea, point);
+    return { 0, 0, 0, 0 };
 }
 
 /// How high the water of a breaker is, from 0 to 1, and how that changes until the next one. It is steep in front and flat behind.

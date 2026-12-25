@@ -19,6 +19,9 @@ const Drawing = drawing.Drawing;
 const V3 = math.V3;
 const splat = math.splat;
 
+/// Metres that nobody ever goes.
+const endless = 1e6;
+
 const Pipelines = drawing.Pipelines("water", .{
     .squares = Computing{ .shader = "waterSquares" },
     .wakes = Computing{ .shader = "waterWakes" },
@@ -77,9 +80,8 @@ pub const Piece = struct {
 
         const here = shot.room.take(layout.Sea, 1) orelse return error.NoRoom;
         here.items[0] = .{
-            .color = share.look.color,
-            .level = share.look.level,
-            .thickness = thicknessOf(share.look),
+            .bodies = try describeBodies(share, shot.room),
+            .calm_level = levelNear(share, shot.frame.eye),
             .clock = time,
             .waves = try wavesNow(share, time, shot.room),
             .squares = try squares.describe(share, shot.room),
@@ -87,7 +89,7 @@ pub const Piece = struct {
             .coast = self.coast.?.address,
             .calm = self.calm.?.painting.pixels.address.as(layout.Pixel),
             .coast_spacing = share.coast.spacing,
-            .wave_height = share.look.height,
+            .wave_height = share.wave_height,
             .breaker_height = share.breakers.height,
             .breaker_beat = share.breakers.beat(time),
             .breaker_count = share.breakers.count,
@@ -137,15 +139,68 @@ pub const Piece = struct {
         return list.address;
     }
 
+    /// The sea comes first, if there is one.
+    fn firstPool(share: *const Share) u32 {
+        return @intFromBool(share.has_sea);
+    }
+
+    fn describeBodies(share: *const Share, room: *drawing.Room) !shaders.At(layout.Body) {
+        const list = room.take(layout.Body, share.pool_count + firstPool(share)) orelse return error.NoRoom;
+        if (share.has_sea) list.items[0] = .{
+            .color = share.look.color,
+            .level = share.look.level,
+            .thickness = thicknessOf(share.look),
+            .depth = 0,
+            .low = @splat(-endless),
+            .high = @splat(endless),
+            .share = 1,
+            .is_sea = 1,
+        };
+        for (list.items[firstPool(share)..], share.allPools()) |*body, *pool| body.* = .{
+            .color = pool.look.color,
+            .level = pool.look.level,
+            .thickness = thicknessOf(pool.look),
+            .depth = pool.depth(),
+            .low = .{ pool.low[0], pool.low[2] },
+            .high = .{ pool.high[0], pool.high[2] },
+            .share = share.shareOf(pool.look),
+            .is_sea = 0,
+        };
+        return list.address;
+    }
+
+    /// One mirror has to do for the whole picture, so it is the one of the water that is nearest.
+    fn levelNear(share: *const Share, eye: V3) f32 {
+        var level = share.look.level;
+        var nearest: f32 = if (share.has_sea) @abs(eye[1] - level) else std.math.inf(f32);
+        for (share.allPools()) |*pool| {
+            const far = math.length(eye - @min(@max(eye, @as(V3, pool.low)), @as(V3, pool.high)));
+            if (far >= nearest) continue;
+            nearest = far;
+            level = pool.look.level;
+        }
+        return level;
+    }
+
     fn findPatches(self: *Piece, share: *const Share, shot: *const drawing.Shot) !shaders.At(layout.Patch) {
         const room = shot.room.take(layout.Patch, most_patches) orelse return error.NoRoom;
         var patches: Patches = .{
             .out = room.items,
             .view = .{ .frame = shot.frame },
-            .level = share.look.level,
             .margin = 2,
+            .body = 0,
+            .level = share.look.level,
+            .low = @splat(-endless),
+            .high = @splat(endless),
         };
-        patches.addAll();
+        if (share.has_sea) patches.addAll();
+        for (share.allPools(), firstPool(share)..) |*pool, number| {
+            patches.body = @intCast(number);
+            patches.level = pool.look.level;
+            patches.low = .{ pool.low[0], pool.low[2] };
+            patches.high = .{ pool.high[0], pool.high[2] };
+            patches.addAll();
+        }
         self.patch_count = @intCast(patches.count);
         return room.address;
     }
@@ -187,7 +242,8 @@ const Calm = struct {
 
 fn fillWithMurk(shot: *const drawing.Shot, share: *const Share, clock: f64) void {
     const eye: V3 = shot.frame.eye;
-    const lowest: V3 = .{ eye[0], @min(eye[1], share.look.level - 0.01), eye[2] };
+    const look = share.lookAt(eye) orelse return;
+    const lowest: V3 = .{ eye[0], @min(eye[1], look.level - 0.01), eye[2] };
     if (shot.shared.isDry(lowest)) return;
 
     const surface = share.surface(eye, clock);
@@ -196,8 +252,8 @@ fn fillWithMurk(shot: *const drawing.Shot, share: *const Share, clock: f64) void
     // No dust hangs in water.
     if (eye[1] < surface.height) shot.frame.dust = 0;
     shot.frame.murk = .{
-        .color = share.look.color,
-        .thickness = thicknessOf(share.look),
+        .color = look.color,
+        .thickness = thicknessOf(look.*),
         .above = (eye[1] - surface.height) * surface.away[1],
         .away = surface.away * splat(picture_distance),
     };

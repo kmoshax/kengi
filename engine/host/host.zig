@@ -68,16 +68,19 @@ pub const Host = struct {
         const solids = map.list(.solids);
         const planes = map.list(.faces);
         const places = map.list(.places);
-        if (solids.len > shared.solids.len or planes.len > shared.planes.len) return error.MapTooBig;
+        const waters = map.list(.waters);
+        if (solids.len > shared.solids.len or planes.len > shared.planes.len or waters.len > shared.waters.len) return error.MapTooBig;
         const place_count = @min(places.len, shared.places.len);
 
         @memcpy(shared.solids[0..solids.len], solids);
         @memcpy(shared.planes[0..planes.len], planes);
         @memcpy(shared.places[0..place_count], places[0..place_count]);
+        @memcpy(shared.waters[0..waters.len], waters);
         shared.solid_count = @intCast(solids.len);
         shared.solid_group_count = @intCast(pack.solids.arrange(shared.solids[0..solids.len], &shared.solid_groups));
         shared.plane_count = @intCast(planes.len);
         shared.place_count = @intCast(place_count);
+        shared.water_count = @intCast(waters.len);
     }
 
     pub fn deinit(self: *Host) void {

@@ -211,6 +211,8 @@ pub const Shared = extern struct {
     solid_groups: [max_solids * 2]pack.solids.Group,
     planes: [max_solids * 8]physics.Plane,
     places: [256]pack.Place,
+    water_count: u32,
+    waters: [64]pack.Water,
     /// What the game says about each piece of the world, by its name in the list. Zeros where it says nothing.
     pieces: Shares,
     /// What can be heard.
