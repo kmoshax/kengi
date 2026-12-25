@@ -30,7 +30,7 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: Options) !u8 {
     try match.start(gpa, io, options);
     defer match.end();
 
-    // Making scans ready for the first time keeps every thread busy for seconds, and nobody could play beside it.
+    // Making scans and pipelines ready for the first time keeps every thread busy for seconds, and nobody could play beside it.
     match.rests.store(true, .release);
     var players: [2]Player = undefined;
     for (&players) |*player| {
@@ -38,13 +38,13 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: Options) !u8 {
         player.client.prediction_error.measures = true;
     }
     defer for (&players) |*player| player.end();
-    match.rests.store(false, .release);
 
     var renderer = try startRenderer(gpa, io, options, null);
     defer renderer.deinit();
     // Measurements on a strong GPU are compared with each other. A weak one is checked the way it will be played on.
     renderer.resolution.steady = renderer.gpu.strong;
     try renderer.refreshPipelines(players[0].host.shared);
+    match.rests.store(false, .release);
 
     var watch: Watch = .{};
     renderer.watch = &watch;

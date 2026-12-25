@@ -58,9 +58,8 @@ fn World(comptime parts: []const type) type {
 }
 
 fn worldOf(comptime parts: []const type) World(parts) {
-    const shared = work.shared;
     var world: World(parts) = undefined;
-    world[0] = .{ .list = shared.solids[0..shared.solid_count], .planes = shared.planes[0..shared.plane_count] };
+    world[0] = work.shared.map();
     inline for (parts, 1..) |Part, index| world[index] = Part.now();
     return world;
 }
@@ -147,12 +146,6 @@ fn hitFrom(world: anytype, from: math.V3, way: math.V3) ?math.V3 {
     const reach = 0.4;
     const far = physics.ray(world, from, way, reach);
     return if (far < reach) from + way * math.splat(far) else null;
-}
-
-pub fn placeOnMap(number: i64) Place {
-    const places = work.shared.places[0..work.shared.place_count];
-    if (places.len == 0) return .{ 0, 2, 0 };
-    return @as(V3, places[@intCast(@mod(number, @as(i64, @intCast(places.len))))].position);
 }
 
 pub fn noise(point: Place) f64 {

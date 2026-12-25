@@ -59,7 +59,7 @@ if (live) {
 const problems = `${made}/problems`;
 if (mode === "check") {
   rmSync(problems, { recursive: true, force: true });
-  mkdirSync(problems);
+  mkdirSync(problems, { recursive: true });
   engineOptions.unshift("--problems", problems);
 }
 
