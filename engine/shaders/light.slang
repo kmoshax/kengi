@@ -6,7 +6,9 @@ __exported import sky;
 
 /// Probes move along with the eye, so a cell that leaves on one side comes back on the other.
 int3 wrapped(int3 cell) {
-    return ((cell % frame.grid) + frame.grid) % frame.grid;
+    // On a GPU the remainder of a negative number can be anything. The half keeps whole numbers away from the edge of rounding.
+    int3 rounds = int3(floor((cell + 0.5) / frame.grid));
+    return cell - rounds * frame.grid;
 }
 
 uint probeIndex(int3 cell) {
