@@ -65,6 +65,8 @@ pub const Kept = struct {
         inline for (comptime std.meta.fieldNames(Shares)) |name| {
             const share = &@field(shared.pieces, name);
             if (@hasDecl(@TypeOf(share.*), "lasting")) for (share.lasting()) |bytes| {
+                // Of a piece that the game does not use. Nothing has no place either.
+                if (bytes.len == 0) continue;
                 const part: Part = .{ .offset = @intFromPtr(bytes.ptr) - first, .length = bytes.len };
                 try out.appendSlice(gpa, std.mem.asBytes(&part));
                 try out.appendSlice(gpa, bytes);
