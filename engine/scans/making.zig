@@ -24,6 +24,13 @@ pub const Pictures = std.EnumArray(Kind, ?Picture);
 
 const endings = [_][]const u8{ "jpg", "png" };
 
+/// What a scan says about itself, besides its pictures. Building a game reads its width from the same file.
+const about_name = "about.json";
+const About = struct {
+    /// It lies in straight rows, such as planks, bricks and tiles, so no part of it may be moved or turned.
+    rows: bool = false,
+};
+
 /// Whole files, with their heads. The caller frees them.
 pub fn make(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, stamp: u64) ![]const u8 {
     const pictures = try readAll(gpa, io, folder);
@@ -35,35 +42,35 @@ pub fn make(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, stamp: u64) 
         if (other.width != color.width or other.height != color.height) return complain(folder, kind, error.NotAsLargeAsTheColor);
     }
 
+    const about = try readAbout(gpa, io, folder);
     const levels = levelsOf(color);
     const size = files.sizeOf(color.width, color.height, levels);
     const all = try gpa.alloc(u8, @sizeOf(files.Head) + size * files.part_count);
     errdefer gpa.free(all);
     const parts = all[@sizeOf(files.Head)..];
 
-    var colors: anyerror!Colors = undefined;
+    var average: anyerror![3]f32 = undefined;
     var bumps: anyerror!void = undefined;
     var group: std.Io.Group = .init;
     defer group.cancel(io);
-    group.async(io, runColors, .{ gpa, &pictures, parts[0..size], &colors });
+    group.async(io, runColors, .{ gpa, &pictures, parts[0..size], &average });
     group.async(io, runBumps, .{ gpa, &pictures, parts[size..], &bumps });
     try group.await(io);
     try bumps;
-    const known = try colors;
 
     all[0..@sizeOf(files.Head)].* = std.mem.toBytes(files.Head{
         .width = color.width,
         .height = color.height,
         .levels = levels,
         .stamp = stamp,
-        .average = known.average,
+        .average = try average,
         .is_sheet = @intFromBool(pictures.get(.cover) != null),
-        .in_rows = @intFromBool(known.in_rows),
+        .in_rows = @intFromBool(about.rows),
     });
     return all;
 }
 
-fn runColors(gpa: std.mem.Allocator, pictures: *const Pictures, out: []u8, result: *anyerror!Colors) void {
+fn runColors(gpa: std.mem.Allocator, pictures: *const Pictures, out: []u8, result: *anyerror![3]f32) void {
     result.* = Colors.pack(gpa, pictures, out);
 }
 
@@ -90,7 +97,26 @@ pub fn stampOf(io: std.Io, folder: []const u8) ?u64 {
         hasher.update(std.mem.asBytes(&about.size));
         if (kind == .color) has_color = true;
     };
+    var name: [512]u8 = undefined;
+    const path = std.fmt.bufPrint(&name, "{s}/{s}", .{ folder, about_name }) catch return null;
+    if (std.Io.Dir.cwd().statFile(io, path, .{})) |about| hasher.update(std.mem.asBytes(&about.mtime.nanoseconds)) else |_| {}
     return if (has_color) hasher.final() else null;
+}
+
+fn readAbout(gpa: std.mem.Allocator, io: std.Io, folder: []const u8) !About {
+    const path = try std.fs.path.join(gpa, &.{ folder, about_name });
+    defer gpa.free(path);
+    const text = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited) catch |reason| switch (reason) {
+        error.FileNotFound => return .{},
+        else => return reason,
+    };
+    defer gpa.free(text);
+    const about = std.json.parseFromSlice(About, gpa, text, .{ .ignore_unknown_fields = true }) catch |reason| {
+        std.log.err("cannot read {s}: {t}", .{ path, reason });
+        return reason;
+    };
+    defer about.deinit();
+    return about.value;
 }
 
 fn readAll(gpa: std.mem.Allocator, io: std.Io, folder: []const u8) !Pictures {

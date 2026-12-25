@@ -30,12 +30,15 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: Options) !u8 {
     try match.start(gpa, io, options);
     defer match.end();
 
+    // Making scans ready for the first time keeps every thread busy for seconds, and nobody could play beside it.
+    match.rests.store(true, .release);
     var players: [2]Player = undefined;
     for (&players) |*player| {
         try player.start(gpa, io, options);
         player.client.prediction_error.measures = true;
     }
     defer for (&players) |*player| player.end();
+    match.rests.store(false, .release);
 
     var renderer = try startRenderer(gpa, io, options, null);
     defer renderer.deinit();

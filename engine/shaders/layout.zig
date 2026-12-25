@@ -62,12 +62,15 @@ pub const Scan = extern struct {
     rest: u32,
     /// It lies in straight rows, such as planks, so no part of it may be moved.
     in_rows: u32,
-    /// Of all its colours.
+    /// Of all its colours, after they were dyed.
     average: [3]f32,
     unused: u32 = 0,
+    /// What each colour of its pictures is multiplied with.
+    dye: [3]f32,
+    unused_too: u32 = 0,
     /// How many times it fits into a metre, from left to right and from bottom to top.
     per_metre: [2]f32,
-    unused_too: [2]u32 = @splat(0),
+    unused_at_all: [2]u32 = @splat(0),
 };
 
 /// One box to draw.
