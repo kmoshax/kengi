@@ -302,6 +302,20 @@ float3 withPanels(float3 color, uint2 pixel, uint width, uint height) {
     return color;
 }
 
+/// The bits tell it even where the compiler believes that there are only numbers.
+bool isNumber(float value) {
+    return (asuint(value) & 0x7fffffff) <= 0x7f800000;
+}
+
+/// One such point spreads over everything that glows, so it is a fault however small it is.
+void countBroken(float3 color, float2 uv) {
+    if (isNumber(color.r) && isNumber(color.g) && isNumber(color.b)) return;
+
+    uint before;
+    InterlockedAdd(frame.broken.count, 1, before);
+    if (before == 0) frame.broken.at = frame.eye + wayThrough(uv) * distanceAt(int2(uv * float2(frame.drawn)));
+}
+
 [shader("compute")] [numthreads(8, 8, 1)]
 void finish(uint3 id : SV_DispatchThreadID) {
     uint width, height;
@@ -312,6 +326,7 @@ void finish(uint3 id : SV_DispatchThreadID) {
     float2 uv = (id.xy + 0.5) / size;
     float2 used = usedPart();
     float3 color = textures[hdr].SampleLevel(smooth, min(uv * used, used - 0.5 / size), 0).rgb;
+    if (frame.broken != nullptr) countBroken(color, uv);
     if (frame.drawn.y < height) color = sharpened(color, uv, used, size);
     if (is_strong) color = withAir(color, uv);
     color = withGlow(color, uv);

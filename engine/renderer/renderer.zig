@@ -252,6 +252,7 @@ pub const Renderer = struct {
         try turn.wait(gpu);
         const target = if (self.window) |*window| try window.next(gpu, turn.acquired) orelse return else 0;
         if (turn.used) self.takeTimes(turn.clock);
+        if (turn.used) self.report(turn.broken.items[0]);
         try turn.start(gpu);
         self.count += 1;
 
@@ -278,6 +279,17 @@ pub const Renderer = struct {
         self.resolution.follow(self.times.total, self.count);
     }
 
+    fn report(self: *Renderer, broken: shaders.Broken) void {
+        const watch = self.watch orelse return;
+        _ = watch.look(.{
+            .what = "points of the picture are not a number",
+            .amount = @floatFromInt(broken.count),
+            .limit = 0,
+            .at = broken.at,
+            .who = 0,
+        });
+    }
+
     /// Everything the shaders need to know about this picture.
     fn describe(self: *Renderer, turn: *Turn, room: *Room, camera: Camera, shared: *Shared, boxes: []const shaders.Box, time: f32) !shaders.Frame {
         const strong = self.gpu.strong;
@@ -290,6 +302,7 @@ pub const Renderer = struct {
         frame.tick = @truncate(self.count);
         frame.drawn = self.drawn;
         frame.adapted = self.adapted.address;
+        if (self.watch != null) frame.broken = turn.broken.address;
         frame.scattered = self.air.scattered.address;
         frame.boxes = turn.boxes.address;
         describePanels(&frame, turn, shared.panels[0..@min(shared.panel_count, bridge.max_panels)]);
@@ -481,6 +494,7 @@ pub const Renderer = struct {
         vk.compute(commands, self.finish.get(.adapt), 1, 1);
         vk.compute(commands, self.finish.get(.finish), groups(self.targets.width, 8), groups(self.targets.height, 8));
         vk.finishWriting(commands, self.targets.screen);
+        showCpu(commands);
     }
 
     /// Reads back the newest picture as rows of red, green, blue, alpha. The caller frees it.
@@ -528,7 +542,11 @@ fn copyToCpu(commands: c.VkCommandBuffer, from: vk.Image, to: c.VkBuffer) void {
         .regionCount = 1,
         .pRegions = &region,
     });
+    showCpu(commands);
+}
 
+/// The CPU may read what was written, as soon as the GPU is done.
+fn showCpu(commands: c.VkCommandBuffer) void {
     const visible = c.VkMemoryBarrier2{
         .sType = c.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
         .srcStageMask = c.VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,

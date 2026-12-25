@@ -216,6 +216,8 @@ pub const Frame = extern struct {
     level: u32 = 0,
     /// How bright the picture is made, and the time that was decided.
     adapted: At(f32) = .nowhere,
+    /// Counts mistakes while somebody looks for them.
+    broken: At(Broken) = .nowhere,
 
     lamps: At(Lamp) = .nowhere,
     /// How far each lamp sees in every direction, when neither the lamps nor the walls ever move.
@@ -282,6 +284,9 @@ pub const Push = extern struct {
     numbers: [2]u32 = @splat(0),
     thing: u32 = 0,
 };
+
+/// Points of the picture whose light is not a number, and where one of them is in the world.
+pub const Broken = extern struct { count: u32 = 0, at: [3]f32 = @splat(0) };
 
 /// Pictures the shaders read, by number.
 pub const Read = enum(u32) { hdr, shadow_map, depth, air_read, glow_read, glow_wide_read, glow_widest_read, behind, behind_depth, sky_read };

@@ -21,6 +21,8 @@ pub const Turn = struct {
     frames: vk.Buffer(shaders.Frame),
     boxes: vk.Buffer(shaders.Box),
     panels: vk.Buffer(shaders.Panel),
+    /// Mistakes that the GPU found in the picture.
+    broken: vk.Buffer(shaders.Broken),
     /// What each piece of the world needs for this picture, handed out by a `Room`.
     room: vk.Buffer(u8),
 
@@ -32,6 +34,7 @@ pub const Turn = struct {
             .frames = try .init(gpu, 1 + shaders.shadow_maps, .gpu),
             .boxes = try .init(gpu, bridge.max_boxes, .gpu),
             .panels = try .init(gpu, bridge.max_panels, .gpu),
+            .broken = try .init(gpu, 1, .cpu),
             .room = try .init(gpu, room_size, .gpu),
         };
         try vk.check(vk.device.CreateFence(gpu.device, &.{
@@ -46,7 +49,7 @@ pub const Turn = struct {
         self.clock.free(gpu);
         vk.device.DestroyFence(gpu.device, self.done, null);
         vk.device.DestroySemaphore(gpu.device, self.acquired, null);
-        inline for (.{ self.frames, self.boxes, self.panels, self.room }) |buffer| buffer.free(gpu);
+        inline for (.{ self.frames, self.boxes, self.panels, self.broken, self.room }) |buffer| buffer.free(gpu);
     }
 
     pub fn wait(self: *const Turn, gpu: *vk.Gpu) !void {
@@ -56,5 +59,6 @@ pub const Turn = struct {
     pub fn start(self: *Turn, gpu: *vk.Gpu) !void {
         try vk.check(vk.device.ResetFences(gpu.device, 1, &self.done));
         self.used = true;
+        self.broken.items[0] = .{};
     }
 };

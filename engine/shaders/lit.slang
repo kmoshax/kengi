@@ -12,7 +12,10 @@ float3 bumped(float3 world, float3 normal, float height) {
     float3 slope = sign(determinant) * (ddx(height) * across_y + ddy(height) * across_x);
     // However near the eye is, a joint never tilts more than about 35 degrees.
     slope *= min(1, 0.7 * abs(determinant) / max(length(slope), 1e-12));
-    return normalize(abs(determinant) * normal - slope);
+    float3 tilted = abs(determinant) * normal - slope;
+    // It has no slope when it lies in its own surface.
+    float squared = dot(tilted, tilted);
+    return squared > 1e-30 ? tilted / sqrt(squared) : normal;
 }
 
 /// Everything mirrors more when seen from the side (Schlick): 0 from straight ahead, 1 along the surface.
