@@ -40,11 +40,10 @@ UnderGrass underGrass(float3 tint, float3 place, float far, float pixel_size) {
     float3 grass = meadowColor(tint, place.xz, pixel_size) * lerp(0.45, 1.25, tufts);
     if (frame.blades_end == 0) return { grass, 1, 1 };
 
-    // Old blades and soil, and all the blades that are left out so far away: those get more light than what lies on the ground.
-    static const float open_low = 0.5;
-    static const float sun_low = 0.45;
+    // Old blades and soil.
     float3 between = (tint * 0.25 + float3(0.012, 0.009, 0.005)) * (0.4 + 1.2 * softNoise(place.xz * 7, pixel_size * 7));
-    float is_grass = smoothstep(0.35, 0.95, far / frame.blades_end);
-    float sun = is_grass < 1 ? lerp(sun_low, 1, sunBetween(place, 1, usual_height)) : 1;
-    return { lerp(between, grass, is_grass), lerp(open_low, 1, is_grass), lerp(sun, 1, is_grass) };
+    float is_grass = smoothstep(0.1, 0.9, far / frame.blades_end);
+    float sun = is_grass < 1 ? sunBetween(place, 1, usual_height) : 1;
+    // From afar one sees the tips of blades, and a little of the shade between them.
+    return { lerp(between, grass, is_grass), lerp(open_between, 0.75, is_grass), lerp(sun, 0.75, is_grass) };
 }

@@ -493,8 +493,14 @@ pub const Renderer = struct {
         self.light.compute(commands, frame.updates);
         clock.finish(commands, .light);
 
-        self.drawWorld(&canvas, counts);
-        clock.finish(commands, .world);
+        self.drawSolid(&canvas, counts);
+        clock.finish(commands, .solid);
+
+        self.lightSolid(&canvas);
+        clock.finish(commands, .lit);
+
+        self.drawClear(&canvas, counts);
+        clock.finish(commands, .clear);
 
         self.gatherPicture(commands, frame);
         self.finishPicture(&canvas);
@@ -531,20 +537,20 @@ pub const Renderer = struct {
         }
     }
 
-    /// Solid things tell what they are, and are lit all at once. What lets something shine through comes last.
-    fn drawWorld(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
+    /// Solid things tell what they are.
+    fn drawSolid(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
         const images = &self.targets;
         pass.beginSolid(canvas.commands, images, self.drawn);
-        self.drawSolid(canvas, counts);
+        drawBoxes(canvas.commands, self.boxes.get(.solid), counts.boxes);
+        self.drawPieces(canvas, .solid);
+
+        canvas.say(0, .{ 0, 0 });
+        vk.use(canvas.commands, self.marks.get(.flat));
+        device.CmdDraw(canvas.commands, 6, counts.marks, 0, 0);
         pass.end(canvas.commands, &(images.solid ++ .{images.depth}));
-
-        self.lightSolid(canvas);
-
-        pass.beginClear(canvas.commands, images, self.drawn);
-        self.drawClear(canvas, counts);
-        pass.end(canvas.commands, &.{ images.hdr(), images.moved() });
     }
 
+    /// All of them at once.
     fn lightSolid(self: *Renderer, canvas: *const drawing.Canvas) void {
         const images = &self.targets;
         canvas.say(@intFromBool(images.behind != null), .{ 0, 0 });
@@ -562,21 +568,16 @@ pub const Renderer = struct {
         return false;
     }
 
-    fn drawSolid(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
-        drawBoxes(canvas.commands, self.boxes.get(.solid), counts.boxes);
-        self.drawPieces(canvas, .solid);
-
-        canvas.say(0, .{ 0, 0 });
-        vk.use(canvas.commands, self.marks.get(.flat));
-        device.CmdDraw(canvas.commands, 6, counts.marks, 0, 0);
-    }
-
+    /// What lets something shine through comes last.
     fn drawClear(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
+        const images = &self.targets;
+        pass.beginClear(canvas.commands, images, self.drawn);
         self.drawPieces(canvas, .clear);
 
         canvas.say(0, .{ 0, 0 });
         vk.use(canvas.commands, self.puffs.get(.soft));
         device.CmdDraw(canvas.commands, 6, counts.puffs, 0, 0);
+        pass.end(canvas.commands, &.{ images.hdr(), images.moved() });
     }
 
     fn computePieces(self: *Renderer, canvas: *const drawing.Canvas) void {

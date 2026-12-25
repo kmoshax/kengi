@@ -23,6 +23,11 @@ var description: ?Description = null;
 var trunks: piece.Trunks = .{};
 var squareAt: *const fn (x: f64, z: f64) Square = undefined;
 
+/// What a map may put somewhere, by the names that it calls them.
+var catalogue: []const Entry = &.{};
+const Entry = struct { name: []const u8, plant: piece.Plant };
+const most_known = 64;
+
 pub fn begin(on: anytype, dense: f64, swards: anytype, kinds: anytype, stones: anytype, sow: anytype) Plants {
     if (description != null) @panic("a game says only once what grows");
 
@@ -49,6 +54,20 @@ pub fn begin(on: anytype, dense: f64, swards: anytype, kinds: anytype, stones: a
     return .{};
 }
 
+pub fn beginOnMap(kinds: anytype, looks: anytype) Plants {
+    if (description != null) @panic("a game says only once what grows");
+
+    const Tree = std.meta.Elem(@TypeOf(kinds.items));
+    const Catalogue = struct {
+        var list: [std.meta.fieldNames(Tree).len]Entry = undefined;
+    };
+    if (kinds.items.len > most_known) @panic("a game has up to 64 kinds of plants for its maps");
+    for (kinds.items, looks.items, Catalogue.list[0..kinds.items.len]) |kind, plant, *one| one.* = .{ .name = @tagName(kind), .plant = plantOf(plant) };
+    catalogue = Catalogue.list[0..kinds.items.len];
+    description = nothing();
+    return .{};
+}
+
 /// The same on every computer.
 fn seedOf(x: f64, z: f64) u64 {
     const place = [2]i64{ @intFromFloat(x), @intFromFloat(z) };
@@ -57,15 +76,13 @@ fn seedOf(x: f64, z: f64) u64 {
 
 fn describe(size: f64, dense: f64, swards: anytype, kinds: anytype, stones: anytype) Description {
     if (swards.items.len > layout.most_swards) @panic("there are up to eight swards");
-    if (kinds.items.len > piece.most_kinds) @panic("there are up to 16 kinds of plants with stems");
     if (stones.items.len > layout.most_stones) @panic("there are up to eight kinds of rocks");
-    var made: Description = undefined;
-    // Whoever compares it with an earlier one compares every byte.
-    @memset(std.mem.asBytes(&made), 0);
+    if (kinds.items.len > piece.most_kinds) @panic("there are up to 16 kinds of plants with stems");
+    var made = nothing();
     made.side = @intFromFloat(size / layout.square);
     made.dense = @floatCast(dense);
     made.kind_count = @intCast(kinds.items.len);
-    for (kinds.items, made.kinds[0..kinds.items.len]) |plant, *known| known.* = plantOf(plant);
+    for (kinds.items, made.kinds[0..kinds.items.len]) |plant, *one| one.* = plantOf(plant);
     made.stone_count = @intCast(stones.items.len);
     for (stones.items, made.stones[0..stones.items.len]) |stone, *known| known.* = .{
         .width = @floatCast(stone.width),
@@ -88,6 +105,13 @@ fn describe(size: f64, dense: f64, swards: anytype, kinds: anytype, stones: anyt
             count += 1;
         }
     }
+    return made;
+}
+
+/// Whoever compares it with an earlier one compares every byte.
+fn nothing() Description {
+    var made: Description = undefined;
+    @memset(std.mem.asBytes(&made), 0);
     return made;
 }
 
@@ -177,14 +201,15 @@ pub const PartOfWorld = struct {
     }
 
     pub fn begin(_: bool) void {
-        const wanted = description orelse return;
+        var wanted = description orelse return;
         const share = &engine.shared.*.pieces.plants;
         trunks.share = share;
+        const is_placed = placeAll(&wanted, share);
         const is_same = std.mem.eql(u8, std.mem.asBytes(&wanted.herbs), std.mem.asBytes(&share.herbs)) and
             std.mem.eql(u8, std.mem.asBytes(&wanted.kinds), std.mem.asBytes(&share.kinds)) and
             std.mem.eql(u8, std.mem.asBytes(&wanted.stones), std.mem.asBytes(&share.stones)) and
             std.meta.eql(wanted.swards, share.swards) and wanted.dense == share.dense;
-        if (is_same and wanted.side == share.side and isSown(share)) return;
+        if (is_same and is_placed and wanted.side == share.side and isSown(share)) return;
 
         share.dense = wanted.dense;
         share.herbs = wanted.herbs;
@@ -194,10 +219,40 @@ pub const PartOfWorld = struct {
         share.stone_count = wanted.stone_count;
         share.stones = wanted.stones;
         share.side = wanted.side;
-        hills.inRows(share.side, share, sowRow);
+        if (share.side > 0) hills.inRows(share.side, share, sowRow);
         share.version += 1;
     }
 };
+
+/// Takes over what the map puts somewhere, and describes only those kinds. False when an earlier program had something else there.
+fn placeAll(wanted: *Description, share: *piece.Share) bool {
+    if (catalogue.len == 0) return true;
+
+    const plants = engine.shared.*.plants[0..engine.shared.*.plant_count];
+    var is_same = share.placed_count == plants.len;
+    share.placed_count = @intCast(plants.len);
+    var numbers: [most_known]?u32 = @splat(null);
+    for (plants, share.placed[0..plants.len]) |plant, *placed| {
+        const which = numberOf(std.mem.sliceTo(&plant.kind, 0));
+        const kind = numbers[which] orelse wanted.kind_count;
+        if (numbers[which] == null) {
+            if (kind == piece.most_kinds) @panic("a map has up to 16 kinds of plants");
+            numbers[which] = kind;
+            wanted.kinds[kind] = catalogue[which].plant;
+            wanted.kind_count += 1;
+        }
+
+        const one: piece.Placed = .{ .foot = plant.position, .yaw = plant.yaw, .size = plant.size, .kind = kind };
+        is_same = is_same and std.meta.eql(one, placed.*);
+        placed.* = one;
+    }
+    return is_same;
+}
+
+fn numberOf(name: []const u8) usize {
+    for (catalogue, 0..) |one, number| if (std.mem.eql(u8, one.name, name)) return number;
+    std.debug.panic("the map has a plant that the game does not know: {s}", .{name});
+}
 
 /// Whether an earlier program sowed the same. A few thousand squares tell.
 fn isSown(share: *const piece.Share) bool {

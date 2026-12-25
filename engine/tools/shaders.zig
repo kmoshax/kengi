@@ -100,6 +100,7 @@ fn typedArray(comptime Child: type, comptime length: usize, comptime name: []con
     if (@typeInfo(Child) == .array or @typeInfo(Child) == .@"enum") return typed(Child, name) ++ print("[{d}]", .{length});
     if (length == 16) return "float4x4 " ++ name;
     if (Child == u8 and length == 4) return "uint " ++ name;
+    if (length > 4) return print("{s} {s}[{d}]", .{ number(Child), name, length });
     return print("{s}{d} {s}", .{ number(Child), length, name });
 }
 

@@ -268,7 +268,7 @@ SmallPoint pointOf(Blade blade, OnStrip on, bool is_stalk) {
     output.place = mul(frame.view, float4(here.position, 1));
     output.normal = here.normal;
     output.color = color * lerp(0.55, 1.1, high);
-    output.open = lerp(open_between, 1, high * high);
+    output.open = lerp(open_between, 1, high * sqrt(high));
     output.sun = sunBetween(here.position, 1 - high, around);
     output.moved = movedFrom(onBlade(blade, blade.stood, on, is_stalk).position, here.position);
     output.rough = herb.rough;

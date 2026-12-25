@@ -21,6 +21,8 @@ pub const max_players = 64;
 pub const max_boxes = 131_072;
 pub const max_message = 128 * 1024;
 pub const max_solids = 131_072;
+/// That a map can have.
+pub const max_plants = 8192;
 /// Things in one picture that move and that nobody walks through.
 pub const max_things = 1024;
 pub const max_flats = 4096;
@@ -43,6 +45,9 @@ pub const Camera = extern struct {
     /// Top to bottom, in radians.
     view: f32 = 1.2,
 };
+
+/// Something of a map that the game knows by the name of its kind. Its size is compared with a grown one.
+pub const Plant = extern struct { position: [3]f32, yaw: f32, size: f32, kind: [12]u8 };
 
 /// Where a file is that lies beside the game.
 pub const File = extern struct {
@@ -208,10 +213,12 @@ pub const Shared = extern struct {
     solid_group_count: u32,
     plane_count: u32,
     place_count: u32,
+    plant_count: u32,
     solids: [max_solids]pack.Solid,
     solid_groups: [max_solids * 2]pack.solids.Group,
     planes: [max_solids * 8]physics.Plane,
     places: [256]pack.Place,
+    plants: [max_plants]Plant,
     /// What the game says about each piece of the world, by its name in the list. Zeros where it says nothing.
     pieces: Shares,
     /// What can be heard.
