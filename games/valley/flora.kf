@@ -14,9 +14,9 @@ enum Field(herbs: [Herb]): Sward {
         Herb(length: 0.38m, width: 4mm, color: straw, lean: 0.7rad, bend: 1.9rad, parts: 0.3, patchy: 0.4),
         Herb(form: .broad, length: 0.24m, width: 30mm, color: rgb(0x3a5030), lean: 0.6rad, bend: 0.9rad, parts: 1, patchy: 0.8, rough: 0.6),
         Herb(form: .leafy, length: 0.26m, width: 2mm, color: rgb(0x3a5230), head: 24mm, parts: 2.5, patchy: 0.8, rough: 0.75),
-        Herb(form: .seeded, length: 0.95m, width: 2mm, color: fresh, lean: 0.25rad, bend: 0.6rad, head: 5mm, headColor: straw, parts: 0.10, patchy: 0.5),
+        Herb(form: .seeded, length: 0.80m, width: 2mm, color: rgb(0x5e5742), lean: 0.2rad, bend: 0.25rad, head: 4mm, headColor: rgb(0x5e5742), parts: 0.06, patchy: 0.4, sheet: foliage002),
         Herb(form: .flowering, length: 0.55m, width: 2mm, color: fresh, head: 22mm, headColor: rgb(0xc9a81c), parts: 0.05, patchy: 0.7),
-        Herb(form: .umbel, length: 0.70m, width: 2mm, color: fresh, head: 11mm, headColor: rgb(0x9a9a84), parts: 0.02, patchy: 0.7),
+        Herb(form: .seeded, length: 0.72m, width: 2mm, color: rgb(0x4e5835), lean: 0.3rad, bend: 0.4rad, head: 3mm, headColor: rgb(0x55583a), parts: 0.07, patchy: 0.5, sheet: foliage003),
     ])
     woodland([
         Herb(length: 0.35m, width: 5mm, color: deep, bend: 1.5rad, parts: 3, patchy: 0.5),

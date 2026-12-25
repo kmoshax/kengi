@@ -18,7 +18,7 @@ pub const Patterns = struct {
         for (&draws, 0..) |*draw, number| {
             const first = indices.items.len;
             switch (@as(Drawn, @fromBackingInt(@as(u32, @intCast(number))))) {
-                .blades_near, .leaves_near => try addStrips(gpa, &indices, layout.bunch, layout.pieces_near),
+                .blades_near, .stalks, .leaves_near => try addStrips(gpa, &indices, layout.bunch, layout.pieces_near),
                 .blades_far => try addStrips(gpa, &indices, layout.bunch, layout.pieces_far),
                 .leaves_middle => try addDiamonds(gpa, &indices, layout.bunch),
                 .leaves_far => try addDiamonds(gpa, &indices, layout.small_bunch),

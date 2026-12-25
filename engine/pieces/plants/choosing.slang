@@ -26,6 +26,7 @@ void forgetChosen() {
         plants.sown[2] = 1;
         plants.sown[near_blades] = 0;
         plants.sown[far_blades] = 0;
+        plants.sown[near_stalks] = 0;
     }
     for (uint i = 0; i < drawn_count; i++) {
         chosen.draws[i].count = 0;
@@ -44,13 +45,15 @@ void limitChosen() {
     if (!is_shadow) {
         chosen.draws[blades_near].count = (min(plants.sown[near_blades], most_near_blades) + bunch - 1) / bunch;
         chosen.draws[blades_far].count = (min(plants.sown[far_blades], most_far_blades) + bunch - 1) / bunch;
+        chosen.draws[stalks].count = (min(plants.sown[near_stalks], most_stalks) + bunch - 1) / bunch;
         chosen.draws[blades_far].first = 0;
+        chosen.draws[stalks].first = 0;
         shareRoom();
     }
     for (uint i = 0; i < drawn_count; i++) chosen.draws[i].count = min(chosen.draws[i].count, chosen.bunch_room);
 }
 
-static const uint most_far_blades = most_blades - most_near_blades;
+static const uint most_far_blades = most_blades - most_near_blades - most_stalks;
 
 /// The next picture gets as many blades as there is room for.
 void shareRoom() {
@@ -68,9 +71,11 @@ void chooseBlade(uint bunch_at, uint number) {
     Sprout sprout = sproutAt(plants.corner + int2(packed & 255, packed >> 8 & 255), (packed >> 20) * bunch + number);
     if (sprout.length < 0.01 || !isSeen(sprout.root + float3(0, 0.5 * sprout.length, 0), sprout.length)) return;
 
+    bool is_stalk = !is_far && plants.herbs[sprout.herb].stalks > 0;
     uint place;
-    InterlockedAdd(plants.sown[is_far ? far_blades : near_blades], 1, place);
-    if (place < (is_far ? most_far_blades : most_near_blades)) plants.blades[is_far ? most_blades - 1 - place : place] = bladeOf(sprout);
+    InterlockedAdd(plants.sown[is_far ? far_blades : is_stalk ? near_stalks : near_blades], 1, place);
+    if (place >= (is_far ? most_far_blades : is_stalk ? most_stalks : most_near_blades)) return;
+    plants.blades[is_far ? most_blades - 1 - place : is_stalk ? most_near_blades + place : place] = bladeOf(sprout);
 }
 
 /// `in_near` counts the squares around the eye.

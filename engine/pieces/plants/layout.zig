@@ -29,7 +29,7 @@ pub const Plants = extern struct {
     /// Bunches of blades that may be seen. Before them are the groups to run for them, and how many blades came out of them near the eye
     /// and farther away.
     sown: At(u32),
-    /// Those near the eye come from the front, and those farther away from the back.
+    /// Those near the eye come from the front, behind their room are scanned stalks, and those farther away come from the back.
     blades: At(Blade),
 };
 
@@ -52,9 +52,11 @@ pub const near_blades = 4;
 pub const far_blades = 5;
 /// See `shareOfBlades`.
 pub const blades_share = 6;
+pub const near_stalks = 7;
 /// No more groups of a compute shader can run at once.
 pub const most_sown = (1 << 16) - 1;
 pub const most_near_blades = 3 << 16;
+pub const most_stalks = 1 << 13;
 pub const most_blades = 5 << 17;
 
 /// What grows on one square metre around the eye.
@@ -214,7 +216,9 @@ pub const Herb = extern struct {
     color: [3]f32,
     rough: f32,
     head_color: [3]f32,
-    unused: u32 = 0,
+    /// How many scanned stalks its sheet has beside each other, or 0 without a sheet.
+    stalks: u32,
+    sheet: gpu.Material,
 };
 
 /// From `leafy` on, a family of them stands on one stem.
@@ -264,8 +268,8 @@ pub const round_sticks = 8;
 pub const thin_sticks = 32;
 
 /// The place of each in `Chosen.draws`.
-pub const Drawn = enum(u32) { blades_near, blades_far, leaves_near, leaves_middle, leaves_far, sticks_round, sticks_thin, bodies_fine, bodies_middle, bodies_coarse };
-pub const drawn_count = 10;
+pub const Drawn = enum(u32) { blades_near, blades_far, stalks, leaves_near, leaves_middle, leaves_far, sticks_round, sticks_thin, bodies_fine, bodies_middle, bodies_coarse };
+pub const drawn_count = 11;
 
 /// Trees are in so many of the shadow maps, beginning with the finest. In the last one a texel is as large as a tree.
 pub const shadow_maps_with_trees = 5;

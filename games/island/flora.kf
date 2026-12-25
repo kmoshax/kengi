@@ -8,7 +8,7 @@ enum Field(herbs: [Herb]): Sward {
     dunes([
         Herb(length: 0.85m, width: 5mm, color: rgb(0x7c8650), lean: 0.3rad, bend: 0.9rad, parts: 6, patchy: 0.4),
         Herb(length: 0.60m, width: 5mm, color: rgb(0xb09f6b), lean: 0.6rad, bend: 1.4rad, parts: 2, patchy: 0.3),
-        Herb(form: .seeded, length: 1.10m, width: 3mm, color: rgb(0x8c8350), lean: 0.2rad, bend: 0.5rad, head: 7mm, headColor: rgb(0xa8935f), parts: 0.3),
+        Herb(form: .seeded, length: 1.10m, width: 3mm, color: rgb(0x8c8350), lean: 0.2rad, bend: 0.5rad, head: 7mm, headColor: rgb(0xa8935f), parts: 0.3, sheet: foliage002),
     ])
 }
 

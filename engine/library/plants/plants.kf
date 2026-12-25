@@ -22,6 +22,9 @@ pub struct Herb {
     pub patchy = 0.0
     /// 0 shines like holly, and 1 is dull.
     pub rough = 0.6
+    /// Whole stalks that were scanned, `across` of them beside each other with the root down. They are seen from close by, in `color`.
+    pub sheet: Sheet? = null
+    pub across = 4
 }
 
 /// A blade that narrows to its end, a leaf that is broadest in its middle, a blade with seeds on top, and stems with leaves, with petals or

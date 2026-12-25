@@ -94,7 +94,14 @@ fn herbOf(herb: anytype, until: f32) layout.Herb {
         .color = engine.brightnessOf(@floatCast(herb.color)),
         .rough = @floatCast(herb.rough),
         .head_color = engine.brightnessOf(@floatCast(herb.headColor)),
+        .stalks = if (herb.sheet == null) 0 else @intCast(herb.across),
+        .sheet = sheetOf(herb.sheet),
     };
+}
+
+/// Whatever was not scanned gets a kind that no shader takes for a scan.
+fn sheetOf(sheet: anytype) @FieldType(layout.Herb, "sheet") {
+    return if (sheet) |known| engine.sheetOf(known) else .{ .tint = @splat(1), .kind = .plaster };
 }
 
 fn plantOf(plant: anytype) piece.Plant {
@@ -138,7 +145,7 @@ fn plantOf(plant: anytype) piece.Plant {
             .rough = @floatCast(plant.leaf.rough),
             .withered = engine.brightnessOf(@floatCast(plant.leaf.withered)),
             .withers = @floatCast(plant.leaf.withers),
-            .sheet = if (plant.leaf.sheet) |sheet| engine.sheetOf(sheet) else .{ .tint = @splat(1), .kind = .plaster },
+            .sheet = sheetOf(plant.leaf.sheet),
             .on_sheet = .{ @intCast(plant.leaf.across), @intCast(plant.leaf.down) },
         },
         .bark = engine.materialOf(plant.bark),

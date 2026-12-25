@@ -24,6 +24,7 @@ const Pipelines = drawing.Pipelines("plants", .{
     .end_choosing = Computing{ .shader = "endChoosing" },
 
     .blades = Drawing{ .vertex = "bladeVertex", .pixel = "bladePixel" },
+    .stalks = Drawing{ .vertex = "stalkVertex", .pixel = "stalkPixel" },
     .leaves = Drawing{ .vertex = "leafVertex", .pixel = "leafPixel" },
     .near_leaves = Drawing{ .vertex = "nearLeafVertex", .pixel = "nearLeafPixel" },
     .sticks = Drawing{ .vertex = "stickVertex", .pixel = "stickPixel" },
@@ -118,6 +119,7 @@ pub const Piece = struct {
                 self.drawChosen(canvas, .near_leaves, &.{.leaves_near});
                 self.drawChosen(canvas, .leaves, &.{ .leaves_middle, .leaves_far });
                 self.drawChosen(canvas, .blades, &.{ .blades_near, .blades_far });
+                self.drawChosen(canvas, .stalks, &.{.stalks});
             },
             .shadow => {
                 if (canvas.view > layout.shadow_maps_with_trees) return;
