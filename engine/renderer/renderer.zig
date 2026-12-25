@@ -61,6 +61,10 @@ const Puffs = drawing.Pipelines("puffs", .{
     .soft = Drawing{ .vertex = "puffVertex", .pixel = "puffPixel", .clear = true },
 });
 
+const Choosing = drawing.Pipelines("things", .{
+    .choose = Computing{ .shader = "choose" },
+});
+
 const Finish = drawing.Pipelines("finish", .{
     .air = Computing{ .shader = "air" },
     .glow = Computing{ .shader = "glow" },
@@ -120,6 +124,8 @@ pub const Renderer = struct {
 
     bindings: Bindings,
     kept: Kept,
+    things: drawing.Things,
+    choosing: Choosing = .{},
     boxes: Boxes = .{},
     background: Background = .{},
     marks: Marks = .{},
@@ -175,6 +181,7 @@ pub const Renderer = struct {
             .window = if (settings.window) |sdl| .{ .sdl = sdl, .vsync = settings.vsync } else null,
             .quality = quality,
             .turns = turns,
+            .things = .{ .gpa = gpa },
             .shadows = shadows,
             .targets = images,
             .adapted = adapted,
@@ -200,6 +207,8 @@ pub const Renderer = struct {
         self.adapted.free(gpu);
         self.targets.free(gpu);
         self.shadows.free(gpu);
+        self.things.free(gpu);
+        self.choosing.free(gpu);
         self.boxes.free(gpu);
         self.background.free(gpu);
         self.marks.free(gpu);
@@ -242,6 +251,7 @@ pub const Renderer = struct {
 
         try self.air.pipelines.refresh(&workshop);
         try self.light.pipelines.refresh(&workshop);
+        try self.choosing.refresh(&workshop);
         try self.boxes.refresh(&workshop);
         try self.background.refresh(&workshop);
         try self.marks.refresh(&workshop);
@@ -363,6 +373,7 @@ pub const Renderer = struct {
 
         var plan: ?Plan = null;
         var lamps: drawing.Lamps = try .init(room);
+        self.things.forget();
         var shot: drawing.Shot = .{
             .gpa = self.gpa,
             .gpu = &self.gpu,
@@ -372,6 +383,7 @@ pub const Renderer = struct {
             .room = room,
             .bindings = &self.bindings,
             .frame = &frame,
+            .things = &self.things,
             .lamps = &lamps,
             .plan = &plan,
             .watch = self.watch,
@@ -385,6 +397,8 @@ pub const Renderer = struct {
             gpu.who = name;
             if (is_present) frame.pieces[place] = try @field(self.pieces, name).prepare(&shot);
         }
+        gpu.who = "things";
+        try self.things.describe(gpu, room, &frame);
         frame.lasting_lamps = lamps.count;
         _ = try lamps.add(shared.flashes[0..@min(shared.flash_count, bridge.max_flashes)]);
         frame.lamps = lamps.list.address;
@@ -428,11 +442,12 @@ pub const Renderer = struct {
     /// Tells the GPU what to draw, in this order.
     fn record(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, counts: Counts) void {
         const clock = turn.clock;
-        const canvas: drawing.Canvas = .{ .commands = commands, .bindings = &self.bindings, .frame = frame, .frame_at = turn.frame.address };
+        const canvas: drawing.Canvas = .{ .commands = commands, .bindings = &self.bindings, .frame = frame, .frame_at = turn.frame.address, .draws = self.things.draws.handle };
         clock.start(commands);
         self.bindings.bind(&self.gpu, commands, turn.place);
         canvas.say(0, .{ 0, 0 });
 
+        self.chooseThings(&canvas);
         self.computePieces(&canvas);
         clock.finish(commands, .pieces);
 
@@ -449,6 +464,22 @@ pub const Renderer = struct {
         clock.finish(commands, .world);
 
         self.finishPicture(&canvas);
+    }
+
+    /// For the picture, and for every shadow map that is made now.
+    fn chooseThings(self: *const Renderer, canvas: *const drawing.Canvas) void {
+        const wide = groups(canvas.frame.thing_count, 64);
+        const choose = self.choosing.get(.choose);
+        canvas.say(0, .{ 0, 0 });
+        vk.computeBeside(canvas.commands, choose, wide, 1);
+
+        var due = self.shadows.due.iterator(.{});
+        while (due.next()) |number| {
+            canvas.of(@intCast(1 + number)).say(0, .{ 0, 0 });
+            vk.computeBeside(canvas.commands, choose, wide, 1);
+        }
+        vk.finishWritingBuffers(canvas.commands);
+        canvas.say(0, .{ 0, 0 });
     }
 
     fn drawShadows(self: *const Renderer, canvas: *const drawing.Canvas, counts: Counts) void {

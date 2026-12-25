@@ -145,6 +145,22 @@ pub const Body = struct {
         return self.toWorld(head.p + rotation.turn(head.q, self.model.sees_from));
     }
 
+    pub const Ball = struct { middle: V3, radius: f32 };
+
+    /// All of it is inside.
+    pub fn ball(self: *const Body) Ball {
+        var low: V3 = splat(std.math.inf(f32));
+        var high: V3 = splat(-std.math.inf(f32));
+        for (self.model.parts.joints) |joint| {
+            low = @min(low, self.places[joint.node].p);
+            high = @max(high, self.places[joint.node].p);
+        }
+        return .{
+            .middle = self.toWorld((low + high) * splat(0.5)),
+            .radius = math.length(high - low) * 0.5 * self.model.scale + self.model.reach,
+        };
+    }
+
     pub fn toWorld(self: *const Body, position: V3) V3 {
         return self.feet + rotation.turn(rotation.ry(self.yaw), position * splat(self.model.scale));
     }

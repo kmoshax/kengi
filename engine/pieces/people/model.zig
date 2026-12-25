@@ -8,9 +8,13 @@ const Bone = parts.Bone;
 const Parts = parts.Parts;
 const Place = rotation.Place;
 const V3 = @import("math").V3;
+const length = @import("math").length;
 
 /// How high the shoulders of everybody are, in metres. Heads and hats may be of any size.
 const shoulders = 1.42;
+
+/// So far, in metres, a face, an outline or the width of a hair moves a point beyond where the bones hold it.
+const most_moved = 0.05;
 
 const needed = [_]Bone{
     .hips,          .spine,         .head,
@@ -29,6 +33,8 @@ pub const Model = struct {
     legs: f32,
     /// Brings all shoulders to the same height.
     scale: f32,
+    /// No point is farther than this from what holds it, in metres.
+    reach: f32,
     /// The points that faces can move are all inside this range.
     first_soft: u32,
     soft_count: u32,
@@ -46,6 +52,7 @@ pub const Model = struct {
         const tall = tallest(from);
         if (!(tall > 0.2 and tall < 20)) return error.StrangeSize;
         const eyes: Eyes = try .find(arena, from);
+        const scale = shoulders / rest[from.bones.get(.leftUpperArm).?].p[1];
         var own = from;
         own.faces = try std.mem.concat(arena, parts.Face, &.{ try shapes.completed(arena, from.faces), &.{narrowPupils(eyes)} });
         if (own.faces.len > parts.max_faces) return error.TooManyFaces;
@@ -57,7 +64,8 @@ pub const Model = struct {
             .bone_of = try bonesOfNodes(arena, from),
             .tall = tall,
             .legs = rest[from.bones.get(.leftUpperLeg).?].p[1],
-            .scale = shoulders / rest[from.bones.get(.leftUpperArm).?].p[1],
+            .scale = scale,
+            .reach = reachOf(from, rest) * scale + most_moved,
             .first_soft = soft.first,
             .soft_count = soft.count,
             .link_count = linkCount(from.springs),
@@ -114,6 +122,28 @@ fn bonesOfNodes(arena: std.mem.Allocator, from: Parts) ![]const ?Bone {
         if (from.bones.get(bone)) |node| bones[node] = bone;
     }
     return bones;
+}
+
+/// However the bones turn, a point stays this near to them: as far as it rests from each, mixed by how much each one pulls.
+fn reachOf(from: Parts, rest: []const Place) f32 {
+    var reach: f32 = 0;
+    for (from.pieces) |piece| for (from.indices[piece.first..][0..piece.count]) |index| {
+        const vertex = from.vertices[index];
+        var far: f32 = 0;
+        for (vertex.joints, vertex.weights) |number, weight| {
+            if (weight == 0) continue;
+            const joint = from.joints[piece.first_joint + number];
+            far += length(inJoint(joint, vertex.position) * rest[joint.node].s) * @as(f32, @floatFromInt(weight)) / 255;
+        }
+        reach = @max(reach, far);
+    };
+    return reach;
+}
+
+fn inJoint(joint: parts.Joint, position: V3) V3 {
+    var out: V3 = joint.inverse[12..15].*;
+    inline for (0..3) |axis| out += @as(V3, joint.inverse[axis * 4 ..][0..3].*) * @as(V3, @splat(position[axis]));
+    return out;
 }
 
 fn tallest(from: Parts) f32 {

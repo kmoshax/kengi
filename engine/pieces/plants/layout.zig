@@ -27,7 +27,7 @@ pub const Plants = extern struct {
 
 /// What is to be drawn in the picture or in a shadow map.
 pub const Chosen = extern struct {
-    draws: At(Draw),
+    draws: At(gpu.Draw),
     /// Tiles where trees can be seen, and before them how many there are.
     tiles: At(u32),
     trees: At(Tree),
@@ -165,15 +165,6 @@ pub const near_squares = 72;
 /// Blades or leaves that are drawn together, and leaves of trees far away. They are scattered over the whole square or the whole tree.
 pub const bunch = 64;
 pub const small_bunch = 8;
-
-/// One thing after the other that the GPU counts by itself. Vulkan calls it VkDrawIndexedIndirectCommand.
-pub const Draw = extern struct {
-    indices: u32,
-    count: u32 = 0,
-    first_index: u32 = 0,
-    first_vertex: i32 = 0,
-    first: u32 = 0,
-};
 
 /// Blades and leaves are strips of so many pieces, and the last one ends in a point. Those farther away have fewer.
 pub const pieces_near = 4;

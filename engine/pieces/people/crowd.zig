@@ -7,8 +7,11 @@ const Body = @import("people").Body;
 const Company = @import("people").Company;
 const Model = @import("people").Model;
 const layout = @import("people").layout;
-const Tissue = layout.Toon.Tissue;
+const Ball = Body.Ball;
 const Doll = @import("doll.zig").Doll;
+const Sides = @import("doll.zig").Sides;
+const Way = @import("doll.zig").Way;
+const Range = drawing.Things.Range;
 const Bindings = drawing.Bindings;
 const Room = drawing.Room;
 const DrawBody = @import("people").DrawBody;
@@ -21,21 +24,24 @@ const device = vk.device;
 const face_reach = 14;
 /// What eyes mirror is seen this near, where the picture is as high as it is far away. A closer look sees it from further.
 const wet_reach = 3.6;
-/// What of a body is drawn at once.
-const What = enum { shadow, solid, line, clear };
 
 /// Everyone in the picture: the models on the GPU, and where each body is right now.
 pub const Crowd = struct {
-    gpa: std.mem.Allocator,
+    /// For whatever lives as long as this does.
+    arena: std.heap.ArenaAllocator,
     dolls: []Doll,
     company: Company,
+    /// The corners of all dolls.
+    indices: vk.Buffer(u32),
     /// Where the points of one face are added up. The memory of the graphics card is slow to read, so it only gets the sums.
     sums: []layout.Soft,
-    /// Whose models to draw now.
-    shown: [max_bodies]*const Doll = undefined,
-    /// Whether what their eyes mirror can be seen.
-    are_wet: [max_bodies]bool = undefined,
+    /// Who is there now.
+    shown: [max_bodies]Shown = undefined,
     shown_count: usize = 0,
+    /// What there is of them to draw.
+    ranges: std.EnumArray(Way, std.EnumArray(Sides, Range)) = .initFill(.initFill(.{})),
+
+    const Shown = struct { doll: *const Doll, ball: Ball };
 
     /// The models must live as long as this does.
     pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model) !Crowd {
@@ -43,18 +49,22 @@ pub const Crowd = struct {
         errdefer company.free();
         var most_soft: usize = 0;
         for (models) |model| most_soft = @max(most_soft, model.soft_count);
-        const sums = try gpa.alloc(layout.Soft, most_soft);
-        errdefer gpa.free(sums);
-        const dolls = try gpa.alloc(Doll, models.len);
-        for (models, dolls) |*model, *doll| doll.* = try .init(gpa, gpu, bindings, model);
-        return .{ .gpa = gpa, .dolls = dolls, .company = company, .sums = sums };
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        errdefer arena.deinit();
+        const sums = try arena.allocator().alloc(layout.Soft, most_soft);
+
+        var corners: std.ArrayList(u32) = .empty;
+        defer corners.deinit(gpa);
+        const dolls = try arena.allocator().alloc(Doll, models.len);
+        for (models, dolls) |*model, *doll| doll.* = try .init(arena.allocator(), gpa, gpu, bindings, model, &corners);
+        return .{ .arena = arena, .dolls = dolls, .company = company, .indices = try .with(gpu, corners.items), .sums = sums };
     }
 
     pub fn free(self: *Crowd, gpu: *vk.Gpu) void {
         for (self.dolls) |doll| doll.free(gpu);
-        self.gpa.free(self.dolls);
-        self.gpa.free(self.sums);
+        self.indices.free(gpu);
         self.company.free();
+        self.arena.deinit();
     }
 
     /// Moves everyone and writes their bones for the GPU. Gives one `Cast` for each who is shown.
@@ -76,11 +86,30 @@ pub const Crowd = struct {
 
             const is_near = math.length(@as(V3, look.feet) - eye) < face_reach;
             casts.items[self.shown_count] = self.describe(shot.room, doll, body, is_near) orelse break;
-            self.shown[self.shown_count] = doll;
-            self.are_wet[self.shown_count] = math.length(body.eyes() - eye) * shot.frame.tan_y < wet_reach;
+            self.shown[self.shown_count] = .{ .doll = doll, .ball = body.ball() };
             self.shown_count += 1;
         }
+        try self.addThings(shot);
         return casts.address;
+    }
+
+    /// Whatever is drawn in the same way follows each other, so that it can be drawn at once.
+    fn addThings(self: *Crowd, shot: *const drawing.Shot) !void {
+        const pixel_of_wet_reach = 2 * wet_reach / @as(f32, @floatFromInt(shot.frame.drawn[1]));
+        for (std.enums.values(Way)) |way| for (std.enums.values(Sides)) |sides| {
+            const first = shot.things.count();
+            for (self.shown[0..self.shown_count], 0..) |shown, who| for (shown.doll.portions.get(way).get(sides)) |portion| {
+                _ = try shot.things.add(&.{.{
+                    .middle = shown.ball.middle,
+                    .radius = shown.ball.radius,
+                    .coarsest = if (way == .wet) pixel_of_wet_reach else portion.size,
+                    .first = portion.first,
+                    .count = portion.count,
+                    .number = @intCast(who << layout.part_bits | portion.part),
+                }});
+            };
+            self.ranges.getPtr(way).set(sides, shot.things.since(first));
+        };
     }
 
     /// Nothing when there is no room left.
@@ -102,6 +131,7 @@ pub const Crowd = struct {
         return .{
             .vertices = doll.vertices.address,
             .toons = if (has_face) toons.address else doll.toons.address,
+            .parts = doll.parts.address,
             .joints = joints.address,
             .soft = soft.address,
             .wet = doll.wet.address,
@@ -112,64 +142,25 @@ pub const Crowd = struct {
         };
     }
 
-    /// Over the eyes that are drawn already.
-    pub fn drawWet(self: *const Crowd, canvas: *const drawing.Canvas) void {
-        for (self.shown[0..self.shown_count], self.are_wet[0..self.shown_count], 0..) |doll, is_wet, who| {
-            if (!is_wet) continue;
-            device.CmdSetCullMode(canvas.commands, c.VK_CULL_MODE_NONE);
-            canvas.say(@intCast(who), .{ 0, 0 });
-            device.CmdDraw(canvas.commands, @intCast(doll.model.eyes.wet.len), 1, 0, 0);
+    /// Everybody in one way.
+    pub fn draw(self: *const Crowd, canvas: *const drawing.Canvas, way: Way) void {
+        for (std.enums.values(Sides)) |sides| {
+            device.CmdSetCullMode(canvas.commands, hiddenSide(way, sides));
+            canvas.draw(self.ranges.get(way).get(sides));
         }
     }
 
-    pub fn draw(self: *const Crowd, canvas: *const drawing.Canvas, what: What) void {
-        self.drawPieces(canvas, what, .none);
-    }
-
-    /// Whether anybody has some of it.
-    pub fn shows(self: *const Crowd, tissue: Tissue) bool {
-        for (self.shown[0..self.shown_count]) |doll| {
-            for (doll.model.parts.materials) |material| if (material.mode.tissue == tissue) return true;
-        }
-        return false;
-    }
-
-    /// Everything that is made of it.
-    pub fn drawTissue(self: *const Crowd, canvas: *const drawing.Canvas, tissue: Tissue) void {
-        self.drawPieces(canvas, .solid, tissue);
-    }
-
-    fn drawPieces(self: *const Crowd, canvas: *const drawing.Canvas, what: What, tissue: Tissue) void {
-        const commands = canvas.commands;
-        for (self.shown[0..self.shown_count], 0..) |doll, who| {
-            const parts = doll.model.parts;
-            device.CmdBindIndexBuffer(commands, doll.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
-            for (parts.pieces) |piece| {
-                const toon = parts.materials[piece.material];
-                const only_for_own_eyes = piece.seen_by == .self;
-                if (only_for_own_eyes or !belongs(toon, what, tissue)) continue;
-
-                device.CmdSetCullMode(commands, hiddenSide(toon, what));
-                canvas.say(@intCast(who), .{ piece.first_joint, piece.material });
-                device.CmdDrawIndexed(commands, piece.count, 1, piece.first, 0, 0);
-            }
-        }
+    /// Everything solid throws one, from both sides. All of it follows each other.
+    pub fn drawShadows(self: *const Crowd, canvas: *const drawing.Canvas) void {
+        const first = self.ranges.get(.solid).get(.front).first;
+        const after = self.ranges.get(.line).get(.front).first;
+        device.CmdSetCullMode(canvas.commands, c.VK_CULL_MODE_NONE);
+        canvas.draw(.{ .first = first, .count = after - first });
     }
 };
 
-fn belongs(toon: layout.Toon, what: What, tissue: Tissue) bool {
-    if (what == .shadow) return !toon.clear();
-    if (tissue != .none or toon.mode.tissue != .none) return toon.mode.tissue == tissue;
-    return switch (what) {
-        .shadow, .solid => !toon.clear(),
-        .line => toon.outlined(),
-        .clear => toon.clear(),
-    };
-}
-
 /// An outline is the inside of a slightly larger body.
-fn hiddenSide(toon: layout.Toon, what: What) u32 {
-    if (what == .line) return c.VK_CULL_MODE_FRONT_BIT;
-    const shows_both = toon.mode.both_sides or what == .shadow;
-    return if (shows_both) c.VK_CULL_MODE_NONE else c.VK_CULL_MODE_BACK_BIT;
+fn hiddenSide(way: Way, sides: Sides) u32 {
+    if (way == .line) return c.VK_CULL_MODE_FRONT_BIT;
+    return if (sides == .both) c.VK_CULL_MODE_NONE else c.VK_CULL_MODE_BACK_BIT;
 }

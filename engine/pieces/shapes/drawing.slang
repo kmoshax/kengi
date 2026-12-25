@@ -1,4 +1,4 @@
-// Things from files that a game puts somewhere. `numbers.x` is the material of the part that is drawn.
+// Things from files that a game puts somewhere.
 import materials;
 import seeing;
 import shapes.layout;
@@ -21,12 +21,13 @@ struct ShapePoint {
     float2 uv : UV;
     /// Where it is on the shape itself.
     float3 own : OWN;
+    nointerpolation uint material : MATERIAL;
 };
 
 [shader("vertex")]
-ShapePoint shapeVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) {
+ShapePoint shapeVertex(uint vertex : SV_VertexID, uint number : SV_VulkanInstanceID) {
     Vertex corner = shapes.vertices[vertex];
-    Pose pose = shapes.placed[which].now;
+    Pose pose = shapes.placed[number >> material_bits].now;
 
     ShapePoint output;
     output.world = inWorld(pose, corner.position);
@@ -34,12 +35,13 @@ ShapePoint shapeVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstance
     output.normal = turned(pose.turned, corner.normal);
     output.uv = corner.uv;
     output.own = corner.position;
+    output.material = number & ((1 << material_bits) - 1);
     return output;
 }
 
 [shader("vertex")]
-float4 shapeShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) : SV_Position {
-    return inShadowMap(inWorld(shapes.placed[which].now, shapes.vertices[vertex].position));
+float4 shapeShadowVertex(uint vertex : SV_VertexID, uint number : SV_VulkanInstanceID) : SV_Position {
+    return inShadowMap(inWorld(shapes.placed[number >> material_bits].now, shapes.vertices[vertex].position));
 }
 
 /// Grain and scratches run as the file says, because somebody made this thing.
@@ -60,7 +62,7 @@ float4 shapePixel(ShapePoint input) : SV_Target {
 
     float3 normal = normalize(input.normal);
     if (dot(normal, to_eye) < 0) normal = -normal;
-    Look look = lookAt(shapes.materials[numbers.x], input, normal);
+    Look look = lookAt(shapes.materials[input.material], input, normal);
     float3 light = lit(input.world, normal, look.normal, to_eye, look.surface, input.place.xy, look.shade);
     return float4(hazy(light, -to_eye, far), 1);
 }

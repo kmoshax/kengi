@@ -23,6 +23,7 @@ pub const Progress = @import("pipelines.zig").Progress;
 pub const Workshop = @import("pipelines.zig").Workshop;
 pub const depth_format = @import("pipelines.zig").depth_format;
 pub const hdr_format = @import("pipelines.zig").hdr_format;
+pub const Ball = @import("ball.zig").Ball;
 pub const Bindings = @import("bindings.zig").Bindings;
 pub const turns = @import("bindings.zig").turns;
 pub const Kept = @import("kept.zig").Kept;
@@ -33,6 +34,7 @@ pub const max_probes = @import("grid.zig").max_probes;
 pub const Lamps = @import("lamps.zig").Lamps;
 pub const Plan = @import("plan.zig").Plan;
 pub const Room = @import("room.zig").Room;
+pub const Things = @import("things.zig").Things;
 pub const View = @import("view.zig").View;
 
 /// What is drawn at one moment: what throws a shadow, what hides everything behind it, and what lets it shine through.
@@ -55,6 +57,7 @@ pub const Shot = struct {
     scans: []const shaders.Scan = &.{},
     /// A piece may change what it does to the light.
     frame: *shaders.Frame,
+    things: *Things,
     lamps: *Lamps,
     /// How light is measured. Nothing until somebody wants it in a certain way.
     plan: *?Plan,
@@ -75,12 +78,22 @@ pub const Canvas = struct {
     frame: *const shaders.Frame,
     /// Where the GPU has it.
     frame_at: shaders.At(shaders.Frame),
+    /// What each view draws of all things.
+    draws: vk.c.VkBuffer,
     /// 0 is the picture, and from 1 on it counts the shadow maps.
     view: u32 = 0,
 
     /// Tells the shaders about the thing that is drawn next.
     pub fn say(self: *const Canvas, thing: u32, numbers: [2]u32) void {
         self.bindings.push(self.commands, .{ .frame = self.frame_at, .thing = thing, .numbers = numbers, .view = self.view });
+    }
+
+    /// Draws those that this view sees. `say` tells their shaders which view that is.
+    pub fn draw(self: *const Canvas, things: Things.Range) void {
+        if (things.count == 0) return;
+        const size = @sizeOf(shaders.Draw);
+        const first: usize = self.view * self.frame.thing_count + things.first;
+        vk.device.CmdDrawIndexedIndirect(self.commands, self.draws, first * size, things.count, size);
     }
 
     /// The same for another view.

@@ -215,6 +215,33 @@ pub const shadow_maps = 6;
 pub const finest_shadow = 12;
 pub const shadow_growth = 4;
 
+/// The picture, and all shadow maps.
+pub const views = 1 + shadow_maps;
+
+/// Triangles that are drawn together or not at all, with a ball around them.
+pub const Thing = extern struct {
+    middle: [3]f32,
+    radius: f32,
+    /// It is drawn where a pixel shows at least so many metres, and less than so many. If there are rougher forms of the same thing,
+    /// each begins where the finer one ends, and the last one ends where a pixel shows all of it.
+    finest: f32 = 0,
+    coarsest: f32,
+    /// Its corners in the list that is bound.
+    first: u32,
+    count: u32,
+    /// The shaders that draw it get this as the number of the instance.
+    number: u32,
+};
+
+/// What the GPU tells itself to draw. Vulkan calls it VkDrawIndexedIndirectCommand.
+pub const Draw = extern struct {
+    indices: u32,
+    count: u32 = 0,
+    first_index: u32 = 0,
+    first_vertex: i32 = 0,
+    first: u32 = 0,
+};
+
 /// All that is the same for a whole picture.
 pub const Frame = extern struct {
     /// From the world to the screen.
@@ -255,6 +282,11 @@ pub const Frame = extern struct {
     lamps: At(Lamp) = .nowhere,
     lamp_count: u32 = 0,
     lasting_lamps: u32 = 0,
+
+    /// What may be drawn, and a draw for each of them and each view.
+    things: At(Thing) = .nowhere,
+    draws: At(Draw) = .nowhere,
+    thing_count: u32 = 0,
 
     /// What each piece of the world wants its own shaders to read, by its place in the list.
     pieces: [piece_places]At(u32) = @splat(.nowhere),

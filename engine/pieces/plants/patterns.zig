@@ -1,7 +1,7 @@
 //! The triangles of everything that plants are made of. Each pattern has many blades, leaves or sticks at once.
 const std = @import("std");
+const Draw = @import("shaders").Draw;
 const layout = @import("plants").layout;
-const Draw = layout.Draw;
 const Drawn = layout.Drawn;
 
 /// One after the other, in the order of `Drawn`.

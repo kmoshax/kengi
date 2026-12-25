@@ -11,6 +11,7 @@ struct FleshPoint {
     float4 look : LOOK;
     /// Which way the place is open, and how much of it.
     float4 open : OPEN;
+    nointerpolation uint whose : WHOSE;
 };
 
 FleshPoint fleshPoint(uint which) {
@@ -24,6 +25,7 @@ FleshPoint fleshPoint(uint which) {
     output.uv = point.from.uv;
     output.look = fromBytes(point.from.color);
     output.open = float4(turned(point.bone, open.xyz * 2 - 1), open.w);
+    output.whose = whose;
     return output;
 }
 
