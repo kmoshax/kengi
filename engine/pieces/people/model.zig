@@ -2,6 +2,9 @@
 const std = @import("std");
 const parts = @import("parts.zig");
 const Eyes = @import("eyes.zig").Eyes;
+const Level = @import("levels.zig").Level;
+const leveled = @import("levels.zig").leveled;
+const Wet = @import("layout.zig").Wet;
 const shapes = @import("shapes.zig");
 const rotation = @import("math").rotation;
 const Bone = parts.Bone;
@@ -29,16 +32,18 @@ pub const Model = struct {
     legs: f32,
     /// Brings all shoulders to the same height.
     scale: f32,
-    /// The points that faces can move are all inside this range.
+    /// The first has everything, and each other one fewer triangles than the one before it.
+    levels: []const Level,
+    /// The corners of the eyes of all levels.
+    wet: []const Wet,
+    /// The points that faces can move begin here.
     first_soft: u32,
-    soft_count: u32,
     link_count: u32,
-    eyes: Eyes,
     /// Between the eyes, from the joint of the head and turned with it.
     sees_from: V3,
 
     /// Everything it needs lives in `arena`, for as long as the model.
-    pub fn init(arena: std.mem.Allocator, from: Parts) !Model {
+    pub fn init(arena: std.mem.Allocator, gpa: std.mem.Allocator, from: Parts) !Model {
         if (from.nodes.len > parts.max_nodes) return error.TooManyNodes;
         for (needed) |bone| if (from.bones.get(bone) == null) return error.MissingBone;
 
@@ -49,21 +54,31 @@ pub const Model = struct {
         var own = from;
         own.faces = try std.mem.concat(arena, parts.Face, &.{ try shapes.completed(arena, from.faces), &.{narrowPupils(eyes)} });
         if (own.faces.len > parts.max_faces) return error.TooManyFaces;
-        const soft = softRange(own.faces);
+        const all = try leveled(arena, gpa, own, eyes.wet);
 
         return .{
-            .parts = own,
+            .parts = all.parts,
             .rest = rest,
             .bone_of = try bonesOfNodes(arena, from),
             .tall = tall,
             .legs = rest[from.bones.get(.leftUpperLeg).?].p[1],
             .scale = shoulders / rest[from.bones.get(.leftUpperArm).?].p[1],
-            .first_soft = soft.first,
-            .soft_count = soft.count,
+            .levels = all.levels,
+            .wet = all.wet,
+            .first_soft = all.first_soft,
             .link_count = linkCount(from.springs),
-            .eyes = eyes,
             .sees_from = seesFrom(from, rest, eyes),
         };
+    }
+
+    /// The number of the last level whose mistakes are too small to be seen, where a metre is so many pixels long.
+    pub fn levelFor(self: *const Model, pixels: f32) usize {
+        const smallest_seen = 0.5;
+        var chosen: usize = 0;
+        for (self.levels, 0..) |level, number| {
+            if (level.off * self.scale * pixels <= smallest_seen) chosen = number;
+        }
+        return chosen;
     }
 
     pub fn node(self: *const Model, bone: Bone) ?u16 {
@@ -120,16 +135,6 @@ fn tallest(from: Parts) f32 {
     var top: f32 = 0;
     for (from.vertices) |vertex| top = @max(top, vertex.position[1]);
     return top;
-}
-
-fn softRange(faces: []const parts.Face) struct { first: u32, count: u32 } {
-    var first: u32 = std.math.maxInt(u32);
-    var end: u32 = 0;
-    for (faces) |face| for (face.moves) |move| {
-        first = @min(first, move.vertex);
-        end = @max(end, move.vertex + 1);
-    };
-    return if (end == 0) .{ .first = 0, .count = 0 } else .{ .first = first, .count = end - first };
 }
 
 fn linkCount(springs: []const parts.Spring) u32 {
