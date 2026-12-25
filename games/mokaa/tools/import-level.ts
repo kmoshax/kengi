@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 // Turns a compiled level (.bsp) into a .kengi map:
-//   bun games/mokaa/tools/import-level.ts <game folder> <level.bsp> <colours.json> <out.kengi>
-// Only shapes, solid parts, lamps and starting places are taken. Surfaces get our own materials, chosen by what they are made of, and
-// their average colour, which colours.ts has measured.
+//   bun games/mokaa/tools/import-level.ts <game folder> <level.bsp> <colours.json> <painted.json> <out.kengi>
+// Only shapes, solid parts, lamps and starting places are taken. Surfaces get what paint.ts has painted for them, or our own materials,
+// chosen by what they are made of, and their average colour, which colours.ts has measured.
 import { corner, repeatingUv } from "../../../engine/scene/authoring/corner.ts";
 import { Pack } from "../../../engine/scene/authoring/pack.ts";
 import { add, cross, dot, scale, subtract, unit, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
@@ -14,11 +14,12 @@ import { flatten } from "./curve.ts";
 import { netsOf } from "./ground.ts";
 import { materialOf, type Material } from "./materials.ts";
 import { Packs, plain } from "./packs.ts";
+import type { Paintings } from "./paint.ts";
 import { shapeOf, type Shape } from "./shape.ts";
 
-const [game, input, measured, output] = process.argv.slice(2);
-if (!game || !input || !measured || !output) {
-  console.error("bun games/mokaa/tools/import-level.ts <game folder> <level.bsp> <colours.json> <out.kengi>");
+const [game, input, measured, painted, output] = process.argv.slice(2);
+if (!game || !input || !measured || !painted || !output) {
+  console.error("bun games/mokaa/tools/import-level.ts <game folder> <level.bsp> <colours.json> <painted.json> <out.kengi>");
   process.exit(2);
 }
 
@@ -36,6 +37,8 @@ const STOPS_PLAYERS = 0x10000;
 /** Round things are smooth, so their corners look a little past their sides. More than this is a mistake. */
 const SLANTED = 0.2;
 
+const PANE: Material = { kind: "glass", tint: [1, 1, 1], fitted: false, stuff: "glass", hasPane: false };
+
 /** The light of the sun has at least this brightness on a map by day. */
 const DAY = 40;
 
@@ -46,6 +49,7 @@ const FEET_TO_MIDDLE: Vector3 = [0, 0, 47];
 
 const level = readBsp(await Bun.file(input).arrayBuffer());
 const colours: Colours = await Bun.file(measured).json();
+const paintings: Paintings = await Bun.file(painted).json();
 const pack = new Pack();
 /** The corners of the triangles for each material, so that each is drawn in one go. */
 const groups = new Map<string, { material: Material; indices: number[] }>();
@@ -86,7 +90,7 @@ function importGrounds(): void {
 
 function isDrawn(shader: number): boolean {
   const { name, flags } = level.shaders[shader]!;
-  return !(flags & (SKY | NOT_DRAWN)) && !/treeline/.test(name) && !colours[plain(name)]?.onlyShines;
+  return !(flags & (SKY | NOT_DRAWN)) && !/treeline|window\w*broken/.test(name) && !colours[plain(name)]?.onlyShines;
 }
 
 /** Things only bullets hit are left out. */
@@ -121,6 +125,7 @@ function importSurfaces(points: Point[], indices: number[], shaderNumber: number
 }
 
 function importTriangles(points: Point[], indices: number[], material: Material): void {
+  if (material.hasPane) importTriangles(points.map(setBack), indices, PANE);
   const group = indicesOf(material);
   const start = pack.count("vertices");
   const addCorner = ({ position, normal, uv }: Point) =>
@@ -143,6 +148,11 @@ function importTriangles(points: Point[], indices: number[], material: Material)
     if (isBack) group.push(first!, third!, second!);
     else group.push(first!, second!, third!);
   }
+}
+
+/** Panes are a little behind their frames. */
+function setBack({ position, normal, uv }: Point): Point {
+  return { position: subtract(position, scale(normal, 0.015)), normal, uv };
 }
 
 /** Which way a triangle looks, when it has any size. */
@@ -191,7 +201,7 @@ function stuffOf(sides: Side[]): string {
 
 function madeOf(shader: number): Material {
   const { name, flags } = level.shaders[shader]!;
-  return materialOf(name, colours, flags);
+  return materialOf(name, colours, paintings, flags);
 }
 
 function writeParts(): void {
@@ -199,7 +209,7 @@ function writeParts(): void {
     const first = pack.count("indices");
     for (const index of indices) pack.add("indices", index);
     const { kind, tint } = material;
-    const known = typeof kind === "string" ? kind : pack.scan(kind.name, kind.wide, "matched");
+    const known = typeof kind === "string" ? kind : pack.scan(kind.name, kind.wide, material.fitted ? "dyed" : "matched");
     pack.add("parts", { first, count: indices.length, material: pack.add("material", { tint, kind: known }) });
   }
 }
@@ -242,7 +252,7 @@ async function importProps(packs: Packs): Promise<void> {
     if (!shape) skippedProps.add(model);
     for (const { shader, points, indices } of shape?.surfaces ?? []) {
       if (colours[shader]?.onlyShines) continue;
-      importTriangles(stood(points, prop), indices, materialOf(shader, colours));
+      importTriangles(stood(points, prop), indices, materialOf(shader, colours, paintings));
     }
   }
 }
