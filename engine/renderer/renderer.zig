@@ -13,6 +13,7 @@ const targets = @import("targets.zig");
 const view = @import("view.zig");
 const Air = @import("air.zig").Air;
 const Light = @import("light.zig").Light;
+const LampCells = @import("lamp_cells.zig").LampCells;
 const Resolution = @import("resolution.zig").Resolution;
 const Scans = @import("scans.zig").Scans;
 const Shadows = @import("shadows.zig").Shadows;
@@ -136,6 +137,7 @@ pub const Renderer = struct {
     scans: Scans,
     air: Air,
     light: Light,
+    lamp_cells: LampCells,
 
     resolution: Resolution = .{},
     drawn: [2]u32 = .{ 0, 0 },
@@ -166,6 +168,8 @@ pub const Renderer = struct {
         images.bind(&bindings, shadows.image, air.sky);
         gpu.who = "probes";
         const light: Light = try .init(&gpu);
+        gpu.who = "lamps";
+        const lamp_cells: LampCells = try .init(&gpu);
         gpu.who = "core";
 
         return .{
@@ -182,6 +186,7 @@ pub const Renderer = struct {
             .scans = .{ .shelf = settings.shelf, .of_world = settings.scans },
             .air = air,
             .light = light,
+            .lamp_cells = lamp_cells,
             .bindings = bindings,
             .kept = try .read(gpa, io, &gpu, settings.shaders),
             .gpu = gpu,
@@ -196,6 +201,7 @@ pub const Renderer = struct {
         inline for (piece_names) |name| @field(self.pieces, name).free(gpu);
         self.scans.free(self.gpa);
         self.light.free(gpu);
+        self.lamp_cells.free(gpu);
         self.air.free(gpu);
         self.adapted.free(gpu);
         self.targets.free(gpu);
@@ -242,6 +248,7 @@ pub const Renderer = struct {
 
         try self.air.pipelines.refresh(&workshop);
         try self.light.pipelines.refresh(&workshop);
+        try self.lamp_cells.pipelines.refresh(&workshop);
         try self.boxes.refresh(&workshop);
         try self.background.refresh(&workshop);
         try self.marks.refresh(&workshop);
@@ -389,6 +396,7 @@ pub const Renderer = struct {
         _ = try lamps.add(shared.flashes[0..@min(shared.flash_count, bridge.max_flashes)]);
         frame.lamps = lamps.list.address;
         frame.lamp_count = lamps.count;
+        self.lamp_cells.describe(&frame);
         gpu.who = "probes";
         try self.light.describe(gpu, &frame, plan orelse self.planFor(level));
         return frame;
@@ -442,6 +450,7 @@ pub const Renderer = struct {
 
         canvas.say(0, .{ 0, 0 });
         self.air.compute(commands);
+        self.lamp_cells.compute(commands, frame.lamp_count);
         self.light.compute(commands, frame.updates);
         clock.finish(commands, .light);
 

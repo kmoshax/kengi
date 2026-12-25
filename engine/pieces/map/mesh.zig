@@ -9,8 +9,11 @@ const Tree = @import("tree.zig").Tree;
 const c = vk.c;
 const device = vk.device;
 
-/// How many each lamp remembers.
-const directions = shaders.sight_size * shaders.sight_size;
+/// In which each lamp remembers how far it sees, four directions in each.
+const sight_numbers = shaders.sight_size * shaders.sight_size / 4;
+
+/// Metres from the middle of a lamp to its own edge.
+const lamp_radius = 0.05;
 
 /// A map on the GPU: its triangles to draw, and the tree over them that light travels through.
 pub const Mesh = struct {
@@ -28,7 +31,7 @@ pub const Mesh = struct {
     nodes: vk.Buffer(layout.Node),
     triangles: vk.Buffer(layout.Triangle),
     /// How far each lamp sees.
-    sights: vk.Buffer(f32),
+    sights: vk.Buffer(u32),
     lamps: []const shaders.Lamp,
 
     pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map, scans: []const shaders.Scan) !Mesh {
@@ -42,7 +45,7 @@ pub const Mesh = struct {
         const tree: Tree = try .build(gpa, file, has_holes);
         defer tree.free(gpa);
         const root = tree.nodes[0];
-        const sights: vk.Buffer(f32) = try .init(gpu, @max(1, file.list(.lamps).len * directions), .gpu);
+        const sights: vk.Buffer(u32) = try .init(gpu, @max(1, file.list(.lamps).len * sight_numbers), .gpu);
 
         return .{
             .gpa = gpa,
@@ -74,10 +77,18 @@ pub const Mesh = struct {
         return material.kind.hasHoles() or (kind >= shaders.first_scan and scans[kind - shaders.first_scan].has_holes != 0);
     }
 
-    fn lampsOf(gpa: std.mem.Allocator, marked: []const scene.Lamp, sights: shaders.At(f32)) ![]const shaders.Lamp {
+    fn lampsOf(gpa: std.mem.Allocator, marked: []const scene.Lamp, sights: shaders.At(u32)) ![]const shaders.Lamp {
         const lamps = try gpa.alloc(shaders.Lamp, marked.len);
         for (lamps, marked, 0..) |*lamp, from, number| {
-            lamp.* = .{ .position = from.position, .reach = from.reach, .color = from.color, .sights = sights.plus(number * directions) };
+            lamp.* = .{
+                .position = from.position,
+                .reach = from.reach,
+                .color = from.color,
+                .radius = lamp_radius,
+                .sights = sights.plus(number * sight_numbers),
+                .ahead = from.ahead,
+                .narrow = from.narrow,
+            };
         }
         return lamps;
     }
