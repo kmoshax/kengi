@@ -1,7 +1,7 @@
 # Water: what the best do, and what we take
 
 Read on 2026-12-25. **[W]** read whole, **[P]** read in part, **[S]** only a summary or the project's page, **[M]** from memory, because the paper
-could not be opened. Nothing is built on an [M] alone. Times are those of the authors, on their cards. Ours are from an RTX 4050 Laptop at
+could not be opened. The way waves find the beach (Zhao) is built on an [M] alone: it stands in our code, but its paper was not opened. Times are those of the authors, on their cards. Ours are from an RTX 4050 Laptop at
 1920x1080.
 
 One demand decides more than all others: **the server and every computer must give the same height for a place and a time**, without reading
@@ -11,8 +11,8 @@ anything back from a graphics card. Whatever has to be simulated step by step fa
 
 | Method | Who, when | Gives | Costs | Take it? |
 |---|---|---|---|---|
-| Spectrum with FFT, several squares of different size | Tessendorf 2001 [M]; [War Thunder, Tcheblokov 2015](https://developer.download.nvidia.com/assets/gameworks/downloads/regular/events/cgdc15/CGDC2015_ocean_simulation_en.pdf) [W] | thousands of waves, the usual way | 0.5 ms on a GTX 770, and a second FFT of 128x128 on every CPU, with 57 MB of old results for late players | no: 256 waves in 4 squares look the same to us, and the CPU answers one place in 1 µs or less, at any time in the past |
-| Measured spectra, waves that spread less the longer they are, swell | [Horvath 2015](https://doi.org/10.1145/2791261.2791267) [P] | seas that look right without trying | nothing at run time | yes, small: ours has the slope of Phillips and one spread for each group |
+| Spectrum with FFT, several squares of different size | Tessendorf 2001 [M]; [War Thunder, Tcheblokov 2015](https://developer.download.nvidia.com/assets/gameworks/downloads/regular/events/cgdc15/CGDC2015_ocean_simulation_en.pdf) [W] | thousands of waves, the usual way | 0.5 ms on a GTX 770, and a second FFT of 128x128 on every CPU, with 57 MB of old results for late players | no: 256 waves in 4 squares look good enough in our pictures, and the CPU answers for any time in the past without storing anything. What one answer costs is not measured yet |
+| Measured spectra, waves that spread less the longer they are, swell | [Horvath 2015](https://cdn.shopify.com/s/files/1/0134/1131/9867/files/EmpiricalDirectionalWaveSpectra_DigiPro2015_Jun20_2015_Optimized.pdf) [P] | seas that look right without trying | nothing at run time | yes, small: ours has the slope of Phillips and one spread for each group |
 | Waves smaller than a pixel become roughness | Bruneton, Neyret, Holzschuch 2010 [S: [slides of a course](https://cgg.mff.cuni.cz/%7Ejaroslav/teaching/2012-npgr031/prezentace/Realtime%20Realistic%20Ocean%20Lighting.pdf)] | light stays right from near to far | a second moment in each pixel | we have it, **with a mistake, see below** |
 | Whitecaps from how much waves squeeze the surface, averaged by mean and variance | [Dupuy, Bruneton 2012](https://liris.cnrs.fr/Documents/Liris-5812.pdf) [W] | the right share of white at any distance | two numbers in each pixel | we have the same idea. It has no foam that stays, which they name as their first gap |
 
@@ -42,8 +42,8 @@ push, so **one small table holds the answer for every push there can be**. The h
 pushes of the last seconds. That is a function, not a simulation: the server, every player and the GPU ask it the same way.
 
 Tried with numbers before writing any of it in the engine (a table of 256x256): at 4 m/s the highest waves lie at 17.8 degrees from the
-course, where Kelvin says 19.5; at 8 m/s at 12.0, narrower as it must be; a curve bends the wake by itself. One push for every length of the
-hull is enough. Its weakness: it knows neither walls nor shallow water, so a wake goes through a pier and does not climb a beach.
+course, where Kelvin says 19.5; at 8 m/s at 12.0, narrower as it must be; a curve bends the wake by itself. One push of one
+metre for every metre of the way leaves a smooth wake, one for every two metres leaves faint ripples. Tried only in Python, not in the engine. Its weakness: it knows neither walls nor shallow water, so a wake goes through a pier and does not climb a beach.
 
 ## Foam
 
@@ -72,10 +72,10 @@ the beach stays a function of the wave that made it: sharp at any distance, and 
 ## What we do that none of these does
 
 - **Waves that find the beach by themselves**: from the height of the ground alone comes when a wave arrives everywhere (fast sweeping, Zhao 2004 [M]),
-  how high it is and where it breaks. Horizon has artists for that, War Thunder one distance. 512x512 points, made once, below a second. Believed
+  how high it is and where it breaks. Horizon has artists for that, War Thunder one distance. 512x512 points, made once; how long that takes is not measured yet. Believed
   to be better, and seen in pictures; nobody has measured it against a real bay.
 - **Wet sand as a function of the last five waves**: how high each came, and how long ago. No memory, right at any distance.
-- **Every size of the squares is worked out, not averaged**, so no wave is lost without its share of roughness being counted. 0.38 ms, more than an FFT
+- **Every size of the squares is worked out, not averaged**, so no wave is lost without its share of roughness being counted. 0.38 ms, believed to be more than an FFT
   of the same size would need. Better only near the edge of what a pixel sees. It is the first thing to give up if time gets short.
 
 ## So the plan
