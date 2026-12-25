@@ -17,6 +17,9 @@ pub const square_side = 256;
 pub const square_levels = 9;
 pub const square_pixels = (square_side * square_side * 4 - 1) / 3;
 
+/// What calm water mirrors is worked out for so many points along each side of the picture.
+pub const calm_side = 256;
+
 /// What the shore does to waves is known for so many points along each side of a square.
 pub const coast_side = 512;
 
@@ -45,6 +48,8 @@ pub const Sea = extern struct {
     squares: At(Square),
     patches: At(Patch),
     coast: At(CoastPoint),
+    /// What calm water mirrors, before it is in `calm_picture`.
+    calm: At(Pixel),
     /// Metres between two points of the coast.
     coast_spacing: f32,
     /// Of the large waves out on the sea, from trough to crest.
@@ -53,12 +58,14 @@ pub const Sea = extern struct {
     breaker_height: f32,
     breaker_beat: f32,
     breaker_count: f32,
-    /// The number of the picture of foam.
+    /// The numbers of the picture of foam, and of what calm water mirrors.
     foam_picture: u32,
-    /// Seconds since the last picture.
-    dt: f32,
+    calm_picture: u32,
+    /// Seconds since the squares were worked out.
+    waited: f32,
     /// Seconds from one breaker to the next.
     breaker_pause: f32,
+    unused: u32 = 0,
 };
 
 pub const CoastPoint = extern struct {

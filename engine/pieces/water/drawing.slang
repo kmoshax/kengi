@@ -5,6 +5,7 @@ import lit;
 import mirror;
 import murk;
 import noise;
+import water.calm;
 import water.coast;
 import water.foam;
 import water.squares;
@@ -23,6 +24,11 @@ static const float wet_color = 0.5;
 [shader("compute")] [numthreads(64, 1, 1)]
 void waterSquares(uint3 id : SV_DispatchThreadID) {
     workOut(sea, id.y, id.x);
+}
+
+[shader("compute")] [numthreads(8, 8, 1)]
+void waterCalm(uint3 id : SV_DispatchThreadID) {
+    sea.calm[id.y * calm_side + id.x] = mirroredByCalm(sea, id.xy);
 }
 
 struct WaterPoint {
@@ -102,16 +108,27 @@ float3 glitter(float3 normal, float3 to_eye, float strays) {
     return 3.14159 * shine(normal, to_eye, frame.sun_direction, rough, float3(least_mirrored)) * frame.sun_light * saturate(dot(normal, frame.sun_direction));
 }
 
-/// The sky, and what stands around the water. Where hardly anything is mirrored, the sky will do.
-float3 mirroredBy(float3 world, float3 normal, float3 to_eye, float strays, float share) {
+struct Mirrored {
+    float3 color;
+    /// Whether the air between it and the eye is in the colour already.
+    bool has_air;
+};
+
+/// What the picture shows of whatever stands around the water, and what calm water would mirror where the picture does not know.
+Mirrored mirroredBy(float3 world, float2 pixel, float3 normal, float3 to_eye, float strays, float share) {
     float3 way = reflect(-to_eye, normal);
     // Whatever looks away from the eye is hidden behind what looks at it, so more of the higher sky is seen.
     way.y = max(way.y, 0.01) + 0.6 * sqrt(strays) * (1 - to_eye.y);
     // The sun is in the glitter already.
     static const float brightest = 3;
-    static const float worth_a_ray = 0.05;
+    static const float worth_a_look = 0.05;
     way = normalize(way);
-    return min(share < worth_a_ray ? heaven(way) : mirrored(world + normal * 0.02, way), brightest);
+    Seen seen = { Met.unknown, float3(0) };
+    if (share > worth_a_look) seen = seenInPicture(world + normal * 0.02, way, hash(float3(pixel, 0)));
+    if (seen.met == Met.something) return { min(seen.color, brightest), true };
+
+    float3 sky = heaven(way);
+    return { min(seen.met == Met.nothing ? sky : lookedUp(sea, way, sky), brightest), false };
 }
 
 /// The way from one pixel to another, shorter where it would leave the picture.
@@ -179,8 +196,10 @@ float4 seenFromAbove(WaterPoint input, float3 to_eye, float far) {
     float mirror_share = mirrorShare(normal, to_eye, shape.strays) * mirrors;
     float3 left = below.left * (1 - mirror_share);
     float3 color = below.added * (1 - mirror_share);
+    Mirrored mirror = { float3(0), false };
     if (mirrors > 0.01) {
-        color += mirroredBy(input.world, normal, to_eye, shape.strays, mirror_share) * mirror_share;
+        mirror = mirroredBy(input.world, input.place.xy, normal, to_eye, shape.strays, mirror_share);
+        if (!mirror.has_air) color += mirror.color * mirror_share;
         color += glitter(normal, to_eye, shape.strays) * mirrors;
     }
 
@@ -192,12 +211,15 @@ float4 seenFromAbove(WaterPoint input, float3 to_eye, float far) {
         float3 foam_color = 0.85 * (sky_light + sun * saturate(dot(foam_normal, frame.sun_direction))) * lerp(0.75, 1, foam.thick);
         color = lerp(color, foam_color, foam.cover);
         left *= 1 - foam.cover;
+        mirror_share *= 1 - foam.cover;
     }
 
-    // What is behind already has all the haze in front of it.
+    // What is behind already has all the haze in front of it, and so has what the picture mirrors.
     float3 haze = hazy(0, -to_eye, far);
     float3 behind_it = ground.color * lerp(1, wet_color, film > 0 ? 1 : beach.wet);
-    return float4(hazy(color, -to_eye, far) + (behind_it - haze) * left, 1);
+    float3 lit = hazy(color, -to_eye, far) + (behind_it - haze) * left;
+    if (mirror.has_air) lit += (mirror.color - haze) * mirror_share;
+    return float4(lit, 1);
 }
 
 /// Above a steep eye there is the sky, pressed together into a bright round window. Around that the surface mirrors what is below.

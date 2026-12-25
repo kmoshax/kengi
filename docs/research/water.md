@@ -1,8 +1,10 @@
 # Water: what the best do, and what we take
 
 Read on 2026-12-25. **[W]** read whole, **[P]** read in part, **[S]** only a summary or the project's page, **[M]** from memory, because the paper
-could not be opened. The way waves find the beach (Zhao) is built on an [M] alone: it stands in our code, but its paper was not opened. Times are those of the authors, on their cards. Ours are from an RTX 4050 Laptop at
-1920x1080.
+could not be opened. Times are those of the authors, on their cards. Ours are from an RTX 4050 Laptop at 1920x1080.
+
+Three names in our code were never opened themselves, only read about: Tessendorf (his method stands in the talk on War Thunder), Eckart (his
+speed of waves in shallow water, within 5 %, stands in [arXiv 1809.03221](https://ar5iv.labs.arxiv.org/html/1809.03221)) and Strugar (his patches stand in Mao and Wu).
 
 One demand decides more than all others: **the server and every computer must give the same height for a place and a time**, without reading
 anything back from a graphics card. Whatever has to be simulated step by step fails there, or has to run on every CPU too.
@@ -11,7 +13,7 @@ anything back from a graphics card. Whatever has to be simulated step by step fa
 
 | Method | Who, when | Gives | Costs | Take it? |
 |---|---|---|---|---|
-| Spectrum with FFT, several squares of different size | Tessendorf 2001 [M]; [War Thunder, Tcheblokov 2015](https://developer.download.nvidia.com/assets/gameworks/downloads/regular/events/cgdc15/CGDC2015_ocean_simulation_en.pdf) [W] | thousands of waves, the usual way | 0.5 ms on a GTX 770, and a second FFT of 128x128 on every CPU, with 57 MB of old results for late players | no: 256 waves in 4 squares look good enough in our pictures, and the CPU answers for any time in the past without storing anything. What one answer costs is not measured yet |
+| Spectrum with FFT, several squares of different size | Tessendorf 2001 [M]; [War Thunder, Tcheblokov 2015](https://developer.download.nvidia.com/assets/gameworks/downloads/regular/events/cgdc15/CGDC2015_ocean_simulation_en.pdf) [W] | thousands of waves, the usual way | 0.5 ms on a GTX 770, and a second FFT of 128x128 on every CPU, with 57 MB of old results for late players | no: 256 waves in 4 squares look good enough in our pictures, and the CPU answers for any time in the past without storing anything. One answer costs 0.9 µs (13 to 16 µs while a game is compiled for debugging, as `play` does) |
 | Measured spectra, waves that spread less the longer they are, swell | [Horvath 2015](https://cdn.shopify.com/s/files/1/0134/1131/9867/files/EmpiricalDirectionalWaveSpectra_DigiPro2015_Jun20_2015_Optimized.pdf) [P] | seas that look right without trying | nothing at run time | yes, small: ours has the slope of Phillips and one spread for each group |
 | Waves smaller than a pixel become roughness | Bruneton, Neyret, Holzschuch 2010 [S: [slides of a course](https://cgg.mff.cuni.cz/%7Ejaroslav/teaching/2012-npgr031/prezentace/Realtime%20Realistic%20Ocean%20Lighting.pdf)] | light stays right from near to far | a second moment in each pixel | we have it, **with a mistake, see below** |
 | Whitecaps from how much waves squeeze the surface, averaged by mean and variance | [Dupuy, Bruneton 2012](https://liris.cnrs.fr/Documents/Liris-5812.pdf) [W] | the right share of white at any distance | two numbers in each pixel | we have the same idea. It has no foam that stays, which they name as their first gap |
@@ -62,21 +64,29 @@ the beach stays a function of the wave that made it: sharp at any distance, and 
 
 1. **Glitter.** A picture of slopes is looked up with 8 samples when seen flat, and the difference *between* those samples is lost: the far sea is too
    smooth, and it sparkles. The cure is to store the square of the slope, which may be averaged, and take the variance afterwards (Olano and Baker,
-   LEAN mapping 2010 [M]; the same trick stands in Dupuy and Bruneton, equations 7 and 8). A few lines, no more time.
+   LEAN mapping 2010 [M]; the same trick stands in Dupuy and Bruneton, equations 7 and 8). A few lines, no more time. **Done.**
 2. **Nothing that moves leaves a trace**: no wake, no foam behind a swimmer or around a rock.
 3. **Foam of the open sea repeats** with its square and never drifts. The grid above hides that near the eye.
 4. **No wave curls over.** Right for flat beaches, wrong for steep ones and for storms.
 5. **The water does not get milky** where a wave breaks.
 6. The spectrum is simple. Horvath's would give calmer long waves and livelier short ones.
 
+## Mirrors
+
+A ray for every pixel of water cost 3.8 of the 4.9 ms that a lake took. Looking for the mirrored thing in the finished picture first
+([McGuire, Mara 2014](https://jcgt.org/published/0003/04/04/) [P]) shows people and palms too, which rays do not know, but saved nothing: the few pixels without an
+answer lie scattered, and each holds up its neighbours. So what *calm* water would mirror is worked out once for the picture, with 256x256 rays that
+lie close together, and every wave looks up its own direction there. Lake view 12.24 ms before, 8.95 after, 0.13 of that for the calm mirror; so far one
+run of the new way. Weak: things outside of the picture are only what rays know, so no people and no palms made of leaves.
+
 ## What we do that none of these does
 
-- **Waves that find the beach by themselves**: from the height of the ground alone comes when a wave arrives everywhere (fast sweeping, Zhao 2004 [M]),
-  how high it is and where it breaks. Horizon has artists for that, War Thunder one distance. 512x512 points, made once; how long that takes is not measured yet. Believed
+- **Waves that find the beach by themselves**: from the height of the ground alone comes when a wave arrives everywhere (fast sweeping, [Zhang, Zhao, Qian 2004](https://ww3.math.ucla.edu/camreport/cam04-37.pdf) [P], equation 2.3),
+  how high it is and where it breaks. Horizon has artists for that, War Thunder one distance. 512x512 points, made once in 70 to 85 ms (0.5 to 0.6 s for debugging). Believed
   to be better, and seen in pictures; nobody has measured it against a real bay.
 - **Wet sand as a function of the last five waves**: how high each came, and how long ago. No memory, right at any distance.
-- **Every size of the squares is worked out, not averaged**, so no wave is lost without its share of roughness being counted. 0.38 ms, believed to be more than an FFT
-  of the same size would need. Better only near the edge of what a pixel sees. It is the first thing to give up if time gets short.
+- **Every size of the squares is worked out, not averaged**, so no wave is lost without its share of roughness being counted. 0.38 ms.
+  Counted, an FFT of the same size needs nearly as many steps, so it would gain little; not tried. Better only near the edge of what a pixel sees.
 
 ## So the plan
 

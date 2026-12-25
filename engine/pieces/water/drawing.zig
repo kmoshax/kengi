@@ -20,14 +20,12 @@ const splat = math.splat;
 
 const Pipelines = drawing.Pipelines("water", .{
     .squares = Computing{ .shader = "waterSquares" },
+    .calm = Computing{ .shader = "waterCalm" },
     .surface = Drawing{
         .vertex = "waterVertex",
         .pixel = "waterPixel",
     },
 });
-
-/// Metres from the eye to where a picture begins.
-const picture_distance = 0.05;
 
 pub const Piece = struct {
     pub const looks_behind = true;
@@ -35,7 +33,10 @@ pub const Piece = struct {
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     squares: ?Squares = null,
+    calm: ?Calm = null,
     patch_count: u32 = 0,
+    /// Seconds since the squares were worked out.
+    waited: f32 = 0,
     /// Nothing before the first picture. Then of the water with that version.
     coast: ?vk.Buffer(layout.CoastPoint) = null,
     version: u32 = 0,
@@ -53,6 +54,7 @@ pub const Piece = struct {
     pub fn free(self: *Piece, gpu: *vk.Gpu) void {
         self.pipelines.free(gpu);
         if (self.squares) |*squares| squares.free(gpu);
+        if (self.calm) |calm| calm.painting.free(gpu);
         if (self.coast) |coast| coast.free(gpu);
     }
 
@@ -63,7 +65,10 @@ pub const Piece = struct {
         try self.takeCoast(shot.gpu, share);
         if (self.squares == null) self.squares = try .init(shot.gpa, shot.gpu, shot.bindings);
         const squares = &self.squares.?;
+        if (self.calm == null) self.calm = try .init(shot);
         if (self.foam == 0) self.foam = try addFoam(shot);
+
+        self.waited += shot.dt;
 
         const here = shot.room.take(layout.Sea, 1) orelse return error.NoRoom;
         here.items[0] = .{
@@ -75,13 +80,15 @@ pub const Piece = struct {
             .squares = try squares.describe(share, shot.room),
             .patches = try self.findPatches(share, shot),
             .coast = self.coast.?.address,
+            .calm = self.calm.?.painting.pixels.address.as(layout.Pixel),
             .coast_spacing = share.coast.spacing,
             .wave_height = share.look.height,
             .breaker_height = share.breakers.height,
             .breaker_beat = share.breakers.beat(time),
             .breaker_count = share.breakers.count,
             .foam_picture = self.foam,
-            .dt = shot.dt,
+            .calm_picture = self.calm.?.number,
+            .waited = self.waited,
             .breaker_pause = share.breakers.pause(),
         };
         fillWithMurk(shot, share, clock);
@@ -134,8 +141,10 @@ pub const Piece = struct {
     }
 
     pub fn compute(self: *Piece, canvas: *const drawing.Canvas) void {
-        const squares = if (self.squares) |*squares| squares else return;
-        squares.work(canvas.commands, self.pipelines.get(.squares));
+        if (self.patch_count == 0) return;
+        self.squares.?.work(canvas.commands, self.pipelines.get(.squares));
+        self.calm.?.work(canvas.commands, self.pipelines.get(.calm));
+        self.waited = 0;
     }
 
     pub fn draw(self: *const Piece, canvas: *const drawing.Canvas, stage: drawing.Stage) void {
@@ -146,12 +155,33 @@ pub const Piece = struct {
     }
 };
 
+/// What calm water would mirror, worked out anew for every picture.
+const Calm = struct {
+    painting: drawing.Painting,
+    number: u32,
+
+    /// As in the shader.
+    const at_once = 8;
+
+    fn init(shot: *const drawing.Shot) !Calm {
+        const painting: drawing.Painting = try .init(shot.gpu, layout.calm_side, 1);
+        return .{ .painting = painting, .number = try shot.bindings.add(shot.gpa, shot.gpu, painting.image) };
+    }
+
+    fn work(self: *const Calm, commands: vk.c.VkCommandBuffer, pipeline: vk.c.VkPipeline) void {
+        vk.compute(commands, pipeline, layout.calm_side / at_once, layout.calm_side / at_once);
+        self.painting.show(commands);
+    }
+};
+
 fn fillWithMurk(shot: *const drawing.Shot, share: *const Share, clock: f64) void {
     const eye: V3 = shot.frame.eye;
     const lowest: V3 = .{ eye[0], @min(eye[1], share.look.level - 0.01), eye[2] };
     if (shot.shared.isDry(lowest)) return;
 
     const surface = share.surface(eye, clock);
+    // Metres from the eye to where a picture begins.
+    const picture_distance = shot.frame.view[14];
     // No dust hangs in water.
     if (eye[1] < surface.height) shot.frame.dust = 0;
     shot.frame.murk = .{

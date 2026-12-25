@@ -24,17 +24,10 @@ pub fn water(level: f64, waves: f64, color: Place, sight: f64, ground: anytype) 
     wanted = .{ .ground = Asking.at, .look = .{
         .level = @floatCast(level),
         .height = @floatCast(waves),
-        .color = brightnessOf(@floatCast(color)),
+        .color = engine.brightnessOf(@floatCast(color)),
         .sight = @floatCast(sight),
     } };
     return .{};
-}
-
-/// Colours are written as they look on a screen. Light calculates with how bright they are.
-fn brightnessOf(color: V3) V3 {
-    var bright: [3]f32 = color;
-    for (&bright) |*part| part.* = std.math.pow(f32, part.*, 2.2);
-    return bright;
 }
 
 fn share() *piece.Share {
