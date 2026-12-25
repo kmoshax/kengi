@@ -2,8 +2,7 @@
 
 A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Files end in `.kf`.
 
-`examples/` holds small programs: `kaf run examples/words.kf DESIGN.md`. What the compiler cannot do yet, it says: `wait` for something slow.
-So far it only waits for other things.
+`examples/` holds small programs: `kaf run examples/words.kf DESIGN.md`.
 
 ## The look
 - Braces, four spaces, no semicolons, no brackets around conditions. A line ends where it ends, except inside `( )` and `[ ]`.
@@ -129,7 +128,8 @@ So far it only waits for other things.
 
 ## Not settled
 1. **Memory** is decided on paper. The first thing to measure is how often values are really copied.
-2. **Waiting for something slow,** such as a file or another computer, while other things go on.
+2. **Waiting for something slow,** such as a file or another computer, while other things go on. The compiler cannot do this yet, and neither can it
+   ask two at once with `wait (a(), b())`, or let a library say that a handler cannot wait. Idea 16 in `IDEAS.md` is a proposal for all three.
 3. **How strong `kind` should be:** only what libraries need now, or it becomes a second language.
 4. **Reading the fields of a type while compiling,** which JSON and stores need. The compiler does it for them until then.
 
