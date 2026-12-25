@@ -11,6 +11,7 @@ const noise = @import("noise.zig");
 const pass = @import("pass.zig");
 const targets = @import("targets.zig");
 const view = @import("view.zig");
+const Air = @import("air.zig").Air;
 const Clock = @import("clock.zig").Clock;
 const Light = @import("light.zig").Light;
 const Resolution = @import("resolution.zig").Resolution;
@@ -126,6 +127,7 @@ pub const Renderer = struct {
 
     pieces: Pieces,
     scans: Scans,
+    air: Air,
     light: Light,
 
     resolution: Resolution = .{},
@@ -145,8 +147,9 @@ pub const Renderer = struct {
         // It must come first, because the shaders look for it at picture 0.
         try addNoise(gpa, &gpu, &bindings);
         const shadows: Shadows = try .init(&gpu, quality.shadow_size);
+        const air: Air = try .init(&gpu);
         const images: Targets = try .init(&gpu, settings.width, settings.height, quality.samples, false);
-        images.bind(&gpu, &bindings, shadows.image);
+        images.bind(&gpu, &bindings, shadows.image, air.sky);
         const adapted: vk.Buffer(f32) = try .init(&gpu, 2, .gpu);
         @memset(adapted.items, 0);
 
@@ -162,6 +165,7 @@ pub const Renderer = struct {
             .adapted = adapted,
             .pieces = settings.pieces,
             .scans = .{ .shelf = settings.shelf, .of_world = settings.scans },
+            .air = air,
             .light = try .init(&gpu),
             .bindings = bindings,
             .kept = try .read(gpa, io, &gpu, settings.shaders),
@@ -176,6 +180,7 @@ pub const Renderer = struct {
         inline for (piece_names) |name| @field(self.pieces, name).free(gpu);
         self.scans.free(self.gpa);
         self.light.free(gpu);
+        self.air.free(gpu);
         self.adapted.free(gpu);
         self.targets.free(gpu);
         self.shadows.free(gpu);
@@ -207,6 +212,7 @@ pub const Renderer = struct {
             workshop.constants.uses[place] = @intFromBool(@field(self.pieces, name).isUsed(shared));
         }
 
+        try self.air.pipelines.refresh(&workshop);
         try self.light.pipelines.refresh(&workshop);
         try self.boxes.refresh(&workshop);
         try self.background.refresh(&workshop);
@@ -228,7 +234,7 @@ pub const Renderer = struct {
         const new: Targets = try .init(&self.gpu, width, height, self.quality.samples, looks_behind);
         self.targets.free(&self.gpu);
         self.targets = new;
-        self.targets.bind(&self.gpu, &self.bindings, self.shadows.image);
+        self.targets.bind(&self.gpu, &self.bindings, self.shadows.image, self.air.sky);
     }
 
     /// Draws what the game put into `shared`.
@@ -280,13 +286,13 @@ pub const Renderer = struct {
         const level = boxes[0..@min(shared.level_count, boxes.len)];
 
         const shape = @as(f32, @floatFromInt(self.targets.width)) / @as(f32, @floatFromInt(self.targets.height));
-        var frame = view.look(camera, shape, shared.sky, time);
+        var frame = view.look(camera, shape, shared, time);
         self.shadows.describe(&frame, self.count);
         self.drawn = self.resolution.of(self.targets.width, self.targets.height);
-        frame.ground = shared.ground;
         frame.tick = @truncate(self.count);
         frame.drawn = self.drawn;
         frame.adapted = self.adapted.address;
+        frame.scattered = self.air.scattered.address;
         frame.boxes = turn.boxes.address;
         describePanels(&frame, turn, shared.panels[0..@min(shared.panel_count, bridge.max_panels)]);
         try describePuffs(&frame, room, shared.puffs[0..@min(shared.puff_count, bridge.max_puffs)]);
@@ -370,6 +376,7 @@ pub const Renderer = struct {
         clock.finish(commands, .shadows);
 
         self.bindings.push(commands, .{ .frame = turn.frames.address });
+        self.air.compute(commands);
         self.light.compute(commands, frame.updates);
         clock.finish(commands, .light);
 

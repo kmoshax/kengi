@@ -7,6 +7,8 @@ import { cross, dot, subtract, unit, type Vector2, type Vector3 } from "./vector
 export interface Look {
   kind: string | Scan;
   tint: Vector3;
+  /** What it is made of: one of `Stuff` in engine/physics/physics.zig. */
+  stuff: string;
 }
 
 export interface Scan {
@@ -16,13 +18,13 @@ export interface Scan {
 }
 
 export function look(kind: string, red: number, green: number, blue: number): Look {
-  return { kind, tint: [red, green, blue] };
+  return { kind, tint: [red, green, blue], stuff: STUFF[kind] ?? "unknown" };
 }
 
 /** Pictures of something real, in a folder of that name, which show `wide` metres from left to right. With a colour, that is what all of
  * it together looks like from far away. */
-export function scanned(name: string, wide: number, color?: Vector3): Look {
-  return { kind: { name, wide, colors: color ? "matched" : "dyed" }, tint: color ?? [1, 1, 1] };
+export function scanned(name: string, wide: number, stuff: string, color?: Vector3): Look {
+  return { kind: { name, wide, colors: color ? "matched" : "dyed" }, tint: color ?? [1, 1, 1], stuff };
 }
 
 /** A door, window or arch. `at` is its middle, measured from the start of the wall. Heights are measured from the foot of the wall. */
@@ -91,7 +93,7 @@ export class Level {
 
     const low = [0, 1, 2].map(axis => Math.min(...points.map(point => point[axis]!)));
     const high = [0, 1, 2].map(axis => Math.max(...points.map(point => point[axis]!)));
-    this.pack.add("solids", { low, high, first: firstFace, planes: { count: sides.length, lets_rays_through: false }, stuff: STUFF[look.kind] ?? "unknown" });
+    this.pack.add("solids", { low, high, first: firstFace, planes: { count: sides.length, lets_rays_through: false }, stuff: look.stuff });
   }
 
   /** A flat outline of x and z, pushed from height `low` to `high`. */

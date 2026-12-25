@@ -1,7 +1,7 @@
 //! .kengi files. authoring/ writes them, and takes the structs below as the description of what goes where.
 //! The bytes are used where they are: nothing is converted here.
 //!
-//! A file starts with "KENGI001" and the number of sections. Then comes for each its name, place and size.
+//! A file starts with "KENGI002" and the number of sections. Then comes for each its name, place and size, and the mark of its items.
 const std = @import("std");
 const gpu = @import("shaders");
 const physics = @import("physics");
@@ -106,7 +106,7 @@ pub fn File(comptime Sections: type) type {
 
         const Self = @This();
         const Section = std.meta.FieldEnum(Sections);
-        const Entry = extern struct { name: [8]u8, at: u32, size: u32 };
+        const Entry = extern struct { name: [8]u8, at: u32, size: u32, mark: u32, unused: [3]u32 };
 
         const header_size = 16;
         const most_sections = 64;
@@ -133,7 +133,7 @@ pub fn File(comptime Sections: type) type {
         }
 
         fn check(self: Self) !void {
-            if (self.bytes.len < header_size or !std.mem.eql(u8, self.bytes[0..8], "KENGI001")) return error.NotAKengiFile;
+            if (self.bytes.len < header_size or !std.mem.eql(u8, self.bytes[0..8], "KENGI002")) return error.NotAKengiFile;
 
             const count: usize = self.entryCount();
             if (count > most_sections or header_size + count * @sizeOf(Entry) > self.bytes.len) return error.BrokenFile;
@@ -144,6 +144,7 @@ pub fn File(comptime Sections: type) type {
 
             inline for (comptime std.enums.values(Section)) |section| {
                 if (self.find(section)) |entry| {
+                    if (entry.mark != comptime markOf(Item(section))) return error.MadeForAnotherEngine;
                     if (entry.size % @sizeOf(Item(section)) != 0) return error.BrokenFile;
                 }
             }
@@ -168,4 +169,17 @@ pub fn File(comptime Sections: type) type {
             return std.mem.readInt(u32, self.bytes[8..12], .little);
         }
     };
+}
+
+/// Changes with every field, so that a file from before the change is never taken for one from after it. authoring/pack.ts makes the same.
+fn markOf(comptime Item: type) u32 {
+    @setEvalBranchQuota(10_000);
+    var text: []const u8 = "";
+    switch (@typeInfo(Item)) {
+        .@"struct" => |item| for (item.field_names, item.field_types) |name, Type| {
+            text = text ++ std.fmt.comptimePrint("{s} {d}, ", .{ name, @sizeOf(Type) });
+        },
+        else => text = std.fmt.comptimePrint("{d}", .{@sizeOf(Item)}),
+    }
+    return std.hash.Fnv1a_32.hash(text);
 }

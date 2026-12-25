@@ -153,8 +153,9 @@ pub const Gait = struct {
         body.turnBone(.spine, mul(mul(against, pushed), rx(-lean * 0.6 + pitch * 0.25 + step.breath * 0.008)));
         body.turnBone(.chest, mul(mul(against, pushed), rx(-lean * 0.4 + pitch * 0.25 + step.breath * 0.012)));
         const steady = mul(ry(step.twist * 0.25 + aside * 0.5), back(pushed));
-        body.turnBone(.neck, mul(steady, rx(lean * 0.5 + pitch * 0.2)));
-        body.turnBone(.head, mul(ry(aside * 0.5), rx(lean * 0.5 + pitch * 0.3 + drift)));
+        const side, const up = body.gaze.head;
+        body.turnBone(.neck, mul(mul(steady, ry(side * 0.4)), rx(lean * 0.5 + pitch * 0.2 + up * 0.4)));
+        body.turnBone(.head, mul(ry(aside * 0.5 + side * 0.6), rx(lean * 0.5 + pitch * 0.3 + up * 0.6 + drift)));
     }
 
     /// The hips carry everything. In a walk they are highest over the standing leg, in a run lowest.

@@ -115,7 +115,7 @@ entity Player(max: 64) {
 
     on view {
         if isLocal {
-            sky(sun: placeOnMap("sun", 0)?.look ?? Look(yaw: 2.2rad, pitch: 0.5rad), dust: 0.35)
+            sky(sun: placeOnMap("sun", 0)?.look ?? Look(yaw: 2.2rad, pitch: 0.5rad), dust: 0.12)
             if alive == null { watchBody() } else { lookOut() }
         } else if people.count > 0 {
             drawPerson()

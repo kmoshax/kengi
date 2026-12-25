@@ -86,6 +86,9 @@ const Walls = @Tuple(types: {
     break :types types;
 });
 
+/// What everything is photographed on.
+pub const Film = enum(u32) { natural, vivid };
+
 pub const Shared = extern struct {
     /// The engine raises `asked` to run `command`. The game sets `answered` to the same number when it is done.
     asked: u32,
@@ -113,6 +116,7 @@ pub const Shared = extern struct {
     sky: [3]f32,
     /// The colour below the horizon, where nothing is built.
     ground: [3]f32,
+    film: Film,
     panel_count: u32,
     panels: [max_panels]gpu.Panel,
     puff_count: u32,

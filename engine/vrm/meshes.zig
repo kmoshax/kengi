@@ -107,6 +107,8 @@ const Reading = struct {
         const uvs = try self.optional(f32, 2, attributes.TEXCOORD_0, positions.len);
         const weights = try self.optional(f32, 4, attributes.WEIGHTS_0, positions.len);
         const bones = try self.optional(u8, 4, attributes.JOINTS_0, positions.len);
+        const looks = try self.optional(f32, 4, attributes._LOOK, positions.len);
+        const open = try self.optional(f32, 4, attributes._OPEN, positions.len);
 
         const run: Meshes.Run = .{
             .mesh = mesh,
@@ -118,12 +120,12 @@ const Reading = struct {
         for (try self.out.vertices.addManyAsSlice(self.arena, positions.len), positions, 0..) |*vertex, position, i| {
             vertex.* = .{
                 .position = position,
-                .color = 0xffffffff,
+                .color = if (looks) |list| inBytes(list[i]) else 0,
                 .normal = if (normals) |list| list[i] else .{ 0, 1, 0 },
                 .uv = if (uvs) |list| list[i] else .{ 0, 0 },
                 .joints = if (bones) |list| list[i] else @splat(0),
                 .weights = if (weights) |list| inSteps(list[i]) else .{ 255, 0, 0, 0 },
-                .unused = 0,
+                .open = if (open) |list| inBytes(list[i]) else 0,
             };
             for (vertex.joints) |joint| if (joint >= joints.count) return error.BrokenFile;
         }
@@ -134,6 +136,12 @@ const Reading = struct {
     fn optional(self: *Reading, comptime Number: type, comptime width: usize, index: ?u32, count: usize) !?[][width]Number {
         const list = try self.document.numbers(Number, width, self.scratch, index orelse return null);
         return if (list.len == count) list else error.BrokenFile;
+    }
+
+    /// Four numbers from 0 to 1.
+    fn inBytes(shares: [4]f32) u32 {
+        const steps = @round(std.math.clamp(@as(@Vector(4, f32), shares), @as(@Vector(4, f32), @splat(0)), @as(@Vector(4, f32), @splat(1))) * @as(@Vector(4, f32), @splat(255)));
+        return @bitCast(@as(@Vector(4, u8), @intFromFloat(steps)));
     }
 
     /// Weights have 255 steps that always add up.

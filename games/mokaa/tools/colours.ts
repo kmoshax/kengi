@@ -96,7 +96,10 @@ async function averagesOf(packs: Packs, pictures: string[]): Promise<Map<string,
 async function averagesOfFiles(files: string[]): Promise<Vector3[]> {
   const format = "%[fx:s.r] %[fx:s.g] %[fx:s.b]\n";
   const lines = await $`magick ${files} -colorspace RGB -scale 1x1! -format ${format} info:`.text();
-  const averages = lines.trim().split("\n").map(line => line.split(" ").map(Number) as Vector3);
+  const averages = lines
+    .trim()
+    .split("\n")
+    .map(line => line.split(" ").map(Number) as Vector3);
   if (averages.length !== files.length) throw new Error(`${files.length} pictures, but ${averages.length} averages`);
   return averages;
 }

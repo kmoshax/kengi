@@ -1,6 +1,6 @@
 // Chooses one of our own materials for a surface of the original level, never the original picture.
 import { STUFF } from "../../../engine/scene/authoring/shapes.ts";
-import { scale, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
+import { dot, scale, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
 import type { Colours } from "./colours.ts";
 import { plain } from "./packs.ts";
 
@@ -55,7 +55,9 @@ export const MADE_OF_WORDS: Record<string, number> = {
 };
 
 /** The original doubles all light, and its pictures are dark for that. */
-const BRIGHTER = 2;
+const BRIGHTER = 1.6;
+/** Painted pictures are more colourful than what they show. */
+const CALMER = 0.35;
 /** Nothing real gives back more light, not even snow. */
 const BRIGHTEST = 0.85;
 /** Colours that differ by less are drawn together. */
@@ -157,7 +159,9 @@ function firstFor<Choice>(choices: [RegExp, Choice][], name: string): Choice | u
 }
 
 function tintOf(average: Vector3): Vector3 {
-  const bright = scale(average, BRIGHTER);
+  const grey = dot(average, [0.21, 0.72, 0.07]);
+  const calm = average.map(part => part + (grey - part) * CALMER) as Vector3;
+  const bright = scale(calm, BRIGHTER);
   const inReach = scale(bright, Math.min(1, BRIGHTEST / Math.max(...bright)));
   return inReach.map(part => Math.round(part / STEP) * STEP) as Vector3;
 }
