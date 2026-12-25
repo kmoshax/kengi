@@ -20,11 +20,15 @@ float3 uneven(uint3 seed) {
     return float3(seed) * (1.0 / 4294967296.0);
 }
 
-/// What the game said about a square: the kind of tree, its size, the sward and how thick that is. Nothing outside of the world.
+/// What the game said about a square: the kind of tree or rock, its size, the sward and how thick that is. Nothing outside of the world.
 uint4 squareAt(int2 at) {
     int2 in_world = at + int(plants.side / 2);
     if (any(in_world < 0) || any(in_world >= int(plants.side))) return 0;
     return plants.squares[in_world.y * plants.side + in_world.x] >> uint4(0, 8, 16, 24) & 255;
+}
+
+bool isTree(uint4 grows) {
+    return grows.x > 0 && grows.x <= most_kinds;
 }
 
 /// The sward at a place, and how thick it is there, from 0 to 1.

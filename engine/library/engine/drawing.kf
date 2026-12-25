@@ -31,8 +31,8 @@ pub native fn flame(from: vec3<m>, to: vec3<m>, width: m, color: vec3)
 pub native fn smoke(at: vec3<m>, width: m, color: vec3, thickness: float)
 
 /// A hole in the wall that something hit on its way. It stays until many newer ones came, however often it is said. On an edge there
-/// is no room for one.
-pub native fn leaveMark(_ at: vec3<m>, along: vec3, width: m)
+/// is no room for one. The colour is what comes to light where the surface came off.
+pub native fn leaveMark(_ at: vec3<m>, along: vec3, width: m, _ color: vec3)
 
 /// Lights up what is around, in this picture only.
 pub native fn light(at: vec3<m>, reach: m, color: vec3)

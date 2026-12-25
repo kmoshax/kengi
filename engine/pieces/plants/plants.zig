@@ -18,7 +18,7 @@ pub const size_parts = layout.size_parts;
 pub const most_size: f32 = 255.0 / @as(f32, size_parts);
 
 pub const Square = extern struct {
-    /// The number of the kind of tree, counted from 1. 0 is none.
+    /// What stands there: 0 is nothing, then come the kinds of trees, and from `first_stone` on the rocks.
     tree: u8 = 0,
     /// Compared with a grown one, in parts of `size_parts`.
     size: u8 = 0,
@@ -115,7 +115,9 @@ pub const Crown = enum(u32) {
     }
 };
 
-pub const most_kinds = 16;
+pub const most_kinds = layout.most_kinds;
+/// In `Square.tree`.
+pub const first_stone = most_kinds + 1;
 
 /// What a game says about its plants, in the memory that it shares with the engine.
 pub const Share = extern struct {
@@ -127,6 +129,8 @@ pub const Share = extern struct {
     dense: f32,
     kind_count: u32,
     kinds: [most_kinds]Plant,
+    stone_count: u32,
+    stones: [layout.most_stones]layout.Stone,
     herbs: [layout.most_herbs]layout.Herb,
     swards: [layout.most_swards]layout.Sward,
     squares: [most_squares * most_squares]Square,

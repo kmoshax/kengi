@@ -11,7 +11,7 @@ pub fn begin() void {
 }
 
 /// A game says it in every picture for as long as the shot can be seen, and the mark is made only once.
-pub fn leaveMark(at: Place, along: Place, width: f64) void {
+pub fn leaveMark(at: Place, along: Place, width: f64, color: Place) void {
     const shared = (drawing.canvas() orelse return).shared;
     const place: [3]f32 = @as(math.V3, @floatCast(at));
     for (shared.leftMarks()) |mark| {
@@ -19,6 +19,6 @@ pub fn leaveMark(at: Place, along: Place, width: f64) void {
     }
 
     const away = walls.flatSide(at, along, width) orelse return;
-    shared.marks[shared.mark_count % shared.marks.len] = .{ .at = place, .width = @floatCast(width), .away = away };
+    shared.marks[shared.mark_count % shared.marks.len] = .{ .at = place, .width = @floatCast(width), .away = away, .color = @as(math.V3, @floatCast(color)) };
     shared.mark_count += 1;
 }

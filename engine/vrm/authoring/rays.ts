@@ -1,5 +1,5 @@
 // Finds what a ray hits among many triangles, and how much of the sky each point of a body sees.
-import { type Vector3 } from "../../scene/authoring/vectors.ts";
+import { cross, subtract, type Vector3 } from "../../scene/authoring/vectors.ts";
 
 const leaf = 4;
 const golden = Math.PI * (3 - Math.sqrt(5));
@@ -46,6 +46,15 @@ export class Rays {
       }
     }
     return best;
+  }
+
+  /** Which way the outside of a triangle looks. It is as long as twice its size. */
+  facing(triangle: number): Vector3 {
+    const at = (k: number) => {
+      const point = this.corners[triangle * 3 + k]! * 3;
+      return [this.points[point]!, this.points[point + 1]!, this.points[point + 2]!] as Vector3;
+    };
+    return cross(subtract(at(1), at(0)), subtract(at(2), at(0)));
   }
 
   private build(first: number, count: number): number {
@@ -111,6 +120,10 @@ function crosses(box: number[], from: Vector3, along: Vector3, reach: number): b
   let begin = 0;
   let end = reach;
   for (let k = 0; k < 3; k++) {
+    if (along[k] === 0) {
+      if (from[k]! < box[k]! || from[k]! > box[k + 3]!) return false;
+      continue;
+    }
     const one = (box[k]! - from[k]!) / along[k]!;
     const other = (box[k + 3]! - from[k]!) / along[k]!;
     begin = Math.max(begin, Math.min(one, other));
