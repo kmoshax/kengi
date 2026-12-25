@@ -74,7 +74,7 @@ void traceBlocks(Ray ray, inout Hit hit) {
     }
 }
 
-/// Below the water there are caves, and holes that somebody dug.
+/// Water stays out of blocks of air.
 bool isDryInBlocks(float3 place) {
     Land land = readLand();
     int3 cell = int3(floor(place - landCorner(land)));

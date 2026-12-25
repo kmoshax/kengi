@@ -88,8 +88,3 @@ void traceMap(Ray ray, inout Hit hit) {
     float3 color = is_back ? 0 : map.materials[material].tint * 0.85;
     hit = { nearest, normalize(normal), color, is_back };
 }
-
-/// A map has no places below the water that stay dry.
-bool isDryInMap(float3 place) {
-    return false;
-}

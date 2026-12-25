@@ -207,8 +207,15 @@ pub const Frame = extern struct {
     flashes: At(Flash) = .nowhere,
     marks: At(Mark) = .nowhere,
     flash_count: u32 = 0,
-    unused: [1]u32 = @splat(0),
+    /// Points along each side of `heights`.
+    heights_side: u32 = 0,
+    /// How high the ground is, for whatever stands on it. Nowhere when no piece of the world has any.
+    heights: At(f32) = .nowhere,
+    unused: [2]u32 = @splat(0),
 };
+
+/// Metres between two points of `Frame.heights`. The middle one is at x 0 and z 0.
+pub const heights_apart = 4;
 
 /// What changes from one thing to the next while drawing.
 pub const Push = extern struct {

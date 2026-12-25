@@ -2,7 +2,3 @@
 __exported import hit;
 
 void traceWater(Ray ray, inout Hit hit) {}
-
-bool isDryInWater(float3 place) {
-    return false;
-}
