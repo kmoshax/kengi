@@ -1,5 +1,6 @@
 // Characters. Whatever says what it is made of looks like the real thing, and all else is drawn the way the MToon description says.
 import mirror;
+import people.cloth;
 import people.eye;
 import people.hair;
 import people.mouth;
@@ -231,6 +232,16 @@ float4 wetPixel(WetPoint input) : SV_Target {
     share = max(share, 0.01);
     float3 seen = mirrored(input.world + normal * 0.01, mirror) + added / share;
     return float4(hazy(seen, -to_eye, far), share * near);
+}
+
+[shader("vertex")]
+ClothPoint clothVertex(uint vertex : SV_VertexID) {
+    return clothPoint(vertex);
+}
+
+[shader("fragment")]
+float4 clothPixel(ClothPoint input, bool front : SV_IsFrontFace) : SV_Target {
+    return clothSeen(input, front);
 }
 
 [shader("vertex")]

@@ -10,6 +10,7 @@ const Model = @import("people").Model;
 const layout = @import("people").layout;
 const Tissue = layout.Toon.Tissue;
 const Doll = @import("doll.zig").Doll;
+const max_scans = @import("bridge").max_scans;
 const Bindings = drawing.Bindings;
 const Room = drawing.Room;
 const DrawBody = @import("people").DrawBody;
@@ -54,7 +55,7 @@ pub const Crowd = struct {
     };
 
     /// The models must live as long as this does.
-    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model) !Crowd {
+    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model, scans_before: usize) !Crowd {
         var company: Company = try .init(gpa, models);
         errdefer company.free();
         var most_soft: usize = 0;
@@ -62,7 +63,12 @@ pub const Crowd = struct {
         const sums = try gpa.alloc(layout.Soft, most_soft);
         errdefer gpa.free(sums);
         const dolls = try gpa.alloc(Doll, models.len);
-        for (models, dolls) |*model, *doll| doll.* = try .init(gpa, gpu, bindings, model);
+        // The renderer lists the scans of all files after those that a game could name.
+        var first_scan = max_scans + scans_before;
+        for (models, dolls) |*model, *doll| {
+            doll.* = try .init(gpa, gpu, bindings, model, @intCast(first_scan));
+            first_scan += model.parts.scans.len;
+        }
         return .{ .gpa = gpa, .dolls = dolls, .company = company, .sums = sums };
     }
 
@@ -134,6 +140,7 @@ pub const Crowd = struct {
             .picture = doll.picture,
             .mouth = body.face.mouthOpen(model.parts.faces),
             .hair_width = level.hair_width,
+            .first_scan = doll.first_scan,
         };
     }
 

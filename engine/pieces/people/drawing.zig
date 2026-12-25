@@ -15,6 +15,7 @@ const Pipelines = drawing.Pipelines("people", .{
     .wet = Drawing{ .vertex = "wetVertex", .pixel = "wetPixel", .picks_sides = true, .clear = true },
     .clear = Drawing{ .vertex = "dollVertex", .pixel = "dollClearPixel", .picks_sides = true, .clear = true },
     .skin = Drawing{ .vertex = "fleshVertex", .pixel = "skinPixel", .picks_sides = true },
+    .cloth = Drawing{ .vertex = "clothVertex", .pixel = "clothPixel", .picks_sides = true },
     .gums = Drawing{ .vertex = "fleshVertex", .pixel = "gumsPixel", .picks_sides = true },
     .teeth = Drawing{ .vertex = "fleshVertex", .pixel = "teethPixel", .picks_sides = true },
     .eye = Drawing{ .vertex = "eyeVertex", .pixel = "eyePixel", .picks_sides = true },
@@ -26,6 +27,8 @@ const Pipelines = drawing.Pipelines("people", .{
 pub const Piece = struct {
     /// Whoever can be shown. They must live as long as this does.
     models: []const Model = &.{},
+    /// So many scans of maps and shapes come before those that people name.
+    scans_before: usize = 0,
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     crowd: ?Crowd = null,
@@ -44,7 +47,7 @@ pub const Piece = struct {
     }
 
     pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
-        if (self.crowd == null) self.crowd = try .init(shot.gpa, shot.gpu, shot.bindings, self.models);
+        if (self.crowd == null) self.crowd = try .init(shot.gpa, shot.gpu, shot.bindings, self.models, self.scans_before);
         const casts = try self.crowd.?.animate(shot, shot.shared.pieces.people.shown());
         return casts.as(u32);
     }
@@ -61,7 +64,7 @@ pub const Piece = struct {
             .solid => {
                 vk.use(canvas.commands, self.pipelines.get(.solid));
                 crowd.draw(canvas, .solid);
-                inline for (.{ .skin, .gums, .teeth, .eye }) |tissue| self.drawTissue(crowd, canvas, tissue);
+                inline for (.{ .cloth, .skin, .gums, .teeth, .eye }) |tissue| self.drawTissue(crowd, canvas, tissue);
                 vk.use(canvas.commands, self.pipelines.get(.line));
                 crowd.draw(canvas, .line);
             },

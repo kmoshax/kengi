@@ -15,8 +15,10 @@ pub const Doll = struct {
     toons: vk.Buffer(layout.Toon),
     wet: vk.Buffer(layout.Wet),
     picture: u32,
+    /// Where its scans begin in the list of all scans.
+    first_scan: u32,
 
-    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, model: *const Model) !Doll {
+    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, model: *const Model, first_scan: u32) !Doll {
         const first_picture = bindings.pictures.items.len;
         for (model.parts.textures) |texture| try bindings.addPicture(gpa, gpu, pictureOf(texture));
         return .{
@@ -26,6 +28,7 @@ pub const Doll = struct {
             .toons = try .with(gpu, model.parts.materials),
             .wet = try .with(gpu, model.wet),
             .picture = @intCast(first_picture),
+            .first_scan = first_scan,
         };
     }
 
