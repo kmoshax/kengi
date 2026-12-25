@@ -24,15 +24,17 @@ pub fn main(init: std.process.Init) !u8 {
         .join => try play(init.gpa, init.io, options),
         .play => {
             var match: Match = undefined;
-            try match.start(init.gpa, init.io, options);
+            try match.start(init.gpa, .{ .io = init.io }, options);
             defer match.end();
+            try match.goOn();
             try play(init.gpa, init.io, options);
         },
         .serve => {
             var match: Match = undefined;
-            try match.start(init.gpa, init.io, options);
+            try match.start(init.gpa, .{ .io = init.io }, options);
+            defer match.end();
             std.log.info("waiting for players on port {d}", .{options.port});
-            match.thread.join();
+            match.run();
         },
         .check => return check.run(init.gpa, init.io, options),
     }

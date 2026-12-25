@@ -10,6 +10,18 @@ const part_count = std.enums.values(Part).len;
 pub const Times = struct {
     parts: std.enums.EnumArray(Part, f32) = .initFill(0),
     total: f32 = 0,
+
+    pub fn add(self: *Times, other: Times) void {
+        for (&self.parts.values, other.parts.values) |*all, part| all.* += part;
+        self.total += other.total;
+    }
+
+    pub fn dividedBy(self: Times, count: f32) Times {
+        var result = self;
+        for (&result.parts.values) |*part| part.* /= count;
+        result.total /= count;
+        return result;
+    }
 };
 
 /// Measures one picture on the GPU: when it began, and when each part was done.
