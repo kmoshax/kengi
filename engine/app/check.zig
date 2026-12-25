@@ -9,6 +9,8 @@ const Player = @import("player.zig").Player;
 const Session = @import("session.zig").Session;
 const seconds = @import("time.zig").seconds;
 
+/// In metres each second. Whoever plays by itself presses every key of the game, also those that make it slow, and may be in a small room.
+const slowest_walk = 0.5;
 /// How far a player may be from where the server says, in metres and on average. Whoever touches others cannot know better.
 const largest_correction = 0.01;
 /// What looks wrong this seldom is reported, but the check still passes. In percent.
@@ -63,7 +65,7 @@ const Report = struct {
         const is_corrected = client.prediction_error.average() > largest_correction and missed == 0;
         const stands = number == 0 and self.session.options.stand != null;
         const plays = client.state == .playing and snapshots_behind < 30;
-        const walks = stands or walked > self.session.options.seconds;
+        const walks = stands or walked > slowest_walk * self.session.options.seconds;
         if (!plays or !walks or crashes > 0 or is_corrected) self.fine = false;
 
         try self.out.print("player {d}: {t}, walked {d:.0} m, {d} snapshots behind, ", .{ number, client.state, walked, snapshots_behind });
