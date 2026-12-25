@@ -17,9 +17,15 @@ pub const square_side = 256;
 pub const square_levels = 9;
 pub const square_pixels = (square_side * square_side * 4 - 1) / 3;
 
-/// How much of the waves arrives is known for places on a square grid around the middle of the world.
-pub const reach_side = 128;
-pub const reach_spacing = 4;
+/// What the shore does to waves is known for so many points along each side of a square.
+pub const coast_side = 512;
+
+/// Metres of water in which waves begin to feel that a beach is near.
+pub const breakers_from = 6;
+
+/// So much of its own height, in percent, the water between two breakers is lower than without any.
+pub const breakers_sink_percent = 20;
+pub const breakers_sink = @as(f32, breakers_sink_percent) / 100;
 
 /// Quads along one side of a patch.
 pub const patch_quads = 16;
@@ -37,9 +43,33 @@ pub const Sea = extern struct {
     clock: f32,
     waves: At(Wave),
     squares: At(Square),
-    /// One byte for each place, four in each number.
-    reach: At(u32),
     patches: At(Patch),
+    coast: At(CoastPoint),
+    /// Metres between two points of the coast.
+    coast_spacing: f32,
+    /// Of the large waves out on the sea, from trough to crest.
+    wave_height: f32,
+    /// How high breakers are before they feel the ground, how many came in since everything began, and after how many it begins again.
+    breaker_height: f32,
+    breaker_beat: f32,
+    breaker_count: f32,
+    /// The number of the picture of foam.
+    foam_picture: u32,
+    /// Seconds since the last picture.
+    dt: f32,
+    /// Seconds from one breaker to the next.
+    breaker_pause: f32,
+};
+
+pub const CoastPoint = extern struct {
+    /// How deep the water is without waves. Less than 0 on land.
+    depth: f32,
+    /// When a wave from the open sea is here, counted in waves.
+    arrival: f32,
+    /// How much of its height is left then.
+    share: f32,
+    /// Changes slowly from place to place, between 0 and 1.
+    chance: f32,
 };
 
 /// One wave at this moment.
@@ -57,8 +87,8 @@ pub const Square = extern struct {
     /// Along one side of it.
     axis: [2]f32,
     side: f32,
-    /// The numbers of its pictures: how the group moves the water, if it lifts anything, and how it catches the light. The
-    /// shader that makes them writes them to memory first.
+    /// The numbers of its pictures: how the group moves the water and leaves foam on it, if it lifts anything, and how it catches the
+    /// light. The shader that makes them writes them to memory first.
     move_picture: u32 = 0,
     slope_picture: u32 = 0,
     unused: u32 = 0,

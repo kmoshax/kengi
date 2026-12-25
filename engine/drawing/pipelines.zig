@@ -107,10 +107,7 @@ pub const Drawing = struct {
     shadow: bool = false,
     /// Lets through what is behind it.
     clear: bool = false,
-    /// Is clear too, and a second color says how much of each colour comes through. The first one is added to that.
-    tints: bool = false,
-    /// Whether it hides what is behind it and drawn later. If nobody says, only what is clear does not.
-    writes_depth: ?bool = null,
+    writes_depth: bool = true,
     /// Which sides of a triangle are drawn is chosen while drawing.
     picks_sides: bool = false,
 };
@@ -248,7 +245,7 @@ fn depthOf(wanted: Drawing) c.VkPipelineDepthStencilStateCreateInfo {
     return .{
         .sType = c.VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
         .depthTestEnable = 1,
-        .depthWriteEnable = @intFromBool(wanted.writes_depth orelse !(wanted.clear or wanted.tints)),
+        .depthWriteEnable = @intFromBool(wanted.writes_depth and !wanted.clear),
         .depthCompareOp = if (wanted.shadow) c.VK_COMPARE_OP_LESS_OR_EQUAL else c.VK_COMPARE_OP_GREATER_OR_EQUAL,
     };
 }
@@ -257,9 +254,9 @@ fn mixingOf(wanted: Drawing) c.VkPipelineColorBlendAttachmentState {
     const all_colors = c.VK_COLOR_COMPONENT_R_BIT | c.VK_COLOR_COMPONENT_G_BIT | c.VK_COLOR_COMPONENT_B_BIT | c.VK_COLOR_COMPONENT_A_BIT;
     return .{
         .colorWriteMask = if (wanted.pixel == null) 0 else all_colors,
-        .blendEnable = @intFromBool(wanted.clear or wanted.tints),
-        .srcColorBlendFactor = if (wanted.tints) c.VK_BLEND_FACTOR_ONE else c.VK_BLEND_FACTOR_SRC_ALPHA,
-        .dstColorBlendFactor = if (wanted.tints) c.VK_BLEND_FACTOR_SRC1_COLOR else c.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+        .blendEnable = @intFromBool(wanted.clear),
+        .srcColorBlendFactor = c.VK_BLEND_FACTOR_SRC_ALPHA,
+        .dstColorBlendFactor = c.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
         .srcAlphaBlendFactor = c.VK_BLEND_FACTOR_ZERO,
         .dstAlphaBlendFactor = c.VK_BLEND_FACTOR_ONE,
     };
