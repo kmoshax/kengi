@@ -1,0 +1,67 @@
+import engine.*
+import math.*
+import people
+
+const run: [Key] = [.leftShift]
+const rise: [Key] = [.space]
+const sink: [Key] = [.leftCtrl, .c]
+
+entity Visitor(max: 64) {
+    position: vec3<m> = 0
+    velocity: vec3<m/s> = 0
+    look = Look()
+    isGrounded = false
+
+    size: vec3<m> => (0.6, 1.75, 0.6)m
+    feet: vec3<m> => position - up * size.y / 2
+    eye: vec3<m> => position + up * 0.72m
+    isSwimming: bool => sea.depth(position) > 0m
+
+    on join {
+        let angle = slot * 2.4rad
+        position = land.place(x: -12m + cos(angle) * 5m, z: -20m + sin(angle) * 5m) + up * size.y / 2
+    }
+
+    on update(input, dt) {
+        look = input.look
+
+        let speed = isSwimming ? 2.5m/s : input.holds(run) ? 6.5m/s : 3m/s
+        let grip = isGrounded || isSwimming ? 40m/s/s : 8m/s/s
+        let before: vec3<m/s> = (velocity.x, 0, velocity.z)
+        let flat = before.approach(input.way * speed, by: grip * dt)
+        let upwards = isSwimming ? swim(input, dt) : jump(input, dt)
+        position, velocity, isGrounded = slide(position, flat + up * upwards, dt, size, step: 0.4m)
+    }
+
+    fn jump(input: Input, dt: s) -> m/s {
+        return isGrounded && input.holds(rise) ? 5m/s : velocity.y - 14m/s/s * dt
+    }
+
+    /// Water carries everybody up until the eyes are just above it, and then lifts them with every wave.
+    fn swim(input: Input, dt: s) -> m/s {
+        let depth = sea.depth(position)
+        let wanted = match {
+            input.holds(rise) => 3m/s
+            input.holds(sink) => -3m/s
+            else => clamp((depth - 0.6m) / 0.3s, -1m/s, 1m/s) + sea.flow(position).y
+        }
+        return approach(velocity.y, to: wanted, by: 30m/s/s * dt)
+    }
+
+    on view {
+        if isLocal {
+            camera(eye, look)
+            drawSky()
+        } else if people.count > 0 {
+            people.Person(model: slot, feet, look, velocity, grounded: isGrounded).draw()
+        } else {
+            box(position, size, rgb(0x9c4a35), Look(yaw: look.yaw))
+        }
+    }
+
+    /// A morning in the tropics.
+    fn drawSky() {
+        sky(sun: Look(yaw: 2.3rad, pitch: 0.75rad), dust: 0)
+        ground(rgb(0x20424c))
+    }
+}

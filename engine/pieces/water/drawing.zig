@@ -6,7 +6,9 @@ const vk = @import("vulkan");
 const drawing = @import("drawing");
 const layout = @import("water").layout;
 const Share = @import("water").Share;
-const Waves = @import("water").Waves;
+const foam = @import("foam.zig");
+const Look = @import("water").Look;
+const inPeriod = @import("water").inPeriod;
 const Shared = @import("bridge").Shared;
 const Patches = @import("patches.zig").Patches;
 const Squares = @import("squares.zig").Squares;
@@ -18,17 +20,27 @@ const splat = math.splat;
 
 const Pipelines = drawing.Pipelines("water", .{
     .squares = Computing{ .shader = "waterSquares" },
-    .surface = Drawing{ .vertex = "waterVertex", .pixel = "waterPixel", .tints = true, .writes_depth = true },
+    .surface = Drawing{
+        .vertex = "waterVertex",
+        .pixel = "waterPixel",
+    },
 });
 
 /// Metres from the eye to where a picture begins.
 const picture_distance = 0.05;
 
 pub const Piece = struct {
+    pub const looks_behind = true;
+
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     squares: ?Squares = null,
     patch_count: u32 = 0,
+    /// Nothing before the first picture. Then of the water with that version.
+    coast: ?vk.Buffer(layout.CoastPoint) = null,
+    version: u32 = 0,
+    /// The number of the picture of foam. Never 0 once there is one.
+    foam: u32 = 0,
 
     pub fn isUsed(_: *const Piece, shared: *const Shared) bool {
         return shared.pieces.water.is_there;
@@ -41,43 +53,71 @@ pub const Piece = struct {
     pub fn free(self: *Piece, gpu: *vk.Gpu) void {
         self.pipelines.free(gpu);
         if (self.squares) |*squares| squares.free(gpu);
+        if (self.coast) |coast| coast.free(gpu);
     }
 
     pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
         const share = &shot.shared.pieces.water;
         const clock = shot.shared.clock_ahead;
+        const time = inPeriod(clock);
+        try self.takeCoast(shot.gpu, share);
         if (self.squares == null) self.squares = try .init(shot.gpa, shot.gpu, shot.bindings);
         const squares = &self.squares.?;
+        if (self.foam == 0) self.foam = try addFoam(shot);
 
         const here = shot.room.take(layout.Sea, 1) orelse return error.NoRoom;
         here.items[0] = .{
-            .color = share.color,
-            .level = share.level,
-            .thickness = share.thickness,
-            .clock = Waves.inPeriod(clock),
-            .waves = try wavesNow(share, clock, shot.room),
+            .color = share.look.color,
+            .level = share.look.level,
+            .thickness = thicknessOf(share.look),
+            .clock = time,
+            .waves = try wavesNow(share, time, shot.room),
             .squares = try squares.describe(share, shot.room),
-            .reach = try reachOf(share, shot.room),
             .patches = try self.findPatches(share, shot),
+            .coast = self.coast.?.address,
+            .coast_spacing = share.coast.spacing,
+            .wave_height = share.look.height,
+            .breaker_height = share.breakers.height,
+            .breaker_beat = share.breakers.beat(time),
+            .breaker_count = share.breakers.count,
+            .foam_picture = self.foam,
+            .dt = shot.dt,
+            .breaker_pause = share.breakers.pause(),
         };
         fillWithMurk(shot, share, clock);
         return here.address.as(u32);
     }
 
-    fn wavesNow(share: *const Share, clock: f64, room: *drawing.Room) !shaders.At(layout.Wave) {
+    fn addFoam(shot: *const drawing.Shot) !u32 {
+        const pixels = try shot.gpa.alloc(u8, foam.max_bytes);
+        defer shot.gpa.free(pixels);
+        const made = try foam.make(shot.gpa, pixels);
+        const picture: drawing.Picture = .{
+            .width = foam.size,
+            .height = foam.size,
+            .levels = made.levels,
+            .format = .gray,
+            .bytes = pixels[0..made.bytes],
+        };
+        return shot.bindings.add(shot.gpa, shot.gpu, try picture.upload(shot.gpu));
+    }
+
+    fn takeCoast(self: *Piece, gpu: *vk.Gpu, share: *const Share) !void {
+        if (self.coast != null and self.version == share.version) return;
+        gpu.waitUntilIdle();
+        if (self.coast) |old| old.free(gpu);
+        self.coast = null;
+        self.coast = try .with(gpu, &share.coast.points);
+        self.version = share.version;
+    }
+
+    fn wavesNow(share: *const Share, time: f32, room: *drawing.Room) !shaders.At(layout.Wave) {
         const waves = &share.waves;
         const list = room.take(layout.Wave, waves.height.len) orelse return error.NoRoom;
         for (list.items, waves.along_x, waves.along_z, waves.height, 0..) |*wave, x, z, height, index| {
-            wave.* = .{ .way = .{ x, z }, .height = height, .turn = waves.turnOf(index, clock) };
+            wave.* = .{ .way = .{ x, z }, .height = height, .turn = waves.turnOf(index, time) };
         }
         return list.address;
-    }
-
-    fn reachOf(share: *const Share, room: *drawing.Room) !shaders.At(u32) {
-        const parts = &share.reach.parts;
-        const bytes = room.take(u8, parts.len) orelse return error.NoRoom;
-        @memcpy(bytes.items, parts);
-        return bytes.address.as(u32);
     }
 
     fn findPatches(self: *Piece, share: *const Share, shot: *const drawing.Shot) !shaders.At(layout.Patch) {
@@ -85,7 +125,7 @@ pub const Piece = struct {
         var patches: Patches = .{
             .out = room.items,
             .view = .{ .frame = shot.frame, .shadow = false },
-            .level = share.level,
+            .level = share.look.level,
             .margin = 2,
         };
         patches.addAll();
@@ -108,16 +148,26 @@ pub const Piece = struct {
 
 fn fillWithMurk(shot: *const drawing.Shot, share: *const Share, clock: f64) void {
     const eye: V3 = shot.frame.eye;
-    const lowest: V3 = .{ eye[0], @min(eye[1], share.level - 0.01), eye[2] };
+    const lowest: V3 = .{ eye[0], @min(eye[1], share.look.level - 0.01), eye[2] };
     if (shot.shared.isDry(lowest)) return;
 
     const surface = share.surface(eye, clock);
     // No dust hangs in water.
     if (eye[1] < surface.height) shot.frame.dust = 0;
     shot.frame.murk = .{
-        .color = share.color,
-        .thickness = share.thickness,
+        .color = share.look.color,
+        .thickness = thicknessOf(share.look),
         .above = (eye[1] - surface.height) * surface.away[1],
         .away = surface.away * splat(picture_distance),
     };
+}
+
+/// The share of each colour that is lost on every metre. Water has the colour that it takes away last. That one is nearly gone after
+/// `sight` metres.
+fn thicknessOf(look: Look) V3 {
+    const gone = 3;
+    const least = 0.35;
+    const color: V3 = look.color;
+    const share = color / splat(@reduce(.Max, color));
+    return splat(gone * (1 + least) / look.sight) / (share + splat(least));
 }
