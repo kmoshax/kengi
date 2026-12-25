@@ -18,7 +18,7 @@ SkyPoint skyVertex(uint vertex : SV_VertexID) {
 [shader("fragment")]
 float4 skyPixel(SkyPoint input) : SV_Target {
     float3 direction = normalize(frame.forward + frame.right * input.at.x * frame.tan_x - frame.up * input.at.y * frame.tan_y);
-    // From under water the sky is a bright patch above, and dark water everywhere else.
-    if (eyeIsUnderWater()) return float4(hazy(heaven(direction), direction, 14 - 11 * smoothstep(0.35, 0.75, direction.y)), 1);
+    // From inside murk the sky is a bright patch above, and dark everywhere else.
+    if (frame.murk.thickness > 0) return float4(hazy(heaven(direction), direction, 14 - 11 * smoothstep(0.35, 0.75, direction.y)), 1);
     return float4(heaven(direction), 1);
 }

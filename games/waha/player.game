@@ -140,6 +140,7 @@ entity Builder[64] controlled {
     // A day takes eight minutes, and the match begins in the morning.
     let hour = 0.55rad + clock() / 76s * 1rad
     draw_sky(-0.9rad + hour * 0.35, 1.05rad * sin(hour), 0.15)
+    draw_ground((0.28, 0.42, 0.46))
 
     let forward = aim(yaw, pitch)
     let right = cross(aim(yaw, 0rad), (0, 1, 0))

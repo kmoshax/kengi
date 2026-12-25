@@ -234,7 +234,7 @@ float3 withAir(float3 color, float2 uv) {
 
     // Corners get little light from around, but sunlight reaches them all the same.
     float bright = saturate(brightness(color) * frame.adapted[0] * 0.7);
-    color *= lerp(open, 1, frame.cells != nullptr ? 0.4 + 0.6 * bright : bright * 0.8);
+    color *= lerp(open, 1, lerp(frame.corner_light.x, frame.corner_light.y, bright));
 
     float3 direction = normalize(wayThrough(uv));
     float toward_sun = dot(direction, frame.sun_direction);

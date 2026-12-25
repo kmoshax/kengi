@@ -5,9 +5,11 @@ const bridge = @import("bridge");
 const Cells = @import("blocks").Cells;
 const vk = @import("vulkan");
 const faces = @import("faces.zig");
+const Grid = @import("grid.zig").Grid;
 const NearestLamps = @import("lamps.zig").NearestLamps;
 const Page = @import("pages.zig").Page;
 const Pages = @import("pages.zig").Pages;
+const Plan = @import("light.zig").Plan;
 const Drawing = @import("pipelines.zig").Drawing;
 const View = @import("view.zig").View;
 const Workshop = @import("pipelines.zig").Workshop;
@@ -20,6 +22,8 @@ const c = vk.c;
 const side = 32;
 /// Parts that can be drawn in one picture.
 const max_seen = 512;
+/// For this many pictures after a block changed, light is measured faster.
+const recent = 90;
 
 const Pipelines = @import("pipelines.zig").Pipelines("blocks", .{
     .shadow = Drawing{ .vertex = "landShadowVertex", .shadow = true },
@@ -187,12 +191,54 @@ pub const Land = struct {
         return @intCast(nearest.count);
     }
 
-    /// Tells the shaders where it is.
-    pub fn describe(self: *const Land, frame: *shaders.Frame) void {
+    /// Probes stand around the eye, between the blocks.
+    pub fn plan(self: *const Land, eye: V3, count: u64, strong: bool) Plan {
+        const between_blocks = self.worldCorner() + math.splat(0.75);
+        const grid: Grid = if (strong)
+            .{ .level = Grid.block_level, .spacing = 2.5, .count = .{ 36, 18, 36 }, .corner = between_blocks }
+        else
+            .{ .level = Grid.block_level, .spacing = 3.2, .count = .{ 22, 12, 22 }, .corner = between_blocks };
+
+        const just_changed = count - self.changed < recent;
+        const usual: u32 = if (strong) 1024 else 64;
+        const now = if (just_changed) usual * 2 else usual;
+        return .{
+            .grid = grid,
+            .window = grid.firstNear(eye, self.size[1]),
+            .at_first = if (strong) 3072 else now,
+            .first_rounds = 4,
+            .usual = now,
+            .settled = now,
+            // What the probes knew is then worth less.
+            .fresh = if (just_changed) 0.2 else 0.04,
+            // Beyond the probes the land goes on under the open sky.
+            .guess_below = .{ 0.34, 0.28, 0.20 },
+            .guess_above = .{ 0.55, 0.72, 0.95 },
+        };
+    }
+
+    fn worldCorner(self: *const Land) V3 {
+        return (Cells{ .size = self.size }).corner();
+    }
+
+    /// Tells the shaders where it is, and what it does to the light.
+    pub fn describe(self: *const Land, world: Cells, frame: *shaders.Frame) void {
         frame.cells = self.cells.address.as(u32);
         frame.kinds = self.kinds.address;
         frame.faces = self.pages.faces.address;
         frame.size = self.size;
+        // From the middle of a block to its farthest corner.
+        frame.lamp_radius = 0.87;
+        // The corners of blocks are shaded already.
+        frame.corner_light = .{ 0.4, 1 };
+        frame.murk = murkAt(world, frame.eye);
+    }
+
+    fn murkAt(world: Cells, eye: V3) shaders.Murk {
+        const x, const y, const z = world.place(eye);
+        const kind = world.kinds[world.get(x, y, z)];
+        if (kind.surface != .water) return .{};
+        return .{ .color = @as(V3, kind.color) * math.splat(0.7), .thickness = 0.13, .leaves = .{ 0.55, 0.9, 0.95 } };
     }
 
     /// Draws every page that can be seen: near ones first, but what is see-through from far to near.
@@ -220,7 +266,7 @@ pub const Land = struct {
 
     fn whatIsSeen(self: *const Land, view: View, clear: bool, out: *[max_seen]Seen) []const Seen {
         const half = math.splat(side * 0.5);
-        const world_corner = (Cells{ .size = self.size }).corner();
+        const world_corner = self.worldCorner();
 
         var count: usize = 0;
         for (self.parts, 0..) |part, number| {

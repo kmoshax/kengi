@@ -4,6 +4,7 @@ const scene = @import("scene");
 const vk = @import("vulkan");
 const Drawing = @import("pipelines.zig").Drawing;
 const Grid = @import("grid.zig").Grid;
+const Plan = @import("light.zig").Plan;
 const Tree = @import("tree.zig").Tree;
 const Workshop = @import("pipelines.zig").Workshop;
 const c = vk.c;
@@ -66,6 +67,11 @@ pub const Map = struct {
         frame.triangles = self.triangles.address;
         frame.lamps = self.lamps.address;
         frame.lamp_count = self.lamp_count;
+    }
+
+    /// Few probes at a time, because a ray through many triangles is slow.
+    pub fn plan(self: *const Map, strong: bool) Plan {
+        return .still(self.grid, if (strong) 192 else 48, strong);
     }
 
     pub fn draw(self: *const Map, commands: c.VkCommandBuffer, what: enum { shadow, solid }) void {

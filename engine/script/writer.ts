@@ -355,6 +355,8 @@ class FnWriter {
         return `${this.context()}.clock()`;
       case "draw_sky":
         return `${this.context()}.sky(${known().join(", ")})`;
+      case "draw_ground":
+        return `${this.context()}.ground(${known().join(", ")})`;
       case "draw_panel":
         return `${this.context()}.panel(${known().join(", ")})`;
       case "camera":

@@ -123,6 +123,16 @@ pub const Probe = extern struct {
 
 pub const Lamp = extern struct { position: [3]f32, reach: f32 };
 
+/// What the eye is in, when it is not clear air. With `thickness` 0 it is.
+pub const Murk = extern struct {
+    color: [3]f32 = @splat(0),
+    /// For each metre.
+    thickness: f32 = 0,
+    /// What it leaves of the colours behind it.
+    leaves: [3]f32 = @splat(1),
+    unused: u32 = 0,
+};
+
 /// All that is the same for a whole picture.
 pub const Frame = extern struct {
     /// From the world to the screen, and from the world to the shadow map.
@@ -165,7 +175,7 @@ pub const Frame = extern struct {
     lamps: At(Lamp) = .nowhere,
     lamp_count: u32 = 0,
     /// How much of the light a probe finds replaces what it knew.
-    fresh: f32 = 0.04,
+    fresh: f32 = 0,
 
     // The world of blocks, if there is one.
     cells: At(u32) = .nowhere,
@@ -188,6 +198,19 @@ pub const Frame = extern struct {
     dust: f32,
     /// The part of the picture that is used.
     drawn: [2]u32 = @splat(0),
+    /// How much light takes back of the shade in corners: where it is dark, and where it is bright.
+    corner_light: [2]f32 = .{ 0, 0.8 },
+
+    /// Below the horizon, where nothing is built.
+    ground: [3]f32 = @splat(0),
+    /// From the middle of a lamp to its farthest corner.
+    lamp_radius: f32 = 0,
+    /// The light where no probe measured it, from below and from above.
+    guess_below: [3]f32 = @splat(0),
+    unused0: u32 = 0,
+    guess_above: [3]f32 = @splat(0),
+    unused1: u32 = 0,
+    murk: Murk = .{},
 };
 
 /// What changes from one thing to the next while drawing.

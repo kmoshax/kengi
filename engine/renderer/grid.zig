@@ -16,7 +16,7 @@ pub const Grid = struct {
     level: u64 = 0,
 
     pub const map_level = 1;
-    const block_level = 2;
+    pub const block_level = 2;
 
     pub fn overBoxes(boxes: []const shaders.Box, level: u64) Grid {
         if (boxes.len == 0) return .{ .level = level };
@@ -48,20 +48,13 @@ pub const Grid = struct {
         return self;
     }
 
-    /// In a world of blocks the probes stand around the eye, between the blocks.
-    pub fn aroundEye(world_corner: V3, strong: bool) Grid {
-        const between_blocks = world_corner + splat(0.75);
-        if (!strong) return .{ .level = block_level, .spacing = 3.2, .count = .{ 22, 12, 22 }, .corner = between_blocks };
-        return .{ .level = block_level, .spacing = 2.5, .count = .{ 36, 18, 36 }, .corner = between_blocks };
-    }
-
-    /// The first probe in each direction, for an eye that moves through a world of this size. Moves in whole steps.
-    pub fn firstNear(self: Grid, eye: V3, world_size: [3]i32) [3]i32 {
+    /// The first probe in each direction, for an eye that moves through a world of this height. Moves in whole steps.
+    pub fn firstNear(self: Grid, eye: V3, world_height: i32) [3]i32 {
         const steps = std.math.clamp((eye - self.corner) / splat(self.spacing), splat(-1e6), splat(1e6));
         const nearest: @Vector(3, i32) = @intFromFloat(@floor(steps));
         var first: [3]i32 = nearest - @divTrunc(@as(@Vector(3, i32), self.count), @as(@Vector(3, i32), @splat(2)));
 
-        const highest = @max(0, @divTrunc(world_size[1], 2) - self.count[1]);
+        const highest = @max(0, @divTrunc(world_height, 2) - self.count[1]);
         first[1] = std.math.clamp(first[1], 0, highest);
         return first;
     }

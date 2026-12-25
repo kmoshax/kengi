@@ -271,6 +271,7 @@ pub fn Game(comptime game: type) type {
             shared.body_count = 0;
             shared.panel_count = 0;
             shared.sky = .{ 0, 9, 1 };
+            shared.ground = .{ 0.62, 0.54, 0.43 };
 
             inline for (game.entities, 0..) |T, entity_number| if (@hasDecl(T, "view")) {
                 for (0..T.capacity) |slot| {

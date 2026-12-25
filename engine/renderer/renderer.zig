@@ -1,6 +1,7 @@
 //! Draws one picture: light, shadows, the world, then the finished colours, to a window or to an image.
 //! `record` holds the order.
 const std = @import("std");
+const math = @import("math");
 const shaders = @import("shaders");
 const scene = @import("scene");
 const bridge = @import("bridge");
@@ -20,6 +21,7 @@ const Land = @import("land.zig").Land;
 const Light = @import("light.zig").Light;
 const Map = @import("map.zig").Map;
 const People = @import("people.zig").People;
+const Plan = @import("light.zig").Plan;
 const Resolution = @import("resolution.zig").Resolution;
 const Targets = targets.Targets;
 const Times = @import("clock.zig").Times;
@@ -37,8 +39,6 @@ const ahead = 2;
 /// Boxes that bounced light can see. The level comes first, so this drops players before walls.
 const max_traced = 512;
 const max_traced_in_map = 64;
-/// For this many pictures after a block changed, light is measured faster.
-const recent = 90;
 
 const Boxes = pipelines.Pipelines("boxes", .{
     .solid = Drawing{ .vertex = "boxVertex", .pixel = "boxPixel" },
@@ -256,12 +256,12 @@ pub const Renderer = struct {
         const has_blocks = shared.grid[0] > 0;
         if (self.land == null and has_blocks) self.land = try .init(&self.workshop(), shared);
         if (self.land) |*land| try land.update(shared, self.count);
-        self.light.moveTo(&self.gpu, self.gridFor(shared, level));
 
         const shape = @as(f32, @floatFromInt(self.targets.width)) / @as(f32, @floatFromInt(self.targets.height));
         var frame = view.look(camera, shape, shared.sky, self.quality.shadow_size, time);
         self.drawn = self.resolution.of(self.targets.width, self.targets.height);
         frame.strong = @intFromBool(strong);
+        frame.ground = shared.ground;
         frame.tick = @truncate(self.count);
         frame.drawn = self.drawn;
         frame.adapted = self.adapted.address;
@@ -272,15 +272,12 @@ pub const Renderer = struct {
         frame.level = @intCast(@min(level.len, max_traced));
         frame.traced = @intCast(@min(if (strong) boxes.len else level.len, most_traced));
 
-        const world: Light.World = if (self.land != null) .blocks else if (self.map != null) .map else .boxes;
-        const just_changed = if (self.land) |*land| self.count - land.changed < recent else false;
-        self.light.describe(&frame, world, just_changed, strong);
+        self.light.describe(&self.gpu, &frame, self.planFor(level, camera.position));
         if (self.map) |*map| map.describe(&frame);
         if (self.land) |*land| {
-            land.describe(&frame);
+            land.describe(shared.blocks(), &frame);
             frame.lamps = turn.lamps.address;
             frame.lamp_count = land.nearLamps(camera.position, turn.lamps.items);
-            frame.window = self.light.grid.firstNear(camera.position, frame.size);
         }
         return frame;
     }
@@ -292,11 +289,14 @@ pub const Renderer = struct {
         for (panels) |panel| frame.panel_top = @max(frame.panel_top, panel.center[1] + panel.size[1] * 0.5);
     }
 
-    fn gridFor(self: *const Renderer, shared: *Shared, level: []const shaders.Box) Grid {
-        if (self.land != null) return .aroundEye(shared.blocks().corner(), self.gpu.strong);
-        if (self.map) |map| return map.grid;
+    fn planFor(self: *const Renderer, level: []const shaders.Box, eye: math.V3) Plan {
+        const strong = self.gpu.strong;
+        if (self.land) |*land| return land.plan(eye, self.count, strong);
+        if (self.map) |*map| return map.plan(strong);
+
         const number = std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(level));
-        return if (number == self.light.grid.level) self.light.grid else .overBoxes(level, number);
+        const grid: Grid = if (number == self.light.grid.level) self.light.grid else .overBoxes(level, number);
+        return .still(grid, 2048, strong);
     }
 
     /// Tells the GPU what to draw, in this order.

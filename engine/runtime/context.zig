@@ -133,6 +133,10 @@ pub fn Context(comptime game: type) type {
             self.shared.sky = .{ yaw, height, math.clamp(dust, 0, 1) };
         }
 
+        pub fn ground(self: *Self, color: math.V3) void {
+            self.shared.ground = color;
+        }
+
         pub fn panel(self: *Self, center: math.V2, size: math.V2, color: math.V3) void {
             const shared = self.shared;
             if (shared.panel_count == bridge.max_panels) return;

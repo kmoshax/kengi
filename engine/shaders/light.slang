@@ -62,18 +62,11 @@ float3 bounced(float3 position, float3 normal) {
         total += weight;
     }
 
-    // Nobody measured the light here, so guess: a little of the sky, and less under roofs.
-    if (frame.cells != nullptr && total <= least_weight) {
-        return lerp(float3(0.34, 0.28, 0.20), float3(0.55, 0.72, 0.95), normal.y * 0.5 + 0.5);
-    }
-    return total > least_weight ? sum / total : lerp(float3(0.05, 0.045, 0.04), float3(0.16, 0.18, 0.21), normal.y * 0.5 + 0.5);
+    return total > least_weight ? sum / total : lerp(frame.guess_below, frame.guess_above, normal.y * 0.5 + 0.5);
 }
 
 /// Small lamps on walls and ceilings. They reach only a few metres.
 float3 lamplight(float3 position, float3 normal) {
-    // From the middle of a lamp block to its farthest corner.
-    static const float lamp_block_radius = 0.87;
-
     float3 sum = 0;
     for (uint i = 0; i < frame.lamp_count; i++) {
         Lamp lamp = frame.lamps[i];
@@ -87,7 +80,7 @@ float3 lamplight(float3 position, float3 normal) {
         if (frame.cells != nullptr) {
             // A lamp block does not shine through walls.
             if (dot(normal, to_lamp) <= 0) continue;
-            Hit wall = nothingWithin(far - lamp_block_radius);
+            Hit wall = nothingWithin(far - frame.lamp_radius);
             traceLand(position + normal * 0.02, to_lamp, wall);
             if (wall.color != 0) continue;
         }
@@ -123,21 +116,9 @@ float sunlit(float3 position, float3 normal, float2 pixel) {
     return light / sample_count;
 }
 
-uint kindAtEye() {
-    return cellAt(int3(floor(frame.eye - landCorner())));
-}
-
-bool eyeIsUnderWater() {
-    if (frame.cells == nullptr) return false;
-    uint which = kindAtEye();
-    return which != 0 && frame.kinds[which].surface == water;
-}
-
-/// Dust in the air hides what is far away. Under water that happens much sooner.
+/// Dust in the air hides what is far away. In murk that happens much sooner.
 float3 hazy(float3 color, float3 direction, float far) {
-    if (eyeIsUnderWater()) {
-        float light = daylight() + 0.03;
-        return lerp(frame.kinds[kindAtEye()].color * 0.7 * light, color * float3(0.55, 0.9, 0.95), exp(-far * 0.13));
-    }
+    Murk murk = frame.murk;
+    if (murk.thickness > 0) return lerp(murk.color * (daylight() + 0.03), color * murk.leaves, exp(-far * murk.thickness));
     return lerp(sky(direction), color, exp(-max(far - 15, 0) * frame.haze));
 }

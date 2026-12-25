@@ -30,7 +30,7 @@ float3 sky(float3 direction) {
     color += lerp(float3(0.030, 0.045, 0.080), float3(0.008, 0.014, 0.035), pow(upward, 0.5)) * (1 - light);
 
     // Below the horizon there is ground or sea, which fades into the haze.
-    float3 below = (frame.cells != nullptr ? float3(0.28, 0.42, 0.46) : float3(0.62, 0.54, 0.43)) * (light + 0.03);
+    float3 below = frame.ground * (light + 0.03);
     return direction.y < 0 ? lerp(color, below, smoothstep(0, 0.35, -direction.y)) : color;
 }
 

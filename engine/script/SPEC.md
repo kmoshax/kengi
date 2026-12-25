@@ -173,6 +173,7 @@ blocks Land size (256, 64, 256) {
 | `draw_box_aimed(center, size, yaw, pitch, color)` | the same, tilted so that its -z side looks along `aim(yaw, pitch)` |
 | `clock(): s` | since the match began, the same for everyone. Only in entities |
 | `draw_sky(sun_yaw, sun_height, dust)` | only for `view`. Below 0 the sun has set, and the moon stands opposite. `dust` goes from 0, clear, to 1. Without it, a dusty afternoon |
+| `draw_ground(color)` | only for `view`. The colour below the horizon, where nothing is built: ground or sea. Without it, sand |
 | `draw_panel(center, size, color)` | only for `view`. A flat rectangle on the screen. The middle is `(0, 0)`, the screen is 1 high, and y grows upward |
 | `noise(point: vec3): number` | smooth random hills from 0 to 1, about one unit wide, always the same for the same point |
 | `characters(): number` | how many character models were loaded with `--characters`. Only for `view` |

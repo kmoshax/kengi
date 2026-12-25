@@ -112,6 +112,7 @@ const FIXED: Readonly<Record<string, Signature | undefined>> = {
     result: NOTHING,
     needs: "view",
   },
+  draw_ground: { params: [["color", V3]], result: NOTHING, needs: "view" },
   layer: {
     params: [
       ["from", NUMBER],

@@ -117,6 +117,8 @@ pub const Shared = extern struct {
     clock_from: f32,
     /// Where the sun is: its yaw, its height in radians, and dust from 0 to 1. Height 9 means nobody chose.
     sky: [3]f32,
+    /// The colour below the horizon, where nothing is built.
+    ground: [3]f32,
     panel_count: u32,
     panels: [max_panels]gpu.Panel,
     /// Boxes [0..level_count] never change after `start`.
