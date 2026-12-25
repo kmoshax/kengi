@@ -22,6 +22,7 @@ pub const Trunks = struct {
 
     pub fn near(self: Trunks, low: V3, high: V3, found: *physics.Near) void {
         const share = self.share orelse return;
+        if (share.side == 0) return;
         const reach = widest(share) / 2;
         const first_x = squareOf(low[0] - reach);
         const last_x = squareOf(high[0] + reach);
@@ -39,6 +40,7 @@ pub const Trunks = struct {
 
     pub fn distance(self: Trunks, from: V3, direction: V3, reach: f32) ?f32 {
         const share = self.share orelse return null;
+        if (share.side == 0) return null;
         // What stands in a square may reach out of it.
         const beyond: i32 = if (widest(share) / 2 > layout.margin * layout.square) 1 else 0;
 

@@ -131,7 +131,9 @@ float3 colorAt(int2 pixel) {
         float3 light = textures[hdr].Load(int3(pixel, 0)).rgb * lerp(1, open, seen.share);
         return hazy(light, direction, far) + in_air;
     }
-    seen.open *= open;
+    // What grows knows how it stands among its neighbours, so they must not count twice.
+    bool grows = seen.nature == thin || seen.nature == crown;
+    seen.open = grows ? min(seen.open, open) : seen.open * open;
     return hazy(lightFrom(seen, frame.eye + way * along, -direction), direction, far) + in_air;
 }
 

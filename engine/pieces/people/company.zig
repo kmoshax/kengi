@@ -75,7 +75,7 @@ pub const Company = struct {
             body.was_there = body.last_used + 1 == self.count;
             body.last_used = self.count;
             body.step(look, around, world, self.pile, moment.dt);
-            if (moment.watch) |watch| body.examination.look(body, look, world, watch, moment.dt);
+            if (moment.watch) |watch| body.examination.look(body, look, world, watch, moment.dt, moment.eye);
         }
         if (self.count % 256 == 0) self.forgetOld();
     }
