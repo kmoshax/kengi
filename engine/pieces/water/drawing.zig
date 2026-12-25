@@ -12,6 +12,7 @@ const inPeriod = @import("water").inPeriod;
 const Shared = @import("bridge").Shared;
 const Patches = @import("patches.zig").Patches;
 const Squares = @import("squares.zig").Squares;
+const Wakes = @import("wakes.zig").Wakes;
 const most_patches = @import("patches.zig").most;
 const Computing = drawing.Computing;
 const Drawing = drawing.Drawing;
@@ -20,6 +21,7 @@ const splat = math.splat;
 
 const Pipelines = drawing.Pipelines("water", .{
     .squares = Computing{ .shader = "waterSquares" },
+    .wakes = Computing{ .shader = "waterWakes" },
     .calm = Computing{ .shader = "waterCalm" },
     .surface = Drawing{
         .vertex = "waterVertex",
@@ -34,6 +36,7 @@ pub const Piece = struct {
     /// Nothing before the first picture.
     squares: ?Squares = null,
     calm: ?Calm = null,
+    wakes: ?Wakes = null,
     patch_count: u32 = 0,
     /// Seconds since the squares were worked out.
     waited: f32 = 0,
@@ -54,6 +57,7 @@ pub const Piece = struct {
     pub fn free(self: *Piece, gpu: *vk.Gpu) void {
         self.pipelines.free(gpu);
         if (self.squares) |*squares| squares.free(gpu);
+        if (self.wakes) |*wakes| wakes.free(gpu);
         if (self.calm) |calm| calm.painting.free(gpu);
         if (self.coast) |coast| coast.free(gpu);
     }
@@ -66,6 +70,7 @@ pub const Piece = struct {
         if (self.squares == null) self.squares = try .init(shot.gpa, shot.gpu, shot.bindings);
         const squares = &self.squares.?;
         if (self.calm == null) self.calm = try .init(shot);
+        if (self.wakes == null) self.wakes = try .init(shot, &share.rings);
         if (self.foam == 0) self.foam = try addFoam(shot);
 
         self.waited += shot.dt;
@@ -90,7 +95,13 @@ pub const Piece = struct {
             .calm_picture = self.calm.?.number,
             .waited = self.waited,
             .breaker_pause = share.breakers.pause(),
+            .pushes = .nowhere,
+            .rings = .nowhere,
+            .wakes = @splat(.nowhere),
+            .push_count = 0,
+            .wake_pictures = @splat(0),
         };
+        try self.wakes.?.describe(&here.items[0], share, time, shot.room);
         fillWithMurk(shot, share, clock);
         return here.address.as(u32);
     }
@@ -143,6 +154,7 @@ pub const Piece = struct {
     pub fn compute(self: *Piece, canvas: *const drawing.Canvas) void {
         if (self.patch_count == 0) return;
         self.squares.?.work(canvas.commands, self.pipelines.get(.squares));
+        self.wakes.?.work(canvas.commands, self.pipelines.get(.wakes));
         self.calm.?.work(canvas.commands, self.pipelines.get(.calm));
         self.waited = 0;
     }

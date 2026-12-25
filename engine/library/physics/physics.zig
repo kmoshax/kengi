@@ -46,6 +46,13 @@ pub fn turnedBy(push: @Vector(3, f64), at: @Vector(3, f64), size: @Vector(3, f64
     return @as(V3, rotation.turn(turned, turn / inertia));
 }
 
+/// Whatever the libraries of this game have put into the world to swim in.
+const Fluids = struct {
+    pub fn fluid(place: V3) ?physics.Fluid {
+        return engine.fluidAt(place);
+    }
+};
+
 /// What the engine's library asks.
 pub const PartOfWorld = struct {
     pub const is_entities = true;
@@ -105,6 +112,7 @@ pub const PartOfWorld = struct {
             const half = @as(V3, box.size) * splat(0.5);
             bodies.wakeBetween(box.center - half, box.center + half);
         }
+        bodies.swim(Fluids, seconds);
         bodies.step(&paper, engine.withoutEntities() ++ .{walkers}, seconds);
         walkers = .{};
         things.each(engine.now.*, tell);

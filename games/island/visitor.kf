@@ -15,6 +15,7 @@ entity Visitor(max: 64) {
     size: vec3<m> => (0.6, 1.75, 0.6)m
     feet: vec3<m> => position - up * size.y / 2
     eye: vec3<m> => position + up * 0.72m
+    bounds => Box(center: position, size)
     isSwimming: bool => sea.depth(position) > 0m
 
     on join {

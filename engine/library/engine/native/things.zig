@@ -42,6 +42,25 @@ pub const At = struct {
     }
 };
 
+/// Where somebody is and how large, as the game says in `bounds`. Nothing for whoever has none.
+pub fn boundsOf(comptime Known: type, at: At) ?struct { center: @Vector(3, f64), size: @Vector(3, f64) } {
+    inline for (@typeInfo(@TypeOf(Known.table.*)).@"struct".field_names) |name| {
+        const question = @field(Known.table, name);
+        if (comptime !answersWithBounds(@TypeOf(question))) continue;
+        const box = work.ask(at, question, .{}) orelse return null;
+        return .{ .center = box.center, .size = box.size };
+    }
+    return null;
+}
+
+fn answersWithBounds(comptime Question: type) bool {
+    if (@typeInfo(Question) != .pointer or @typeInfo(std.meta.Child(Question)) != .@"fn") return false;
+    const Answer = @typeInfo(std.meta.Child(Question)).@"fn".return_type orelse return false;
+    if (@typeInfo(Answer) != .optional) return false;
+    const Box = std.meta.Child(Answer);
+    return @typeInfo(Box) == .@"struct" and @hasField(Box, "center") and @hasField(Box, "isSolid");
+}
+
 /// `Made` says what one holds, what it is called, and how it answers.
 pub fn Thing(comptime Made: type) type {
     return struct {

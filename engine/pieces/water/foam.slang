@@ -28,6 +28,15 @@ float2 carriedBy(Breaker breaker, float2 onward) {
     return normalize(onward + 1e-6) * pushed * farthest * saturate(breaker.height / 0.3) * breaker.broken;
 }
 
+/// The part of the air in water that lies on it as foam, and how milky the rest makes the water.
+float foamOf(float air) {
+    return saturate((air - 0.22) / 0.78);
+}
+
+float milkOf(float air) {
+    return 0.75 * smoothstep(0, 0.45, air);
+}
+
 struct Foam {
     /// How much of what is behind it is hidden.
     float cover;

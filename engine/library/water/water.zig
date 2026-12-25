@@ -2,11 +2,15 @@
 const std = @import("std");
 const engine = @import("engine");
 const math = @import("math");
+const movers = @import("movers.zig");
 const piece = @import("water");
 const V3 = math.V3;
 
 /// The game calculates with twice as many digits.
 const Place = @Vector(3, f64);
+
+/// Kilograms in a cubic metre of the sea.
+const salty = 1025;
 
 const Wanted = struct { look: piece.Look, ground: piece.Coast.Ground };
 var wanted: ?Wanted = null;
@@ -34,11 +38,37 @@ fn share() *piece.Share {
     return &engine.shared.*.pieces.water;
 }
 
+/// Whether something keeps the water out there. Above the calm surface nobody knows, so that is asked just below it.
+pub fn isDry(place: V3) bool {
+    return engine.shared.*.isDry(.{ place[0], @min(place[1], share().look.level - 0.01), place[2] });
+}
+
 /// What the engine's library asks.
 pub const PartOfWorld = struct {
-    pub fn begin(_: bool) void {
+    /// Whoever runs the match knows everybody at every tick. Others only know what they see, and that is what their waves come from.
+    var runs_the_match = false;
+
+    pub fn begin(is_new: bool) void {
         const new = wanted orelse return;
         if (!share().isMade(new.look, new.ground)) share().make(new.look, new.ground);
+        if (is_new) share().pushes.clear();
+        movers.forget();
+    }
+
+    pub fn step(_: f32) void {
+        if (wanted == null) return;
+        runs_the_match = true;
+        movers.follow(share(), engine.shared.*.clock);
+    }
+
+    pub fn fluid(place: V3) ?engine.Fluid {
+        if (wanted == null or isDry(place)) return null;
+        const surface = share().surface(place, engine.shared.*.clock);
+        return .{ .surface = .{ place[0], surface.height, place[2] }, .away = surface.away, .flow = surface.flow, .density = salty };
+    }
+
+    pub fn show() void {
+        if (wanted != null and !runs_the_match) movers.follow(share(), engine.shared.*.clock_ahead);
     }
 };
 
@@ -47,8 +77,7 @@ pub const Water = struct {
 
     pub fn depth(_: Self, place: Place) f64 {
         const near: V3 = @floatCast(place);
-        const lowest: V3 = .{ near[0], @min(near[1], share().look.level - 0.01), near[2] };
-        if (engine.shared.*.isDry(lowest)) return 0;
+        if (isDry(near)) return 0;
         return @max(0, share().surface(near, engine.clock()).height - near[1]);
     }
 

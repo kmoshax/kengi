@@ -30,6 +30,29 @@ pub const breakers_from = 6;
 pub const breakers_sink_percent = 20;
 pub const breakers_sink = @as(f32, breakers_sink_percent) / 100;
 
+/// What a push does to water is known for so many distances up to `ring_far`, and so many ages up to `ring_long`. Both are counted in the
+/// size of the push. Its ring is narrower than `ring_begins` at first, and grows by so much, in percent.
+pub const ring_places = 128;
+pub const ring_ages = 128;
+pub const ring_far = 24;
+pub const ring_long = 40;
+pub const ring_begins = 5;
+pub const ring_growth_percent = 45;
+
+/// So many pushes are remembered, and the air that they mixed into the water for so many seconds.
+pub const most_pushes = 4096;
+pub const air_seconds = 20;
+
+/// Wakes are drawn into maps around the eye with so many points along each side. The next map has points that lie farther apart.
+pub const wake_side = 512;
+pub const wake_maps = 2;
+pub const wake_spacing_cm = 20;
+pub const wake_growth = 4;
+
+/// Metres of water, in hundredths, that a wake needs below it, and how steep it gets at most, in percent.
+pub const wake_needs_cm = 50;
+pub const wake_steep_percent = 60;
+
 /// Quads along one side of a patch.
 pub const patch_quads = 16;
 
@@ -50,6 +73,10 @@ pub const Sea = extern struct {
     coast: At(CoastPoint),
     /// What calm water mirrors, before it is in `calm_picture`.
     calm: At(Pixel),
+    /// What the last pushes left, what one push does, and all maps of wakes, the finest first.
+    pushes: At(Push),
+    rings: At(f32),
+    wakes: [wake_maps]At(Pixel),
     /// Metres between two points of the coast.
     coast_spacing: f32,
     /// Of the large waves out on the sea, from trough to crest.
@@ -65,7 +92,8 @@ pub const Sea = extern struct {
     waited: f32,
     /// Seconds from one breaker to the next.
     breaker_pause: f32,
-    unused: u32 = 0,
+    push_count: u32,
+    wake_pictures: [wake_maps]u32,
 };
 
 pub const CoastPoint = extern struct {
@@ -77,6 +105,20 @@ pub const CoastPoint = extern struct {
     share: f32,
     /// Changes slowly from place to place, between 0 and 1.
     chance: f32,
+};
+
+/// Something that pushed the water aside a while ago.
+pub const Push = extern struct {
+    place: [2]f32,
+    size: f32,
+    /// How deep it pressed the water.
+    depth: f32,
+    /// Which way it went, in metres per second.
+    way: [2]f32,
+    /// How much air it mixed into the water, from 0 to 1.
+    air: f32,
+    /// In seconds.
+    age: f32,
 };
 
 /// One wave at this moment.

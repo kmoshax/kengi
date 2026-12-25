@@ -1,0 +1,61 @@
+import engine.*
+import math.*
+import physics.*
+
+const hull = rgb(0xe9e4d6)
+const stripe = rgb(0x2c5d73)
+const deck = rgb(0x9a7449)
+const steel = rgb(0x4a4f52)
+
+/// Seen from the middle of the boat, which looks forward along its bow.
+const parts: [Part] = [
+    Part(at: (0, -0.18, 0)m, size: (2.2, 0.64, 5.2)m, color: hull),
+    Part(at: (0, -0.1, 2.85)m, size: (1.5, 0.6, 0.7)m, color: hull),
+    Part(at: (0, 0.0, 3.3)m, size: (0.7, 0.5, 0.5)m, color: hull),
+    Part(at: (0, 0.12, 0)m, size: (2.24, 0.08, 5.24)m, color: stripe),
+    Part(at: (0, 0.17, -0.2)m, size: (2, 0.04, 4.7)m, color: deck),
+    Part(at: (-1.05, 0.34, 0)m, size: (0.1, 0.36, 5.2)m, color: hull),
+    Part(at: (1.05, 0.34, 0)m, size: (0.1, 0.36, 5.2)m, color: hull),
+    Part(at: (0, 0.34, 2.55)m, size: (2.2, 0.36, 0.1)m, color: hull),
+    Part(at: (0, 0.55, 0.7)m, size: (1, 0.8, 0.5)m, color: hull),
+    Part(at: (0, 1.15, 0.9)m, size: (1.1, 0.5, 0.05)m, color: rgb(0x9fc4cc), tilt: 0.3rad),
+    Part(at: (0, 0.4, -2.75)m, size: (0.5, 0.7, 0.4)m, color: steel),
+]
+
+/// It is light for its size, so it lies high in the water.
+entity Boat(max: 1) {
+    using body = Body(size: (2.2, 1, 6)m, mass: 3000kg)
+    /// What the engine and the rudder are told, each from -1 to 1.
+    power: float = 0
+    rudder: float = 0
+
+    on start {
+        position = (-12, 0.3, -95)m
+    }
+
+    on update(input, dt) {
+        circle()
+        if sea.depth(stern) > 0m { drive(dt) }
+    }
+
+    stern: vec3<m> => position + facing * (0, -0.45, -2.8)m
+
+    /// Nobody steers it, so it goes round and round in the bay.
+    fn circle() {
+        power = 0.8
+        rudder = 0.3
+    }
+
+    /// The engine pushes at the stern, and the hull does not like to go sideways.
+    fn drive(dt: s) {
+        let ahead = facing.flat
+        let drifts = velocity.dot(facing.right)
+        push(ahead * power * 9000kg*m/s/s * dt, at: stern)
+        push(facing.right * -drifts * mass * dt / 0.6s, at: position)
+        spin.y += (rudder * -0.45rad/s - spin.y) * dt / 0.7s
+    }
+
+    on view {
+        draw(parts, at: position, facing)
+    }
+}

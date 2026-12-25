@@ -10,6 +10,7 @@ import water.coast;
 import water.foam;
 import water.squares;
 import water.surface;
+import water.wakes;
 import world;
 
 static Sea sea = *(Sea*)frame.pieces[water_place];
@@ -24,6 +25,11 @@ static const float wet_color = 0.5;
 [shader("compute")] [numthreads(64, 1, 1)]
 void waterSquares(uint3 id : SV_DispatchThreadID) {
     workOut(sea, id.y, id.x);
+}
+
+[shader("compute")] [numthreads(8, 8, 1)]
+void waterWakes(uint3 id : SV_DispatchThreadID, uint3 tile : SV_GroupID, uint thread : SV_GroupIndex) {
+    addUp(sea, id.xy, tile.xy, thread);
 }
 
 [shader("compute")] [numthreads(8, 8, 1)]
@@ -86,7 +92,8 @@ WaterPoint waterVertex(uint vertex : SV_VulkanVertexID, uint which : SV_VulkanIn
     output.onward = coast.onward;
     float4 moved = movedBy(sea, output.rest, quad) * openShare(sea, coast.point);
     output.open = moved.yw;
-    output.world = float3(output.rest.x, sea.level + breakerHeight(breakerAt(sea, coast.point)), output.rest.y) + moved.xyz;
+    float lifted = breakerHeight(breakerAt(sea, coast.point)) + wakeAt(sea, output.rest, coast.point.depth).height;
+    output.world = float3(output.rest.x, sea.level + lifted, output.rest.y) + moved.xyz;
     if (isBeach(coast.point.depth)) output.world = onGround(output.world);
 
     output.place = mul(frame.view, float4(output.world, 1));
@@ -157,6 +164,12 @@ float unevenSand(float2 place, float pixel_size) {
     return (softNoise(place * 0.7, pixel_size * 0.7) - 0.5) * 0.045 + (softNoise(place * 3.1, pixel_size * 3.1) - 0.5) * 0.014;
 }
 
+/// What small bubbles just below the surface send back: white light that went through some water.
+float3 milkColor() {
+    static const float through = 1.5;
+    return 0.42 * exp(-sea.thickness * through) + 0.35 * sea.color;
+}
+
 float4 seenFromAbove(WaterPoint input, float3 to_eye, float far) {
     CoastPoint coast = { input.coast.x, input.coast.y, input.coast.z, input.coast.w };
     float pixel_size = max(length(ddx(input.rest)), length(ddy(input.rest)));
@@ -175,7 +188,8 @@ float4 seenFromAbove(WaterPoint input, float3 to_eye, float far) {
     }
 
     Shape shape = shapeAt(sea, input.rest, openShare(sea, coast));
-    float2 slope = shape.slope - input.onward * breakerShape(breaker).y * breaker.height;
+    Wake wake = wakeAt(sea, input.rest, coast.depth);
+    float2 slope = shape.slope + wake.slope - input.onward * breakerShape(breaker).y * breaker.height;
     float3 water_normal = normalize(float3(-slope.x, 1, -slope.y));
     // A thin film lies as flat as the sand below it.
     float3 normal = normalize(lerp(sand_normal, water_normal, smoothstep(0, 0.08, film)));
@@ -191,6 +205,9 @@ float4 seenFromAbove(WaterPoint input, float3 to_eye, float far) {
     float way = min(length(ground.position - input.world), 1.3 * deepest / max(-down.y, 0.1));
     Murk water = { sea.color, 0, sea.thickness };
     Murky below = throughMurk(water, light, 0, down.y, way);
+    float milk = milkOf(wake.air);
+    below.added = lerp(below.added, milkColor() * light, milk);
+    below.left *= 1 - milk;
 
     float mirrors = film > 0 ? 1 : beach.shiny;
     float mirror_share = mirrorShare(normal, to_eye, shape.strays) * mirrors;
@@ -204,7 +221,7 @@ float4 seenFromAbove(WaterPoint input, float3 to_eye, float far) {
     }
 
     float2 carried = input.rest - carriedBy(breaker, input.onward);
-    float much = max(input.open.y, breakerFoam(sea, coast, beach));
+    float much = max(max(input.open.y, foamOf(wake.air)), breakerFoam(sea, coast, beach));
     Foam foam = foamAt(sea, carried, much, pixel_size);
     if (foam.cover > 0) {
         float3 foam_normal = bumped(input.world, normal, foam.thick * foam.cover * 0.02);
@@ -226,7 +243,7 @@ float4 seenFromAbove(WaterPoint input, float3 to_eye, float far) {
 float4 seenFromBelow(WaterPoint input, float3 to_eye, float far) {
     CoastPoint coast = { input.coast.x, input.coast.y, input.coast.z, input.coast.w };
     Breaker breaker = breakerAt(sea, coast);
-    float2 slope = shapeAt(sea, input.rest, openShare(sea, coast)).slope - input.onward * breakerShape(breaker).y * breaker.height;
+    float2 slope = shapeAt(sea, input.rest, openShare(sea, coast)).slope + wakeAt(sea, input.rest, coast.depth).slope - input.onward * breakerShape(breaker).y * breaker.height;
     float3 normal = -normalize(float3(-slope.x, 1, -slope.y));
     float3 up = refract(-to_eye, normal, 1 / bends);
     bool is_window = any(up != 0);
