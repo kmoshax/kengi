@@ -9,6 +9,8 @@ const CommandList = vk.CommandList;
 const c = vk.c;
 
 const vulkan_version = c.VK_API_VERSION_1_3;
+/// In nanoseconds. No picture takes nearly as long, even while others use the GPU too.
+const patience = 10 * std.time.ns_per_s;
 
 pub const Gpu = struct {
     gpa: std.mem.Allocator,
@@ -110,14 +112,17 @@ pub const Gpu = struct {
         self.leftovers.add(self, what, self.given + 1);
     }
 
-    /// Returns when the work with this number is done.
+    /// Returns when the work with this number is done. Some drivers never say that a shader has read where nothing is, and then everything
+    /// that waits for the GPU waits forever, cleaning up included.
     pub fn waitFor(self: *Gpu, work: u64) !void {
-        try vk.check(vk.device.WaitSemaphores(self.device, &.{
+        const result = vk.device.WaitSemaphores(self.device, &.{
             .sType = c.VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
             .semaphoreCount = 1,
             .pSemaphores = &self.progress,
             .pValues = &work,
-        }, std.math.maxInt(u64)));
+        }, patience);
+        if (result == c.VK_TIMEOUT) std.process.fatal("the GPU has stopped: it did not finish its work in {d} s", .{patience / std.time.ns_per_s});
+        try vk.check(result);
 
         var done: u64 = 0;
         try vk.check(vk.device.GetSemaphoreCounterValue(self.device, self.progress, &done));
