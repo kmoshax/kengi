@@ -8,6 +8,7 @@ const Company = @import("people").Company;
 const Level = @import("people").Level;
 const Model = @import("people").Model;
 const layout = @import("people").layout;
+const move = @import("moving").move;
 const Ball = Body.Ball;
 const Doll = @import("doll.zig").Doll;
 const Portion = @import("doll.zig").Portion;
@@ -32,6 +33,7 @@ const most_soft_points = 160_000;
 
 /// Everyone in the picture: the models on the GPU, and where each body is right now.
 pub const Crowd = struct {
+    gpa: std.mem.Allocator,
     /// For whatever lives as long as this does.
     arena: std.heap.ArenaAllocator,
     dolls: []Doll,
@@ -69,7 +71,7 @@ pub const Crowd = struct {
     /// The models must live as long as this does.
     pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model, scans_before: usize) !Crowd {
         var company: Company = try .init(gpa, models);
-        errdefer company.free();
+        errdefer company.free(gpa);
         var most_soft: usize = 0;
         for (models) |model| most_soft = @max(most_soft, model.levels[0].soft_count);
         var arena: std.heap.ArenaAllocator = .init(gpa);
@@ -85,13 +87,13 @@ pub const Crowd = struct {
             doll.* = try .init(arena.allocator(), gpa, gpu, bindings, model, @intCast(first_scan), &corners);
             first_scan += model.parts.scans.len;
         }
-        return .{ .arena = arena, .dolls = dolls, .company = company, .indices = try .with(gpu, corners.items), .sums = sums };
+        return .{ .gpa = gpa, .arena = arena, .dolls = dolls, .company = company, .indices = try .with(gpu, corners.items), .sums = sums };
     }
 
     pub fn free(self: *Crowd, gpu: *vk.Gpu) void {
         for (self.dolls) |doll| doll.free(gpu);
         self.indices.free(gpu);
-        self.company.free();
+        self.company.free(self.gpa);
         self.arena.deinit();
     }
 
@@ -100,7 +102,7 @@ pub const Crowd = struct {
         const eye: V3 = shot.frame.eye;
         const casts = shot.room.take(layout.Cast, looks.len) orelse return error.NoRoom;
         self.shown_count = 0;
-        try self.company.move(looks, shot.shared.walls(), .{
+        try move(&self.company, self.gpa, shot.shared, &.{
             .dt = shot.dt,
             .eye = eye,
             .light = shot.frame.sun_direction,

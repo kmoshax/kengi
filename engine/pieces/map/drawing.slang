@@ -12,6 +12,8 @@ struct MeshPoint {
     float3 world : WORLD;
     float3 normal : NORMAL;
     float2 uv : UV;
+    /// How bright its material is there.
+    float dye : DYE;
     nointerpolation uint material : MATERIAL;
 };
 
@@ -23,6 +25,7 @@ MeshPoint meshVertex(uint vertex : SV_VertexID, uint material : SV_VulkanInstanc
     output.world = corner.position;
     output.normal = corner.normal;
     output.uv = corner.uv;
+    output.dye = (corner.color & 255) / 255.0;
     output.material = material;
     return output;
 }
@@ -71,6 +74,7 @@ Shining toldOfMap(MeshPoint input) {
     float3 flat_normal = normalize(input.normal);
     if (dot(flat_normal, frame.eye - input.world) < 0) flat_normal = -flat_normal;
     Look look = materialOn(map.materials[input.material], placeHere(input.world, flat_normal), input.uv);
+    look.surface.color *= input.dye;
     if (look.glass <= 0 && all(look.shining <= 0)) return onlyLit(seenOf(look.surface, look.normal, look.shade));
 
     float3 to_eye = normalize(frame.eye - input.world);

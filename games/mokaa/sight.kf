@@ -23,7 +23,7 @@ struct Sight {
         if player.isInGlass { drawGlass(pane, held.gun) }
 
         for shot in player.shots.all() {
-            if shot.what.victim != null { drawHit(pane, shot.age, isHead: shot.what.spot == .head) }
+            if shot.what.isFelt { drawHit(pane, shot.age, isHead: shot.what.spot == .head) }
         }
         if let blow = player.blow { drawFrom(pane, -blow.what, player.look, blow.age) }
     }

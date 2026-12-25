@@ -1,4 +1,5 @@
-//! What grows on the hills. A game describes its plants like a book about them, and says where they stand.
+//! What grows on hills or in a map. A game describes its plants like a book about them. On hills it says where they stand, and a map knows
+//! that itself.
 import engine.*
 import hills.*
 import math.*
@@ -141,6 +142,10 @@ pub fn plants<Ground, Field: Sward, Tree: Kind, Stones: Rock>(on: Hills<Ground>,
     return begin(on, dense, Field.all.map(field => field.herbs), Tree.all.map(tree => tree.plant), Stones.all.map(rock => rock.stone), sow)
 }
 
+/// Lets everything grow that the map puts somewhere. The map calls each kind by its name in the enum.
+pub fn plantsOnMap<Tree: Kind>(_ kinds: [Tree]) -> Plants => beginOnMap(kinds, kinds.map(tree => tree.plant))
+
+native fn beginOnMap<Tree>(_ kinds: [Tree], _ plants: [Plant]) -> Plants
 native fn begin<Ground, Field, Tree, Stones>(_ on: Hills<Ground>, _ dense: float, _ swards: [[Herb]], _ kinds: [Plant], _ stones: [Stone], _ sow: fn(Bed<Field, Tree, Stones>)) -> Plants
 
 /// A square of 4 metres, while it is sown.

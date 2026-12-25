@@ -27,6 +27,7 @@ const RECORDINGS: Record<string, RegExp> = {
   kar98sniper: /weapons\/fire\/mauser98sniperfire1/,
   mp40: /weapons\/fire\/mp40fire/,
   mp44: /weapons\/fire\/mp44fire1/,
+  shotgun: /weapons\/fire\/shotgunfire1/,
   p38: /weapons\/fire\/p38fire2/,
 
   "garand-load": /weapons\/foley\/m1_reload/,
@@ -37,6 +38,8 @@ const RECORDINGS: Record<string, RegExp> = {
   "mp40-load": /weapons\/foley\/mp40reload1a/,
   "mp44-load": /weapons\/foley\/mp44reload1/,
   "p38-load": /weapons\/foley\/p38reload1/,
+  "shotgun-load": /weapons\/foley\/shotgunfill\d/,
+  "shotgun-pump": /weapons\/foley\/shotgunrechamber1/,
   "kar98-bolt": /weapons\/foley\/karrechamber1/,
   "garand-ping": /weapons\/foley\/m1_ping/,
   "shell-hard": /weapons\/foley\/pistolshellhard/,

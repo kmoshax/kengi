@@ -11,8 +11,8 @@ pub const most = size + 64;
 /// What a snapshot carries in each packet, after its own numbers.
 pub const room = size - 44;
 
-pub const difference = @import("difference.zig").difference;
-pub const apply = @import("difference.zig").apply;
+pub const difference = @import("difference").difference;
+pub const apply = @import("difference").apply;
 
 pub const Kind = enum(u8) { hello, welcome, refused, input, snapshot, bye, changes, moved };
 

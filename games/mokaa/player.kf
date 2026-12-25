@@ -11,8 +11,8 @@ enum Team(name: string, coat: vec3) {
 
     /// The number keys choose from these. The last one is a pistol, which everybody has.
     guns: [Gun] => match self {
-        allies => [.garand, .thompson, .bar, .springfield, .colt]
-        axis => [.kar98, .mp40, .mp44, .kar98sniper, .p38]
+        allies => [.garand, .thompson, .bar, .springfield, .shotgun, .colt]
+        axis => [.kar98, .mp40, .mp44, .kar98sniper, .shotgun, .p38]
     }
 
     uniform: people.Model => match self {
@@ -36,6 +36,7 @@ entity Player(max: 64) {
         var above = 0rad
         var aside = 0rad
         for shot in shots.all() {
+            if !shot.what.isFirst { continue }
             let push = shot.what.gun.recoil * (shot.what.isAimed ? 0.7 : 1) * pushOf(shot.age)
             above += push
             aside += push * (chance(shot.what.seed) - 0.5) * 0.9
@@ -67,7 +68,7 @@ entity Player(max: 64) {
     throwing = Throwing()
     inHand: Held => hasSide ? side : main
     make: Make => makeOf(inHand.gun)
-    working: Working => workingOf(make, loading: inHand.done, age: lastShot, isEmpty: inHand.rounds == 0)
+    working: Working => workingOf(make, loading: inHand.done, age: min(lastShot, inHand.closed), isEmpty: inHand.rounds == 0, reach: lifted)
     lastShot: s => shots.last?.what?.gun == inHand.gun ? shots.last?.age ?? 9s : 9s
     /// What the number keys said last.
     pick = 0
@@ -85,9 +86,9 @@ entity Player(max: 64) {
         health = 100
 
         on update(input, dt) {
-            pick = input.pick % 5
+            pick = input.pick % team.guns.count
             reads = input.holds(table)
-            changeHands(wantsSide: pick == 4)
+            changeHands(wantsSide: pick == team.guns.count - 1)
             sway.follow(from: look, to: input.look, speed: isGrounded ? flat.length : 0m/s, dt)
             walk(input, dt, past: self, pace: inHand.gun.pace * mix(1.0, to: 0.55, raised))
             if velocity.y < -deadly { die(Fall()) }
@@ -101,7 +102,7 @@ entity Player(max: 64) {
             let wantsLoad = input.holds(load) && !throwing.isBusy
             let speed = flat.length / run
             let bullet = hasSide ? side.use(isPulled, wantsLoad, speed, dt) : main.use(isPulled, wantsLoad, speed, dt)
-            if let miss = bullet { shoot(missed(sight(), by: miss * mix(1.0, to: inHand.gun.steadied, raised), round(clock / 0.001s) * 64 + slot)) }
+            if let miss = bullet { shoot(miss * mix(1.0, to: inHand.gun.steadied, raised)) }
         }
 
         canAim: bool => !inHand.isLoading && !throwing.isBusy && !worksBolt && tight < 0.25m
@@ -150,8 +151,9 @@ entity Player(max: 64) {
     }
 
     fn arrive() -> Walker {
-        main = full(team.guns[pick % 4])
-        side = full(team.guns[4])
+        let last = team.guns.count - 1
+        main = full(team.guns[pick % last])
+        side = full(team.guns[last])
         throwing = Throwing()
         hasSide = false
 
@@ -178,17 +180,29 @@ entity Player(max: 64) {
         kills += 1
     }
 
-    fn shoot(_ way: vec3) {
+    fn shoot(_ miss: rad) {
+        let from = sight()
+        var isFelt = false
+        for i in 0..<inHand.gun.pellets {
+            let way = missed(from, by: miss, (round(clock / 0.001s) * 64 + slot) * 8 + i)
+            let victim = sendBullet(way, isFirst: i == 0, isFelt)
+            isFelt = isFelt || victim
+        }
+    }
+
+    /// Gives whether it hit somebody.
+    fn sendBullet(_ way: vec3, isFirst: bool, _ wasFelt: bool) -> bool {
         let hit = ray(eye, way, reach: 200m, past: self)
         let target = hit?.entity as? Player
         let crate = hit?.entity as? Crate
         let end = hit?.place ?? eye + way * 200m
         let stuff = crate == null ? hit?.stuff ?? .unknown : .wood
         let spot = target?.spotOf(eye, way) ?? .chest
-        shots.add(Shot(inHand.gun, from: eye, place: end, out: hit?.out ?? -way, stuff, victim: target, spot, isAimed: raised > 0.5))
+        shots.add(Shot(inHand.gun, from: eye, place: end, out: hit?.out ?? -way, stuff, victim: target, spot, isAimed: raised > 0.5, isFirst, isFelt: target != null && !wasFelt))
 
         if let victim = target { send victim.hurt(round(inHand.gun.damage * spot.harm), along: way, from: self, inHand.gun) }
         if let box = crate { send box.shot(at: end, along: way) }
+        return target != null
     }
 
     /// It has burnt for that long already.

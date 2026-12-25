@@ -1,4 +1,5 @@
 const std = @import("std");
+const hot = @import("hot");
 const bc7 = @import("bc7.zig");
 const squares = @import("squares.zig");
 const Picture = @import("picture.zig").Picture;
@@ -14,7 +15,9 @@ pub const Texture = struct {
 
     pub const Holds = enum { colors, numbers };
 
-    pub fn make(gpa: std.mem.Allocator, picture: Picture, holds: Holds, largest: u32) !Texture {
+    pub const make = hot.function("Texture.make", makeNow);
+
+    fn makeNow(gpa: std.mem.Allocator, picture: Picture, holds: Holds, largest: u32) std.mem.Allocator.Error!Texture {
         var level = try copyOf(gpa, picture);
         defer level.free(gpa);
         while (@max(level.width, level.height) > largest) try shrink(gpa, &level);

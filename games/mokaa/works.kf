@@ -5,7 +5,9 @@ import people
 /// The pieces of a gun that move. All places are measured like those of `Make`.
 struct Works {
     bolt: Shape? = null
-    /// How far the bolt goes back.
+    /// The left hand holds it there and pulls it back with it.
+    pump: Shape? = null
+    /// How far the one or the other goes back.
     travel: m = 0.06m
     /// It stays back when nothing is left to shoot.
     staysOpen = false
@@ -22,7 +24,7 @@ struct Works {
     hold: vec3<m>
 
     /// To the left shows what is on top, and to the right what is below.
-    lean: rad => magazine == null ? 0.35rad : -0.5rad
+    lean: rad => magazine == null && pump == null ? 0.35rad : -0.5rad
 
     /// A hand at the bolt goes back with it.
     fn held(_ knob: vec3<m>, _ back: float) -> people.Grip => people.Grip(knob - (0m, 0m, travel * back), thick: 0.02m, over: 0.7, tips: 1)
@@ -45,6 +47,15 @@ struct Working {
         if let knob = works.knob { right = between(right, works.held(knob + (0m, 0.05m, 0m) * turned, back), taken) }
     }
 
+    /// One round after another goes in from below. `reach` is how far the hand has left the pump for it.
+    fn feed(_ works: Works, _ done: float, reach: float) {
+        let come = ramp(done, from: 0.08, to: 0.42) - ramp(done, from: 0.64, to: 1)
+        let pressed = ramp(done, from: 0.44, to: 0.6) - ramp(done, from: 0.64, to: 0.8)
+        fed = (-0.1, -0.24, -0.2)m * (1 - come) + (0, 0.012, 0.05)m * pressed
+        seesRounds = done < 0.6 && reach > 0.6
+        left = between(left, people.Grip(works.hold + fed, thick: 0.03m, stands: 0.6rad), reach)
+    }
+
     /// The left hand takes the old magazine away and brings a new one, or it presses rounds in from above.
     fn load(_ works: Works, _ done: float) {
         if works.magazine != null {
@@ -62,10 +73,18 @@ struct Working {
     }
 }
 
-/// `loading` is how much of it is over, from 0 to 1, and nothing while nobody loads. `age` is that of the last shot.
-fn workingOf(_ make: Make, loading: float?, age: s, isEmpty: bool) -> Working {
+/// `loading` is how much of it is over, from 0 to 1, and nothing while nobody loads. `age` is that of the last shot, and `reach` says how far
+/// the hands have gone from holding to loading.
+fn workingOf(_ make: Make, loading: float?, age: s, isEmpty: bool, reach: float) -> Working {
     let works = make.works
     var now = Working(right: make.right, left: make.left)
+    if works.pump != null {
+        now.back = during(age / 1s, 0.17, 0.28, 0.34, 0.47)
+        now.left = under(make.left.place - (0m, 0m, works.travel * now.back))
+        if reach > 0 { now.feed(works, loading ?? 1, reach) }
+        return now
+    }
+
     now.back = works.isTurned ? 0 : ramp(age, from: 0s, to: 0.015s) - ramp(age, from: 0.02s, to: 0.07s)
     if works.isTurned { now.workBolt(works, taken: during(age / 1s, 0.1, 0.28, 0.84, 1), open: during(age / 1s, 0.3, 0.5, 0.62, 0.82)) }
 

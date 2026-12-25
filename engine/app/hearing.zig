@@ -42,7 +42,7 @@ pub const Hearing = struct {
             .shared = shared,
             .shelf = .init(gpa, clock.io, folder),
             .mixer = .{ .room = &self.room },
-            .stage = .{ .shelf = &self.shelf, .mixer = &self.mixer, .around = &self.around },
+            .stage = .{ .sounds = &self.shelf.sounds, .mixer = &self.mixer, .around = &self.around },
             .around = undefined,
             .room = undefined,
             .edition = shared.sounds.edition,
@@ -50,7 +50,7 @@ pub const Hearing = struct {
         };
         errdefer self.shelf.deinit();
         self.room.clear();
-        self.around.start(.{ .context = shared, .ray = ray, .look = look }, &self.room);
+        self.around.start(.{ .context = shared, .measure = measure, .look = look }, &self.room);
 
         const before = net.realNow(clock.io);
         try self.shelf.fill(shared.sounds.allRecipes());
@@ -125,14 +125,15 @@ pub const Hearing = struct {
         self.shelf.fill(self.shared.sounds.allRecipes()) catch |reason| std.log.err("cannot make the sounds of the game: {t}", .{reason});
     }
 
-    fn ray(context: *anyopaque, from: V3, direction: V3, reach: f32) f32 {
+    fn measure(context: *anyopaque, ray: *const sound.Ray) callconv(.c) f32 {
         const shared: *Shared = @ptrCast(@alignCast(context));
-        return physics.ray(shared.wallsThatStay(), from, direction, reach);
+        return shared.rayToWhatStays(ray.from, ray.direction, ray.reach);
     }
 
-    fn look(context: *anyopaque, from: V3, direction: V3, reach: f32) ?physics.Hit {
+    fn look(context: *anyopaque, ray: *const sound.Ray, found: *physics.Hit) callconv(.c) bool {
         const shared: *Shared = @ptrCast(@alignCast(context));
-        return physics.hit(shared.wallsThatStay(), from, direction, reach);
+        found.* = shared.hitWhatStays(ray.from, ray.direction, ray.reach) orelse return false;
+        return true;
     }
 };
 
