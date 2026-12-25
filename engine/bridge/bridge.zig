@@ -170,6 +170,12 @@ pub const Shared = extern struct {
     picture_size: [2]f32,
     overlay: Overlay,
     lens: gpu.Lens,
+    /// How much of the match is there, from 0 to 1. Until then nothing of the world can be seen.
+    loaded: f32,
+    /// The map file. Nothing when there is none.
+    level: File,
+    /// The game on the server wants to go on in the next level.
+    leaves_level: u32,
     /// The engine fills these before the game starts.
     font_count: u32,
     fonts: [max_fonts]File,

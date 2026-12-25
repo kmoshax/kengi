@@ -7,17 +7,32 @@ overlay Display {
     instrument = Instrument()
     passing = Passing()
     scores = Scores()
+    opening = Opening()
+    closing = Closing()
 
     on view(dt) {
+        opening.draw(Pane(), own(), dt)
+        if loaded < 1 {
+            instrument.drawOpening(Pane().faded(to: opening.begun), opening.part.value)
+            return
+        }
+
         for player in Player.all {
             if !player.isLocal { continue }
 
-            let below = Pane().faded(to: 1 - scores.shown.value)
-            sight.draw(below, player, dt)
-            instrument.draw(below, player, dt)
+            let below = Pane().faded(to: resultOfRound() == null ? 1 - scores.shown.value : 0)
+            if opening.isOver { sight.draw(below, player, dt) }
+            instrument.draw(below, player, landed: opening.landed, dt)
             passing.draw(below, player, dt)
             drawNews(below)
-            scores.draw(Pane(), player, dt)
+            if opening.isOver { scores.draw(Pane(), player, dt) }
+            closing.draw(Pane(), player)
         }
     }
+}
+
+/// The player of whoever sits at this computer. Nobody before the match has begun.
+fn own() -> Player? {
+    for player in Player.all { if player.isLocal { return player } }
+    return null
 }

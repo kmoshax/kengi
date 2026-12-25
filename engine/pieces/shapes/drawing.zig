@@ -24,6 +24,8 @@ pub const Piece = struct {
     files: []const scene.Map = &.{},
     /// Those of the world that come before the ones that these files name.
     scans_before: usize = 0,
+    /// Its files are still being read. What it is drawn with can already be made ready.
+    is_expected: bool = false,
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     shelf: ?Shelf = null,
@@ -32,11 +34,20 @@ pub const Piece = struct {
     gpa: std.mem.Allocator = undefined,
 
     pub fn isUsed(self: *const Piece, _: *const Shared) bool {
-        return self.files.len > 0;
+        return self.is_expected or self.files.len > 0;
     }
 
     pub fn refresh(self: *Piece, workshop: *const drawing.Workshop) !void {
         try self.pipelines.refresh(workshop);
+    }
+
+    /// Even the same shapes have to be brought again, because they count the scans after those of the world.
+    pub fn change(self: *Piece, gpu: *vk.Gpu, new: Piece) void {
+        const before = self.*;
+        self.* = .{ .files = new.files, .scans_before = new.scans_before, .pipelines = before.pipelines };
+        if (before.shelf) |shelf| shelf.free(gpu);
+        self.memory = before.memory;
+        self.gpa = before.gpa;
     }
 
     pub fn free(self: *Piece, gpu: *vk.Gpu) void {

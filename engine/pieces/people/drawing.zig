@@ -27,16 +27,23 @@ const Pipelines = drawing.Pipelines("people", .{
 pub const Piece = struct {
     /// Whoever can be shown. They must live as long as this does.
     models: []const Model = &.{},
+    /// Its files are still being read. What it is drawn with can already be made ready.
+    is_expected: bool = false,
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     crowd: ?Crowd = null,
 
     pub fn isUsed(self: *const Piece, _: *const Shared) bool {
-        return self.models.len > 0;
+        return self.is_expected or self.models.len > 0;
     }
 
     pub fn refresh(self: *Piece, workshop: *const drawing.Workshop) !void {
         try self.pipelines.refresh(workshop);
+    }
+
+    /// They are the same in every world.
+    pub fn change(self: *Piece, _: *vk.Gpu, new: Piece) void {
+        self.models = new.models;
     }
 
     pub fn free(self: *Piece, gpu: *vk.Gpu) void {

@@ -32,6 +32,11 @@ pub const Things = struct {
         self.seen.deinit(self.gpa);
     }
 
+    /// In another level everything is somewhere else.
+    pub fn forget(self: *Things) void {
+        self.seen.clearRetainingCapacity();
+    }
+
     pub fn look(self: *Things, shared: *Shared, watch: *Watch, dt: f32) !void {
         for (shared.movingThings()) |*thing| {
             const examiner: Examiner = .{ .thing = thing, .shared = shared, .watch = watch };

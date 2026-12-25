@@ -9,7 +9,10 @@ pub const Any = overlays.Any;
 
 pub const halfWidth = flats.halfWidth;
 pub const pixel = flats.pixel;
+pub const loaded = flats.loaded;
+pub const level = flats.level;
 pub const lens = flats.lens;
+pub const lightOnReliefs = flats.lightOnReliefs;
 pub const putBox = flats.putBox;
 pub const putArc = flats.putArc;
 pub const putShape = flats.putShape;

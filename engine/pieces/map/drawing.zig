@@ -28,6 +28,8 @@ const Pipelines = drawing.Pipelines("map", .{
 pub const Piece = struct {
     /// Nothing when the game has no map. It must live as long as this does.
     file: ?scene.Map = null,
+    /// Its files are still being read. What it is drawn with can already be made ready.
+    is_expected: bool = false,
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     mesh: ?Mesh = null,
@@ -37,11 +39,17 @@ pub const Piece = struct {
     lamps_have_looked: bool = false,
 
     pub fn isUsed(self: *const Piece, _: *const Shared) bool {
-        return self.file != null;
+        return self.is_expected or self.file != null;
     }
 
     pub fn refresh(self: *Piece, workshop: *const drawing.Workshop) !void {
         try self.pipelines.refresh(workshop);
+    }
+
+    /// Another map, or the first one.
+    pub fn change(self: *Piece, gpu: *vk.Gpu, new: Piece) void {
+        if (self.mesh) |mesh| mesh.free(gpu);
+        self.* = .{ .file = new.file, .pipelines = self.pipelines };
     }
 
     pub fn free(self: *Piece, gpu: *vk.Gpu) void {

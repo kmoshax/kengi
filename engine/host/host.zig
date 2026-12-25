@@ -34,10 +34,9 @@ pub const Host = struct {
     const start_ms = 20_000;
     const proven = 120;
 
-    pub fn init(gpa: std.mem.Allocator, io: std.Io, path: []const u8, map: ?pack.Map) !Host {
+    pub fn init(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Host {
         const memory_file = try bridge.create();
         const shared = memory_file.shared;
-        if (map) |known| try giveMap(shared, known);
 
         // Several matches may run the same game at once.
         const unique = .{ path, linux.getpid(), memory_file.file };
@@ -63,8 +62,9 @@ pub const Host = struct {
         return self;
     }
 
-    /// Gives the game what it can bump into.
-    fn giveMap(shared: *Shared, map: pack.Map) !void {
+    /// Gives the game what it can bump into. No command may be running.
+    pub fn giveMap(self: *Host, map: pack.Map) !void {
+        const shared = self.shared;
         const solids = map.list(.solids);
         const planes = map.list(.faces);
         const places = map.list(.places);

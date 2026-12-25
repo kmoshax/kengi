@@ -30,12 +30,14 @@ pub const PredictionError = struct {
         return self.sum / @as(f32, @floatFromInt(@max(1, self.count)));
     }
 
-    /// Where our own player looks from after the newest tick.
+    /// Where our own player looks from after the newest tick. Nobody sees this picture, so no time passes for it.
     fn eyeOf(host: *Host) math.V3 {
-        const blend = host.shared.blend;
-        host.shared.blend = 1;
+        const shared = host.shared;
+        const blend = shared.blend;
+        const dt = shared.picture_dt;
+        shared.blend, shared.picture_dt = .{ 1, 0 };
         host.call(.view);
-        host.shared.blend = blend;
-        return host.shared.camera.position;
+        shared.blend, shared.picture_dt = .{ blend, dt };
+        return shared.camera.position;
     }
 };

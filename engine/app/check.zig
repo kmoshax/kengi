@@ -4,6 +4,7 @@ const net = @import("network");
 const draw = @import("renderer");
 const units = @import("sound").units;
 const Shared = @import("bridge").Shared;
+const Files = @import("files.zig").Files;
 const Options = @import("options.zig").Options;
 const Player = @import("player.zig").Player;
 const Session = @import("session.zig").Session;
@@ -17,9 +18,9 @@ const largest_correction = 0.01;
 const rare = 1;
 
 /// Ends with 1 when something is wrong.
-pub fn run(gpa: std.mem.Allocator, io: std.Io, options: Options) !u8 {
+pub fn run(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files, began: i96) !u8 {
     var session: Session = undefined;
-    try session.start(gpa, io, options);
+    try session.start(gpa, io, options, files, began);
     defer session.end();
     try session.play();
 
@@ -42,6 +43,7 @@ const Report = struct {
     fine: bool = true,
 
     fn write(self: *Report) !void {
+        try self.session.beginning.write(&self.out);
         for (&self.session.players, self.session.walked, 0..) |*player, walked, i| try self.writePlayer(player, walked, i);
         try self.writeServer();
         if (self.session.renderer) |*renderer| {

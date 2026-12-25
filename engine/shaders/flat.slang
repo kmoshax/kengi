@@ -61,7 +61,9 @@ FlatPoint flatVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID
     output.which = which;
     output.sun = 0;
     for (int i = 0; i < 6; i++) output.sides[i] = 0;
-    if (thing.relief != 0) {
+    // While the world is being loaded nothing of it shines.
+    bool has_world = frame.probes != nullptr;
+    if (thing.relief != 0 && has_world) {
         output.sun = unshaded(frame.eye, frame.sun_direction);
         for (int i = 0; i < 6; i++) {
             float3 side = sides_of_world[i];
@@ -117,7 +119,7 @@ float3 litSurface(FlatPoint input, float3 color, float4 relief, float2 right, fl
         float facing = saturate(dot(float3(flat_way, normal.z), way));
         near += lamp.color * (color * (1 - metal) + mirrors * 2) * facing * pow(saturate(1 - far), 2);
     }
-    return film(light * frame.adapted[0] + near);
+    return film(light * frame.adapted[0] * frame.lens.on_reliefs + near);
 }
 
 /// How much of a pixel is covered whose middle is so far outside of the edge.

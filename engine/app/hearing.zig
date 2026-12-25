@@ -62,6 +62,14 @@ pub const Hearing = struct {
         self.thread = try std.Thread.spawn(.{}, run, .{self});
     }
 
+    /// While the walls change that it asks. What sounds already goes on.
+    pub fn rest(self: *Hearing) void {
+        self.over.store(true, .release);
+        if (self.thread) |thread| thread.join();
+        self.thread = null;
+        self.over.store(false, .release);
+    }
+
     /// Whoever asks for blocks has to stop before.
     pub fn end(self: *Hearing) void {
         self.over.store(true, .release);

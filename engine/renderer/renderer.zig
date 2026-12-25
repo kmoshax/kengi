@@ -1,5 +1,8 @@
 //! Draws one picture: light, shadows, the world, then the finished colours, to a window or to an image.
 //! `record` holds the order.
+//!
+//! In the beginning there is only what lies flat, over nothing. The app gives the rest when it has it: what the driver knows about the
+//! pipelines, the pictures of the game, and the world, which then comes into the picture one thing after the other.
 const std = @import("std");
 const math = @import("math");
 const shaders = @import("shaders");
@@ -15,7 +18,7 @@ const view = @import("view.zig");
 const Air = @import("air.zig").Air;
 const Flats = @import("flats.zig").Flats;
 pub const Shown = @import("flats.zig").Shown;
-const Light = @import("light.zig").Light;
+pub const Light = @import("light.zig").Light;
 const LampCells = @import("lamp_cells.zig").LampCells;
 const Resolution = @import("resolution.zig").Resolution;
 const Scans = @import("scans.zig").Scans;
@@ -28,7 +31,7 @@ const Bindings = drawing.Bindings;
 const Computing = drawing.Computing;
 const Drawing = drawing.Drawing;
 const Grid = drawing.Grid;
-const Kept = drawing.Kept;
+pub const Kept = drawing.Kept;
 const Plan = drawing.Plan;
 const Room = drawing.Room;
 const Workshop = drawing.Workshop;
@@ -88,12 +91,17 @@ pub const Settings = struct {
     vsync: bool = false,
     /// The folder with compiled shaders.
     shaders: []const u8,
+    /// What each of them is made of may still be missing.
+    pieces: Pieces,
+    fonts: []const Font = &.{},
+};
+
+/// All of it must live as long as the renderer.
+pub const World = struct {
     pieces: Pieces,
     /// The scanned materials that the game may name.
     shelf: ?Shelf = null,
-    fonts: []const Font = &.{},
-    pictures: []const Shown = &.{},
-    /// Those that the world itself names. They stay in memory as long as the renderer.
+    /// Those that the world itself names.
     scans: []const bridge.Scan = &.{},
 };
 
@@ -129,7 +137,10 @@ pub const Renderer = struct {
     drawn_at: f32 = 0,
 
     bindings: Bindings,
-    kept: Kept,
+    /// Until this comes, only what lies flat is made ready.
+    kept: Kept = .nothing,
+    /// So small that it is read before the first picture.
+    kept_for_flats: Kept,
     things: drawing.Things,
     choosing: Choosing = .{},
     boxes: Boxes = .{},
@@ -145,7 +156,14 @@ pub const Renderer = struct {
     pieces: Pieces,
     /// Which of them are in the world, and have everything that it takes to draw them.
     present: [piece_names.len]bool = @splat(false),
-    scans: Scans,
+    /// Which of them have been in a picture. The first one takes long, so only one begins in each picture.
+    begun: [piece_names.len]bool = @splat(false),
+    are_all_begun: bool = false,
+    has_world: bool = false,
+    /// Whether everything can be drawn that is not a piece.
+    are_basics_made: bool = false,
+    progress: drawing.Progress = .{},
+    scans: Scans = .{ .shelf = null, .of_world = &.{} },
     air: Air,
     light: Light,
     flats: Flats,
@@ -181,7 +199,7 @@ pub const Renderer = struct {
         gpu.who = "probes";
         const light: Light = try .init(&gpu);
         gpu.who = "flats";
-        const flats: Flats = try .init(gpa, &gpu, &bindings, settings.fonts, settings.pictures);
+        const flats: Flats = try .init(gpa, &gpu, settings.fonts);
         gpu.who = "lamps";
         const lamp_cells: LampCells = try .init(&gpu);
         gpu.who = "core";
@@ -198,13 +216,12 @@ pub const Renderer = struct {
             .targets = images,
             .adapted = adapted,
             .pieces = settings.pieces,
-            .scans = .{ .shelf = settings.shelf, .of_world = settings.scans },
             .air = air,
             .light = light,
             .flats = flats,
             .lamp_cells = lamp_cells,
             .bindings = bindings,
-            .kept = try .read(gpa, io, &gpu, settings.shaders),
+            .kept_for_flats = try .read(gpa, io, &gpu, settings.shaders, "pipelines-flat"),
             .gpu = gpu,
         };
     }
@@ -231,57 +248,117 @@ pub const Renderer = struct {
         self.puffs.free(gpu);
         self.finish.free(gpu);
         self.kept.free(gpu);
+        self.kept_for_flats.free(gpu);
         self.bindings.free(self.gpa, gpu);
         for (self.turns) |turn| turn.free(gpu);
         gpu.deinit();
     }
 
-    /// Returns when all of them are made. It must be called before the first picture.
+    /// What the driver made at the last start. From now on everything else is made ready as well.
+    pub fn keep(self: *Renderer, kept: Kept) void {
+        self.kept = kept;
+    }
+
+    pub fn hang(self: *Renderer, number: usize, shown: Shown) !void {
+        try self.flats.hang(self.gpa, &self.gpu, &self.bindings, number, shown);
+    }
+
+    /// From now on this world is in the picture, or as much of it as is ready. The one before is gone.
+    pub fn show(self: *Renderer, world: World) !void {
+        inline for (piece_names, &self.begun) |name, *is_begun| {
+            if (!@hasDecl(@FieldType(Pieces, name), "change")) continue;
+            is_begun.* = false;
+            @field(self.pieces, name).change(&self.gpu, @field(world.pieces, name));
+        }
+        try self.scans.change(self.gpa, world.shelf, world.scans);
+        self.has_world = true;
+        self.are_all_begun = false;
+    }
+
+    /// Whether nothing is missing from the picture any more.
+    pub fn isComplete(self: *const Renderer) bool {
+        return self.canDrawWorld() and self.progress.making == 0 and self.scans.areShown() and self.are_all_begun;
+    }
+
+    /// How much of what the world needs is there, from 0 to 1.
+    pub fn share(self: *const Renderer) f32 {
+        const made = if (self.kept.is_there) self.progress.share() else 0;
+        const shown = if (self.has_world) self.scans.share() else 0;
+        return made * 0.6 + shown * 0.4;
+    }
+
+    /// Some of its pieces may still be missing.
+    fn canDrawWorld(self: *const Renderer) bool {
+        return self.has_world and self.kept.is_there and self.are_basics_made;
+    }
+
+    /// Returns when all of them are made.
     pub fn waitForPipelines(self: *Renderer, shared: *const Shared) !void {
-        while (try self.refreshPipelines(shared) > 0) try std.Io.sleep(self.io, .fromMilliseconds(1), .awake);
+        while (true) {
+            try self.refreshPipelines(shared);
+            if (self.progress.making == 0) break;
+            try std.Io.sleep(self.io, .fromMilliseconds(1), .awake);
+        }
         try self.keepPipelines();
     }
 
-    fn keepPipelines(self: *Renderer) !void {
-        if (self.kept.is_new) try self.kept.save(self.gpa, self.io, &self.gpu);
+    /// So that the next start is quick. Any thread can do it, while others go on drawing.
+    pub fn keepPipelines(self: *Renderer) !void {
+        for ([_]*Kept{ &self.kept_for_flats, &self.kept }) |kept| {
+            if (kept.is_there and kept.is_new) try kept.save(self.gpa, self.io, &self.gpu);
+        }
     }
 
     /// Has pipelines made again when their shaders were compiled or another piece is in the world. Nobody waits for them: the old
-    /// ones stay in use, and a new piece comes into the picture when its own are done. Gives how many are not.
-    fn refreshPipelines(self: *Renderer, shared: *const Shared) !usize {
-        var progress: drawing.Progress = .{};
-        var workshop: Workshop = .{
+    /// ones stay in use, and a new piece comes into the picture when its own are done.
+    fn refreshPipelines(self: *Renderer, shared: *const Shared) !void {
+        const progress = &self.progress;
+        progress.* = .{};
+        try self.refreshFlats();
+        // The driver makes one after the other when it is asked for many, and these are the first that anybody sees.
+        if (!self.kept.is_there or !self.flats.areMade()) return;
+
+        var shop = self.workshop(&self.kept);
+        inline for (piece_names, 0..) |name, place| {
+            shop.constants.uses[place] = @intFromBool(@field(self.pieces, name).isUsed(shared));
+        }
+
+        try self.air.pipelines.refresh(&shop);
+        try self.light.pipelines.refresh(&shop);
+        try self.choosing.refresh(&shop);
+        try self.lamp_cells.pipelines.refresh(&shop);
+        try self.boxes.refresh(&shop);
+        try self.background.refresh(&shop);
+        try self.marks.refresh(&shop);
+        try self.puffs.refresh(&shop);
+        try self.finish.refresh(&shop);
+        self.are_basics_made = progress.missing == 0;
+        inline for (piece_names, &self.present) |name, *is_present| {
+            const piece = &@field(self.pieces, name);
+            const missing_before = progress.missing;
+            if (piece.isUsed(shared)) try piece.refresh(&shop);
+            is_present.* = piece.isUsed(shared) and progress.missing == missing_before;
+        }
+    }
+
+    /// They need no world, so they are the same in every game.
+    fn refreshFlats(self: *Renderer) !void {
+        const shop = self.workshop(&self.kept_for_flats);
+        try self.flats.pipelines.refresh(&shop);
+    }
+
+    fn workshop(self: *Renderer, kept: *Kept) Workshop {
+        return .{
             .gpa = self.gpa,
             .io = self.io,
             .folder = self.shaders,
             .gpu = &self.gpu,
             .layout = self.bindings.layout,
-            .kept = &self.kept,
-            .progress = &progress,
+            .kept = kept,
+            .progress = &self.progress,
             .samples = self.quality.samples,
             .constants = .{ .is_strong = @intFromBool(self.gpu.strong) },
         };
-        inline for (piece_names, 0..) |name, place| {
-            workshop.constants.uses[place] = @intFromBool(@field(self.pieces, name).isUsed(shared));
-        }
-
-        try self.air.pipelines.refresh(&workshop);
-        try self.light.pipelines.refresh(&workshop);
-        try self.choosing.refresh(&workshop);
-        try self.lamp_cells.pipelines.refresh(&workshop);
-        try self.boxes.refresh(&workshop);
-        try self.background.refresh(&workshop);
-        try self.marks.refresh(&workshop);
-        try self.puffs.refresh(&workshop);
-        try self.finish.refresh(&workshop);
-        try self.flats.pipelines.refresh(&workshop);
-        inline for (piece_names, &self.present) |name, *is_present| {
-            const piece = &@field(self.pieces, name);
-            const missing_before = progress.missing;
-            if (piece.isUsed(shared)) try piece.refresh(&workshop);
-            is_present.* = piece.isUsed(shared) and progress.missing == missing_before;
-        }
-        return progress.making;
     }
 
     /// Makes the images anew when the window has another size, or when the world begins or ends to need what is behind clear things.
@@ -323,6 +400,17 @@ pub const Renderer = struct {
         return std.Io.Clock.awake.now(self.io).nanoseconds;
     }
 
+    /// Before there is a game.
+    pub fn drawNothing(self: *Renderer, ready: Ready) !void {
+        const turn = self.nextTurn();
+        turn.ready_at = ready.since;
+        turn.began_at = self.now();
+        if (self.window) |window| try self.fitTargets(window.width, window.height, false);
+        self.count += 1;
+        try self.refreshFlats();
+        try self.recordFlats(ready, turn, 0);
+    }
+
     /// Draws what the game put into `shared`.
     pub fn draw(self: *Renderer, ready: Ready, camera: Camera, shared: *Shared, time: f32) !void {
         const gpu = &self.gpu;
@@ -331,9 +419,11 @@ pub const Renderer = struct {
         turn.began_at = self.now();
 
         const size = if (self.window) |window| .{ window.width, window.height } else .{ self.targets.width, self.targets.height };
-        _ = try self.refreshPipelines(shared);
+        try self.refreshPipelines(shared);
         try self.fitTargets(size[0], size[1], self.looksBehind());
         self.count += 1;
+
+        if (!self.canDrawWorld()) return self.drawFlats(ready, turn, camera, shared, time);
 
         const boxes = shared.boxes[0..@min(shared.box_count, bridge.max_boxes)];
         @memcpy(turn.boxes.items[0..boxes.len], boxes);
@@ -346,6 +436,39 @@ pub const Renderer = struct {
         self.record(commands, turn, &frame, .{ .boxes = @intCast(boxes.len), .marks = @intCast(shared.leftMarks().len), .puffs = @min(shared.puff_count, bridge.max_puffs), .flats = @min(shared.overlay.flat_count, bridge.max_flats) });
         if (self.window) |*window| window.copy(commands, self.targets.screen, ready.image);
         turn.clock.finish(commands, .flat);
+        try self.finishTurn(ready, turn, commands);
+    }
+
+    /// While there is no world. The light that falls on pictures is missing too, but lamps shine on them.
+    fn drawFlats(self: *Renderer, ready: Ready, turn: *Turn, camera: Camera, shared: *Shared, time: f32) !void {
+        const screen = self.targets.screen;
+        const shape = @as(f32, @floatFromInt(screen.width)) / @as(f32, @floatFromInt(screen.height));
+        var room: Room = .{ .buffer = turn.room };
+        var frame = view.look(camera, shape, shared, time);
+        frame.picture = .{ @floatFromInt(screen.width), @floatFromInt(screen.height) };
+        frame.adapted = self.adapted.address;
+        try self.flats.describe(&frame, &room, shared);
+        turn.frame.items[0] = frame;
+        self.drawn_at = time;
+
+        try self.recordFlats(ready, turn, if (self.flats.areMade()) @min(shared.overlay.flat_count, bridge.max_flats) else 0);
+    }
+
+    fn recordFlats(self: *Renderer, ready: Ready, turn: *Turn, count: u32) !void {
+        const gpu = &self.gpu;
+        const screen = self.targets.screen;
+        const commands = try gpu.begin(turn.list);
+        turn.clock.start(commands);
+        self.bindings.bind(gpu, commands, turn.place);
+        self.bindings.push(commands, .{ .frame = turn.frame.address, .thing = 0, .numbers = .{ 0, 0 }, .view = 0 });
+        self.flats.draw(commands, screen, count, .black);
+        if (self.window) |*window| window.copy(commands, screen, ready.image);
+        for (std.enums.values(Part)) |part| turn.clock.finish(commands, part);
+        try self.finishTurn(ready, turn, commands);
+    }
+
+    fn finishTurn(self: *Renderer, ready: Ready, turn: *Turn, commands: c.VkCommandBuffer) !void {
+        const gpu = &self.gpu;
         try turn.list.end();
         turn.given_at = self.now();
 
@@ -413,9 +536,17 @@ pub const Renderer = struct {
         gpu.who = "scans";
         frame.scans = try self.scans.prepare(&shot);
         shot.scans = self.scans.table.items;
-        inline for (piece_names, self.present, 0..) |name, is_present, place| {
+        self.are_all_begun = true;
+        var begins = false;
+        inline for (piece_names, self.present, &self.begun, 0..) |name, is_present, *is_begun, place| {
             gpu.who = name;
-            if (is_present) frame.pieces[place] = try @field(self.pieces, name).prepare(&shot);
+            const has_to_wait = is_present and !is_begun.* and (begins or !self.scans.areShown());
+            if (has_to_wait) self.are_all_begun = false;
+            if (is_present and !has_to_wait) {
+                begins = begins or !is_begun.*;
+                is_begun.* = true;
+                frame.pieces[place] = try @field(self.pieces, name).prepare(&shot);
+            }
         }
         gpu.who = "things";
         try self.things.describe(gpu, room, &frame);
@@ -481,7 +612,7 @@ pub const Renderer = struct {
         self.finishPicture(&canvas);
         clock.finish(commands, .finish);
 
-        self.flats.draw(commands, self.targets.screen, counts.flats);
+        self.flats.draw(commands, self.targets.screen, counts.flats, .picture);
     }
 
     /// For the picture, and for every shadow map that is made now.

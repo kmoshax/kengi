@@ -31,6 +31,9 @@ pub native fn main(args: [string])
 /// How long the match has been going on.
 pub native clock: s
 
+/// The match is over. It begins again in the next level, or in this one when there is no other.
+pub native fn goToNextLevel()
+
 /// Something that takes a while. A new one is over.
 pub struct Timer {
     end: s = 0

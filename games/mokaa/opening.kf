@@ -1,0 +1,147 @@
+import engine.*
+import math.*
+import screen.*
+
+/// What a level is called.
+fn titleOfLevel() -> string => match level {
+    "mohdm1" => "Southern France"
+    "mohdm2" => "Destroyed Village"
+    "mohdm3" => "Remagen"
+    "mohdm4" => "The Crossroads"
+    "mohdm5" => "Snowy Park"
+    "mohdm6" => "Stalingrad"
+    "mohdm7" => "Algiers"
+    "obj_team1" => "The Hunt"
+    "obj_team2" => "V2 Rocket Facility"
+    "obj_team3" => "Omaha Beach"
+    "obj_team4" => "The Bridge"
+    "mp_anzio_lib" => "Anzio"
+    "mp_ardennes_tow" => "Ardennes"
+    "mp_bahnhof_dm" => "Bahnhof"
+    "mp_berlin_tow" => "Berlin"
+    "mp_bizertefort_obj" => "Bizerte"
+    "mp_brest_dm" => "Brest"
+    "mp_druckkammern_tow" => "Druckkammern"
+    "mp_holland_dm" => "Holland"
+    "mp_kasserine_tow" => "Kasserine"
+    "mp_malta_dm" => "Malta"
+    "mp_palermo_obj" => "Palermo"
+    "mp_ship_lib" => "The Ship"
+    else => "Mokaa"
+}
+
+/// How long it takes from high above the level into the eyes.
+const descent = 2.6s
+
+/// While the level is loaded there are only its name and the compass, in the light of one lamp. Then the level is seen from high above, the
+/// compass sinks to its place, and the view goes down into the eyes of the player.
+struct Opening {
+    /// How much is loaded, without jumps.
+    part = Spring()
+    age: s = 0
+    sinceLoaded: s = 0
+    flight: Flight? = null
+
+    /// 0 for as long as the level cannot be seen, and 1 once somebody is in it.
+    landed: float => smooth(sinceLoaded / descent)
+
+    /// The first moment is black.
+    begun: float => ramp(age, from: 0.05s, to: 0.5s)
+
+    isOver: bool => sinceLoaded >= descent
+
+    fn draw(pane: Pane, _ player: Player?, _ dt: s) {
+        age += dt
+        part.follow(loaded, half: 0.12s, dt: dt)
+        if loaded >= 1 { sinceLoaded += dt }
+        if loaded < 1 && sinceLoaded > 0s { beginAgain() }
+        if isOver { return }
+
+        lightOnReliefs(ramp(sinceLoaded, from: 0s, to: 1.2s))
+        if let someone = player { comeDown(someone) }
+        let dark = 1 - ramp(sinceLoaded, from: 0.15s, to: 0.9s)
+        pane.box(0, size: (halfWidth * 2, 1), rgb(0x050505), strength: dark)
+        lens(blur: dark, color: 0.4 + 0.6 * ramp(sinceLoaded, from: 0.4s, to: 1.6s))
+
+        drawTitle(pane.faded(to: begun * (1 - ramp(sinceLoaded, from: 0.9s, to: 1.5s))))
+        lightUp(pane, begun * (1 - ramp(sinceLoaded, from: 0s, to: 1.2s)))
+    }
+
+    /// The match goes on in another level.
+    fn beginAgain() {
+        age = 0s
+        sinceLoaded = 0s
+        flight = null
+        part.jump(to: 0)
+    }
+
+    fn drawTitle(_ pane: Pane) {
+        pane.text(titleOfLevel(), at: (0, 0.075), size: 0.036, chalk, font: strong, side: .middle)
+        let done = clamp(part.value, 0, 1)
+        let rest = pane.faded(to: 1 - ramp(sinceLoaded, from: 0s, to: 0.4s))
+        rest.box((0, 0.018), size: (0.3, 0.0012), chalk, strength: 0.16)
+        rest.box((0.15 * (done - 1), 0.018), size: (0.3 * done, 0.0016), chalk, strength: 0.9)
+    }
+
+    /// The lamp swings a little, as one that hangs from a wire.
+    fn lightUp(_ pane: Pane, _ strength: float) {
+        let warm: vec3 = (1.0, 0.72, 0.42) * strength
+        let swing = sin(age / 1s * 0.9rad) * 0.16
+        pane.lamp(at: (swing, -0.02), reach: 0.62, warm * 2.2)
+        pane.lamp(at: (-0.5, -0.3), reach: 0.5, (0.25, 0.32, 0.45) * strength)
+    }
+
+    fn comeDown(_ player: Player) {
+        if player.alive == null { return }
+        if flight == null { flight = flightTo(player.eye, player.look) }
+        if let way = flight { lens(exposure: way.show(player.eye, player.look, landed)) }
+    }
+}
+
+/// A way through the air between the eyes of somebody and a place high above them.
+struct Flight {
+    /// Where it begins, seen from the eyes.
+    from: vec3<m>
+    /// How much of it goes through free air.
+    free: m
+
+    isWhole: bool => free >= from.length - 0.1m
+
+    /// Looks from where somebody is on the way who has landed so far, and gives how much light there is. Over a roof the eyes close, and open
+    /// again below it.
+    fn show(_ eye: vec3<m>, _ look: Look, _ landed: float) -> float {
+        if free < 8m { return 1 }
+
+        let gone = from.length * landed
+        let edge = free - 3m
+        if !isWhole && gone > edge { return ramp(landed, from: 0.9, to: 1) }
+
+        let toward = mix(-from.direction, to: look.forward, smooth(ramp(landed, from: 0.35, to: 1)))
+        let level: vec2 = (toward.x, toward.z)
+        camera(eye + from * (1 - landed), Look(yaw: angle((-toward.z, -toward.x)), pitch: angle((level.length, toward.y))))
+        return isWhole ? 1 : 1 - ramp(gone, from: edge * 0.7, to: edge)
+    }
+}
+
+/// The one that goes furthest through free air, best from behind. From farther away a level looks like a toy.
+fn flightTo(_ eye: vec3<m>, _ look: Look) -> Flight {
+    var best = Flight(from: 0m, free: 0m)
+    var highest = 0.0
+    for i in 0..<48 {
+        let toward = Look(yaw: look.yaw + i * 22.5deg, pitch: [28deg, 42deg, 58deg][i / 16]).forward
+        let open = distanceToWall(eye, toward, reach: 55m) - 1m
+        let above = Flight(from: toward * 55m, free: distanceToWall(eye + toward * 55m, -toward, reach: 55m))
+        let flight = open > 14m ? Flight(from: toward * open, free: open) : above
+        let worth = flight.free / 55m * (1 - 0.25 * toward.dot(look.flat)) * (flight.isWhole ? 1.5 : 1)
+        if worth > highest {
+            highest = worth
+            best = flight
+        }
+    }
+    return best
+}
+
+fn smooth(_ part: float) -> float {
+    let inside = clamp(part, 0, 1)
+    return inside * inside * inside * (inside * (inside * 6 - 15) + 10)
+}
