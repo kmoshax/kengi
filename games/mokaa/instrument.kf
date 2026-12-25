@@ -82,7 +82,8 @@ struct Instrument {
         if lost < 0.0001rad { return }
 
         let ember: vec3 = (0.9, 0.16 + 0.3 * heat, 0.05)
-        pane.turned(by: -left - lost / 2).arc(0, radius: bend, width: 0.0054, ember, toward: 90deg, open: lost, strength: 0.25 + heat * 0.75)
+        let gone = pane.turned(by: -left - lost / 2)
+        gone.arc(0, radius: bend, width: 0.0054, ember, toward: 90deg, open: lost, strength: 0.25 + heat * 0.75)
     }
 }
 

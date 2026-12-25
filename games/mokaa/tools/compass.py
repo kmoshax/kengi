@@ -379,7 +379,7 @@ def write_numerals(path, half=0.066):
 
 card("card", 128, 6144, 0.42)
 case("case", 192, 3456, 0.50, (-0.86, -0.555), (0.545, 0.865))
-filling("life", 24, 768, PAINT, 0.62)
+filling("life", 24, 768, PAINT, 0.74)
 filling("wound", 24, 768, RED, PAINTED)
 cartridge("rifle-round", 12.0, 11.9, 8.6, (49.5, 53.5), 63.3, 7.8, 84.8, 1.7)
 cartridge("pistol-round", 9.96, 9.9, 9.65, (12, 14), 19.15, 9.0, 29.7, 2.0)
