@@ -20,6 +20,7 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
     var player: Player = undefined;
     try player.start(gpa, io, options);
     defer player.end();
+    try renderer.refreshPipelines(player.host.shared);
 
     var hands: Hands = .{ .window = window };
     hands.hold(true);
