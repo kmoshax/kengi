@@ -1,24 +1,20 @@
-//! What stops movement and rays: the level's boxes, the solid shapes of a map file, and a world of blocks.
-const pack = @import("scene");
-const Cells = @import("blocks").Cells;
-
+//! Moves boxes and sends rays through a world. What the world is made of is not known here. It is a struct, and each of its
+//! fields answers two questions:
+//!
+//! - `near(low, high, *Near)`: what of you is between these two corners?
+//! - `distance(from, direction, reach) ?f32`: how far away does this ray hit you?
+pub const Near = @import("near.zig").Near;
 pub const Moved = @import("slide.zig").Moved;
 pub const slide = @import("slide.zig").slide;
+pub const ray = @import("rays.zig").ray;
 pub const rayBox = @import("rays.zig").rayBox;
-pub const rayLevel = @import("rays.zig").rayLevel;
+pub const rayShape = @import("rays.zig").rayShape;
 
-/// A box of the level.
-pub const Block = extern struct {
-    center: [3]f32,
-    size: [3]f32,
-    color: [3]f32,
-};
+/// It stands upright and is not turned.
+pub const Box = struct { center: [3]f32, size: [3]f32 };
 
-/// The world of blocks, if there is one.
-pub var cells: Cells = .{};
-/// The map file in use. When there is one, it takes the place of the boxes in the scene.
-pub var map: struct { solids: []const pack.Solid = &.{}, planes: []const pack.Plane = &.{} } = .{};
+/// Everything up to `far` along `normal` is behind it.
+pub const Plane = extern struct { normal: [3]f32, far: f32 };
 
-pub fn planesOf(solid: pack.Solid) []const pack.Plane {
-    return map.planes[solid.first..][0..solid.planes.count];
-}
+/// A solid shape without dents: everything behind all of its planes. `low` and `high` are the corners of the box around it.
+pub const Shape = struct { low: [3]f32, high: [3]f32, planes: []const Plane };

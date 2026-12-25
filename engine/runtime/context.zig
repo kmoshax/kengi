@@ -3,7 +3,6 @@ const std = @import("std");
 const kit = @import("kit");
 const bridge = @import("bridge");
 const math = @import("math");
-const physics = @import("physics");
 const worlds = @import("world.zig");
 const Shared = bridge.Shared;
 const World = worlds.World;
@@ -122,8 +121,8 @@ pub fn Context(comptime game: type) type {
         pub fn putBlock(self: *Self, position: math.V3, kind: anytype) void {
             // Our own computer only guesses where we walk. Blocks change when the server says so.
             if (self.quiet) return;
-            const x, const y, const z = physics.cells.place(position);
-            if (physics.cells.holds(x, y, z)) self.shared.change(physics.cells.index(x, y, z), @backingInt(kind));
+            const x, const y, const z = kit.walls.cells.place(position);
+            if (kit.walls.cells.holds(x, y, z)) self.shared.change(kit.walls.cells.index(x, y, z), @backingInt(kind));
         }
 
         pub fn clock(self: *const Self) f32 {

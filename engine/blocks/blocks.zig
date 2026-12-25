@@ -2,6 +2,7 @@
 const std = @import("std");
 const math = @import("math");
 const gpu = @import("shaders");
+const physics = @import("physics");
 const V3 = math.V3;
 
 pub const Cells = struct {
@@ -11,6 +12,10 @@ pub const Cells = struct {
 
     pub fn total(self: Cells) usize {
         return @intCast(self.size[0] * self.size[1] * self.size[2]);
+    }
+
+    fn isEmpty(self: Cells) bool {
+        return self.size[0] == 0;
     }
 
     /// Columns lie in one piece, because most work goes up or down.
@@ -53,6 +58,30 @@ pub const Cells = struct {
 
     pub fn middle(self: Cells, at: [3]i32) V3 {
         return self.corner() + V3{ @floatFromInt(at[0]), @floatFromInt(at[1]), @floatFromInt(at[2]) } + math.splat(0.5);
+    }
+
+    /// Every block between two corners that stops what moves.
+    pub fn near(self: Cells, low: V3, high: V3, found: *physics.Near) void {
+        if (self.isEmpty()) return;
+        const first = self.place(low);
+        const last = self.place(high);
+
+        var x = first[0];
+        while (x <= last[0]) : (x += 1) {
+            var z = first[2];
+            while (z <= last[2]) : (z += 1) {
+                var y = first[1];
+                while (y <= last[1]) : (y += 1) {
+                    if (self.wall(x, y, z)) found.addBox(.{ .center = self.middle(.{ x, y, z }), .size = .{ 1, 1, 1 } });
+                }
+            }
+        }
+    }
+
+    pub fn distance(self: Cells, from: V3, direction: V3, reach: f32) ?f32 {
+        if (self.isEmpty()) return null;
+        const hit = self.ray(from, direction, reach) orelse return null;
+        return hit.far;
     }
 
     pub const Hit = struct {

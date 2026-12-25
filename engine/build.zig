@@ -7,21 +7,21 @@ const Mode = std.lang.OptimizeMode;
 /// Every package, and the packages that it may use. A package cannot reach anything else.
 const packages = .{
     .math = .{ "math/math.zig", .{} },
+    .physics = .{ "physics/physics.zig", .{.math} },
     .input = .{ "input/input.zig", .{} },
     .shaders = .{ "shaders/layout.zig", .{} },
     .images = .{ "images/images.zig", .{} },
-    .scene = .{ "scene/scene.zig", .{.shaders} },
-    .blocks = .{ "blocks/blocks.zig", .{ .math, .shaders } },
-    .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .scene, .blocks } },
+    .scene = .{ "scene/scene.zig", .{ .math, .shaders, .physics } },
+    .blocks = .{ "blocks/blocks.zig", .{ .math, .shaders, .physics } },
+    .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .physics, .scene, .blocks } },
     .host = .{ "host/host.zig", .{ .bridge, .scene } },
     .network = .{ "network/network.zig", .{ .math, .input, .bridge, .host } },
     .characters = .{ "characters/characters.zig", .{ .math, .images, .shaders, .bridge } },
     .vrm = .{ "vrm/vrm.zig", .{ .images, .shaders, .characters } },
     .vulkan = .{ "vulkan/vulkan.zig", .{ .shaders, .c } },
     .renderer = .{ "renderer/renderer.zig", .{ .math, .images, .shaders, .scene, .blocks, .bridge, .characters, .vulkan } },
-    .physics = .{ "physics/physics.zig", .{ .math, .scene, .blocks } },
-    .kit = .{ "runtime/kit.zig", .{ .math, .input, .shaders, .bridge, .physics } },
-    .play = .{ "runtime/play.zig", .{ .math, .bridge, .physics, .kit } },
+    .kit = .{ "runtime/kit.zig", .{ .math, .input, .shaders, .physics, .scene, .blocks, .bridge } },
+    .play = .{ "runtime/play.zig", .{ .math, .bridge, .kit } },
     .app = .{ "app/main.zig", .{ .math, .input, .images, .scene, .bridge, .host, .network, .characters, .vrm, .vulkan, .renderer } },
 };
 const Package = std.meta.FieldEnum(@TypeOf(packages));

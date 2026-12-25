@@ -3,7 +3,6 @@
 const std = @import("std");
 const kit = @import("kit");
 const bridge = @import("bridge");
-const physics = @import("physics");
 const worlds = @import("world.zig");
 pub const Context = @import("context.zig").Context;
 const Layout = @import("layout.zig").Layout;
@@ -59,7 +58,8 @@ pub fn Game(comptime game: type) type {
         pub fn attach(shared: *Shared) void {
             readKinds(shared);
             readButtons(shared);
-            physics.map = .{ .solids = shared.solids[0..shared.solid_count], .planes = shared.planes[0..shared.plane_count] };
+            kit.walls.solids = .{ .list = shared.solids[0..shared.solid_count], .planes = shared.planes[0..shared.plane_count] };
+            kit.walls.boxes = .{ .list = boxesOf(shared) };
 
             const has_world = shared.field_count != 0 and (Fields.same(shared) or Fields.adopt(shared));
             if (!has_world) start(shared);
@@ -117,15 +117,15 @@ pub fn Game(comptime game: type) type {
             const has_world = shared.field_count != 0;
             const has_other_size = !std.mem.eql(u32, &shared.grid, &game.blocks.size);
             if (has_world and has_other_size) buildBlocks(shared);
-            physics.cells = shared.blocks();
+            kit.walls.cells = shared.blocks();
         }
 
         /// Makes the world of blocks, with a few threads.
         fn buildBlocks(shared: *Shared) void {
             if (!@hasDecl(game, "blocks")) return;
             shared.grid = game.blocks.size;
-            physics.cells = shared.blocks();
-            const cells = shared.ledger.start(physics.cells.total());
+            kit.walls.cells = shared.blocks();
+            const cells = shared.ledger.start(kit.walls.cells.total());
 
             const thread_count = 4;
             var threads: [thread_count]?std.Thread = @splat(null);
@@ -151,10 +151,15 @@ pub fn Game(comptime game: type) type {
             return @as(f32, @floatFromInt(cell)) - @as(f32, @floatFromInt(size / 2)) + 0.5;
         }
 
+        /// A map file takes the place of the game's own scene.
+        fn boxesOf(shared: *const Shared) []const kit.Block {
+            const has_map = shared.solid_count > 0;
+            return if (has_map) &.{} else game.level;
+        }
+
         fn writeLevel(shared: *Shared) void {
             shared.box_count = 0;
-            const has_map = shared.solid_count > 0;
-            if (!has_map) for (game.level) |box| shared.box(box.center, box.size, 0, 0, box.color);
+            for (boxesOf(shared)) |box| shared.box(box.center, box.size, 0, 0, box.color);
             shared.level_count = shared.box_count;
         }
 

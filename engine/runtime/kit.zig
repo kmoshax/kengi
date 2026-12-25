@@ -2,8 +2,9 @@
 const math = @import("math");
 const physics = @import("physics");
 const entities = @import("entities.zig");
-/// All of it is for play.zig, which sets it up.
+/// Both are for play.zig, which sets them up.
 pub const blocks = @import("blocks.zig");
+pub const walls = @import("walls.zig");
 
 pub const V2 = math.V2;
 pub const V3 = math.V3;
@@ -21,11 +22,11 @@ pub const Id = entities.Id;
 pub const Pool = entities.Pool;
 pub const Queue = entities.Queue;
 
-pub const Block = physics.Block;
+pub const Block = @import("boxes.zig").Block;
 pub const Moved = physics.Moved;
-pub const slide = physics.slide;
+pub const slide = walls.slide;
+pub const rayLevel = walls.rayLevel;
 pub const rayBox = physics.rayBox;
-pub const rayLevel = physics.rayLevel;
 
 pub const Kind = @import("shaders").Kind;
 pub const BlockHit = blocks.BlockHit;

@@ -336,9 +336,9 @@ class FnWriter {
       case "normalize":
         return `kit.${e.name}(${alone().join(", ")})`;
       case "slide":
-        return `kit.slide(${["g.level", ...known()].join(", ")})`;
+        return `kit.slide(${known().join(", ")})`;
       case "ray_level":
-        return `kit.rayLevel(${["g.level", ...known()].join(", ")})`;
+        return `kit.rayLevel(${known().join(", ")})`;
       case "ray_box":
         return `kit.rayBox(${known().join(", ")})`;
       case "place":

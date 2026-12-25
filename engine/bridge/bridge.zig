@@ -3,6 +3,7 @@ const std = @import("std");
 const math = @import("math");
 const gpu = @import("shaders");
 const pack = @import("scene");
+const physics = @import("physics");
 const Cells = @import("blocks").Cells;
 const input = @import("input");
 const V3 = math.V3;
@@ -138,7 +139,7 @@ pub const Shared = extern struct {
     plane_count: u32,
     place_count: u32,
     solids: [max_solids]pack.Solid,
-    planes: [max_solids * 12]pack.Plane,
+    planes: [max_solids * 12]physics.Plane,
     places: [64]pack.Place,
     /// The world of blocks. Zeros when the game has none.
     grid: [3]u32,

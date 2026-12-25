@@ -1,0 +1,83 @@
+const std = @import("std");
+const math = @import("math");
+const physics = @import("physics.zig");
+const Box = physics.Box;
+const Shape = physics.Shape;
+const V3 = math.V3;
+const splat = math.splat;
+
+/// What is near a moving box, picked once per move.
+pub const Near = struct {
+    boxes: [256]Box = undefined,
+    box_count: usize = 0,
+    shapes: [96]Shape = undefined,
+    shape_count: usize = 0,
+
+    pub fn between(world: anytype, low: V3, high: V3) Near {
+        var near: Near = .{};
+        inline for (comptime std.meta.fieldNames(@TypeOf(world))) |part| @field(world, part).near(low, high, &near);
+        return near;
+    }
+
+    pub fn addBox(self: *Near, box: Box) void {
+        if (self.box_count == self.boxes.len) return;
+        self.boxes[self.box_count] = box;
+        self.box_count += 1;
+    }
+
+    pub fn addShape(self: *Near, shape: Shape) void {
+        if (self.shape_count == self.shapes.len) return;
+        self.shapes[self.shape_count] = shape;
+        self.shape_count += 1;
+    }
+
+    pub fn touches(self: *const Near, position: V3, size: V3) bool {
+        for (self.boxes[0..self.box_count]) |box| if (overlaps(box, position, size)) return true;
+        for (self.shapes[0..self.shape_count]) |shape| if (wayOut(shape, position, size, 1, 1) != null) return true;
+        return false;
+    }
+
+    /// Where along `axis` something in the way leaves a box that has just moved there by `step`, or null when the way is free.
+    pub fn stop(self: *const Near, moved_to: V3, size: V3, axis: usize, step: f32) ?f32 {
+        const back: f32 = if (step > 0) -1 else 1;
+        var position: [3]f32 = moved_to;
+        var stopped = false;
+
+        for (self.shapes[0..self.shape_count]) |shape| {
+            const out = wayOut(shape, position, size, axis, back) orelse continue;
+            // Never thrown further than this step went: anything more was already stuck before it.
+            position[axis] += back * @min(out, @abs(step) + 0.02);
+            stopped = true;
+        }
+
+        for (self.boxes[0..self.box_count]) |box| {
+            if (!overlaps(box, position, size)) continue;
+            const reach = (box.size[axis] + @as([3]f32, size)[axis]) * 0.5;
+            position[axis] = box.center[axis] + back * reach;
+            stopped = true;
+        }
+        return if (stopped) position[axis] else null;
+    }
+};
+
+fn overlaps(box: Box, position: V3, size: V3) bool {
+    const reach = (@as(V3, box.size) + size) * splat(0.5) - splat(1e-4);
+    return @reduce(.And, @abs(position - @as(V3, box.center)) < reach);
+}
+
+/// How far a box must go along `axis` to leave a shape, or null when they do not touch. `direction` is 1 or -1.
+fn wayOut(shape: Shape, position: V3, size: V3, axis: usize, direction: f32) ?f32 {
+    const half = size * splat(0.5);
+    if (@reduce(.Or, position + half <= @as(V3, shape.low)) or @reduce(.Or, position - half >= @as(V3, shape.high))) return null;
+
+    var nearest = std.math.inf(f32);
+    for (shape.planes) |plane| {
+        const normal: V3 = plane.normal;
+        const inside = plane.far + math.dot(@abs(normal), half) - math.dot(normal, position);
+        if (inside <= 1e-4) return null;
+
+        const along = plane.normal[axis] * direction;
+        if (along > 1e-3) nearest = @min(nearest, inside / along);
+    }
+    return nearest;
+}

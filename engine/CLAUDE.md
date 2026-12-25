@@ -9,13 +9,13 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | `shaders` | all Slang shaders, and `layout.zig`: every struct and number that the GPU reads, written once |
 | `images` | reads and writes PNG, and packs pictures for the GPU |
 | `scene` | `.kengi` files. `authoring/` writes them from levels made as TypeScript |
+| `physics` | moves boxes and sends rays through a world. It asks each part of the world two questions, `near` and `distance`, and knows none of them |
 | `blocks` | a world of blocks |
-| `physics` | what stops movement and rays |
 | `characters` | people: their skeleton, faces, hair and clothes, and how they move |
 | `vrm` | reads people from `.vrm` files, version 0.x and 1.0 |
 | `vulkan` | a thin layer over Vulkan, and the window |
 | `renderer` | one picture, from what the bridge holds. `record` in `renderer.zig` is the order |
-| `bridge` | the memory that the engine and the game program share |
+| `bridge` | the memory that the engine and the game program share. Large data that changes a little at a time is in its `Ledger` |
 | `host` | starts the game program, replaces it when its code changes, and goes back after a crash |
 | `network` | the server decides, the client predicts its own player and draws others 6 ticks in the past |
 | `runtime` | what runs inside the game program: entities, events, snapshots, and `kit.zig`, which game code calls |

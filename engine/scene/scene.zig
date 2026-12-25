@@ -4,6 +4,8 @@
 //! A file starts with "KENGI001" and the number of sections. Then comes for each its name, place and size.
 const std = @import("std");
 const gpu = @import("shaders");
+const physics = @import("physics");
+pub const Solids = @import("solids.zig").Solids;
 
 pub const Map = File(struct {
     vertices: gpu.Vertex,
@@ -11,7 +13,7 @@ pub const Map = File(struct {
     parts: Part,
     material: gpu.Material,
     solids: Solid,
-    faces: Plane,
+    faces: physics.Plane,
     places: Place,
     lamps: gpu.Lamp,
 });
@@ -30,9 +32,6 @@ pub const Solid = extern struct {
         lets_rays_through: bool,
     },
 };
-
-/// Everything up to `far` along `normal` is behind it.
-pub const Plane = extern struct { normal: [3]f32, far: f32 };
 
 /// Somewhere the game wants to find again, and which way to look there.
 pub const Place = extern struct { position: [3]f32, yaw: f32 };
