@@ -41,6 +41,7 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
 
         const time = net.realNow(io);
         player.advance(hands.input, seconds(time - last));
+        hands.view = player.host.shared.camera.view;
         last = time;
         if (player.client.state == .refused or player.client.state == .lost) return error.NoConnection;
 
