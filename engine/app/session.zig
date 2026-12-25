@@ -7,6 +7,7 @@ const draw = @import("renderer");
 const png = @import("images").png;
 const Input = @import("input").Input;
 const Watch = @import("watch").Watch;
+const water = @import("water");
 const Blind = @import("blind.zig").Blind;
 const Card = @import("card.zig").Card;
 const Evidence = @import("evidence.zig").Evidence;
@@ -181,6 +182,7 @@ pub const Session = struct {
 
         self.lookForJumps();
         try self.things.look(shared, &self.watch, dt);
+        water.examine(&shared.pieces.water, shared.clock_ahead, &self.watch);
         const renderer = if (self.renderer) |*known| known else return;
         // A film shows whatever was drawn last, and that must not be a problem from close by.
         const wants_evidence = self.options.problems.len > 0 and self.options.film == null;

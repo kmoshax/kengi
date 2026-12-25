@@ -46,8 +46,8 @@ float2 armsOf(Push push) {
 /// How much air of one push is at a place. The two arms last, and what the push stirred up between them is soon gone.
 float airOf(Push push, float2 away) {
     if (push.air <= 0) return 0;
-    static const float lasts = 9;
-    static const float stirred = 1.6;
+    static const float lasts = 6;
+    static const float stirred = 0.9;
     float speed = length(push.way);
     float2 onward = speed > 0.01 ? push.way / speed : float2(1, 0);
     float2 arms = armsOf(push);

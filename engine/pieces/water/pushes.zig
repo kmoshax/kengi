@@ -145,6 +145,44 @@ pub const Pushes = extern struct {
         return out[0..found];
     }
 
+    /// The last push of each trail that is not older than that.
+    pub fn lasts(self: *const Pushes, time: f32, seconds: f32) Lasts {
+        return .{ .pushes = self, .time = time, .seconds = seconds };
+    }
+
+    const Lasts = struct {
+        pushes: *const Pushes,
+        time: f32,
+        seconds: f32,
+        index: u32 = 0,
+
+        pub fn next(self: *Lasts) ?struct { trail: u32, place: V2 } {
+            while (self.index < most_trails) {
+                const index = self.index;
+                self.index += 1;
+                const count = self.pushes.counts[index];
+                if (count == 0) continue;
+                const pushed = &self.pushes.trails[index];
+                if (ageOf(pushed.began[count - 1], self.time) > self.seconds) continue;
+                return .{ .trail = index, .place = .{ pushed.x[count - 1], pushed.z[count - 1] } };
+            }
+            return null;
+        }
+    };
+
+    /// The size of the largest thing whose rings can be at the place.
+    pub fn largestNear(self: *const Pushes, place: V2, time: f32) f32 {
+        var largest: f32 = 0;
+        var first: usize = 0;
+        while (first < most_trails) : (first += together) {
+            const near: [together]bool = self.reaching(first, place, time);
+            for (near, first..) |is_near, index| {
+                if (is_near and self.counts[index] > 0) largest = @max(largest, self.size[index]);
+            }
+        }
+        return largest;
+    }
+
     pub const Water = struct { height: f32 = 0, slope: V2 = @splat(0), rising: f32 = 0 };
 
     /// What all of them do to the water over a place.

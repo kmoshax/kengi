@@ -18,7 +18,7 @@ const packages = .{
     .hills = .{ "pieces/hills/hills.zig", .{ .math, .shaders, .physics } },
     .map = .{ "pieces/map/map.zig", .{.shaders} },
     .plants = .{ "pieces/plants/plants.zig", .{ .math, .shaders, .physics } },
-    .water = .{ "pieces/water/water.zig", .{ .math, .shaders } },
+    .water = .{ "pieces/water/water.zig", .{ .math, .watch, .shaders } },
     .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .physics, .scene, .sound, .shares } },
     .host = .{ "host/host.zig", .{ .bridge, .scene } },
     .network = .{ "network/network.zig", .{ .math, .input, .bridge, .host } },
@@ -33,7 +33,7 @@ const packages = .{
     .plants_drawing = .{ "pieces/plants/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .plants } },
     .water_drawing = .{ "pieces/water/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .water } },
     .renderer = .{ "renderer/renderer.zig", .{ .math, .watch, .images, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces } },
-    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .images, .scans, .scene, .sound, .bridge, .host, .network, .people, .vrm, .vulkan, .renderer } },
+    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .images, .scans, .scene, .sound, .bridge, .host, .network, .people, .water, .vrm, .vulkan, .renderer } },
 };
 const Package = std.meta.FieldEnum(@TypeOf(packages));
 

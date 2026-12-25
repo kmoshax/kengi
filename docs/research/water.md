@@ -55,6 +55,10 @@ push would lie in very many cells. For the picture a shader adds them up in two 
 512x512 points around the eye, 20 and 80 cm apart; the whole water took 1.42 ms with that load. Nobody sees a push end: it fades over the last 40 %
 of its life.
 
+**What went wrong first.** Whoever swam on the spot stood in a wake a metre deep that lifted them. Two causes: bobbing up and down counted as a way
+through the water, and each push stood for a long time of gentle pressing, which at slow speeds is one hard blow. In nature those waves cancel each other out,
+so a wake now fades when `gravity * size / speed²` gets larger than 1. `check` measures it: no wake is higher than what makes it is wide.
+
 The server and a player do not have quite the same wakes: a player lets others push where it sees them, which is a moment ago. Whoever joins
 late sees no older ones.
 
