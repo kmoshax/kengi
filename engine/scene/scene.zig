@@ -32,6 +32,7 @@ pub const Solid = extern struct {
         /// Stops what moves, but not rays.
         lets_rays_through: bool,
     },
+    stuff: physics.Stuff,
 };
 
 /// Somewhere the game wants to find again by its name, and which way to look there.

@@ -8,17 +8,18 @@ import { basename, join } from "node:path";
 import { $ } from "bun";
 import type { Vector3 } from "../../../engine/scene/authoring/vectors.ts";
 import { readBsp } from "./bsp.ts";
-import { MADE_OF_WORDS } from "./materials.ts";
 import { Packs, plain } from "./packs.ts";
+import { readScripts } from "./scripts.ts";
 import { shapeOf } from "./shape.ts";
 
 /** By the name of a surface. */
-export type Colours = Record<string, { color: Vector3; flags: number }>;
+export type Colours = Record<string, Known>;
 
-/** What a script says about a surface. */
-interface Script {
-  picture: string | undefined;
+export interface Known {
+  color: Vector3;
   flags: number;
+  /** Our own light does what such a surface pretends. */
+  onlyShines?: true;
 }
 
 const PICTURES_AT_ONCE = 32;
@@ -47,7 +48,12 @@ async function measure(packs: Packs, output: string, levels: string[]): Promise<
   const averages = await averagesOf(packs, [...new Set(wanted.values())]);
   const colours: Colours = {};
   for (const surface of [...wanted.keys()].sort()) {
-    colours[surface] = { color: averages.get(wanted.get(surface)!)!, flags: scripts.get(surface)?.flags ?? 0 };
+    const script = scripts.get(surface);
+    colours[surface] = {
+      color: averages.get(wanted.get(surface)!)!,
+      flags: script?.flags ?? 0,
+      ...(script?.onlyShines && { onlyShines: true }),
+    };
   }
   await Bun.write(output, JSON.stringify(colours, null, 1));
   console.log(`${output}: ${wanted.size} colours, ${missing.length} surfaces without a picture: ${missing.slice(0, 8).join(", ")}`);
@@ -67,26 +73,6 @@ async function surfacesOf(packs: Packs, levels: string[]): Promise<Set<string>> 
     for (const { shader } of shape?.surfaces ?? []) if (shader) surfaces.add(shader);
   }
   return surfaces;
-}
-
-/** A script says which picture a surface has. Its name stands outside of all brackets. */
-async function readScripts(packs: Packs): Promise<Map<string, Script>> {
-  const scripts = new Map<string, Script>();
-  for (const file of packs.names()) {
-    if (!/^scripts\/[^/]*\.shader$/.test(file)) continue;
-
-    let depth = 0;
-    let script: Script = { picture: undefined, flags: 0 };
-    for (const line of (await packs.text(file)).replaceAll(/\/\/.*/g, "").split("\n")) {
-      const [first = "", second = "", third = ""] = plain(line).trim().split(/\s+/);
-      if (depth === 0 && first && first !== "{") scripts.set(first, (script = { picture: undefined, flags: 0 }));
-      if (/^(map|clampmap)$/.test(first) && !second.startsWith("$")) script.picture ??= second;
-      if (first === "animmap") script.picture ??= third;
-      if (first === "surfaceparm") script.flags |= MADE_OF_WORDS[second] ?? 0;
-      depth += line.split("{").length - line.split("}").length;
-    }
-  }
-  return scripts;
 }
 
 async function averagesOf(packs: Packs, pictures: string[]): Promise<Map<string, Vector3>> {

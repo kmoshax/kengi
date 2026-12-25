@@ -105,8 +105,14 @@ pub fn distanceToWall(from: Place, along: Place, reach: f64) f64 {
     return physics.ray(worldOf(solid), @floatCast(from), @floatCast(along), @floatCast(reach));
 }
 
-pub fn distanceToMap(from: Place, along: Place, reach: f64) f64 {
-    return physics.ray(withoutEntities(), @floatCast(from), @floatCast(along), @floatCast(reach));
+/// How far away a wall is, the way out of it, and what it is made of, in the words of the game.
+pub fn wallOnWay(from: Place, along: Place, reach: f64, unknown: anytype) ?struct { f64, Place, @TypeOf(unknown) } {
+    const hit = physics.hit(withoutEntities(), @floatCast(from), @floatCast(along), @floatCast(reach)) orelse return null;
+    const stuff = switch (hit.stuff) {
+        _ => unknown,
+        inline else => |known| @field(@TypeOf(unknown), @tagName(known)),
+    };
+    return .{ hit.distance, @as(V3, hit.out), stuff };
 }
 
 pub fn distanceToBox(from: Place, along: Place, box: anytype) ?f64 {

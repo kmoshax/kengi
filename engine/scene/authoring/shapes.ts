@@ -38,6 +38,29 @@ const FITTED_UVS: Vector2[] = [
   [1, 0],
 ];
 
+/** What surfaces are made of. One of `Stuff` in engine/physics/physics.zig. */
+export const STUFF: Record<string, string> = {
+  plaster: "stone",
+  brick: "stone",
+  concrete: "stone",
+  tiles: "stone",
+  rock: "stone",
+  planks: "wood",
+  crate: "wood",
+  door: "wood",
+  bark: "wood",
+  metal: "metal",
+  barrel: "metal",
+  fence: "metal",
+  gravel: "earth",
+  soil: "earth",
+  sand: "sand",
+  grass: "grass",
+  leaves: "leaves",
+  glass: "glass",
+  water: "water",
+};
+
 const ARCH_PIECES = 8;
 
 export class Level {
@@ -56,7 +79,7 @@ export class Level {
 
     const low = [0, 1, 2].map(axis => Math.min(...points.map(point => point[axis]!)));
     const high = [0, 1, 2].map(axis => Math.max(...points.map(point => point[axis]!)));
-    this.pack.add("solids", { low, high, first: firstFace, planes: { count: sides.length, lets_rays_through: false } });
+    this.pack.add("solids", { low, high, first: firstFace, planes: { count: sides.length, lets_rays_through: false }, stuff: STUFF[look.kind] ?? "unknown" });
   }
 
   /** A flat outline of x and z, pushed from height `low` to `high`. */

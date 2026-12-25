@@ -20,6 +20,7 @@ const enum Lump {
 export type Bsp = ReturnType<typeof readBsp>;
 export type Model = Bsp["models"][number];
 export type Surface = Bsp["surfaces"][number];
+export type Side = Bsp["sides"][number];
 export type Brush = Bsp["brushes"][number];
 export type Ground = Bsp["grounds"][number];
 export type Prop = Bsp["props"][number];
@@ -41,8 +42,8 @@ export function readBsp(file: ArrayBuffer) {
       contents: int(data, at + 68),
     })),
     planes: rows(lump(Lump.Planes), 16, (data, at) => ({ normal: vector(data, at), far: float(data, at + 12) })),
-    /** The plane of each side of a brush. */
-    sides: rows(lump(Lump.Sides), 12, int),
+    /** Of brushes. */
+    sides: rows(lump(Lump.Sides), 12, (data, at) => ({ plane: int(data, at), shader: int(data, at + 4) })),
     brushes: rows(lump(Lump.Brushes), 12, (data, at) => ({
       firstSide: int(data, at),
       sides: int(data, at + 4),
