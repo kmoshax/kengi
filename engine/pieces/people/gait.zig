@@ -1,7 +1,7 @@
 //! How a body stands, walks, falls, gives way, and holds something. No recorded animation: everything follows from where it goes.
 const std = @import("std");
 const math = @import("math");
-const DrawBody = @import("bridge").DrawBody;
+const DrawBody = @import("share.zig").DrawBody;
 const Body = @import("body.zig").Body;
 const Bone = @import("parts.zig").Bone;
 const limbs = @import("limbs.zig");

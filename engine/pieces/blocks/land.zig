@@ -5,6 +5,7 @@ const vk = @import("vulkan");
 const drawing = @import("drawing");
 const layout = @import("blocks").layout;
 const Cells = @import("blocks").Cells;
+const max_kinds = @import("blocks").max_kinds;
 const faces = @import("faces.zig");
 const Page = @import("pages.zig").Page;
 const Pages = @import("pages.zig").Pages;
@@ -54,7 +55,7 @@ pub const Land = struct {
             .gpa = gpa,
             .pages = try .init(gpa, gpu),
             .cells = try .init(gpu, world.total(), .gpu),
-            .kinds = try .init(gpu, bridge.max_kinds, .gpu),
+            .kinds = try .init(gpu, max_kinds, .gpu),
             .size = world.size,
             .parts = parts,
             .counts = counts,
@@ -75,10 +76,11 @@ pub const Land = struct {
 
     /// Follows what the game did. `count` is the number of this picture.
     pub fn update(self: *Land, shared: *Shared, count: u64) !void {
-        const world = shared.blocks();
+        const share = &shared.pieces.blocks;
         const ledger = &shared.ledger;
+        const world = share.walls(&ledger.bytes);
         const change_count = @atomicLoad(u32, &ledger.change_count, .acquire);
-        @memcpy(self.kinds.items, &shared.kinds);
+        @memcpy(self.kinds.items, &share.kinds);
         self.pages.collect(count);
 
         const is_another_world = self.version != ledger.version or change_count < self.changes;

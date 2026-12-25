@@ -17,11 +17,12 @@ pub const Match = struct {
     /// It must stay where it is until `end`.
     pub fn start(self: *Match, gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
         self.* = .{
-            .host = try .init(gpa, io, options.game, options.world, options.characterCount()),
+            .host = try .init(gpa, io, options.game, options.world),
             .server = undefined,
             .thread = undefined,
         };
         errdefer self.host.deinit();
+        self.host.shared.pieces.people.model_count = options.characterCount();
 
         self.server = try .init(gpa, &self.host, options.port);
         self.server.tick_count = @intFromFloat(options.clock * net.rate);

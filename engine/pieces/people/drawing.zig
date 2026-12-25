@@ -1,12 +1,11 @@
 //! How people are drawn. drawing.zig in `drawing` says what the renderer asks.
-const bridge = @import("bridge");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
 const drawing = @import("drawing");
 const Model = @import("people").Model;
 const Crowd = @import("crowd.zig").Crowd;
 const Drawing = drawing.Drawing;
-const Shared = bridge.Shared;
+const Shared = @import("bridge").Shared;
 
 const Pipelines = drawing.Pipelines("people", .{
     .shadow = Drawing{ .vertex = "dollShadowVertex", .picks_sides = true, .shadow = true },
@@ -37,9 +36,7 @@ pub const Piece = struct {
 
     pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
         if (self.crowd == null) self.crowd = try .init(shot.gpa, shot.gpu, shot.bindings, self.models);
-        const shared = shot.shared;
-        const looks = shared.bodies[0..@min(shared.body_count, bridge.max_bodies)];
-        const casts = try self.crowd.?.animate(shot, looks);
+        const casts = try self.crowd.?.animate(shot, shot.shared.pieces.people.shown());
         return casts.as(u32);
     }
 

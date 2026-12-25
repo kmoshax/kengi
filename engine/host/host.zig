@@ -33,10 +33,9 @@ pub const Host = struct {
     const start_ms = 20_000;
     const proven = 120;
 
-    pub fn init(gpa: std.mem.Allocator, io: std.Io, path: []const u8, map: ?pack.Map, model_count: u32) !Host {
+    pub fn init(gpa: std.mem.Allocator, io: std.Io, path: []const u8, map: ?pack.Map) !Host {
         const memory_file = try bridge.create();
         const shared = memory_file.shared;
-        shared.model_count = model_count;
         if (map) |known| try giveMap(shared, known);
 
         // Several matches may run the same game at once.

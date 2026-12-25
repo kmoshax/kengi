@@ -76,11 +76,11 @@ pub const PartOfWorld = struct {
 
     pub fn begin(is_new: bool) void {
         if (kinds.len == 0) return;
-        const shared = engine.shared.*;
-        const had_other_size = !std.mem.eql(u32, &shared.grid, &size);
-        shared.grid = size;
-        @memcpy(shared.kinds[0..kinds.len], kinds);
-        cells = shared.blocks();
+        const share = &engine.shared.*.pieces.blocks;
+        const had_other_size = !std.mem.eql(u32, &share.size, &size);
+        share.size = size;
+        @memcpy(share.kinds[0..kinds.len], kinds);
+        cells = share.walls(&engine.shared.*.ledger.bytes);
         if (is_new or had_other_size) fillWorld();
     }
 };

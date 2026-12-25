@@ -13,10 +13,10 @@ const packages = .{
     .scene = .{ "scene/scene.zig", .{ .math, .shaders, .physics } },
     .blocks = .{ "pieces/blocks/blocks.zig", .{ .math, .shaders, .physics } },
     .map = .{ "pieces/map/map.zig", .{.shaders} },
-    .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .physics, .scene, .blocks } },
+    .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .physics, .scene, .shares } },
     .host = .{ "host/host.zig", .{ .bridge, .scene } },
     .network = .{ "network/network.zig", .{ .math, .input, .bridge, .host } },
-    .people = .{ "pieces/people/people.zig", .{ .math, .physics, .images, .shaders, .bridge } },
+    .people = .{ "pieces/people/people.zig", .{ .math, .physics, .images, .shaders } },
     .vrm = .{ "vrm/vrm.zig", .{ .images, .shaders, .people } },
     .vulkan = .{ "vulkan/vulkan.zig", .{ .shaders, .c } },
     .drawing = .{ "drawing/drawing.zig", .{ .math, .shaders, .bridge, .vulkan } },
@@ -37,7 +37,7 @@ const libraries = .{
 };
 
 /// What the world can be made of. This is the only list of them, and the order in which they are asked. Each has a folder in
-/// pieces/, a package with a `layout` for the GPU, and a package that draws it.
+/// pieces/, a package with a `layout` for the GPU and a `Share` for the game, which has `walls` if they stop anybody, and a package that draws it.
 const pieces = .{ .map, .people, .blocks };
 
 pub fn build(b: *std.Build) void {
@@ -72,6 +72,7 @@ const Maker = struct {
         inline for (uses) |used| new.addImport(@tagName(used), switch (used) {
             .c => self.headers(),
             .pieces => self.drawnPieces(),
+            .shares => self.shares(),
             else => self.module(used),
         });
         return new;
@@ -82,6 +83,13 @@ const Maker = struct {
         comptime var text: []const u8 = "";
         inline for (pieces) |piece| text = text ++ "    " ++ @tagName(piece) ++ ": @import(\"" ++ @tagName(piece) ++ "_drawing\").Piece = .{},\n";
         return self.fromList("pieces.zig", "pub const Pieces = struct {\n" ++ text ++ "};\n", "_drawing");
+    }
+
+    /// The package `shares`: what a game says about each piece.
+    fn shares(self: *Maker) *Module {
+        comptime var text: []const u8 = "";
+        inline for (pieces) |piece| text = text ++ "    " ++ @tagName(piece) ++ ": @import(\"" ++ @tagName(piece) ++ "\").Share,\n";
+        return self.fromList("shares.zig", "pub const Shares = extern struct {\n" ++ text ++ "};\n", "");
     }
 
     /// The package `layouts`: what the shaders of each piece read.

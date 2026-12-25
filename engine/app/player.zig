@@ -16,10 +16,11 @@ pub const Player = struct {
     /// It must stay where it is until `end`.
     pub fn start(self: *Player, gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
         self.* = .{
-            .host = try .init(gpa, io, options.game, options.world, options.characterCount()),
+            .host = try .init(gpa, io, options.game, options.world),
             .client = undefined,
         };
         errdefer self.host.deinit();
+        self.host.shared.pieces.people.model_count = options.characterCount();
 
         self.client = try .init(gpa, &self.host, try .parse(options.address, options.port));
         options.makeWorse(&self.client.wire);

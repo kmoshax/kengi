@@ -7,6 +7,26 @@ const V3 = math.V3;
 pub const layout = @import("layout.zig");
 pub const Kind = layout.Kind;
 
+/// As many as a byte can name, so no byte is a wrong kind.
+pub const max_kinds = 256;
+
+/// What a game says about its world of blocks, in the memory that it shares with the engine. Which block is where is in the
+/// ledger, because that changes.
+pub const Share = extern struct {
+    /// In blocks. Zeros when there is no such world.
+    size: [3]u32,
+    kinds: [max_kinds]Kind,
+
+    /// The world stays from one picture to the next.
+    pub fn clear(_: *Share) void {}
+
+    /// `bytes` are those of the ledger.
+    pub fn walls(self: *const Share, bytes: [*]u8) Cells {
+        const size: @Vector(3, i32) = @intCast(@as(@Vector(3, u32), self.size));
+        return .{ .size = size, .kinds = &self.kinds, .at = bytes };
+    }
+};
+
 pub const Cells = struct {
     size: [3]i32 = .{ 0, 0, 0 },
     kinds: [*]const Kind = undefined,

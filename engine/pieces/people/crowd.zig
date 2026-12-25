@@ -1,7 +1,6 @@
 const std = @import("std");
 const math = @import("math");
 const shaders = @import("shaders");
-const bridge = @import("bridge");
 const vk = @import("vulkan");
 const drawing = @import("drawing");
 const Body = @import("people").Body;
@@ -10,7 +9,8 @@ const layout = @import("people").layout;
 const Doll = @import("doll.zig").Doll;
 const Bindings = drawing.Bindings;
 const Room = drawing.Room;
-const DrawBody = bridge.DrawBody;
+const DrawBody = @import("people").DrawBody;
+const max_bodies = @import("people").max_bodies;
 const V3 = math.V3;
 const c = vk.c;
 const device = vk.device;
@@ -30,7 +30,7 @@ pub const Crowd = struct {
     /// Everyone who was drawn lately.
     bodies: std.AutoHashMapUnmanaged(Key, *Body) = .empty,
     /// Whose models to draw now.
-    shown: [bridge.max_bodies]*const Doll = undefined,
+    shown: [max_bodies]*const Doll = undefined,
     shown_count: usize = 0,
 
     const Key = struct { model: u32, key: u32 };

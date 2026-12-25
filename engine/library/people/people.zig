@@ -5,19 +5,19 @@ const math = @import("math");
 const shared = engine.shared;
 
 pub fn count() i64 {
-    return shared.*.model_count;
+    return shared.*.pieces.people.model_count;
 }
 
 pub fn drawPerson(person: anytype) void {
     const canvas = engine.canvas() orelse return;
-    const model_count = canvas.shared.model_count;
-    if (model_count == 0 or canvas.shared.body_count == canvas.shared.bodies.len) return;
+    const people = &canvas.shared.pieces.people;
+    if (people.model_count == 0 or people.body_count == people.bodies.len) return;
 
-    const body = &canvas.shared.bodies[canvas.shared.body_count];
-    canvas.shared.body_count += 1;
+    const body = &people.bodies[people.body_count];
+    people.body_count += 1;
     body.* = .{
         .key = canvas.painter,
-        .model = @intCast(@mod(person.model, model_count)),
+        .model = @intCast(@mod(person.model, people.model_count)),
         .feet = near(person.feet),
         .yaw = @floatCast(person.look.yaw),
         .pitch = @floatCast(person.look.pitch),

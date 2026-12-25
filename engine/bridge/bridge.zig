@@ -4,7 +4,7 @@ const math = @import("math");
 const gpu = @import("shaders");
 const pack = @import("scene");
 const physics = @import("physics");
-const blocks_of = @import("blocks");
+const Shares = @import("shares").Shares;
 const input = @import("input");
 const V3 = math.V3;
 
@@ -19,37 +19,9 @@ pub const max_players = 64;
 pub const max_boxes = 131_072;
 pub const max_message = 64 * 1024;
 pub const max_solids = 8192;
-pub const max_bodies = 128;
-/// As many as a byte can name, so no byte is a wrong kind.
-pub const max_kinds = 256;
 pub const max_panels = 64;
 pub const max_puffs = 512;
 pub const max_flashes = 16;
-
-/// One character to draw. The engine moves its bones, hair and face.
-pub const DrawBody = extern struct {
-    feet: [3]f32,
-    yaw: f32,
-    velocity: [3]f32,
-    pitch: f32,
-    /// Tells characters apart from one picture to the next.
-    key: u32,
-    model: u32,
-    /// An expression by number, and how far the mouth is open from talking.
-    mood: u32 = 255,
-    talk: f32 = 0,
-    /// How far the knees are bent, and how far the body lies on the ground, each from 0 to 1.
-    bent: f32 = 0,
-    lying: f32 = 0,
-    /// Something long in both hands, along `yaw` and `pitch`: where it begins, and how far along it each hand is.
-    bar: [3]f32 = @splat(0),
-    right_hand: f32 = 0,
-    left_hand: f32 = 0,
-    /// Something that pushes the upper body right now, and which way. A blow is about as long as 1.
-    push: [3]f32 = @splat(0),
-    holds_bar: bool = false,
-    grounded: bool = true,
-};
 
 pub const Camera = extern struct {
     position: [3]f32 = .{ 0, 2, 6 },
@@ -90,6 +62,20 @@ pub const Field = extern struct {
 };
 pub const max_fields = 512;
 
+const names_with_walls = found: {
+    var found: []const []const u8 = &.{};
+    for (std.meta.fieldNames(Shares)) |name| {
+        if (@hasDecl(@FieldType(Shares, name), "walls")) found = found ++ .{name};
+    }
+    break :found found;
+};
+
+const Walls = @Tuple(types: {
+    var types: []const type = &.{pack.Solids};
+    for (names_with_walls) |name| types = types ++ .{@typeInfo(@TypeOf(@FieldType(Shares, name).walls)).@"fn".return_type.?};
+    break :types types;
+});
+
 pub const Shared = extern struct {
     /// The engine raises `asked` to run `command`. The game sets `answered` to the same number when it is done.
     asked: u32,
@@ -108,10 +94,6 @@ pub const Shared = extern struct {
     asked_keys: u64,
     camera: Camera,
     box_count: u32,
-    /// Characters the engine has loaded, and the ones to draw now.
-    model_count: u32,
-    body_count: u32,
-    bodies: [max_bodies]DrawBody,
     /// Seconds since the match began. Whoever plays is ahead of what they see of others.
     clock: f64,
     clock_ahead: f64,
@@ -149,19 +131,21 @@ pub const Shared = extern struct {
     solids: [max_solids]pack.Solid,
     planes: [max_solids * 12]physics.Plane,
     places: [64]pack.Place,
-    /// The world of blocks. Zeros when the game has none.
-    grid: [3]u32,
-    kinds: [max_kinds]blocks_of.Kind,
+    /// What the game says about each piece of the world, by its name in the list. Zeros where it says nothing.
+    pieces: Shares,
     ledger: Ledger,
 
-    pub fn blocks(self: *Shared) blocks_of.Cells {
-        const size: @Vector(3, i32) = @intCast(@as(@Vector(3, u32), self.grid));
-        return .{ .size = size, .kinds = &self.kinds, .at = &self.ledger.bytes };
+    /// Before the game says what is in the next picture.
+    pub fn clearPieces(self: *Shared) void {
+        inline for (comptime std.meta.fieldNames(Shares)) |name| @field(self.pieces, name).clear();
     }
 
-    /// Everything that stops movement and rays.
-    pub fn walls(self: *Shared) struct { pack.Solids, blocks_of.Cells } {
-        return .{ .{ .list = self.solids[0..self.solid_count], .planes = self.planes[0..self.plane_count] }, self.blocks() };
+    /// Everything that stops movement and rays: the map, and what the pieces of the world put into it.
+    pub fn walls(self: *Shared) Walls {
+        var all: Walls = undefined;
+        all[0] = .{ .list = self.solids[0..self.solid_count], .planes = self.planes[0..self.plane_count] };
+        inline for (names_with_walls, 1..) |name, place| all[place] = @field(self.pieces, name).walls(&self.ledger.bytes);
+        return all;
     }
 
     /// Changes one byte of the ledger, in a way that others can follow.

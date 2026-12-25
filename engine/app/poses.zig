@@ -2,7 +2,7 @@ const std = @import("std");
 const math = @import("math");
 const bridge = @import("bridge");
 const Expression = @import("people").Expression;
-const DrawBody = bridge.DrawBody;
+const DrawBody = @import("people").DrawBody;
 const Shared = bridge.Shared;
 const V3 = math.V3;
 const splat = math.splat;
@@ -15,9 +15,10 @@ pub fn lineUp(shared: *Shared, eye: bridge.Camera, pose: []const u8) void {
     const forward = math.aim(eye.yaw, 0);
     const right = math.cross(forward, .{ 0, 1, 0 });
 
-    shared.body_count = shared.model_count;
-    for (shared.bodies[0..shared.model_count], 0..) |*body, i| {
-        const aside = (@as(f32, @floatFromInt(i)) - @as(f32, @floatFromInt(shared.model_count - 1)) * 0.5) * gap;
+    const people = &shared.pieces.people;
+    people.body_count = people.model_count;
+    for (people.bodies[0..people.model_count], 0..) |*body, i| {
+        const aside = (@as(f32, @floatFromInt(i)) - @as(f32, @floatFromInt(people.model_count - 1)) * 0.5) * gap;
         body.* = posed(pose, eye.yaw);
         body.feet = @as(V3, eye.position) + forward * splat(near) + right * splat(aside) - V3{ 0, 1.45, 0 };
         body.key = 1 << 24 | @as(u32, @intCast(i));

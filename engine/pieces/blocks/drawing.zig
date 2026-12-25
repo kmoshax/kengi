@@ -28,7 +28,7 @@ pub const Piece = struct {
     land: ?Land = null,
 
     pub fn isUsed(_: *const Piece, shared: *const Shared) bool {
-        return shared.grid[0] > 0;
+        return shared.pieces.blocks.size[0] > 0;
     }
 
     pub fn refresh(self: *Piece, workshop: *const drawing.Workshop) !void {
@@ -41,7 +41,7 @@ pub const Piece = struct {
     }
 
     pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
-        const world = shot.shared.blocks();
+        const world = shot.shared.pieces.blocks.walls(&shot.shared.ledger.bytes);
         if (self.land == null) self.land = try .init(shot.gpa, shot.gpu, world);
         const land = &self.land.?;
         try land.update(shot.shared, shot.count);

@@ -1,4 +1,7 @@
 //! People: what they are made of, and how they move.
+pub const Share = @import("share.zig").Share;
+pub const DrawBody = @import("share.zig").DrawBody;
+pub const max_bodies = @import("share.zig").max_bodies;
 pub const layout = @import("layout.zig");
 pub const parts = @import("parts.zig");
 pub const Parts = parts.Parts;
