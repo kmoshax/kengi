@@ -17,15 +17,23 @@ entity Builder(max: 64) {
     aim: BlockHit? => land.ray(eye, look.forward, reach: 5m)
 
     on join {
-        // Around the lake, on whatever is there.
+        arrive()
+    }
+
+    /// Around the lake, on whatever is there.
+    fn arrive() {
         let angle = slot * 2.4rad
         let sky = (cos(angle) * 27, 62, sin(angle) * 27)m
         let ground = ray(sky, -up, reach: 62m)?.place ?? sky
         position = ground + up * 0.9m
+        velocity = 0
     }
 
     on update(input, dt) {
         move(input, dt)
+        let hasLeftTheWorld = position.y < -8m
+        if hasLeftTheWorld { arrive() }
+
         chosen = input.pick
         if !pause.isOver { return }
 
