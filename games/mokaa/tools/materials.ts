@@ -175,6 +175,10 @@ export function underPicture(shader: string, flags: number, isClear: boolean): U
   return { scan: kind, takes: ONLY_PATCHES.has(kind) ? "patches" : "all" };
 }
 
+export function isWater(shader: string): boolean {
+  return WATER.test(plain(shader).split("/").at(-1)!);
+}
+
 /** Which of our own materials takes the place of a surface of the original. What stands around says nothing about what it is made of. */
 export function materialOf(shader: string, colours: Colours, paintings: Paintings, flagsInLevel = 0): Material {
   const name = plain(shader).split("/").at(-1)!;
