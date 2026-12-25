@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Turns a compiled level (.bsp) into a .kengi map:
-//   bun games/shooter/tools/import-level.ts <game folder> <level.bsp> <colours.json> <out.kengi>
+//   bun games/mokaa/tools/import-level.ts <game folder> <level.bsp> <colours.json> <out.kengi>
 // Only shapes, solid parts, lamps and starting places are taken. Surfaces get our own materials, chosen by what they are made of, and
 // their average colour, which colours.ts has measured.
 import { corner, repeatingUv } from "../../../engine/scene/authoring/corner.ts";
@@ -18,7 +18,7 @@ import { shapeOf, type Shape } from "./shape.ts";
 
 const [game, input, measured, output] = process.argv.slice(2);
 if (!game || !input || !measured || !output) {
-  console.error("bun games/shooter/tools/import-level.ts <game folder> <level.bsp> <colours.json> <out.kengi>");
+  console.error("bun games/mokaa/tools/import-level.ts <game folder> <level.bsp> <colours.json> <out.kengi>");
   process.exit(2);
 }
 

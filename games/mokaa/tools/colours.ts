@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Measures the average colour of every surface in the original levels, and notes what the original says that it is made of:
-//   bun games/shooter/tools/colours.ts <game folder> <out.json> <level.bsp>...
+//   bun games/mokaa/tools/colours.ts <game folder> <out.json> <level.bsp>...
 // Our own materials are dyed with it. Of the original pictures nothing else is kept.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -27,7 +27,7 @@ const ENDINGS = ["dds", "tga", "jpg"];
 if (import.meta.main) {
   const [game, output, ...levels] = process.argv.slice(2);
   if (!game || !output || !levels.length) {
-    console.error("bun games/shooter/tools/colours.ts <game folder> <out.json> <level.bsp>...");
+    console.error("bun games/mokaa/tools/colours.ts <game folder> <out.json> <level.bsp>...");
     process.exit(2);
   }
   await measure(await Packs.open(game), output, levels);

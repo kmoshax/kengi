@@ -1,5 +1,5 @@
 // Qantara Station: our own first map. An old railway station with a sunken track, a tunnel below it, a market on the south side.
-// engine/kengi makes it when it is needed. By hand: bun games/shooter/station.ts <out.kengi>
+// engine/kengi makes it when it is needed. By hand: bun games/mokaa/station.ts <out.kengi>
 //
 // The track runs along x. North is -z: the station building is there, and the market is across the track. The ground is at height 0.
 import { Level, look, type Look, type Opening } from "../../engine/scene/authoring/shapes.ts";

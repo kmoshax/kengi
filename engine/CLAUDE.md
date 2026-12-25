@@ -44,7 +44,7 @@ see them, because the server and the client both ask the world of that tick (`wo
 ## Working on it
 - `engine/kengi play|serve|join|check|build <game folder>` compiles what changed and runs it. While playing, saved code and shaders
   appear by themselves. A file with a mistake is used as it was before, so it holds up nobody else.
-- Run `engine/kengi check games/shooter games/waha games/course` after every change, with `--bots 20 --delay 100 --loss 2`.
+- Run `engine/kengi check games/mokaa games/waha games/course` after every change, with `--bots 20 --delay 100 --loss 2`.
   After a change to drawing look at the picture. `--eye x,y,z,yaw,pitch` takes it from a fixed place, `--clock 290` at night in `waha`.
 - `check` looks at every body in every picture: feet that slide or sink, knees, hands in walls, sudden jumps, also of the view. For each kind of fault it says
   how often, how bad, when and where, and puts a photograph of the worst moment, with the bones drawn over it, into `.made/problems/`.
