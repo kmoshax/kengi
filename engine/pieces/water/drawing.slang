@@ -234,7 +234,8 @@ float4 seenFromAbove(Body body, WaterPoint input, float3 to_eye, float far) {
     float way = min(length(ground.position - input.world), 1.3 * deepest / max(-down.y, 0.1));
     Murk water = { body.color, 0, body.thickness };
     Murky below = throughMurk(water, light, 0, down.y, way);
-    float milk = milkOf(wake.air, input.rest, pixel_size);
+    float broken = body.is_sea != 0 ? breakerFoam(sea, coast, beach) : 0;
+    float milk = milkOf(max(wake.air, 0.7 * broken * smoothstep(0.02, 0.2, film)), input.rest, pixel_size);
     below.added = lerp(below.added, milkColor(body) * light, milk);
     below.left *= 1 - milk;
 
@@ -250,12 +251,12 @@ float4 seenFromAbove(Body body, WaterPoint input, float3 to_eye, float far) {
     }
 
     float2 carried = input.rest - carriedBy(breaker, input.onward);
-    float much = max(max(input.open.y, foamOf(wake.air)), breakerFoam(sea, coast, beach));
+    float much = max(max(input.open.y, foamOf(wake.air)), broken);
     much = max(much, washing(input.world, input.place.xy, coast));
     Foam foam = foamAt(sea, carried, much, pixel_size);
     if (foam.cover > 0) {
         float3 foam_normal = bumped(input.world, normal, foam.thick * foam.cover * 0.02);
-        float3 foam_color = 0.72 * (sky_light + sun * saturate(dot(foam_normal, frame.sun_direction))) * lerp(0.6, 1, foam.thick);
+        float3 foam_color = 0.72 * (sky_light + sun * saturate(dot(foam_normal, frame.sun_direction))) * lerp(0.6, 1, foam.thick) * lerp(0.7, 1.25, foam.bubble);
         color = lerp(color, foam_color, foam.cover);
         left *= 1 - foam.cover;
         mirror_share *= 1 - foam.cover;

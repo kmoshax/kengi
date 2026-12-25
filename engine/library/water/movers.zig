@@ -104,7 +104,7 @@ fn move(share: *piece.Share, mover: *Mover, life: u16, center: V3, size: V3, clo
         .size = wide,
         .depth = deep * filled * pause * pace * wakeOf(far / pause, wide),
         .way = way / @as(V2, @splat(pause)),
-        .air = airAt(far / pause) * @exp(-below / wide),
+        .air = airAt(far / pause) * churned(wide) * @exp(-below / wide),
     }, piece.inPeriod(clock));
     begin(mover, center, clock);
 }
@@ -136,6 +136,12 @@ pub fn splash(share: *piece.Share, trail: piece.Trail, center: V3, wide: f32, sp
     const steepest = 0.5;
     const depth = @min(speed * @sqrt(wide / gravity) * filled * 0.5, wide * steepest);
     return share.pushes.add(trail, .{ .place = onMap(center), .size = wide, .depth = depth, .air = airAt(speed) }, piece.inPeriod(clock));
+}
+
+/// Whoever wades is too narrow to break the waves around them, unlike a ship.
+fn churned(wide: f32) f32 {
+    const wide_enough = 0.9;
+    return @min(wide / wide_enough, 1);
 }
 
 /// Slow things slip through water without a bubble.
