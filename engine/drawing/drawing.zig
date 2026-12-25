@@ -7,6 +7,8 @@
 //!   draw      itself, once for each `Stage`
 //!   free
 //!
+//! A piece with `looks_behind` finds everything solid in the pictures `behind` and `behind_depth` while it draws what is clear.
+//!
 //! Where a ray hits a piece is asked on the GPU, by `trace<Name>` in its rays.slang.
 const std = @import("std");
 const shaders = @import("shaders");
@@ -21,6 +23,7 @@ pub const Workshop = @import("pipelines.zig").Workshop;
 pub const depth_format = @import("pipelines.zig").depth_format;
 pub const hdr_format = @import("pipelines.zig").hdr_format;
 pub const Bindings = @import("bindings.zig").Bindings;
+pub const Painting = @import("picture.zig").Painting;
 pub const Picture = @import("picture.zig").Picture;
 pub const Grid = @import("grid.zig").Grid;
 pub const max_probes = @import("grid.zig").max_probes;
