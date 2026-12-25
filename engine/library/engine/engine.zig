@@ -34,6 +34,7 @@ pub const leaveMark = @import("native/marks.zig").leaveMark;
 pub const sky = drawing.sky;
 pub const ground = drawing.ground;
 pub const film = drawing.film;
+pub const drawShape = @import("native/shapes.zig").drawShape;
 
 /// For other libraries. One that puts something into the world has a `PartOfWorld`, which walls.zig describes.
 pub const canvas = drawing.canvas;
