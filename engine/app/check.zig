@@ -18,6 +18,8 @@ const V3 = math.V3;
 
 /// How far a player may be from where the server says, in metres and on average. Whoever touches others cannot know better.
 const largest_correction = 0.01;
+/// In a picture that took longer, somebody who stops at a wall has moved as far as in a jump.
+const longest_picture = 0.025;
 /// What looks wrong this seldom is reported, but the check still passes. In percent.
 const rare = 1;
 
@@ -67,8 +69,8 @@ const Session = struct {
 
     began: i96 = 0,
     last: i96 = 0,
-    /// Where the first player looked from in the last picture, and how fast that moved.
-    eye: ?struct { at: V3, speed: V3 } = null,
+    /// Where the first player looked from in the last picture, and how fast that moved, when it could be told.
+    eye: ?struct { at: V3, speed: ?V3 = null } = null,
     /// Metres each player walked.
     walked: [2]f32 = @splat(0),
     pictures: u32 = 0,
@@ -131,8 +133,8 @@ const Session = struct {
         if (pose.len > 0) if (self.options.eye) |eye| lineUp(self.players[0].host.shared, eye, pose);
         const time_now = self.time();
         self.renderer.watch.?.second = time_now;
-        self.lookForJumps(dt);
         try self.players[0].draw(self.renderer, self.options.eye, time_now);
+        self.lookForJumps(dt);
         self.measure(dt);
 
         // A film shows whatever was drawn last, and that must not be a problem from close by.
@@ -147,15 +149,16 @@ const Session = struct {
     fn lookForJumps(self: *Session, dt: f32) void {
         const at: V3 = self.players[0].host.shared.camera.position;
         const last = self.eye;
-        self.eye = .{ .at = at, .speed = @splat(0) };
+        self.eye = .{ .at = at };
 
         const before = last orelse return;
         const was_placed_elsewhere = math.length(at - before.at) >= 1;
-        if (was_placed_elsewhere or dt <= 0) return;
+        const can_tell = dt > 0 and dt < longest_picture and !was_placed_elsewhere;
+        if (!can_tell) return;
 
         const speed = (at - before.at) / math.splat(dt);
         self.eye.?.speed = speed;
-        const jumped = math.length(speed - before.speed) * dt;
+        const jumped = math.length(speed - (before.speed orelse return)) * dt;
         _ = self.renderer.watch.?.look(.{ .what = "the view jumps", .amount = jumped, .limit = 0.15, .at = at, .who = 0 });
     }
 
@@ -231,21 +234,16 @@ const Report = struct {
         const client = &player.client;
         const crashes = player.host.crashes;
         const snapshots_behind = (self.match.server.tick_count -| client.newest) / net.every;
-        const is_corrected = client.prediction_error.average() > largest_correction and !self.wasBusy();
+        // A slow computer or a bad connection delivers too late what a player does. Only without that is a correction our mistake.
+        const missed = self.match.server.players[client.slot].missed;
+        const is_corrected = client.prediction_error.average() > largest_correction and missed == 0;
         const plays = client.state == .playing and snapshots_behind < 30 and walked > self.session.options.seconds;
         if (!plays or crashes > 0 or is_corrected) self.fine = false;
 
         try self.out.print("player {d}: {t}, walked {d:.0} m, {d} snapshots behind, ", .{ number, client.state, walked, snapshots_behind });
-        try self.out.print("worst correction {d:.3} m, average {d:.4} m, {d} crashes\n", .{
-            client.prediction_error.worst, client.prediction_error.average(), crashes,
+        try self.out.print("worst correction {d:.3} m, average {d:.4} m, {d} inputs missed, {d} crashes\n", .{
+            client.prediction_error.worst, client.prediction_error.average(), missed, crashes,
         });
-    }
-
-    /// When the server or a picture takes too long, inputs come too late and the server has to guess them. That says something about
-    /// the computer, and not about the code.
-    fn wasBusy(self: *const Report) bool {
-        const longest_gap = self.session.longest_gap_ms / 1000;
-        return seconds(self.match.slowest_tick) > net.step or longest_gap > 2 * net.step;
     }
 
     fn writeServer(self: *Report) !void {
@@ -262,7 +260,6 @@ const Report = struct {
             kilobytes / self.session.time() / player_count,
         });
         try self.out.print("{d} entities found no place, {d} crashes, {d} code changes\n", .{ host.shared.dropped, host.crashes, host.reloads });
-        if (self.wasBusy()) try self.out.writeAll("the computer was too busy to judge the corrections\n");
     }
 
     fn writeDrawing(self: *Report) !void {

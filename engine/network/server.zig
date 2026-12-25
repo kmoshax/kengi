@@ -264,6 +264,8 @@ const Player = struct {
     newest_input: u32 = 0,
     used_input: u32 = 0,
     last: Input = .{},
+    /// How often what the player did could not be used, because it came too late, or too much came at once.
+    missed: u32 = 0,
 
     fn waiting(self: *const Player) u32 {
         return self.newest_input -| self.used_input;
@@ -290,13 +292,21 @@ const Player = struct {
     /// Exactly one per tick, whatever arrives, so sending faster does not make anyone move faster.
     fn nextInput(self: *Player) Input {
         // Too many in line only adds delay. Skip to the newest few.
-        if (self.waiting() > 12) self.used_input = self.newest_input - 4;
-        if (self.waiting() == 0) return self.last;
+        const most = 12;
+        const enough = 4;
+        if (self.waiting() > most) {
+            self.missed += self.waiting() - enough;
+            self.used_input = self.newest_input - enough;
+        }
+        if (self.waiting() == 0) {
+            if (self.newest_input > 0) self.missed += 1;
+            return self.last;
+        }
 
         self.used_input += 1;
         const place = self.used_input % net.kept;
         const arrived = self.numbers[place] == self.used_input;
-        if (arrived) self.last = self.inputs[place];
+        if (arrived) self.last = self.inputs[place] else self.missed += 1;
         return self.last;
     }
 };

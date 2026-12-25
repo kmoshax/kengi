@@ -82,6 +82,33 @@ pub const Examination = struct {
     }
 };
 
+/// The bones as lines, from the hips to all ends, between joints that every person has.
+const Bones = struct {
+    examiner: Examiner,
+    chain: usize = 0,
+    joint: usize = 0,
+
+    const chains = [_][]const Bone{
+        &.{ .hips, .spine, .head },
+        &.{ .spine, .leftUpperArm, .leftLowerArm, .leftHand },
+        &.{ .spine, .rightUpperArm, .rightLowerArm, .rightHand },
+        &.{ .hips, .leftUpperLeg, .leftLowerLeg, .leftFoot },
+        &.{ .hips, .rightUpperLeg, .rightLowerLeg, .rightFoot },
+    };
+
+    fn next(self: *Bones) ?[2]V3 {
+        if (self.joint + 1 == chains[self.chain].len) {
+            self.chain += 1;
+            self.joint = 0;
+        }
+        if (self.chain == chains.len) return null;
+
+        defer self.joint += 1;
+        const chain = chains[self.chain];
+        return .{ self.examiner.bone(chain[self.joint]), self.examiner.bone(chain[self.joint + 1]) };
+    }
+};
+
 /// One body in one picture.
 const Examiner = struct {
     body: *const Body,
@@ -93,21 +120,9 @@ const Examiner = struct {
         if (seen) |fault| self.sketch(fault);
     }
 
-    /// The bones, as lines between the joints that every person has.
     fn sketch(self: Examiner, fault: *Fault) void {
-        const chains = [_][]const Bone{
-            &.{ .head, .neck, .chest, .spine, .hips },
-            &.{ .leftHand, .leftLowerArm, .leftUpperArm, .chest },
-            &.{ .rightHand, .rightLowerArm, .rightUpperArm, .chest },
-            &.{ .leftFoot, .leftLowerLeg, .leftUpperLeg, .hips },
-            &.{ .rightFoot, .rightLowerLeg, .rightUpperLeg, .hips },
-        };
-        for (chains) |chain| {
-            for (chain[0 .. chain.len - 1], chain[1..]) |from, to| {
-                if (self.body.model.node(from) == null or self.body.model.node(to) == null) continue;
-                fault.line(self.bone(from), self.bone(to));
-            }
-        }
+        var each: Bones = .{ .examiner = self };
+        while (each.next()) |line| fault.line(line[0], line[1]);
     }
 
     fn bone(self: Examiner, which: Bone) V3 {
@@ -122,14 +137,14 @@ const Examiner = struct {
         return !nowhere;
     }
 
-    /// Whatever hangs at the hips is on the same side of every wall.
+    /// No bone has a wall between its two ends.
     fn fallen(self: Examiner, world: anytype) void {
-        const hips = self.bone(.hips);
-        for ([_]Bone{ .head, .leftHand, .rightHand, .leftFoot, .rightFoot }) |end| {
-            const at = self.bone(end);
-            const far = math.length(at - hips);
-            const free = physics.ray(world, hips, math.normalize(at - hips), far);
-            self.tell("a fallen body goes through a wall", far - free, 0.15, at);
+        var each: Bones = .{ .examiner = self };
+        while (each.next()) |line| {
+            const from, const to = line;
+            const far = math.length(to - from);
+            const free = physics.ray(world, from, math.normalize(to - from), far);
+            self.tell("a fallen body goes through a wall", far - free, 0.1, to);
         }
     }
 
