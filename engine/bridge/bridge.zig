@@ -19,6 +19,8 @@ pub const max_players = 64;
 pub const max_boxes = 131_072;
 pub const max_message = 64 * 1024;
 pub const max_solids = 8192;
+/// Things in one picture that move and that nobody walks through.
+pub const max_things = 1024;
 pub const max_panels = 64;
 pub const max_puffs = 512;
 pub const max_flashes = 16;
@@ -73,7 +75,7 @@ const names_with_walls = found: {
 };
 
 const Walls = @Tuple(types: {
-    var types: []const type = &.{pack.Solids};
+    var types: []const type = &.{ pack.Solids, physics.TurnedBoxes };
     for (names_with_walls) |name| types = types ++ .{@typeInfo(@TypeOf(@FieldType(Shares, name).walls)).@"fn".return_type.?};
     break :types types;
 });
@@ -96,6 +98,8 @@ pub const Shared = extern struct {
     asked_keys: u64,
     camera: Camera,
     box_count: u32,
+    thing_count: u32,
+    things: [max_things]physics.TurnedBox,
     /// Seconds since the match began. Whoever plays is ahead of what they see of others.
     clock: f64,
     clock_ahead: f64,
@@ -142,11 +146,23 @@ pub const Shared = extern struct {
         inline for (comptime std.meta.fieldNames(Shares)) |name| @field(self.pieces, name).clear();
     }
 
-    /// Everything that stops movement and rays: the map, and what the pieces of the world put into it.
+    pub fn movingThings(self: *const Shared) []const physics.TurnedBox {
+        return self.things[0..@min(self.thing_count, max_things)];
+    }
+
+    /// Everything that stops movement and rays: the map, what moves in it, and what the pieces of the world put into it.
     pub fn walls(self: *Shared) Walls {
         var all: Walls = undefined;
         all[0] = .{ .list = self.solids[0..self.solid_count], .planes = self.planes[0..self.plane_count] };
-        inline for (names_with_walls, 1..) |name, place| all[place] = @field(self.pieces, name).walls(&self.ledger.bytes);
+        all[1] = .{ .list = self.movingThings() };
+        inline for (names_with_walls, 2..) |name, place| all[place] = @field(self.pieces, name).walls(&self.ledger.bytes);
+        return all;
+    }
+
+    /// The same without what moves.
+    pub fn wallsThatStay(self: *Shared) Walls {
+        var all = self.walls();
+        all[1] = .{};
         return all;
     }
 
@@ -157,9 +173,16 @@ pub const Shared = extern struct {
         };
     }
 
-    pub fn box(self: *Shared, center: V3, size: V3, yaw: f32, pitch: f32, color: V3) void {
+    pub fn box(self: *Shared, center: V3, size: V3, turned: math.rotation.Angles, color: V3) void {
         if (self.box_count == max_boxes) return;
-        self.boxes[self.box_count] = .{ .center = center, .yaw = yaw, .size = size, .color = rgb(color), .pitch = pitch };
+        self.boxes[self.box_count] = .{
+            .center = center,
+            .yaw = turned.yaw,
+            .size = size,
+            .color = rgb(color),
+            .pitch = turned.pitch,
+            .roll = turned.roll,
+        };
         self.box_count += 1;
     }
 };

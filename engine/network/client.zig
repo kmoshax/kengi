@@ -253,6 +253,7 @@ pub const Client = struct {
 
         @memcpy(shared.message[0..world.len], world);
         shared.message_len = @intCast(world.len);
+        shared.tick = next;
         self.host.call(.show);
         self.shown = .{ .from = self.shown.to, .to = next };
         return true;

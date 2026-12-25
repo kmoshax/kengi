@@ -61,6 +61,24 @@ pub fn mix(a: Q, b: Q, t: f32) Q {
     return math.normalize(a + (near - a) * @as(Q, @splat(t)));
 }
 
+/// The same as three angles: to the left, up, and leaning to the left.
+pub const Angles = struct { yaw: f32 = 0, pitch: f32 = 0, roll: f32 = 0 };
+
+pub fn ofAngles(angles: Angles) Q {
+    return mul(mul(ry(angles.yaw), rx(angles.pitch)), rz(angles.roll));
+}
+
+pub fn toAngles(q: Q) Angles {
+    const ahead = turn(q, .{ 0, 0, -1 });
+    const pitch = std.math.asin(math.clamp(ahead[1], -1, 1));
+    const points_up = @abs(ahead[1]) > 0.99999;
+    const yaw = if (points_up) 0 else std.math.atan2(-ahead[0], -ahead[2]);
+
+    // Whatever the first two could not say exactly goes into the third.
+    const right = turn(back(ofAngles(.{ .yaw = yaw, .pitch = pitch })), turn(q, .{ 1, 0, 0 }));
+    return .{ .yaw = yaw, .pitch = pitch, .roll = std.math.atan2(right[1], right[0]) };
+}
+
 /// Where something is, how it is turned, and its size.
 pub const Place = struct { q: Q = none, p: V3 = @splat(0), s: V3 = @splat(1) };
 

@@ -35,6 +35,7 @@ const libraries = .{
     .engine = .{ .math, .input, .physics, .scene, .shaders, .bridge },
     .people = .{.math},
     .blocks = .{ .math, .shaders, .blocks },
+    .physics = .{ .math, .physics },
 };
 
 /// What the world can be made of. This is the only list of them, and the order in which they are asked. Each has a folder in

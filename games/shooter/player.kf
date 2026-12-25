@@ -71,9 +71,10 @@ entity Player(max: 64) {
 
     fn shoot() {
         let hit = ray(eye, look.forward, reach: 200m, past: self)
-        shot = now(hit?.place ?? eye + look.forward * 200m)
-        let victim = hit?.entity as? Player ?? return
-        send victim.hurt(40, from: self)
+        let end = hit?.place ?? eye + look.forward * 200m
+        shot = now(end)
+        if let victim = hit?.entity as? Player { send victim.hurt(40, from: self) }
+        if let crate = hit?.entity as? Crate { send crate.shot(at: end, along: look.forward) }
     }
 
     on view {

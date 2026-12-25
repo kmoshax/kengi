@@ -58,7 +58,9 @@ pub const Box = extern struct {
     color: u32,
     /// Tilts the front, which looks along -z, upward.
     pitch: f32 = 0,
-    unused: [3]f32 = @splat(0),
+    /// Leans it to the left.
+    roll: f32 = 0,
+    unused: [2]f32 = @splat(0),
 };
 
 pub const Vertex = extern struct {

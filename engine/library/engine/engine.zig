@@ -3,6 +3,7 @@ const drawing = @import("native/drawing.zig");
 const things = @import("native/things.zig");
 const walls = @import("native/walls.zig");
 const work = @import("native/work.zig");
+const worlds = @import("native/world.zig");
 
 pub const main = @import("native/match.zig").main;
 
@@ -15,6 +16,7 @@ pub const isDown = @import("native/keys.zig").isDown;
 
 pub const slide = walls.slide;
 pub const distanceToWall = walls.distanceToWall;
+pub const distanceToMap = walls.distanceToMap;
 pub const distanceToBox = walls.distanceToBox;
 pub const placeOnMap = walls.placeOnMap;
 pub const noise = walls.noise;
@@ -28,7 +30,15 @@ pub const light = drawing.light;
 pub const sky = drawing.sky;
 pub const ground = drawing.ground;
 
-/// For other libraries. One that puts something into the world has a `PartOfWorld`, as `blocks` does.
+/// For other libraries. One that puts something into the world has a `PartOfWorld`, which walls.zig describes.
 pub const canvas = drawing.canvas;
 pub const shared = &work.shared;
 pub const isGuess = work.isGuess;
+pub const current = &work.current;
+pub const now = &work.now;
+pub const World = worlds.World;
+pub const entities = worlds.things;
+pub const changed = walls.changed;
+pub const Walk = walls.Walk;
+pub const withoutEntities = walls.withoutEntities;
+pub const anglesOf = @import("native/blend.zig").anglesOf;

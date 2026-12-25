@@ -18,6 +18,8 @@ const splat = math.splat;
 const blow = 1300;
 /// A slower picture shows a slower fall, instead of one that goes wrong.
 const longest_step = 1.0 / 30.0;
+/// More of them than this are not noticed when they move.
+const max_things = 1024;
 /// Somebody who was put somewhere else is not that fast.
 const fastest = 15;
 
@@ -25,6 +27,9 @@ const fastest = 15;
 pub const Pile = struct {
     bodies: World,
     paper: World.Paper,
+    /// Other things that moved, as they were in the last picture.
+    things: [max_things]physics.TurnedBox = undefined,
+    thing_count: usize = 0,
 
     const World = physics.Bodies(.{ .bodies = max_bodies * part_count, .joints = max_bodies * (part_count - 1), .contacts = 8192 });
 
@@ -32,7 +37,23 @@ pub const Pile = struct {
     pub fn create(gpa: std.mem.Allocator) !*Pile {
         const pile = try gpa.create(Pile);
         pile.bodies = .{};
+        pile.thing_count = 0;
         return pile;
+    }
+
+    /// Whoever lies on something falls again when it moves.
+    pub fn notice(self: *Pile, things: []const physics.TurnedBox) void {
+        const now = things[0..@min(things.len, max_things)];
+        for (0..@max(now.len, self.thing_count)) |i| {
+            const before: ?*const physics.TurnedBox = if (i < self.thing_count) &self.things[i] else null;
+            const after: ?*const physics.TurnedBox = if (i < now.len) &now[i] else null;
+            if (before != null and after != null and std.meta.eql(before.?.*, after.?.*)) continue;
+            for ([_]?*const physics.TurnedBox{ before, after }) |thing| {
+                if (thing) |box| self.bodies.wakeBetween(box.low, box.high);
+            }
+        }
+        @memcpy(self.things[0..now.len], now);
+        self.thing_count = now.len;
     }
 
     pub fn step(self: *Pile, world: anytype, seconds: f32) void {

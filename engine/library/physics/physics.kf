@@ -1,0 +1,32 @@
+//! Things that fall, are pushed, hit each other and lie still. A game that does not import this pays nothing for it.
+import engine.*
+import math.*
+
+pub unit kg
+
+/// Makes an entity solid and heavy: `using body = Body(size: (1, 1, 1)m, mass: 40kg)`. It is moved after every update. People
+/// stand on it, and push it when they walk into it with `slide`. While it lies still, nothing about it is sent.
+pub struct Body {
+    pub size: vec3<m>
+    pub mass: kg
+    /// Of its middle.
+    pub var position: vec3<m> = 0
+    pub var facing = Look()
+    pub var velocity: vec3<m/s> = 0
+    /// Around which axis it turns, and how fast.
+    pub var spin: vec3<rad/s> = 0
+    mark: Mark = marked()
+
+    pub bounds: Box? => Box(center: position, size, facing, isSolid: true)
+
+    /// Something hits it at that place. A ball of 2kg at 10m/s gives `way * 20kg*m/s`.
+    pub fn push(_ by: vec3<kg*m/s>, at: vec3<m>) {
+        velocity += by / mass
+        spin += turnedBy(by, at - position, size, mass, facing)
+    }
+}
+
+/// Physics moves whatever has one.
+native struct Mark {}
+native fn marked() -> Mark
+native fn turnedBy(_ push: vec3<kg*m/s>, _ at: vec3<m>, _ size: vec3<m>, _ mass: kg, _ facing: Look) -> vec3<rad/s>

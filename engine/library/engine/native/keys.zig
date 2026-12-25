@@ -15,7 +15,7 @@ const steepest = 1.5;
 
 pub fn given(from: input.Input) Input {
     return .{
-        .look = .{ .yaw = from.yaw, .pitch = std.math.clamp(from.pitch, -steepest, steepest) },
+        .look = .{ .yaw = from.yaw, .pitch = std.math.clamp(from.pitch, -steepest, steepest), .roll = 0 },
         .move = @as(@Vector(2, f32), from.move),
         .pick = from.pick,
         .keys = @bitCast(from.keys),

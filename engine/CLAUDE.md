@@ -33,9 +33,13 @@ A game pays only for the pieces that it uses: their code is left out while the p
 
 Two programs run: the engine, and the game. They share the memory in `bridge`, so the game can be replaced while the match goes on.
 
-`library/` is what games written in kaflang can import: `engine`, `people` and `blocks`. Each has `.kf` files, which say what there is,
+`library/` is what games written in kaflang can import: `engine`, `people`, `blocks` and `physics`. Each has `.kf` files, which say what there is,
 and a Zig file for what is `native`. `library/engine/native/match.zig` is where a game program begins, and `written.zig` makes the bytes
-that go to other computers and to the next program.
+that go to other computers and to the next program. A library that puts something into the world has a `PartOfWorld`: see `native/walls.zig`.
+
+`library/physics` moves every entity that has a `Body`, on the server and after all updates. What the entity holds is the truth, so it
+is sent, glides and survives a crash like everything else, and what lies still costs no bytes. Whoever plays bumps into things where they
+see them, because the server and the client both ask the world of that tick (`worldAt` and `worldSeenAt` in `native/match.zig`).
 
 ## Working on it
 - `engine/kengi play|serve|join|check|build <game folder>` compiles what changed and runs it. While playing, saved code and shaders
@@ -44,7 +48,8 @@ that go to other computers and to the next program.
   After a change to drawing look at the picture. `--eye x,y,z,yaw,pitch` takes it from a fixed place, `--clock 290` at night in `waha`.
 - `check` looks at every body in every picture: feet that slide or sink, knees, hands in walls, sudden jumps, also of the view. For each kind of fault it says
   how often, how bad, when and where, and puts a photograph of the worst moment, with the bones drawn over it, into `.made/problems/`.
-  What a piece should look like is measured by the piece itself: see `pieces/people/examine.zig` and `watch/`.
+  What a piece should look like is measured by the piece itself: see `pieces/people/examine.zig` and `watch/`. Things that physics moves
+  are measured in `app/things.zig`: in walls, outside of the world, sudden jumps, and whether they ever lie still.
 - `--film 9x0.06 --picture a.png` puts nine pictures, 0.06 seconds apart, on one sheet. Use it for everything that moves.
 - The game's Zig file is `.made/game.zig`. Read it when Zig has something to say about a library.
 - `tools/shaders.zig` turns every `layout.zig` into Slang while building, and `scene/authoring/layout.ts` reads the one in `shaders`.

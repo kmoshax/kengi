@@ -13,12 +13,18 @@ float3 tilt(float3 vector, float pitch) {
     return float3(vector.x, cosine * vector.y - sine * vector.z, sine * vector.y + cosine * vector.z);
 }
 
+float3 lean(float3 vector, float roll) {
+    float sine = sin(roll);
+    float cosine = cos(roll);
+    return float3(cosine * vector.x - sine * vector.y, sine * vector.x + cosine * vector.y, vector.z);
+}
+
 float3 fromBoxToWorld(Box box, float3 vector) {
-    return turn(tilt(vector, box.pitch), box.yaw);
+    return turn(tilt(lean(vector, box.roll), box.pitch), box.yaw);
 }
 
 float3 fromWorldToBox(Box box, float3 vector) {
-    return tilt(turn(vector, -box.yaw), -box.pitch);
+    return lean(tilt(turn(vector, -box.yaw), -box.pitch), -box.roll);
 }
 
 float3 boxColor(Box box) {
@@ -34,7 +40,7 @@ void traceBoxes(Ray ray, uint box_count, inout Hit hit) {
         Box box = frame.boxes[i];
         float3 start = ray.from - box.center;
         float3 way = ray.direction;
-        bool turned = box.yaw != 0 || box.pitch != 0;
+        bool turned = box.yaw != 0 || box.pitch != 0 || box.roll != 0;
         if (turned) {
             start = fromWorldToBox(box, start);
             way = fromWorldToBox(box, way);

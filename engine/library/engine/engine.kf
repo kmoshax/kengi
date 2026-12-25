@@ -13,6 +13,8 @@ pub native kind entity(max: int = 256) {
     /// What a ray can hit.
     bounds: Box? => null
 
+    /// The match begins. All places of a name that has this are taken then, up to its `max`, and each finds its own by its `slot`.
+    on start
     /// Somebody wants to play. Each person gets an entity of every name that has this.
     on join
     /// 60 times a second. The computer of whoever plays it does the same a little earlier, and what it guessed wrong is put right.

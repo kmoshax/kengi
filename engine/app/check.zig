@@ -6,6 +6,7 @@ const Shared = @import("bridge").Shared;
 const png = @import("images").png;
 const Watch = @import("watch").Watch;
 const Evidence = @import("evidence.zig").Evidence;
+const Things = @import("things.zig").Things;
 const Sheet = @import("film.zig").Sheet;
 const draw = @import("renderer");
 const Match = @import("match.zig").Match;
@@ -43,8 +44,9 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: Options) !u8 {
 
     var watch: Watch = .{};
     renderer.watch = &watch;
-    var session: Session = .{ .gpa = gpa, .io = io, .options = options, .match = &match, .players = &players, .renderer = &renderer, .evidence = .{ .gpa = gpa } };
+    var session: Session = .{ .gpa = gpa, .io = io, .options = options, .match = &match, .players = &players, .renderer = &renderer, .evidence = .{ .gpa = gpa }, .things = .{ .gpa = gpa } };
     defer session.evidence.free();
+    defer session.things.free();
     try session.play();
     try session.film();
     match.rests.store(true, .release);
@@ -66,6 +68,7 @@ const Session = struct {
     players: *[2]Player,
     renderer: *draw.Renderer,
     evidence: Evidence,
+    things: Things,
 
     began: i96 = 0,
     last: i96 = 0,
@@ -135,6 +138,7 @@ const Session = struct {
         self.renderer.watch.?.second = time_now;
         try self.players[0].draw(self.renderer, self.options.eye, time_now);
         self.lookForJumps(dt);
+        try self.things.look(self.players[0].host.shared, self.renderer.watch.?, dt);
         self.measure(dt);
 
         // A film shows whatever was drawn last, and that must not be a problem from close by.

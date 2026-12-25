@@ -15,9 +15,10 @@ enum Way(speed: m/s, lane: m, turned: rad) {
     narrow(4m/s, -5.4m, 0rad)
     turn(0m/s, 8m, 0rad)
     fall(6m/s, 2.7m, 0rad)
+    shove(5m/s, -9m, 0rad)
 }
 
-const ways: [Way] = [.run, .walk, .jog, .sideways, .backwards, .slope, .narrow, .turn, .fall]
+const ways: [Way] = [.run, .walk, .jog, .sideways, .backwards, .slope, .narrow, .turn, .fall, .shove]
 
 /// Goes over the course again and again.
 entity Walker(max: 64) {
