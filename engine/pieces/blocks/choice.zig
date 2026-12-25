@@ -12,13 +12,15 @@ const stays_split = 1.1;
 
 pub const Nodes = std.AutoHashMapUnmanaged(Key, *Node);
 
-/// The smaller the urgency, the sooner.
+/// What is not there at all comes before what is only old, and then the smaller the urgency, the sooner.
 pub const Wish = struct {
     node: *Node,
     urgency: f32,
 
     pub fn comesFirst(_: void, a: Wish, b: Wish) bool {
-        return a.urgency < b.urgency;
+        const a_is_new = a.node.made == null;
+        const b_is_new = b.node.made == null;
+        return if (a_is_new == b_is_new) a.urgency < b.urgency else a_is_new;
     }
 };
 
@@ -29,9 +31,12 @@ pub const Choice = struct {
     height: f32,
     /// So many metres from the eye blocks are whole.
     reach: f32,
-    /// Which land it is, and which picture.
+    /// Which land it is, how many changes were made in it, and which picture.
     version: u32,
+    changes: u32,
     count: u64,
+    /// In seconds.
+    now: f32,
 
     /// What is drawn, and what should be made for it.
     chosen: *std.ArrayList(*Node),
@@ -70,7 +75,7 @@ pub const Choice = struct {
             if (node.made == null) try self.wish(node, distance);
             return true;
         }
-        if (!node.isCurrent(self.version)) try self.wish(node, distance);
+        if (node.isDue(self.version, self.now)) try self.wish(node, distance);
         if (node.made != null) {
             try self.chosen.append(self.gpa, node);
             return true;
@@ -105,6 +110,7 @@ pub const Choice = struct {
     }
 
     fn wish(self: *Choice, node: *Node, distance: f32) !void {
+        if (node.wished == null) node.wished = self.now;
         if (node.is_busy) return;
         const size: f32 = @floatFromInt(node.key.size());
         try self.wishes.append(self.gpa, .{ .node = node, .urgency = distance / size });
@@ -115,7 +121,7 @@ pub const Choice = struct {
         if (!entry.found_existing) {
             errdefer _ = self.nodes.remove(key);
             entry.value_ptr.* = try self.gpa.create(Node);
-            entry.value_ptr.*.* = .{ .key = key };
+            entry.value_ptr.*.* = .{ .key = key, .needs = self.changes };
         }
         return entry.value_ptr.*;
     }

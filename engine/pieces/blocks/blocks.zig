@@ -2,8 +2,9 @@
 //!
 //! 1. A game says what every column holds. The land is made of that in parts of 32 by 32 columns (`parts.zig`), only where somebody
 //!    walks or looks. A server without a window has only the parts that people touch, and those around them.
-//! 2. A part of level 0 has whole blocks. In each further level a column is twice as wide and stands for the real one at its middle,
-//!    so each level reaches twice as far as the one before and costs the same. The last one ends beyond any horizon.
+//! 2. A part of level 0 has whole blocks. In each further level a column is twice as wide, so each level reaches twice as far as the one
+//!    before and costs the same. The last one ends beyond any horizon. A wide column is asked for at four places. It is as high as at
+//!    least half of them, and shows the mean of their colours, also on its sides, so that a slope is no stairs (`making.zig`).
 //! 3. The game program makes parts on a few threads and puts them into the `Store`. What physics misses is made at once.
 //! 4. The engine wishes for the parts that it wants to draw, the most urgent first, and takes them out of the store. It keeps only
 //!    what the GPU needs of them: faces to draw, and columns for rays, which so hit exactly what is drawn (`rays.slang`).
@@ -22,6 +23,7 @@ pub const Packer = @import("parts.zig").Packer;
 pub const Part = @import("parts.zig").Part;
 pub const Run = @import("parts.zig").Run;
 pub const Spot = @import("changes.zig").Spot;
+pub const Tops = @import("parts.zig").Tops;
 pub const Store = @import("store.zig").Store;
 pub const highest = @import("parts.zig").highest;
 pub const kindAt = @import("parts.zig").kindAt;

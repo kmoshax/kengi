@@ -58,27 +58,48 @@ pub const Key = packed struct(u64) {
 /// Equal blocks above each other. It begins where the run below it ends.
 pub const Run = packed struct(u16) { kind: u8, last: u8 };
 
+/// The kinds that lie on top at four places in a column.
+pub const Tops = [4]u8;
+
 /// Memory that nobody wrote to costs nothing, so there is room for the worst that a game can make.
 pub const Part = extern struct {
     /// Where the runs of each column begin, and at the end where the last one ends.
     starts: [column_count + 1]u32,
+    /// Only for far columns, because each of them stands for many.
+    tops: [column_count]Tops,
     runs: [column_count * highest]Run,
 
     /// From -1 to 32 in both directions. Above its last run there is only air.
     pub fn column(self: *const Part, x: i32, z: i32) []const Run {
-        const number: usize = @intCast(x + 1 + with_edge * (z + 1));
+        const number = numberOf(x, z);
         return self.runs[self.starts[number]..self.starts[number + 1]];
+    }
+
+    /// Everything from here on is air.
+    pub fn heightAt(self: *const Part, x: i32, z: i32) i32 {
+        const runs = self.column(x, z);
+        return if (runs.len == 0) 0 else @as(i32, runs[runs.len - 1].last) + 1;
+    }
+
+    pub fn topsAt(self: *const Part, x: i32, z: i32) Tops {
+        return self.tops[numberOf(x, z)];
+    }
+
+    fn numberOf(x: i32, z: i32) usize {
+        return @intCast(x + 1 + with_edge * (z + 1));
     }
 
     pub fn copyFrom(self: *Part, other: *const Part) void {
         self.starts = other.starts;
+        self.tops = other.tops;
         const count = other.starts[column_count];
         @memcpy(self.runs[0..count], other.runs[0..count]);
     }
 
     pub fn hash(self: *const Part) u64 {
         const starts = std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(&self.starts));
-        return std.hash.Wyhash.hash(starts, std.mem.sliceAsBytes(self.runs[0..self.starts[column_count]]));
+        const tops = std.hash.Wyhash.hash(starts, std.mem.sliceAsBytes(&self.tops));
+        return std.hash.Wyhash.hash(tops, std.mem.sliceAsBytes(self.runs[0..self.starts[column_count]]));
     }
 
     /// Puts one other block into a column, and moves everything behind it.
@@ -89,7 +110,7 @@ pub const Part = extern struct {
         var new: [highest]Run = undefined;
         const runs = runsOf(&blocks, &new);
 
-        const number: usize = @intCast(x + 1 + with_edge * (z + 1));
+        const number = numberOf(x, z);
         const old_end = self.starts[number + 1];
         const new_end = self.starts[number] + @as(u32, @intCast(runs.len));
         const end = self.starts[column_count];
@@ -109,9 +130,10 @@ pub const Packer = struct {
         return .{ .part = part };
     }
 
-    pub fn add(self: *Packer, blocks: []const u8) void {
+    pub fn add(self: *Packer, blocks: []const u8, tops: Tops) void {
         const start = self.part.starts[self.column];
         const runs = runsOf(blocks, self.part.runs[start..][0..highest]);
+        self.part.tops[self.column] = tops;
         self.column += 1;
         self.part.starts[self.column] = start + @as(u32, @intCast(runs.len));
     }

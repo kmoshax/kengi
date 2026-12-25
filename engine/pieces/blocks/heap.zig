@@ -53,6 +53,16 @@ pub const Heap = struct {
         return null;
     }
 
+    /// All or nothing.
+    pub fn takeAll(self: *Heap, gpa: std.mem.Allocator, counts: [4]usize, count: u64) !?[4]Range {
+        var ranges: [4]Range = @splat(.{});
+        for (counts, &ranges) |needed, *range| range.* = self.take(needed) orelse {
+            for (ranges) |taken| try self.giveBack(gpa, taken, count);
+            return null;
+        };
+        return ranges;
+    }
+
     /// `count` is the number of the picture that is being made.
     pub fn giveBack(self: *Heap, gpa: std.mem.Allocator, range: Range, count: u64) !void {
         if (range.count == 0) return;
@@ -68,6 +78,12 @@ pub const Heap = struct {
             }
             try self.insert(gpa, self.resting.swapRemove(i).range);
         }
+    }
+
+    pub fn usedCount(self: *const Heap) usize {
+        var count = self.memory.items.len;
+        for (self.free_ranges.items) |range| count -= range.count;
+        return count;
     }
 
     fn insert(self: *Heap, gpa: std.mem.Allocator, range: Range) !void {

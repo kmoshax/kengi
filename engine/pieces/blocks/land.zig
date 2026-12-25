@@ -12,6 +12,7 @@ const Range = @import("heap.zig").Range;
 const Node = @import("node.zig").Node;
 const Nodes = @import("choice.zig").Nodes;
 const Places = @import("places.zig").Places;
+const Report = @import("report.zig").Report;
 const Shape = @import("shape.zig").Shape;
 const Wish = @import("choice.zig").Wish;
 const Key = blocks.Key;
@@ -49,6 +50,7 @@ pub const Land = struct {
     changes: u32 = 0,
     /// The picture in which blocks near the eye last changed.
     changed: u64 = 0,
+    report: Report = .{},
 
     pub fn init(gpa: std.mem.Allocator, io: std.Io, gpu: *vk.Gpu) !Land {
         const crew: *Crew(Shape) = try .create(gpa, io, thread_count, max_shapes, .{ .gpa = gpa });
@@ -87,8 +89,9 @@ pub const Land = struct {
     pub fn update(self: *Land, shot: *const drawing.Shot) !void {
         const share = &shot.shared.pieces.blocks;
         const count = shot.count;
+        self.report.now += shot.dt;
         try self.heap.collect(self.gpa, count);
-        if (self.version != share.version) self.beginAgain(share);
+        if (self.version != share.version) self.beginAgain(shot.shared);
         self.followChanges(&shot.shared.ledger);
         try self.fetch(count);
 
@@ -99,7 +102,9 @@ pub const Land = struct {
             .height = @floatFromInt(share.height),
             .reach = self.reach,
             .version = self.version,
+            .changes = self.changes,
             .count = count,
+            .now = self.report.now,
             .chosen = &self.chosen,
             .wishes = &self.wishes,
         };
@@ -107,15 +112,22 @@ pub const Land = struct {
         self.fulfil(share);
         try self.dissolve(shot.dt, count);
         self.places = .{ .eye = shot.frame.eye };
+        if (shot.watch) |watch| self.report.write(watch, &self.nodes, &self.heap, self.isComplete());
+    }
+
+    /// Whether there is nothing left to make or to fetch.
+    fn isComplete(self: *Land) bool {
+        return self.wishes.items.len == 0 and self.crew.next(null) == null;
     }
 
     /// The game has new code, or the match is another one. What is there stays until everything is made anew.
-    fn beginAgain(self: *Land, share: *blocks.Share) void {
+    fn beginAgain(self: *Land, shared: *const bridge.Shared) void {
+        const share = &shared.pieces.blocks;
         self.version = share.version;
-        self.changes = 0;
+        self.changes = @atomicLoad(u32, &shared.ledger.change_count, .acquire);
         @memcpy(self.kinds.items, &share.kinds);
         var nodes = self.nodes.valueIterator();
-        while (nodes.next()) |node| node.*.needs = 0;
+        while (nodes.next()) |node| node.*.needs = self.changes;
     }
 
     /// Every part that has something changed in it has to be made again.
@@ -142,6 +154,10 @@ pub const Land = struct {
             const node = self.nodes.get(shape.key) orelse continue;
             node.is_busy = false;
             if (shape.version == self.version) try self.take(node, shape, count);
+            if (node.isCurrent(self.version)) if (node.wished) |wished| {
+                self.report.came(wished);
+                node.wished = null;
+            };
         }
     }
 
@@ -150,44 +166,45 @@ pub const Land = struct {
         if (node.made) |*old| if (old.hash == new.hash) {
             old.changes = shape.changes;
             old.version = shape.version;
+            old.time = self.report.now;
             return;
         };
 
         const old = node.made;
-        const solid = self.upload(new.solid.items) orelse return;
-        const clear = self.upload(new.clear.items) orelse return self.heap.giveBack(self.gpa, solid, count);
-        const columns = self.upload(std.mem.bytesAsSlice([2]u32, std.mem.sliceAsBytes(new.columns.items))) orelse {
-            try self.heap.giveBack(self.gpa, solid, count);
-            return self.heap.giveBack(self.gpa, clear, count);
-        };
+        const counts = [4]usize{ new.solid.items.len, new.clear.items.len, new.columns.items.len / 2, new.covers.items.len };
+        const ranges = try self.heap.takeAll(self.gpa, counts, count) orelse return;
+        self.upload(ranges[0], new.solid.items);
+        self.upload(ranges[1], new.clear.items);
+        self.upload(ranges[2], new.columns.items);
+        self.upload(ranges[3], new.covers.items);
+
         self.gpa.free(node.lamps);
         node.lamps = &.{};
         node.lamps = try self.gpa.dupe(V3, new.lamps.items);
         node.made = .{
-            .solid = solid,
+            .solid = ranges[0],
             .solid_count = @intCast(new.solid.items.len),
-            .clear = clear,
+            .clear = ranges[1],
             .clear_count = @intCast(new.clear.items.len),
-            .columns = columns,
+            .columns = ranges[2],
+            .covers = ranges[3],
             .top = new.top,
             .changes = shape.changes,
             .version = shape.version,
             .hash = new.hash,
+            .time = self.report.now,
         };
         if (old) |made| try self.giveBack(made, count);
         if (old != null and node.key.level == 0) self.changed = count;
     }
 
-    /// Each item is as large as a face.
-    fn upload(self: *Land, items: anytype) ?Range {
-        const range = self.heap.take(items.len) orelse return null;
-        const room = std.mem.sliceAsBytes(self.heap.memory.items[range.first..][0..items.len]);
-        @memcpy(room, std.mem.sliceAsBytes(items));
-        return range;
+    fn upload(self: *Land, range: Range, items: anytype) void {
+        const bytes = std.mem.sliceAsBytes(items);
+        @memcpy(std.mem.sliceAsBytes(self.heap.memory.items[range.first..])[0..bytes.len], bytes);
     }
 
     fn giveBack(self: *Land, made: Node.Made, count: u64) !void {
-        for ([_]Range{ made.solid, made.clear, made.columns }) |range| try self.heap.giveBack(self.gpa, range, count);
+        for ([_]Range{ made.solid, made.clear, made.columns, made.covers }) |range| try self.heap.giveBack(self.gpa, range, count);
     }
 
     /// Gives the threads what the game has made already, and tells the game what to make next.
@@ -245,6 +262,7 @@ pub const Land = struct {
                 .level = node.key.level,
                 .top = made.top,
                 .columns = made.columns.first * 2,
+                .covers = made.covers.first,
                 .amount = node.amount,
             };
         }
@@ -253,6 +271,7 @@ pub const Land = struct {
             .kinds = self.kinds.address,
             .faces = memory,
             .columns = memory.as(u32),
+            .covers = memory.as(layout.Cover),
             .parts = parts.address,
             .places = self.places.write(room, self.shown.items) orelse return null,
             .height = height,

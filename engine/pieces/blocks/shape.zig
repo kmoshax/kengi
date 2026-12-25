@@ -2,6 +2,7 @@
 const std = @import("std");
 const math = @import("math");
 const blocks = @import("blocks");
+const Cover = blocks.layout.Cover;
 const Face = blocks.layout.Face;
 const column_start_bits = blocks.layout.column_start_bits;
 const merging = @import("merging.zig");
@@ -35,6 +36,7 @@ pub const Shape = struct {
         clear: std.ArrayList(Face) = .empty,
         /// As `Part.columns` in layout.zig describes it.
         columns: std.ArrayList(u32) = .empty,
+        covers: std.ArrayList(Cover) = .empty,
         lamps: std.ArrayList(V3) = .empty,
         top: u32 = 0,
         hash: u64 = 0,
@@ -42,7 +44,7 @@ pub const Shape = struct {
 
     pub fn free(self: *Shape) void {
         const made = &self.made;
-        inline for (.{ &self.solid, &self.clear, &made.solid, &made.clear, &made.columns, &made.lamps }) |list| list.deinit(self.gpa);
+        inline for (.{ &self.solid, &self.clear, &made.solid, &made.clear, &made.columns, &made.covers, &made.lamps }) |list| list.deinit(self.gpa);
     }
 
     pub fn do(self: *Shape) void {
@@ -51,10 +53,11 @@ pub const Shape = struct {
 
     fn make(self: *Shape) !void {
         const made = &self.made;
-        inline for (.{ &self.solid, &self.clear, &made.solid, &made.clear, &made.columns, &made.lamps }) |list| list.clearRetainingCapacity();
+        inline for (.{ &self.solid, &self.clear, &made.solid, &made.clear, &made.columns, &made.covers, &made.lamps }) |list| list.clearRetainingCapacity();
 
         made.hash = self.part.hash();
         try self.packColumns();
+        if (self.key.level > 0) try self.packCovers();
         for (0..wide) |z| for (0..wide) |x| try self.addColumn(@intCast(x), @intCast(z));
         try merging.merge(self.gpa, self.solid.items, &made.solid);
         try merging.merge(self.gpa, self.clear.items, &made.clear);
@@ -66,7 +69,7 @@ pub const Shape = struct {
         var start: u32 = 0;
         for (0..wide) |z| for (0..wide) |x| {
             const runs = self.part.column(@intCast(x), @intCast(z));
-            const top: u32 = if (runs.len == 0) 0 else @as(u32, runs[runs.len - 1].last) + 1;
+            const top: u32 = @intCast(self.part.heightAt(@intCast(x), @intCast(z)));
             try columns.append(self.gpa, start | top << column_start_bits);
             start += @intCast(runs.len);
             self.made.top = @max(self.made.top, top);
@@ -85,6 +88,28 @@ pub const Shape = struct {
         };
     }
 
+    fn packCovers(self: *Shape) !void {
+        for (0..wide) |z| for (0..wide) |x| try self.made.covers.append(self.gpa, .{
+            .tops = self.part.topsAt(@intCast(x), @intCast(z)),
+            .facing = self.facingAt(@intCast(x), @intCast(z)),
+        });
+    }
+
+    /// Where the land looks to, from the eight columns around one. Those beside it count twice, as Sobel does it in pictures.
+    fn facingAt(self: *const Shape, x: i32, z: i32) u32 {
+        var rises: @Vector(2, f32) = @splat(0);
+        for ([_]i32{ -1, 0, 1 }) |south| for ([_]i32{ -1, 0, 1 }) |east| {
+            const height: f32 = @floatFromInt(self.part.heightAt(x + east, z + south));
+            rises[0] += height * @as(f32, @floatFromInt(east * (2 - south * south)));
+            rises[1] += height * @as(f32, @floatFromInt(south * (2 - east * east)));
+        };
+        rises /= @splat(@as(f32, @floatFromInt(8 * self.key.scale())));
+
+        const length = @sqrt(1 + @reduce(.Add, rises * rises));
+        const numbers: @Vector(2, i16) = @intFromFloat(@round(-rises / @as(@Vector(2, f32), @splat(length)) * @as(@Vector(2, f32), @splat(32767))));
+        return @bitCast(numbers);
+    }
+
     fn addColumn(self: *Shape, x: i32, z: i32) !void {
         const runs = self.part.column(x, z);
         var low: i32 = 0;
@@ -96,7 +121,7 @@ pub const Shape = struct {
 
             const above = if (number + 1 < runs.len) runs[number + 1].kind else 0;
             const below = if (number > 0) runs[number - 1].kind else 0;
-            if (!self.isHidden(run.kind, above)) try self.addShaded(.{ x, high - 1, z }, 2, run.kind);
+            if (!self.isHidden(run.kind, above)) try self.addShaded(.{ x, high - 1, z }, 2, if (above == 0) self.coverAt(x, high - 1, z, run.kind) else run.kind);
             if (low > 0 and !self.isHidden(run.kind, below)) try self.addShaded(.{ x, low, z }, 3, run.kind);
             for ([_]Side{ 0, 1, 4, 5 }) |side| try self.addWall(.{ x, low, z }, high, side, run.kind);
             if (self.key.level == 0 and self.kinds[run.kind].glow > 0) try self.addLamps(.{ x, low, z }, high);
@@ -125,10 +150,25 @@ pub const Shape = struct {
         };
     }
 
+    /// A step of far columns that is not higher than they are wide belongs to a slope, so its side shows what lies on top.
     fn addPlain(self: *Shape, place: Place, high: i32, side: Side, kind: u8) !void {
+        const x, const y, const z = place;
+        const border = std.math.clamp(self.part.heightAt(x, z) - self.key.scale(), y, high);
+        try self.addFlat(place, border, side, kind);
+        try self.addFlat(.{ x, border, z }, high, side, self.coverAt(x, border, z, kind));
+    }
+
+    fn addFlat(self: *Shape, place: Place, high: i32, side: Side, kind: u8) !void {
+        if (high <= place[1]) return;
         var rectangle = rectangleAt(place, side, .{ .kind = kind });
         rectangle.more_high = @intCast(high - place[1] - 1);
         try self.add(rectangle);
+    }
+
+    /// Kind 0 stands for the cover of a far column. Lamps shine through it.
+    fn coverAt(self: *const Shape, x: i32, y: i32, z: i32, kind: u8) u8 {
+        const is_covered = self.key.level > 0 and y >= self.part.heightAt(x, z) - self.key.scale();
+        return if (is_covered and self.kinds[kind].glow == 0) 0 else kind;
     }
 
     fn addShaded(self: *Shape, place: Place, side: Side, kind: u8) !void {

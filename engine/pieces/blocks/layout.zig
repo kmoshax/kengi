@@ -11,6 +11,7 @@ pub const Land = extern struct {
     /// Faces and columns of all parts lie in the same memory.
     faces: At(Face),
     columns: At(u32),
+    covers: At(Cover),
     parts: At(Part),
     /// Which part is drawn where: a square of `places_wide` by `places_wide` numbers for each level, which goes on at its other side.
     places: At(u32),
@@ -34,9 +35,19 @@ pub const Part = extern struct {
     /// Where its columns begin in `Land.columns`: for each one where its runs begin and how high it is, see `column_start_bits`,
     /// and then the runs, two in each number.
     columns: u32,
+    /// Where the covers of its columns begin in `Land.covers`. Only far parts have them.
+    covers: u32,
     /// How much of it is there while it takes the place of others, from 0 to 1.
     amount: f32,
-    unused: [2]u32 = @splat(0),
+    unused: u32 = 0,
+};
+
+/// How the land in one far column looks from above.
+pub const Cover = extern struct {
+    /// The kinds that lie on top at four places in it.
+    tops: [4]u8,
+    /// x and z of the direction that the land around it faces, with 16 bits each.
+    facing: u32,
 };
 
 /// The lower bits say where the runs of a column begin. What is above them is how many blocks high it is.
@@ -75,6 +86,7 @@ pub const Face = extern struct {
     };
 
     pub const Look = packed struct(u32) {
+        /// 0 where the cover of the column shows.
         kind: u8,
         /// How open each corner is, with 2 bits each.
         corners: u8,

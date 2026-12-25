@@ -8,6 +8,10 @@ const V3 = math.V3;
 /// Seconds in which a part appears or disappears.
 const change_time = 0.45;
 
+/// Seconds that lie at least between two times that a part is made, for each level. Far away changes may show a little later, so that
+/// many who dig do not keep everybody busy with parts that hardly change.
+const rest_per_level = 0.5;
+
 /// A part of the land, as far as whoever draws it knows it.
 pub const Node = struct {
     key: Key,
@@ -19,6 +23,8 @@ pub const Node = struct {
     needs: u32 = 0,
     /// A thread makes it at this moment.
     is_busy: bool = false,
+    /// When somebody began to wait for it.
+    wished: ?f32 = null,
     /// Finer parts should be drawn instead of it.
     is_split: bool = false,
 
@@ -38,16 +44,27 @@ pub const Node = struct {
         clear: Range,
         clear_count: u32,
         columns: Range,
+        covers: Range,
         top: u32,
 
         changes: u32,
         version: u32,
         hash: u64,
+        /// In seconds.
+        time: f32,
     };
 
     pub fn isCurrent(self: *const Node, version: u32) bool {
         const made = self.made orelse return false;
         return made.version == version and made.changes >= self.needs;
+    }
+
+    /// Whether it should be made, for the first time or again.
+    pub fn isDue(self: *const Node, version: u32, now: f32) bool {
+        if (self.isCurrent(version)) return false;
+        const made = self.made orelse return true;
+        const rest = rest_per_level * @as(f32, @floatFromInt(self.key.level));
+        return made.version != version or now - made.time >= rest;
     }
 
     /// The old one goes only when the new ones are there, so nobody ever sees through the land.

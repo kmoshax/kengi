@@ -67,21 +67,43 @@ uint cellIn(Land land, Part part, int3 cell) {
     return run == column.end ? 0 : runAt(land, column, run) & 255;
 }
 
+Cover coverAt(Land land, Part part, int2 column) {
+    return land.covers[part.covers + column.x + 32 * column.y];
+}
+
+/// The mean of what lies on top at four places in a far column.
+float3 colorFromAbove(Land land, Cover cover) {
+    float3 sum = 0;
+    for (uint i = 0; i < 4; i++) {
+        Kind kind = land.kinds[cover.tops >> 8 * i & 255];
+        Material material = { kind.color, kind.surface };
+        sum += plainColor(material);
+    }
+    return sum / 4;
+}
+
+/// What a ray sees of a block in a column. Far away only steep places show what is below the top.
+float3 colorInColumn(Land land, Part part, int2 column, int top, float height, Kind kind) {
+    bool is_covered = part.level > 0 && height >= top - (1 << part.level);
+    if (is_covered) return colorFromAbove(land, coverAt(land, part, column));
+    Material material = { kind.color, kind.surface };
+    return plainColor(material);
+}
+
 /// Water and glass let light through, lamps do not.
 bool stopsLight(Kind kind) {
     return !isClear(kind.surface) || kind.glow > 0;
 }
 
 /// Goes up or down in one column, from one run to the next. `far` is where the ray comes in, `normal` the side it comes through.
-bool traceColumn(Land land, Column column, float height, float speed, float far, float leave, float3 normal, inout Hit hit) {
+bool traceColumn(Land land, Part part, int2 cell, Column column, float height, float speed, float far, float leave, float3 normal, inout Hit hit) {
     uint run = runWith(land, column, max(int(floor(height + speed * far)), 0));
     while (true) {
         uint bits = run == column.end ? 0 : runAt(land, column, run);
         if ((bits & 255) != 0) {
             Kind kind = land.kinds[bits & 255];
             if (stopsLight(kind)) {
-                Material material = { kind.color, kind.surface };
-                hit = { far, normal, plainColor(material), false };
+                hit = { far, normal, colorInColumn(land, part, cell, column.top, height + speed * far, kind), false };
                 return true;
             }
         }
@@ -145,7 +167,7 @@ void traceBlocks(Ray ray, inout Hit hit) {
             Column column = columnOf(land, part, cell);
             float lowest_here = ray.from.y + direction.y * (direction.y > 0 ? far : min(next, leave));
             bool may_hit = lowest_here < column.top;
-            if (may_hit && traceColumn(land, column, ray.from.y, direction.y, far, min(next, leave), normal, hit)) return;
+            if (may_hit && traceColumn(land, part, cell, column, ray.from.y, direction.y, far, min(next, leave), normal, hit)) return;
         }
 
         far = next;

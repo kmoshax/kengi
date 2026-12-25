@@ -16,6 +16,11 @@ Kind kindOf(Face face) {
     return land.kinds[kind(face)];
 }
 
+/// It is part of a far column, and shows what lies on top of that.
+bool showsCover(Face face) {
+    return kind(face) == 0;
+}
+
 float3 sideNormal(uint side) {
     float3 normal = 0;
     normal[side / 2] = side % 2 == 0 ? 1 : -1;
@@ -28,7 +33,7 @@ static const float2 land_quad[6] = {
 };
 
 /// The columns or blocks that a face covers, along the two axes of its side.
-struct Cover {
+struct Extent {
     uint across;
     uint along;
     /// How many it covers, and how many metres each of them is long.
@@ -44,19 +49,19 @@ float3 cornerOf(Face face, Part part) {
     return float3(part.corner.x + column.x, y(face), part.corner.y + column.y);
 }
 
-Cover coverOf(Face face, Part part) {
+Extent extentOf(Face face, Part part) {
     uint axis = sideOf(face) / 2;
     float2 wide_high = float2(more_wide(face), more_high(face)) + 1;
     float width = float(1u << part.level);
 
-    Cover cover;
-    cover.across = (axis + 1) % 3;
-    cover.along = (axis + 2) % 3;
-    cover.count = axis == 0 ? wide_high.yx : wide_high;
-    cover.unit = axis == 0 ? float2(1, width) : axis == 1 ? float2(width) : float2(width, 1);
+    Extent extent;
+    extent.across = (axis + 1) % 3;
+    extent.along = (axis + 2) % 3;
+    extent.count = axis == 0 ? wide_high.yx : wide_high;
+    extent.unit = axis == 0 ? float2(1, width) : axis == 1 ? float2(width) : float2(width, 1);
     float3 corner = cornerOf(face, part);
-    cover.low = float2(corner[cover.across], corner[cover.along]);
-    return cover;
+    extent.low = float2(corner[extent.across], corner[extent.along]);
+    return extent;
 }
 
 /// Faces of different lengths meet at their edges. Each is a quarter of a pixel larger than it should be, so nothing shines through,
@@ -66,7 +71,7 @@ static const float larger = 0.0003;
 float3 landPoint(uint vertex, uint number, out float3 normal) {
     Face face = land.faces[vertex / 6];
     Part part = land.parts[number];
-    Cover cover = coverOf(face, part);
+    Extent extent = extentOf(face, part);
     uint axis = sideOf(face) / 2;
     bool looks_ahead = sideOf(face) % 2 == 0;
     float thick = axis == 1 ? 1 : float(1u << part.level);
@@ -75,14 +80,14 @@ float3 landPoint(uint vertex, uint number, out float3 normal) {
 
     float3 position = cornerOf(face, part);
     position[axis] += looks_ahead ? thick : 0;
-    float2 on_side = cover.low + corner * cover.count * cover.unit;
-    position[cover.across] = on_side.x;
-    position[cover.along] = on_side.y;
+    float2 on_side = extent.low + corner * extent.count * extent.unit;
+    position[extent.across] = on_side.x;
+    position[extent.along] = on_side.y;
 
     float2 outward = (corner * 2 - 1) * larger * length(frame.eye - position);
     float3 grown = position;
-    grown[cover.across] += outward.x;
-    grown[cover.along] += outward.y;
+    grown[extent.across] += outward.x;
+    grown[extent.along] += outward.y;
     grown.y = min(grown.y, position.y);
     return grown;
 }
@@ -132,35 +137,66 @@ void showSoilBelowGrass(float height, float2 uv, float pixel_size, inout Surface
 }
 
 /// Edges that stick out are worn round, so they catch the light. `from_low` and `from_high` are the metres to the edges.
-float3 wornRound(float3 normal, Face face, Cover cover, float2 from_low, float2 from_high, float2 uv, float pixel_size) {
+float3 wornRound(float3 normal, Face face, Extent extent, float2 from_low, float2 from_high, float2 uv, float pixel_size) {
     float width = 0.055 + 0.05 * softNoise(uv * 2, pixel_size * 2);
     uint edges = round(face);
-    if ((edges & 1) != 0) normal[cover.across] -= pow(saturate(1 - from_low.x / width), 2);
-    if ((edges & 2) != 0) normal[cover.across] += pow(saturate(1 - from_high.x / width), 2);
-    if ((edges & 4) != 0) normal[cover.along] -= pow(saturate(1 - from_low.y / width), 2);
-    if ((edges & 8) != 0) normal[cover.along] += pow(saturate(1 - from_high.y / width), 2);
+    if ((edges & 1) != 0) normal[extent.across] -= pow(saturate(1 - from_low.x / width), 2);
+    if ((edges & 2) != 0) normal[extent.across] += pow(saturate(1 - from_high.x / width), 2);
+    if ((edges & 4) != 0) normal[extent.along] -= pow(saturate(1 - from_low.y / width), 2);
+    if ((edges & 8) != 0) normal[extent.along] += pow(saturate(1 - from_high.y / width), 2);
     return normalize(normal);
 }
 
-/// How little is in the way of the sky, between the four corners of the side. Far away it is the same everywhere, as on far parts,
-/// which know nothing of it.
+/// Far parts know nothing of what is in the way of the sky.
+static const float far_openness = 0.9;
+
+/// How little is in the way of the sky, between the four corners of the side. Far away it is the same everywhere.
 float openness(Face face, float2 on_side, float far) {
     uint bits = corners(face);
     float4 open = float4(bits & 3, bits >> 2 & 3, bits >> 4 & 3, bits >> 6 & 3) / 3;
     float here = lerp(lerp(open.x, open.y, on_side.x), lerp(open.z, open.w, on_side.x), on_side.y);
-    return lerp(here, 0.9, smoothstep(60, 170, far));
+    return lerp(here, far_openness, smoothstep(60, 170, far));
+}
+
+/// Which column of its part a point on a face belongs to.
+int2 columnAt(float3 world, float3 flat_normal, Part part) {
+    int2 block = int2(floor(world.xz - flat_normal.xz * 0.5));
+    return clamp((block - part.corner) >> part.level, 0, 31);
+}
+
+/// Where the land in a far column faces, from its stairs to the slope that they are seen as from farther away.
+float3 facingOf(Cover cover, float3 flat_normal, float smooth) {
+    float2 aside = unpackSnorm2x16ToFloat(cover.facing);
+    float3 facing = float3(aside.x, sqrt(saturate(1 - dot(aside, aside))), aside.y);
+    return normalize(lerp(flat_normal, facing, smooth));
+}
+
+/// The top of a far column, and the side of a step on a slope of them. The farther away, the less it looks like stairs: they are lit
+/// as one slope, and no step throws its shadow on the next one.
+float4 farPixel(LandPoint input, float3 flat_normal, float3 to_eye, float far) {
+    Part part = land.parts[input.part];
+    Cover cover = coverAt(land, part, columnAt(input.world, flat_normal, part));
+    float smooth = smoothstep(120, 600, far);
+    float3 normal = facingOf(cover, flat_normal, smooth);
+    float3 above_stairs = input.world + normal * smooth * float(1u << part.level);
+
+    Surface surface = {};
+    surface.color = colorFromAbove(land, cover);
+    surface.rough = 1;
+    float open = lerp(0.35, 1, far_openness);
+    return float4(hazy(lit(above_stairs, normal, normal, to_eye, surface, input.place.xy, open), -to_eye, far), 1);
 }
 
 /// The side of a block of something real.
-float4 scannedSide(LandPoint input, Face face, Material material, Cover cover, float2 from_low, float2 uv, float pixel_size) {
+float4 scannedSide(LandPoint input, Face face, Material material, Extent extent, float2 from_low, float2 uv, float pixel_size) {
     float3 flat_normal = sideNormal(sideOf(face));
     float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);
     to_eye /= far;
 
-    float2 size = cover.count * cover.unit;
+    float2 size = extent.count * extent.unit;
     Look look = materialAt(material, placeHere(input.world, flat_normal));
-    float3 worn = wornRound(flat_normal, face, cover, from_low, size - from_low, uv, pixel_size);
+    float3 worn = wornRound(flat_normal, face, extent, from_low, size - from_low, uv, pixel_size);
     float3 normal = normalize(look.normal + worn - flat_normal);
     float open = lerp(0.35, 1, openness(face, from_low / size, far)) * look.shade;
     return float4(hazy(lit(input.world, flat_normal, normal, to_eye, look.surface, input.place.xy, open), -to_eye, far), 1);
@@ -171,26 +207,30 @@ float4 landPixel(LandPoint input) : SV_Target {
     Face face = land.faces[input.which];
     Kind kind = kindOf(face);
     uint axis = sideOf(face) / 2;
-    Cover cover = coverOf(face, land.parts[input.part]);
+    Extent extent = extentOf(face, land.parts[input.part]);
     float3 flat_normal = sideNormal(sideOf(face));
 
     float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);
     to_eye /= far;
 
-    float2 size = cover.count * cover.unit;
-    float2 from_low = clamp(float2(input.world[cover.across], input.world[cover.along]) - cover.low, 0, size);
+    if (showsCover(face)) return farPixel(input, flat_normal, to_eye, far);
+
+    float2 size = extent.count * extent.unit;
+    float2 from_low = clamp(float2(input.world[extent.across], input.world[extent.along]) - extent.low, 0, size);
     float2 uv = axis == 0 ? input.world.zy : axis == 1 ? input.world.xz : input.world.xy;
     float pixel_size = max(length(ddx(uv)), length(ddy(uv)));
-    if (kind.glow > 0) return float4(hazy(lampColor(kind, frac(from_low / cover.unit), pixel_size), -to_eye, far), 1);
+    if (kind.glow > 0) return float4(hazy(lampColor(kind, frac(from_low / extent.unit), pixel_size), -to_eye, far), 1);
 
     Material material = { kind.color, kind.surface };
-    if (isScan(kind.surface)) return scannedSide(input, face, material, cover, from_low, uv, pixel_size);
+    if (isScan(kind.surface)) return scannedSide(input, face, material, extent, from_low, uv, pixel_size);
     Surface surface = surfaceOf(material, uv, pixel_size);
     if (kind.surface == grass && axis != 1) showSoilBelowGrass(input.world.y, uv, pixel_size, surface);
+    // Edges narrower than a pixel would glitter.
+    surface.rough = lerp(surface.rough, 1, smoothstep(60, 170, far));
 
     float3 normal = lerp(bumped(input.world, flat_normal, surface.height), flat_normal, saturate(far / 45));
-    normal = wornRound(normal, face, cover, from_low, size - from_low, uv, pixel_size);
+    normal = wornRound(normal, face, extent, from_low, size - from_low, uv, pixel_size);
     float open = lerp(0.35, 1, openness(face, from_low / size, far));
     return float4(hazy(lit(input.world, flat_normal, normal, to_eye, surface, input.place.xy, open), -to_eye, far), 1);
 }

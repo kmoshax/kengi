@@ -54,21 +54,33 @@ pub const Changed = struct {
         return .{ .list = found.items };
     }
 
-    /// Changes one column. `area` is how many real columns it stands for. What was built always shows, what was dug only where at
-    /// least half of a layer is gone.
-    pub fn put(self: *Changed, column: usize, area: u64, blocks: []u8) void {
+    /// Changes one column. `area` is how many real columns it stands for. What was built shows as soon as it is a quarter of the
+    /// column wide and deep, what was dug only where at least half of a layer is gone. Nothing was built from the height that it returns
+    /// on.
+    pub fn put(self: *Changed, column: usize, area: u64, blocks: []u8) usize {
+        var top: usize = 0;
         while (self.list.len > 0 and self.list[0].column == column) {
             const y = self.list[0].y;
             var built: ?u8 = null;
+            var there: u64 = 0;
             var gone: u64 = 0;
             while (self.list.len > 0 and self.list[0].column == column and self.list[0].y == y) {
                 const entry = self.list[0];
                 self.list = self.list[1..];
                 const is_replaced = self.list.len > 0 and self.list[0].block == entry.block;
                 if (is_replaced) continue;
-                if (entry.kind == 0) gone += 1 else built = entry.kind;
+                if (entry.kind == 0) {
+                    gone += 1;
+                } else {
+                    there += 1;
+                    built = entry.kind;
+                }
             }
-            if (built) |kind| blocks[y] = kind else if (gone * 2 >= area) blocks[y] = 0;
+            if (there * 16 >= area) {
+                blocks[y] = built.?;
+                top = @as(usize, y) + 1;
+            } else if (gone * 2 >= area) blocks[y] = 0;
         }
+        return top;
     }
 };

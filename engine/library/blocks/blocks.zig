@@ -20,8 +20,10 @@ pub fn begin(height: i64, materials: anytype, make: anytype) Blocks(KindOf(@Type
     const Filling = struct {
         var fill: @TypeOf(make) = undefined;
 
-        fn column(x: f64, z: f64, blocks: []u8) void {
-            fill.run(.{.{ .middle = .{ x, z }, .blocks = blocks }});
+        fn column(x: f64, z: f64, blocks: []u8) usize {
+            var top: usize = 0;
+            fill.run(.{.{ .middle = .{ x, z }, .blocks = blocks, .top = &top }});
+            return top;
         }
     };
     Filling.fill = make;
@@ -78,6 +80,8 @@ pub fn Column(comptime Kind: type) type {
         middle: [2]f64,
         /// From the floor of the world up.
         blocks: []u8,
+        /// Nothing was filled from here on.
+        top: *usize,
 
         const Self = @This();
         pub const Of = Kind;
@@ -94,7 +98,9 @@ pub fn Column(comptime Kind: type) type {
             const top: i64 = @intCast(self.blocks.len);
             const first: usize = @intCast(std.math.clamp(heights.from, 0, top));
             const end: usize = @intCast(std.math.clamp(heights.to +| @intFromBool(heights.reached), 0, top));
-            if (first < end) @memset(self.blocks[first..end], @backingInt(kind));
+            if (first >= end) return;
+            @memset(self.blocks[first..end], @backingInt(kind));
+            self.top.* = @max(self.top.*, end);
         }
     };
 }
