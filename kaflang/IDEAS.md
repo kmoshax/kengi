@@ -1,0 +1,170 @@
+# Ideas for kaflang
+
+**A draft.** The work was stopped half way. Verdicts are so far, and the before/after pairs of real code are still missing.
+What is marked "secondhand" was read in a summary or a wiki, and not in the source itself.
+
+| # | Idea | What the programmer gains | How sure | Cost | Changes the look | Verdict so far |
+|---|---|---|---|---|---|---|
+| 1 | Values stay apart when a neighbour changes their place | two wrong results are gone | measured | small | no | **applied** |
+| 2 | Make a program only when something changed | 230 ms becomes 17 ms | measured | small | no | **applied** |
+| 3 | Memory goes when its owner goes | programs that run for days | known from Nim, Lobster | large | no | apply |
+| 4 | Move at the last use instead of copying | fewer copies | known from Nim, Mojo | medium | no | apply, after 3 |
+| 5 | A function that is passed down needs no memory | `map` and `filter` cost less | a guess | medium | no | apply, after 3 |
+| 6 | Crashes name the .kf line | finding a mistake at once | needs a trial | medium | no | apply |
+| 7 | A mistake inside kaf is said shortly, with the .kf line | less noise | a guess | small, after 6 | no | apply |
+| 8 | "There is no cuont here", and that `count` is close | quicker repair | known from Rust, Elm | small | no | apply |
+| 9 | Leave out what Zig needs to print stack traces | about 80 ms less for each change | measured on an empty program | medium | no | wait |
+| 10 | `kaf watch`, with Zig's incremental building | perhaps 30 to 60 ms after a change | known from Zig, not tried here | medium | no | wait: measure first |
+| 11 | Texts that are counted | cheaper copies of texts | known from Swift | medium | no, but breaks "no counting" in DESIGN.md | the owner decides |
+| 12 | Short texts inside the value itself | fewer allocations | known from CedarDB, Swift | medium | no | wait |
+| 13 | `print` writes its parts directly | no text is made to be printed | a guess | small | no | wait |
+| 14 | A list of structs stored field by field | faster loops over one field | known from Odin, Zig | large | yes | wait |
+| 15 | Our own back-end | quicker building | known from TPDE | very large | no | refuse for now |
+
+## Measured before any change
+Linux, 12 cores, Zig 0.17.1. Best of several runs. The scripts are in `NEXT-files/`: `generated/make.py N out.kf` makes a program of N
+functions, and `generated/t.py TIMES command...` measures a command. Other programs were running on the machine.
+
+| Functions | `kaf check`, debug kaf | `kaf check`, release kaf | `kaf run`, release kaf |
+|---|---|---|---|
+| 5 | 7.8 ms | 0.7 ms | 230 ms |
+| 100 | 13.3 ms | 1.6 ms | 232 ms |
+| 1 000 | 64.2 ms | 9.5 ms | 333 ms |
+| 10 000 | 566.8 ms | 76.2 ms | 1.41 s |
+
+- Almost all the time of a small program is Zig's. A plain `zig build` makes a debug kaf. Only `--release` makes the quick one.
+- Where Zig's time goes (`generated/run1.sh`, the program with 5 functions): 225 ms as it is, 231 with `-fstrip`, 228 with
+  `-fsingle-threaded`, 212 with both, 203 with `-fno-unwind-tables`, 250 with `-fincremental`, 186 without writing a program.
+- An empty Zig program: 203 ms, and 125 ms with stack traces and the segfault handler switched off (`zig-trials/quiet.zig`).
+  With `main(init)`: 220 ms and 139 ms.
+
+Against the same programs written by hand in Zig (`bench/bench.sh`, all with `-Osafe`, `text.txt` has 9.2 MB):
+
+| Program | By hand | kaflang | Memory by hand | Memory kaflang |
+|---|---|---|---|---|
+| bodies | 21.9 ms | 25.5 ms | 12 MB | 12 MB |
+| sieve | 83.8 ms | 119.7 ms | 20 MB | 69 MB |
+| texts | 247.7 ms | 50.3 ms | 12 MB | 132 MB |
+| people | 1.5 ms | 17.9 ms | 12 MB | 60 MB |
+| lexing | 30.9 ms | 338.7 ms | 12 MB | 559 MB |
+| words | 52.5 ms | 252.7 ms | 12 MB | 86 MB |
+
+- `texts` is quicker than by hand only because nothing is ever freed. The hand-written `people`, `lexing` and `words` also do the work
+  in another way (in place, on bytes), so they show what is possible and not only what the compiler costs.
+- 20 000 times `text += "x"` holds 294 MB (`probe/e.kf`).
+- Copies of lists that were really made: 501 209 in `people` (12 MB), 1 in `words`, none in the others. Counted with the two
+  `counting-*.zig` files in place of `native/process.zig` and `native/values.zig`. Texts are shared and never copied today.
+
+Messages for 25 common slips (`slips/`): most are good. Weak ones: a name that is nearly right gets no hint (01, 02, 03, 04, 05), `func`
+says "a type begins with a capital letter" (11), and `a++` or a missing `return` says "this line does nothing" (09, 10).
+
+## 1. Values stay apart (applied)
+`first(one, change(&one))` saw the changed list and gave 102 instead of 4. `var bytes = word.bytes` followed by `bytes[0] = 65` changed
+`word` itself. Now what is only looked at is copied when something beside it changes its place.
+- **Against it:** results of native functions, such as `letters`, are now copied once more when they are kept, although they are new.
+  Not measured. Idea 3 removes that copy.
+- **Proven wrong by:** a program in which two values still touch. `checks/results.txt` has two new parts for this.
+
+## 2. Make only what changed (applied)
+The Zig text, the words given to Zig, the Zig files of the libraries and the version of Zig are remembered in `.made/name.made`.
+
+| | Before | After |
+|---|---|---|
+| `kaf run`, unchanged, 5 functions, release kaf | 230 ms | 17 ms |
+| the same, 1 000 functions | 333 ms | 33 ms |
+| the same, 10 000 functions | 1.41 s | 130 ms |
+| `zig build check`, unchanged | 1.8 s | 0.14 s |
+
+The times after are from the first version, which asked Zig for its version at another moment. The last version was only timed with a
+debug kaf: 26 ms for `words.kf`.
+- **Against it:** a mark that is wrong runs an old program. 12 of the 17 ms are `zig version`.
+- **Proven wrong by:** a change that is not noticed. Tried by hand: a changed library file, `build` after `run`, and a deleted program are
+  all made again.
+
+## 3. Memory goes when its owner goes
+Today nothing is freed. The plan needs no change of the language, and follows DESIGN.md: what a block makes goes when the block ends.
+- Every place in the program *wants* a value of its own, or only *looks at* one. The writer passes that down into both sides of a choice.
+- A place that is kept is copied. A new value is moved. A new value that is only looked at gets a hidden home that is dropped at the end of
+  the block.
+- A variable is dropped at the end of its block. `return x` takes it, which leaves zeros behind, and zeros hold nothing.
+- What is overwritten is dropped first. Interfaces and functions need `copy` and `drop` beside `show` in their tables.
+- Texts need a mark: fixed in the program, owned, or a view of another text. What `split`, `words`, `trimmed` and `bytes` give are views,
+  which become owned when they are kept.
+- **Sources:** [Nim](https://nim-lang.org/docs/destructors.html) is the closest: destroy at the end of the scope, move at the last read.
+  [Lobster](https://aardappel.github.io/lobster/memory_management.html) decides who owns what while it checks types, and removes about 95%
+  of its counting. [Mojo](https://mojolang.org/docs/manual/lifecycle/death/) destroys right after the last use.
+  [Mutable value semantics](https://arxiv.org/abs/2106.12678) and [Hylo](https://docs.hylo-lang.org/language-tour/functions-and-methods).
+  [Second-class references](https://borretti.me/article/second-class-references) support our rule for `&`.
+- **Against it:** texts would be copied where they are shared for nothing today, and a mistake in the writer becomes a use after free. When
+  a function fails in the middle of building a value, the finished parts must not be lost.
+- **Proven wrong by:** a program that is much slower with it, or any finding of an allocator that looks for use after free, double free and
+  leaks over all checks and examples. Zig's `init.gpa` in debug mode does that.
+- **Not Mojo's way:** Swift had to go back from very short lifetimes, because programs broke
+  ([lexical lifetimes](https://forums.swift.org/t/54206)).
+- For `kind` and `state`: fields are dropped when the thing ends or the state is left. A handler that waits keeps its homes.
+
+## 4. Move at the last use
+`people.append(person)`, where `person` is not used again, needs no copy. Walk each function backwards and remember what is still used.
+- **Against it:** a wrong last use empties a value that is still needed. Loops, `defer`, `break` and names for a part of something
+  (`Local.part_of`) all count as uses.
+- **Proven wrong by:** no fewer copies in `people`.
+- **Sources:** Nim as above. [Perceus](https://www.microsoft.com/en-us/research/publication/perceus-garbage-free-reference-counting-with-reuse/)
+  also uses the memory of the old value for the new one. "Fully-Automatic Type Inference for Borrows with Lifetimes"
+  (OOPSLA 2026, DOI 10.1145/3798221) needs no annotations and counts 75 to 100% less than Perceus (secondhand: the paper could not be opened).
+  Its language is [Morphic](https://github.com/morphic-lang/morphic).
+
+## 5. Functions that are passed down
+DESIGN.md says that they may use what is around them. Today they always copy it into new memory. What they use could stand on the stack, and
+be copied only when somebody keeps the function.
+- **Against it:** something beside it may change what it uses. Then it must copy, as in idea 1.
+- **Proven wrong by:** no measurable gain in `people` and `lexing`.
+
+## 6 and 7. Crashes and mistakes of kaf at the .kf line
+Today a crash shows lines of the made Zig file, and a mistake of kaf shows everything Zig says. Plan: the writer begins a new Zig line
+whenever the line in kaflang changes, with a comment such as `// words.kf:12` before it. A small table from Zig lines to .kf lines goes into the
+program. `Expr` in `check/code.zig` needs its place for that.
+- **Source:** Nim does this with [`--lineDir:on`](https://nim-lang.org/blog/2017/10/02/documenting-profiling-and-debugging-nim-code.html).
+- **Against it:** larger Zig files, and a finished program that carries the names of its files.
+- **Proven wrong by:** a wrong line, or slower building with 10 000 functions.
+
+## 8. Names that are nearly right
+"there is no cuont here. count is close". Rust states what is similar and does not ask (secondhand).
+[Elm](https://elm-lang.org/news/compiler-errors-for-humans) shows what good messages do.
+- **Against it:** a wrong hint is worse than none, so only very close names count.
+- **Proven wrong by:** wrong hints in `slips/`.
+
+## 9 and 10. Quicker after a change
+- About 80 of the 230 ms are Zig's stack traces. If kaf explained crashes itself, programs would not need them. **Against it:** a program that
+  runs without kaf could no longer say where it broke.
+- Zig rebuilds in about 30 ms when it keeps running ([2025](https://ziglang.org/devlog/2025/), [2026](https://ziglang.org/devlog/2026/),
+  [0.17](https://ziglang.org/download/0.17.0/release-notes.html)). `-fincremental` alone gained nothing here: 250 ms. **Next:** try `--watch`
+  or `--listen` on a made file. **Proven wrong by:** more than 100 ms, or wrong programs.
+- kaf itself is not what is slow, so asking only for changed parts ([rust-analyzer](https://rust-analyzer.github.io/blog/2023/07/24/durable-incrementality.html))
+  is not worth it yet. [Carbon](https://docs.carbon-lang.dev/toolchain/docs/) also puts quick building first.
+
+## 11 and 12. Texts
+- Counting would make copies of texts nearly free, and texts can never form a circle. DESIGN.md says "no counting", so this is for the owner.
+  **Proven wrong by:** idea 3 with owned texts being quick enough.
+- [German strings](https://cedardb.com/blog/german_strings) keep up to 12 letters in 16 bytes, with two bits that say whom the text belongs to.
+- [Go](https://go.dev/blog/allocation-optimizations) puts small lists on the stack first.
+
+## 14. Lists stored field by field
+[Odin](https://forum.odin-lang.org/t/how-soa-works-under-the-hood/383) has `#soa`. [ispc](https://pharr.org/matt/blog/2018/04/18/ispc-origins)
+explains why hoping for the compiler to find it is not enough. It would need a word in the language. **Against it:** no program of ours needs it.
+
+## What not to do
+- **Our own back-end now.** [TPDE](https://arxiv.org/abs/2505.22610) is 8 to 24 times faster than LLVM without optimising, and
+  [copy-and-patch](https://arxiv.org/abs/2011.13127) about 100 times, but Zig already has a quick one, and we would lose Windows and debugging.
+  [Cranelift](https://rust-lang.github.io/rust-project-goals/2025h2/production-ready-cranelift.html) gained Rust only about 5% of a whole build.
+- **Regions as the only way.** Values live too long in them ([Tofte and others](https://elsman.com/mlkit/pdf/retro.pdf)).
+- **Checking each use while running**, as [Vale](https://vale.dev/blog/zero-cost-borrowing-regions-overview) does: 2 to 11% slower.
+- **Types that must be used once**, as in [Austral](https://borretti.me/article/introducing-austral): too much to write.
+- **Removing overflow checks.** They cost Rust about 3.5% ([USENIX Security 2026](https://mktrm.github.io/files/int_overflow_usenix26.pdf)).
+  [Bounds checks](https://par.nsf.gov/servlets/purl/10429295) cost more, because they stop loops from being done in parallel.
+- **Sharing one body between types of a generic function**, as [Go](https://go.googlesource.com/proposal/+/master/design/generics-implementation-gcshape.md)
+  does, before the size of programs hurts.
+
+## Not looked at enough
+Running code while compiling, how Rust finds moves, and formatters ([Wadler](https://homepages.inf.ed.ac.uk/wadler/papers/prettier/prettier.pdf),
+[a newer paper](https://arxiv.org/abs/2310.01530)). Also read: [Swift's ownership](https://github.com/swiftlang/swift/blob/main/docs/SIL/Ownership.md),
+and [Roc](https://roc-lang.github.io/zulip-export/), which runs programs with mistakes in them until it meets one.
