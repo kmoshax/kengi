@@ -2,15 +2,13 @@
 import noise;
 import light;
 import box_rays;
-import map_rays;
-import block_rays;
+import world;
 
-/// The nearest thing along a ray: one of the first `box_count` boxes, the map or a block.
+/// The nearest thing along a ray: one of the first `box_count` boxes, or the world.
 Hit trace(float3 from, float3 direction, float reach, uint box_count) {
     Hit hit = nothingWithin(reach);
     traceBoxes(from, direction, box_count, hit);
-    if (frame.nodes != nullptr) traceMap(from, direction, hit);
-    if (frame.cells != nullptr) traceLand(from, direction, hit);
+    traceWorld(from, direction, hit);
     return hit;
 }
 

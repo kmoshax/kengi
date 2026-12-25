@@ -1,5 +1,5 @@
 // The light that reaches a point: what bounces, lamps and the sun. And the haze in front of it.
-import block_rays;
+import world;
 __exported import sky;
 
 /// Probes move along with the eye, so a cell that leaves on one side comes back on the other.
@@ -77,14 +77,8 @@ float3 lamplight(float3 position, float3 normal) {
 
         float far = sqrt(far_squared);
         to_lamp /= far;
-        if (frame.cells != nullptr) {
-            // A lamp block does not shine through walls.
-            if (dot(normal, to_lamp) <= 0) continue;
-            float free = far - frame.lamp_radius;
-            Hit wall = nothingWithin(free);
-            traceLand(position + normal * 0.02, to_lamp, wall);
-            if (wall.far < free) continue;
-        }
+        if (dot(normal, to_lamp) <= 0) continue;
+        if (!isFree(position + normal * 0.02, to_lamp, far - frame.lamp_radius)) continue;
 
         far *= far;
         sum += float3(1.0, 0.72, 0.42) * 6 * saturate(dot(normal, to_lamp)) * edge * edge / (far + 0.3);
@@ -97,12 +91,8 @@ float sunlit(float3 position, float3 normal, float2 pixel) {
     float4 in_shadow_map = mul(frame.sun, float4(position + normal * 0.04, 1));
     float2 uv = in_shadow_map.xy * 0.5 + 0.5;
     if (any(uv < 0) || any(uv > 1)) {
-        // Far away there is no shadow map, but blocks are quick to look through.
-        if (frame.cells == nullptr) return 1;
-        static const float reach = 200;
-        Hit hit = nothingWithin(reach);
-        traceLand(position + normal * 0.05, frame.sun_direction, hit);
-        return hit.far < reach ? 0 : 1;
+        // Far away there is no shadow map.
+        return isFree(position + normal * 0.05, frame.sun_direction, 200) ? 1 : 0;
     }
 
     // Samples in a disc, turned differently at each pixel to hide the pattern (interleaved gradient noise).

@@ -2,6 +2,7 @@
 import noise;
 import block_rays;
 import lit;
+import world;
 
 /// Instead of a side: a large piece of the water around the world. See Face in layout.zig.
 static const uint sea_side = 7;
@@ -171,7 +172,7 @@ float3 mirrored(float3 position, float3 direction) {
 
     static const float reach = 150;
     Hit hit = nothingWithin(reach);
-    traceLand(position, direction, hit);
+    traceWorld(position, direction, hit);
     if (hit.far >= reach) return heaven(direction);
 
     float3 hit_position = position + direction * hit.far + hit.normal * 0.02;
@@ -205,7 +206,7 @@ float4 waterColor(LandPoint input, Kind kind, float3 flat_normal, bool is_level,
     // Look down through it: the deeper, the more colour. 0.75 is how much light bends from air into water.
     float3 down = refract(-to_eye, normal, 0.75);
     Hit ground = nothingWithin(14);
-    traceLand(input.world + down * 0.02, down, ground);
+    traceWorld(input.world + down * 0.02, down, ground);
     float depth_color = 1 - exp(-ground.far * 0.42);
     float mirror_share = 0.02 + 0.98 * grazing(normal, to_eye);
     float3 light = bounced(input.world, float3(0, 1, 0)) + frame.sun_light * 0.35 * sunlit(input.world, flat_normal, input.place.xy);
