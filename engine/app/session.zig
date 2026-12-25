@@ -248,11 +248,16 @@ pub const Session = struct {
         return seconds(self.now - self.began);
     }
 
-    /// Both players follow, and the match waits for them.
-    fn changeLevel(self: *Session) !void {
-        if (self.renderer == null) return error.NoPictures;
+    /// Does as if the game had said that the match is over.
+    fn endMatch(self: *Session) void {
         self.has_changed = true;
-        try self.match.goToNextLevel();
+        self.match.host.shared.leaves_level = 1;
+    }
+
+    /// Both players follow, and the match waits for them.
+    fn followLevel(self: *Session) !void {
+        const renderer = if (self.renderer) |*renderer| renderer else return error.NoPictures;
+        renderer.watch = null;
         while (self.players[0].nextLevel() == null or self.players[1].nextLevel() == null) {
             self.now += step_time;
             self.match.catchUp();
@@ -267,11 +272,13 @@ pub const Session = struct {
         self.players[1].join();
         self.eye = null;
         self.things.forget();
+        renderer.watch = &self.watch;
     }
 
     fn step(self: *Session, look: Look) !void {
         const has_to_change = self.options.change > 0 and self.time() > self.options.change and !self.has_changed;
-        if (has_to_change) try self.changeLevel();
+        if (has_to_change) self.endMatch();
+        if (self.players[0].nextLevel() != null) try self.followLevel();
         if (self.card) |card| try card.share();
         defer if (self.card) |card| card.leave();
         try self.playOn(look);

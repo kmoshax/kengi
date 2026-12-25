@@ -453,7 +453,7 @@ pub const Renderer = struct {
         const screen = self.targets.screen;
         const shape = @as(f32, @floatFromInt(screen.width)) / @as(f32, @floatFromInt(screen.height));
         var room: Room = .{ .buffer = turn.room };
-        var frame = view.look(camera, shape, .{ 0, 0 }, shared, time);
+        var frame = view.look(if (camera.view > 0) camera else .{}, shape, .{ 0, 0 }, shared, time);
         frame.picture = .{ @floatFromInt(screen.width), @floatFromInt(screen.height) };
         frame.adapted = self.adapted.address;
         try self.flats.describe(&frame, &room, shared);
@@ -519,14 +519,15 @@ pub const Renderer = struct {
     }
 
     /// Everything the shaders need to know about this picture. Nothing while a piece of the world is missing, because light falls on all of
-    /// them together.
+    /// them together, and nothing before the game has said from where to look. The pieces make themselves ready even so.
     fn describe(self: *Renderer, turn: *Turn, room: *Room, camera: Camera, shared: *Shared, boxes: []const shaders.Box, time: f32) !?shaders.Frame {
         const strong = self.gpu.strong;
         const level = boxes[0..@min(shared.level_count, boxes.len)];
 
         const shape = @as(f32, @floatFromInt(self.targets.width)) / @as(f32, @floatFromInt(self.targets.height));
         self.drawn = self.resolution.of(self.targets.width, self.targets.height);
-        var frame = view.look(camera, shape, Movement.offsetOf(self.count, self.drawn), shared, time);
+        const is_seen = camera.view > 0;
+        var frame = view.look(if (is_seen) camera else .{}, shape, Movement.offsetOf(self.count, self.drawn), shared, time);
         frame.turn = Movement.turnOf(self.count);
         try self.movement.describe(&frame, room, boxes);
         frame.tick = @truncate(self.count);
@@ -578,7 +579,7 @@ pub const Renderer = struct {
                 frame.pieces[place] = try @field(self.pieces, name).prepare(&shot);
             }
         }
-        if (!self.are_all_begun) {
+        if (!self.are_all_begun or !is_seen) {
             self.movement.forget();
             return null;
         }
