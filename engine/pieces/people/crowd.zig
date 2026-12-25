@@ -5,6 +5,7 @@ const vk = @import("vulkan");
 const drawing = @import("drawing");
 const Body = @import("people").Body;
 const Company = @import("people").Company;
+const Level = @import("people").Level;
 const Model = @import("people").Model;
 const layout = @import("people").layout;
 const Tissue = layout.Toon.Tissue;
@@ -45,6 +46,11 @@ pub const Crowd = struct {
         level: usize,
         /// Whether what their eyes mirror can be seen.
         is_wet: bool,
+        only_arms: bool,
+
+        fn seen(self: Shown) *const Level {
+            return if (self.only_arms) &self.doll.model.arms else &self.doll.model.levels[self.level];
+        }
     };
 
     /// The models must live as long as this does.
@@ -89,7 +95,8 @@ pub const Crowd = struct {
                 .doll = doll,
                 .middle = body.middle(),
                 .level = doll.model.levelFor(pixels),
-                .is_wet = pixels > wet_pixels,
+                .is_wet = pixels > wet_pixels and !look.only_arms,
+                .only_arms = look.only_arms,
             };
             casts.items[self.shown_count] = self.describe(shot.room, shown, body, pixels > face_pixels) orelse break;
             self.shown[self.shown_count] = shown;
@@ -102,7 +109,7 @@ pub const Crowd = struct {
     fn describe(self: *Crowd, room: *Room, shown: Shown, body: *const Body, moves: bool) ?layout.Cast {
         const doll = shown.doll;
         const model = doll.model;
-        const level = model.levels[shown.level];
+        const level = shown.seen();
         const has_face = moves and level.soft_count > 0;
         const joints = room.take(layout.Bone, model.parts.joints.len) orelse return null;
         const soft = room.take(layout.Soft, if (has_face) level.soft_count else 0) orelse return null;
@@ -164,9 +171,11 @@ pub const Crowd = struct {
         for (self.shown[0..self.shown_count], 0..) |shown, who| {
             if (view.sees(shown.middle, ball) == null) continue;
             const model = shown.doll.model;
-            const level = if (what == .shadow) @max(shown.level, model.levelFor(texelsInMetre(view))) else shown.level;
+            // Arms without a body would throw a strange shadow.
+            if (shown.only_arms and what == .shadow) continue;
+            const level = if (what == .shadow) &model.levels[@max(shown.level, model.levelFor(texelsInMetre(view)))] else shown.seen();
             device.CmdBindIndexBuffer(commands, shown.doll.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
-            for (model.levels[level].pieces) |piece| {
+            for (level.pieces) |piece| {
                 const toon = model.parts.materials[piece.material];
                 if (!belongs(toon, what, tissue)) continue;
 

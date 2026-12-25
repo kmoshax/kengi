@@ -40,6 +40,10 @@ pub const Examination = struct {
     pub fn look(self: *Examination, body: *const Body, wanted: DrawBody, world: anytype, watch: *Watch, dt: f32) void {
         const examiner: Examiner = .{ .body = body, .look = wanted, .watch = watch };
         if (!examiner.hasPlaces()) return;
+        if (wanted.only_arms) {
+            for (std.enums.values(Side)) |side| examiner.grip(side);
+            return;
+        }
         self.compareWithLast(examiner, dt);
 
         if (body.limp != null) return examiner.fallen(world);
@@ -189,7 +193,6 @@ const Examiner = struct {
     }
 
     fn hand(self: Examiner, world: anytype, side: Side) void {
-        const body = self.body;
         const at = self.bone(gait.armOf(side).limb.end);
         const chest = self.bone(.chest);
         const far = math.length(at - chest);
@@ -197,8 +200,14 @@ const Examiner = struct {
         // Whoever leans against a wall presses the hands flat, which nobody can do here yet.
         self.tell("a hand is inside a wall", far - free, 0.2, at);
 
+        self.grip(side);
+    }
+
+    fn grip(self: Examiner, side: Side) void {
+        const body = self.body;
+        const at = self.bone(gait.armOf(side).limb.end);
         if (!self.look.holds_bar or body.gait.holding < 0.99) return;
-        const wanted = body.toWorld(body.gait.graspOf(body, side).wrist(body));
+        const wanted = body.toWorld((if (self.look.only_arms) body.gait.graspOf(body, side) else body.gait.graspWithin(body, side)).wrist(body));
         self.tell("a hand does not reach what it holds", math.length(at - wanted), 0.05, at);
     }
 };

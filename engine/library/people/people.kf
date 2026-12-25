@@ -26,21 +26,37 @@ pub struct Person {
     }
 }
 
-/// Something long in both hands. It begins at the shoulder.
+/// What somebody sees of themself: two arms that hold something, and nothing of the rest. They reach however far it is away.
+pub struct Arms {
+    pub model: int
+    pub eye: vec3<m>
+    pub look: Look
+    pub holds: Bar
+
+    /// Anywhere else than in `on view` it does nothing.
+    pub fn draw() {
+        drawArms(self)
+    }
+}
+
+/// Something in both hands. All places on it are measured to the right, up and ahead from where it begins.
 pub struct Bar {
-    pub shoulder: vec3<m>
+    pub begin: vec3<m>
     pub along: Look
     pub right: Grip
     pub left: Grip
 }
 
-/// Where a hand closes around something, whatever shape that has elsewhere.
+/// Where a hand closes around something.
 pub struct Grip {
-    /// From the shoulder along the bar.
-    pub far: m
-    /// From there up to the middle of what is in the hand.
-    pub up: m = 0
+    /// The middle of what is in the hand.
+    pub place: vec3<m>
     pub thick: m
+    /// Nothing for a part that goes along the bar, and a quarter turn for a handle that stands upright below it.
+    pub stands: rad = 0
+    /// Where the first finger points, if it does not close with the others.
+    pub pointsAt: vec3<m>? = null
 }
 
 native fn drawPerson(_ person: Person)
+native fn drawArms(_ arms: Arms)

@@ -16,6 +16,7 @@ const Pile = @import("limp.zig").Pile;
 const Sway = @import("sway.zig").Sway;
 const Model = @import("model.zig").Model;
 const Bone = parts.Bone;
+const Side = @import("steps.zig").Side;
 const rotation = math.rotation;
 const Place = rotation.Place;
 const Q = rotation.Q;
@@ -37,6 +38,8 @@ pub const Body = struct {
     yaw: f32 = 0,
     /// How far the hips are from their resting place.
     hips: V3 = @splat(0),
+    /// Arms without a body begin wherever they have to, because nobody sees where that is.
+    arms_moved: std.EnumArray(Side, V3) = .initFill(@splat(0)),
     clock: f32 = 0,
 
     gait: Gait = .{},
@@ -64,6 +67,7 @@ pub const Body = struct {
     /// `world` is what the feet stand on, and `pile` has moved already.
     pub fn step(self: *Body, look: DrawBody, around: Around, world: anytype, pile: *Pile, seconds: f32) void {
         const dt = @min(seconds, 0.1);
+        if (look.only_arms) return self.raiseArms(look, pile, dt);
         const has_a_pose = self.motion.has_places;
         if (!look.limp) self.rise(pile);
         if (look.limp and self.limp == null and has_a_pose) self.limp = .begin(pile, self);
@@ -92,9 +96,23 @@ pub const Body = struct {
         self.sway.step(self, dt);
     }
 
+    /// Only the arms, as somebody sees them who holds something.
+    fn raiseArms(self: *Body, look: DrawBody, pile: *Pile, dt: f32) void {
+        // Whoever gets a whole body again appears anew.
+        self.vanish(pile);
+        self.feet = look.feet;
+        self.yaw = look.yaw;
+        self.clock += dt;
+        for (self.model.parts.nodes, 0..) |node, i| self.turns[i] = node.rotation;
+        self.gait.raiseArms(self, look);
+        for (self.model.parts.followers) |follower| self.follow(follower);
+        self.sway.step(self, dt);
+    }
+
     /// It was put somewhere else, so nothing goes on from where it was.
     fn arrive(self: *Body, look: DrawBody) void {
         self.sway.settled = false;
+        self.arms_moved = .initFill(@splat(0));
         self.gait.arrive(look);
         self.motion.has_places = false;
         self.examination = .{};
@@ -133,6 +151,8 @@ pub const Body = struct {
         var position: V3 = node.position;
         if (model.bone_of[n] == .hips) position += rotation.turn(back(model.above(model.rest, node).q), self.hips);
         self.places[n] = rotation.join(self.above(n), .{ .q = self.turns[n], .p = position, .s = node.scale });
+        if (model.bone_of[n] == .leftUpperArm) self.places[n].p += self.arms_moved.get(.left);
+        if (model.bone_of[n] == .rightUpperArm) self.places[n].p += self.arms_moved.get(.right);
     }
 
     pub fn above(self: *const Body, n: usize) Place {

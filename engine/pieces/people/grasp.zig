@@ -28,11 +28,17 @@ pub const Grasp = struct {
     fingers: V3,
     facing: V3,
     thumb: V3,
+    /// Where the first finger points, if it does not close.
+    points_at: ?V3 = null,
+    /// How each bone of the thumb lies: toward where the fingers point, the palm faces, and its own side.
+    thumb_ways: ThumbWays,
     /// Metres of the world in the space of the model.
     metre: f32,
 
+    pub const ThumbWays = [3]V3;
+
     /// `facing` is at a right angle to `along`. With no `tilt` the fingers go straight across, and else a little ahead.
-    pub fn init(side: Side, middle: V3, along: V3, radius: f32, facing: V3, tilt: f32, metre: f32) Grasp {
+    pub fn init(side: Side, middle: V3, along: V3, radius: f32, facing: V3, tilt: f32, thumb_ways: ThumbWays, metre: f32) Grasp {
         const across = if (side == .right) math.cross(facing, along) else math.cross(along, facing);
         return .{
             .side = side,
@@ -42,6 +48,7 @@ pub const Grasp = struct {
             .fingers = across * splat(@cos(tilt)) + along * splat(@sin(tilt)),
             .facing = facing,
             .thumb = along * splat(@cos(tilt)) - across * splat(@sin(tilt)),
+            .thumb_ways = thumb_ways,
             .metre = metre,
         };
     }
@@ -68,6 +75,7 @@ pub const Grasp = struct {
 
     fn closeFinger(self: Grasp, body: *Body, number: u8, amount: f32) void {
         const knuckle = body.places[body.model.node(self.boneOf(.{ .finger = .{ number, 0 } })) orelse return].p;
+        if (number == 0) if (self.points_at) |place| return self.pointFinger(body, knuckle, place, amount);
 
         // The finger moves in a plane, which cuts what is held a little aslant.
         const aslant = math.dot(self.along, self.thumb);
@@ -84,10 +92,20 @@ pub const Grasp = struct {
         }
     }
 
+    /// It reaches the place a little bent, as a finger that rests on something.
+    fn pointFinger(self: Grasp, body: *Body, knuckle: V3, place: V3, amount: f32) void {
+        const bends = [_]f32{ -0.35, 0.25, 0.7 };
+        const way = math.normalize(place - knuckle);
+        const inside = math.normalize(self.facing - way * splat(math.dot(self.facing, way)));
+        for (bends, 0..) |bend, part| {
+            const bone = self.boneOf(.{ .finger = .{ 0, @intCast(part) } });
+            _ = aim(body, bone, part == 2, way * splat(@cos(bend)) + inside * splat(@sin(bend)), amount) orelse return;
+        }
+    }
+
     /// The thumb comes from the other side, and lies across what is held.
     fn closeThumb(self: Grasp, body: *Body, amount: f32) void {
-        const ways = [3][3]f32{ .{ 0.25, 0.5, 0.8 }, .{ 0.45, 0.6, 0.6 }, .{ 0.85, 0.1, 0.5 } };
-        for (ways, 0..) |way, part| {
+        for (self.thumb_ways, 0..) |way, part| {
             const wanted = self.fingers * splat(way[0]) + self.facing * splat(way[1]) + self.thumb * splat(way[2]);
             _ = aim(body, self.boneOf(.{ .thumb = @intCast(part) }), part == 2, math.normalize(wanted), amount) orelse return;
         }
