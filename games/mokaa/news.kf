@@ -55,8 +55,9 @@ fn drawNews(_ pane: Pane) {
 fn drawFall(_ pane: Pane, _ victim: Player, _ fall: Fall, _ age: s) {
     var row = 0.0
     for other in Player.all {
-        let younger = other.fall?.age ?? 9s
-        if younger < age { row += ramp(younger, from: 0s, to: 0.16s) }
+        let theirs = other.fall?.age ?? 9s
+        // A grenade may end several at once, and each has a line of their own.
+        if theirs < age { row += ramp(theirs, from: 0s, to: 0.16s) } else if theirs == age && other.slot < victim.slot { row += 1 }
     }
     if row > 4 { return }
 

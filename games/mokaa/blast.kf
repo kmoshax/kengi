@@ -42,10 +42,12 @@ entity Blast(max: 32) {
     /// Earth goes up in a column and falls, dust runs away over the ground, and dark smoke stays and drifts off.
     fn drawSmoke(_ burst: Burst) {
         let far = 1 - exp(-age / 0.09s)
-        drawColumn(burst.dust * 0.5, far, left: 1 - ramp(age, from: 0.3s, to: 1.7s))
+        // The fire is seen before anything can hide it.
+        let comes = ramp(age, from: 0.03s, to: 0.13s)
+        drawColumn(burst.dust * 0.5, far, left: comes * (1 - ramp(age, from: 0.3s, to: 1.7s)))
         drawRing(burst.dust * 0.8, 1 - exp(-age / 0.25s), left: 1 - ramp(age, from: 0.1s, to: 2.2s))
 
-        let left = 1 - ramp(age, from: 0.4s, to: 6s)
+        let left = comes * (1 - ramp(age, from: 0.4s, to: 6s))
         for i in 0..<12 {
             let way = around(up, i * 2.4rad + chance(seed + 40) * 6rad, apart: 0.4 + i % 4 * 0.55)
             let spot = place + way * (far * (0.7 + chance(seed + i + 50) * 1.3) * 1m) + up * (0.4m + age * 0.25m/s)
