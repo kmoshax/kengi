@@ -351,18 +351,22 @@ float dustOnGlass(float2 metres, float pixel_size, float at_frame) {
     return saturate(1.1 * spots * runs + at_frame * (0.35 + 0.6 * spots));
 }
 
-/// What the picture shows there is behind the glass. Dust stays where nobody wipes, along the frame.
-Look paneOn(Scan picture, Place place, Laid laid, Laid metres, float3 color) {
-    static const float dusty_edge = 0.16;
+/// `behind` is the colour of what is behind the glass, and `shining` its own light. Dust stays where nobody wipes, `at_frame`.
+Look behindGlass(Place place, Laid metres, float3 behind, float3 shining, float at_frame) {
     static const float3 dust_color = float3(0.24, 0.22, 0.18);
 
     float pixel_size = max(length(place.to_right), length(place.to_below));
-    float around = laid.blurred(dusty_edge * picture.per_metre).read(picture.color).a;
-    float dust = dustOnGlass(metres.uv, pixel_size, 1 - smoothstep(0.3, 0.95, around));
-
-    Surface surface = { lerp(color * 0.6, dust_color, 0.6 * dust), 0.9, 0, 0 };
+    float dust = dustOnGlass(metres.uv, pixel_size, at_frame);
+    Surface surface = { lerp(behind * 0.6, dust_color, 0.6 * dust), 0.9, 0, 0 };
     float3 normal = risen(place.normal, waysOf(place, metres).rise(slopeOfGlass(metres.uv, pixel_size)));
-    return { surface, normal, 1, 0, 1 - 0.85 * dust, color * picture.shining };
+    return { surface, normal, 1, 0, 1 - 0.85 * dust, shining };
+}
+
+/// What the picture shows there is behind the glass.
+Look paneOn(Scan picture, Place place, Laid laid, Laid metres, float3 color) {
+    static const float dusty_edge = 0.16;
+    float around = laid.blurred(dusty_edge * picture.per_metre).read(picture.color).a;
+    return behindGlass(place, metres, color, color * picture.shining, 1 - smoothstep(0.3, 0.95, around));
 }
 
 /// As bright as it is, but not in the colours of its scan.
@@ -417,6 +421,7 @@ Look materialAlong(Material material, Place place, float2 uv) {
 /// one goes down.
 Look materialOn(Material material, Place place, float2 uv) {
     Laid laid = { uv, ddx(uv), ddy(uv) };
+    if (material.kind == pane) return behindGlass(place, laid.scaled(float2(1, -1)), material.tint, 0, 0.25);
     if (!isScan(material.kind)) return numbersAlong(material, place, uv, max(length(laid.to_right), length(laid.to_below)));
     if (isPainted(scanOf(material))) return paintedOn(material, place, laid);
     return scanOn(material, place, laid.scaled(float2(1, -1)));

@@ -2,7 +2,7 @@
 import type { Look } from "../../../engine/scene/authoring/shapes.ts";
 import { lying, Thing } from "../../../engine/scene/authoring/thing.ts";
 import type { Vector2, Vector3 } from "../../../engine/scene/authoring/vectors.ts";
-import { BLACK_IRON, BRASS, DIM_GLASS } from "./looks.ts";
+import { BLACK_IRON, BRASS, DARK_ROOM } from "./looks.ts";
 
 /** Width, height and thickness. */
 export type Size = [number, number, number];
@@ -121,11 +121,11 @@ function shutterLeaf(thing: Thing, look: Look, middle: number, [wide, high, thic
 }
 
 /** Where only one `side` is seen it is a rim, and thinner. */
-function upright(thing: Thing, look: Look, x: number, [low, high]: Vector2, wide: number, thick: number, side = 0): void {
+export function upright(thing: Thing, look: Look, x: number, [low, high]: Vector2, wide: number, thick: number, side = 0): void {
   piece(thing, look, [x, (low + high) / 2], { wide, long: high - low }, [0, 1, 0], thick, side);
 }
 
-function across(thing: Thing, look: Look, [left, right]: Vector2, y: number, wide: number, thick: number, side = 0): void {
+export function across(thing: Thing, look: Look, [left, right]: Vector2, y: number, wide: number, thick: number, side = 0): void {
   piece(thing, look, [(left + right) / 2, y], { wide, long: right - left }, [1, 0, 0], thick, side);
 }
 
@@ -164,7 +164,7 @@ function raised(thing: Thing, look: Look, [left, right]: Vector2, [low, high]: V
 
 function pane(thing: Thing, [left, right]: Vector2, [low, high]: Vector2): void {
   const place = lying([(left + right) / 2, (low + high) / 2, 0], [0, 0, 1], [0, 1, 0]);
-  thing.board({ wide: right - left, long: high - low, thick: 0.005 }, place, DIM_GLASS, { bevel: 0.001 });
+  thing.board({ wide: right - left, long: high - low, thick: 0.005 }, place, DARK_ROOM, { bevel: 0.001 });
 }
 
 function studs(thing: Thing, [left, right]: Vector2, [low, high]: Vector2, out: number): void {

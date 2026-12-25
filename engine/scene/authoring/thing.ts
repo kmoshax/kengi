@@ -187,6 +187,15 @@ export class Thing {
     for (const { corners } of this.byLook.values()) for (const corner of corners) corner.dye *= shareAt(corner.position);
   }
 
+  /** All of another one, where it is. */
+  take(other: Thing): void {
+    for (const { look, corners, indices } of other.parts) {
+      const part = this.partOf(look);
+      const numbers = corners.map(corner => numberOf(part, corner));
+      part.indices.push(...indices.map(index => numbers[index]!));
+    }
+  }
+
   /** All that is there so far. */
   move(by: Vector3): void {
     for (const { corners } of this.byLook.values()) for (const corner of corners) corner.position = add(corner.position, by);

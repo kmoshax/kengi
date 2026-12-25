@@ -215,6 +215,7 @@ Surface surfaceOf(Material material, float2 uv, float pixel_size) {
     case steel: makeSteel(spot, surface); break;
     case netting: makeNetting(surface); break;
     case lamp: makeMilkGlass(surface); break;
+    case pane: surface.rough = 0.1; break;
     case glass: makeGlass(spot, surface); break;
     default: makeTiles(spot, surface);
     }

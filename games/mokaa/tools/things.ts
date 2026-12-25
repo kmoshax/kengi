@@ -4,6 +4,7 @@ import type { Vector3 } from "../../../engine/scene/authoring/vectors.ts";
 import { casks } from "../things/cask.ts";
 import { crate } from "../things/crate.ts";
 import * as doors from "../things/doors.ts";
+import { evenRows, windowOf, type Form } from "../things/windows.ts";
 import * as lamps from "../things/lamps.ts";
 import * as looks from "../things/looks.ts";
 import { boxOf, isInside, type Box, type Plane } from "./boxes.ts";
@@ -48,7 +49,39 @@ const SHUTTER = { least: [0.3, 0.7, 0.03] as Vector3, most: [1.6, 3, 0.16] as Ve
 const CRATE = { least: [0.2, 0.2, 0.2] as Vector3, most: [3, 3, 3] as Vector3, hasNoFront: true };
 const STUDDED = { hasStuds: true };
 
+const WINDOW = { least: [0.5, 0.7, 0.03] as Vector3, most: [1.9, 3, 0.62] as Vector3 };
+
+function windowed(pictures: RegExp, form: Form): Kind {
+  return { ...WINDOW, pictures, make: (size, variant) => windowOf(size, form, variant * 10) };
+}
+
+const { WHITEWASH, BLUE_PAINT, CREAM_PAINT, GREEN_PAINT, GREY_PINE, STAINED_PINE, BLACK_IRON } = looks;
+const DARK = { glass: looks.DARK_ROOM, leaves: 1, bar: 0.022 };
+
+const FOR_WINDOWS: Kind[] = [
+  windowed(/mohcommon\/jh_window1$/, {
+    ...{ frame: BLUE_PAINT, sash: BLUE_PAINT, border: 0.03, bar: 0.02 },
+    ...{ leaves: 2, columns: 1, rows: [0.18, 0.21, 0.2, 0.2, 0.21], glass: looks.STRAW_BLIND },
+  }),
+  windowed(/panedwindow1$/, { ...DARK, frame: STAINED_PINE, sash: CREAM_PAINT, border: 0.07, columns: 3, rows: evenRows(5) }),
+  windowed(/jh_gtwindow1$/, { ...DARK, frame: WHITEWASH, sash: WHITEWASH, border: 0.09, columns: 4, rows: evenRows(6) }),
+  windowed(/jh_window2$/, {
+    ...{ frame: WHITEWASH, sash: GREEN_PAINT, border: 0.12, bar: 0.022 },
+    ...{ leaves: 2, columns: 1, rows: [0.25, 0.25, 0.25, 0.25], glass: looks.CURTAINS },
+  }),
+  windowed(/hollwindow_f1$/, {
+    ...{ frame: GREY_PINE, sash: CREAM_PAINT, border: 0.06, bar: 0.022 },
+    ...{ leaves: 2, columns: 1, rows: evenRows(4), glass: looks.CURTAINS },
+  }),
+  windowed(/jh_warewindow[13]$/, {
+    ...{ frame: BLACK_IRON, sash: BLACK_IRON, border: 0.035, bar: 0.014 },
+    ...{ leaves: 1, columns: 5, rows: evenRows(3), glass: looks.FROSTED },
+  }),
+  windowed(/window4_noalpha$/, { ...DARK, frame: GREY_PINE, sash: STAINED_PINE, border: 0.09, columns: 4, rows: evenRows(4) }),
+];
+
 const FOR_BOXES: Kind[] = [
+  ...FOR_WINDOWS,
   { ...CRATE, pictures: /crate_reinforced/, make: (size, variant) => crate(size, variant, true) },
   { ...CRATE, pictures: /crate(?!r)/, make: (size, variant) => crate(size, variant, false) },
   { ...DOOR, pictures: /cellardoor|afrikadoorwrk/, make: (size, variant) => doors.plankDoor(size, looks.OAK, variant) },

@@ -51,6 +51,8 @@ pub const Surface = enum(u32) {
     steel = 19,
     /// Milk glass with light behind it. Its tint is the light that comes out, and can be more than 1.
     lamp = 20,
+    /// An old window with a room behind it, of which its tint is all that one sees.
+    pane = 21,
     _,
 
     pub fn hasHoles(self: Surface) bool {
