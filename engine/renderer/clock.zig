@@ -3,7 +3,7 @@ const vk = @import("vulkan");
 const c = vk.c;
 
 /// What the GPU is timed on, in the order it is drawn.
-pub const Part = enum { pieces, shadows, light, world, finish };
+pub const Part = enum { pieces, shadows, light, world, finish, flat };
 const part_count = std.enums.values(Part).len;
 
 /// Milliseconds.

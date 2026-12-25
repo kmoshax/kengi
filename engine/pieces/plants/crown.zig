@@ -31,7 +31,8 @@ pub const Stand = enum {
         const in_shade = @max(usual, 0.5);
         return switch (self) {
             .alone => usual,
-            .edge => in_shade + (usual * 0.4 - in_shade) * openTo(way),
+            // What has leaves only on top does not get any lower ones for more light.
+            .edge => in_shade + (usual * (0.4 + 0.6 * smooth((usual - 0.5) / 0.4)) - in_shade) * openTo(way),
             .inside => in_shade,
         };
     }

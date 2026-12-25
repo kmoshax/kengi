@@ -136,6 +136,8 @@ fn plantOf(plant: anytype) piece.Plant {
             .in_rows = @intFromBool(plant.leaf.inRows),
             .color = engine.brightnessOf(@floatCast(plant.leaf.color)),
             .rough = @floatCast(plant.leaf.rough),
+            .withered = engine.brightnessOf(@floatCast(plant.leaf.withered)),
+            .withers = @floatCast(plant.leaf.withers),
             .sheet = if (plant.leaf.sheet) |sheet| engine.sheetOf(sheet) else .{ .tint = @splat(1), .kind = .plaster },
             .on_sheet = .{ @intCast(plant.leaf.across), @intCast(plant.leaf.down) },
         },

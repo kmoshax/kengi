@@ -5,6 +5,8 @@ const scene = @import("scene");
 const Camera = @import("bridge").Camera;
 const Model = @import("people").Model;
 const Film = @import("film.zig").Film;
+const Lettering = @import("lettering.zig").Lettering;
+const Album = @import("album.zig").Album;
 const Input = @import("input").Input;
 const Key = @import("input").Key;
 
@@ -19,6 +21,8 @@ pub const help =
     \\  --characters <files>               .vrm files with commas between
     \\  --shapes <files>                   .kengi files of things that the game can draw, with commas between
     \\  --materials <folder>               scanned materials, and --packed <folder> for what is made of them
+    \\  --fonts <folder>                   .ttf files
+    \\  --pictures <folder>                .png files, also in folders inside of it
     \\  --sounds <folder>                  recordings for the sounds of the game
     \\  --port <n>     --bots <n>          the match
     \\  --gpu <name>   --size <w>x<h>      the picture, and --fast to not wait for the screen
@@ -41,7 +45,7 @@ pub const help =
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "fly", "picture", "heard", "problems", "pose", "turns" };
+const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "fly", "picture", "heard", "problems", "pose", "turns" };
 
 pub const Options = struct {
     mode: Mode,
@@ -67,6 +71,12 @@ pub const Options = struct {
     materials: []const u8 = "",
     @"packed": []const u8 = "",
     sounds: []const u8 = "",
+
+    fonts: []const u8 = "",
+    pictures: []const u8 = "",
+    /// What is in that folder, by name.
+    lettering: Lettering = .{},
+    album: Album = .{},
 
     gpu: []const u8 = "",
     width: u32 = 1920,

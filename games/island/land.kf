@@ -8,7 +8,7 @@ enum Ground(material: Material): Soil {
     sand(damp_beach_sand.dyed((1.80, 1.72, 1.62)))
     shells(shell_floor_01.dyed((1.32, 1.24, 1.12)))
     dune(gravelly_sand.dyed((1.36, 1.55, 1.80)))
-    grass(sparse_grass)
+    grass(sparse_grass.dyed((0.70, 0.98, 0.85)))
     rock(seaside_rock)
 }
 
