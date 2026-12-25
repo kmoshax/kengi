@@ -62,7 +62,7 @@ float4 leafShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanc
     Tree tree = chosen.trees[packed & 0xfffff];
     Kind kind = plants.kinds[tree.kind];
     OnTree point = leafAt(tree, kind, kind.models[tree.model], leafOf(vertex, packed), onStrip(vertex % strip_corners, pieces));
-    return mul(frame.sun, float4(placeOn(tree, swayed(tree, kind, point.at)), 1));
+    return inShadowMap(placeOn(tree, swayed(tree, kind, point.at)));
 }
 
 [shader("fragment")]
@@ -89,7 +89,7 @@ StickPoint stickVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstance
 
 [shader("vertex")]
 float4 stickShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) : SV_Position {
-    return mul(frame.sun, float4(stickOf(vertex, which).world, 1));
+    return inShadowMap(stickOf(vertex, which).world);
 }
 
 [shader("fragment")]

@@ -104,10 +104,10 @@ float3 bouncedAround(float3 position, float3 normal) {
     return lightOfProbe(probeBeside(position, float3(0)), normal);
 }
 
-/// Small lamps on walls and ceilings. They reach only a few metres.
-float3 lamplight(float3 position, float3 normal) {
+/// The light of the first `count` lamps.
+float3 lightOfLamps(uint count, float3 position, float3 normal) {
     float3 sum = 0;
-    for (uint i = 0; i < frame.lamp_count; i++) {
+    for (uint i = 0; i < count; i++) {
         Lamp lamp = frame.lamps[i];
         float3 to_lamp = lamp.position - position;
         float far_squared = dot(to_lamp, to_lamp);
@@ -115,40 +115,28 @@ float3 lamplight(float3 position, float3 normal) {
         if (edge <= 0) continue;
 
         float far = sqrt(far_squared);
-        to_lamp /= far;
-        if (dot(normal, to_lamp) <= 0) continue;
-        float seen = lampSees(i, position, normal);
+        to_lamp /= max(far, 1e-3);
+        float facing = dot(normal, to_lamp);
+        if (facing <= 0) continue;
+        float seen = lampSees(lamp, position, normal);
         if (seen == 0) continue;
 
         Ray ray = { position + normal * 0.02, to_lamp };
-        ray.only_changing = frame.sights != nullptr;
-        if (!isFree(ray, far - frame.lamp_radius)) continue;
+        ray.only_changing = lamp.sights != nullptr;
+        if (!isFree(ray, far - lamp.radius)) continue;
 
-        sum += float3(1.0, 0.72, 0.42) * 6 * seen * dot(normal, to_lamp) * edge * edge / (far_squared + 0.3);
+        sum += lamp.color * seen * facing * edge * edge / (far_squared + 0.3);
     }
     return sum;
 }
 
-/// What shines for a moment only, such as fire. It is never far away.
-float3 flashlight(float3 position, float3 normal) {
-    float3 sum = 0;
-    for (uint i = 0; i < frame.flash_count; i++) {
-        Flash flash = frame.flashes[i];
-        float3 to_flash = flash.position - position;
-        float far_squared = dot(to_flash, to_flash);
-        float edge = 1 - far_squared / (flash.reach * flash.reach);
-        if (edge <= 0) continue;
+float3 lamplight(float3 position, float3 normal) {
+    return lightOfLamps(frame.lamp_count, position, normal);
+}
 
-        float far = sqrt(far_squared);
-        to_flash /= max(far, 1e-3);
-        float facing = dot(normal, to_flash);
-        if (facing <= 0) continue;
-
-        Ray ray = { position + normal * 0.02, to_flash };
-        if (!isFree(ray, far - 0.05)) continue;
-        sum += flash.color * facing * edge * edge / (far_squared + 0.5);
-    }
-    return sum;
+/// Without what only flashes. Whoever remembers light must not remember that.
+float3 lastingLamplight(float3 position, float3 normal) {
+    return lightOfLamps(frame.lasting_lamps, position, normal);
 }
 
 /// How much of the sun or the moon reaches a point, from 0 to 1.

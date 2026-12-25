@@ -5,6 +5,7 @@ import people.hair;
 import people.mouth;
 import people.skin;
 import people.sparks;
+import seeing;
 
 /// How much of the sun's light a character takes, and how much of that is left in the shade that was painted for it.
 static const float toon_sun = 0.5;
@@ -32,7 +33,7 @@ DollPoint dollVertex(uint vertex : SV_VertexID) {
 
 [shader("vertex")]
 float4 dollShadowVertex(uint vertex : SV_VertexID) : SV_Position {
-    return mul(frame.sun, float4(posed(vertex, own_joint).world, 1));
+    return inShadowMap(posed(vertex, own_joint).world);
 }
 
 /// Reads one of the character's pictures, or gives `without` if the material has none.
@@ -146,7 +147,7 @@ float4 toonColor(DollPoint input, bool front) {
     // What is left comes from the room, evened out so faces stay smooth.
     float3 even_light = (bounced(input.world, float3(0, 1, 0)) + bounced(input.world, float3(0, -1, 0))) * 0.5;
     float3 room_light = lerp(bounced(input.world, normal), even_light, toon.even);
-    room_light += lamplight(input.world, flat_normal) + flashlight(input.world, flat_normal);
+    room_light += lamplight(input.world, flat_normal);
     color += lerp(shade, base.rgb, 0.35 + 0.65 * light) * room_light;
 
     float3 all_light = sun * light + room_light;

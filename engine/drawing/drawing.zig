@@ -23,16 +23,19 @@ const Watch = @import("watch").Watch;
 pub const Computing = @import("pipelines.zig").Computing;
 pub const Drawing = @import("pipelines.zig").Drawing;
 pub const Pipelines = @import("pipelines.zig").Pipelines;
+pub const Progress = @import("pipelines.zig").Progress;
 pub const Workshop = @import("pipelines.zig").Workshop;
 pub const depth_format = @import("pipelines.zig").depth_format;
 pub const hdr_format = @import("pipelines.zig").hdr_format;
 pub const solid_formats = @import("pipelines.zig").solid_formats;
 pub const Bindings = @import("bindings.zig").Bindings;
+pub const turns = @import("bindings.zig").turns;
 pub const Kept = @import("kept.zig").Kept;
 pub const Painting = @import("picture.zig").Painting;
 pub const Picture = @import("picture.zig").Picture;
 pub const Grid = @import("grid.zig").Grid;
 pub const max_probes = @import("grid.zig").max_probes;
+pub const Lamps = @import("lamps.zig").Lamps;
 pub const Plan = @import("plan.zig").Plan;
 pub const Room = @import("room.zig").Room;
 pub const View = @import("view.zig").View;
@@ -55,10 +58,17 @@ pub const Shot = struct {
     bindings: *Bindings,
     /// A piece may change what it does to the light.
     frame: *shaders.Frame,
-    /// How light is measured. The last piece that has a plan decides.
-    plan: *Plan,
+    lamps: *Lamps,
+    /// How light is measured. Nothing until somebody wants it in a certain way.
+    plan: *?Plan,
     /// Whom a piece tells what looks wrong. Nothing when nobody asked.
     watch: ?*Watch,
+
+    /// Says how a piece wants light to be measured. If several want something, the finest grid wins, whoever comes first.
+    pub fn measure(self: *const Shot, plan: Plan) void {
+        const is_finest = if (self.plan.*) |known| plan.grid.spacing < known.grid.spacing else true;
+        if (is_finest) self.plan.* = plan;
+    }
 };
 
 /// One picture while it is drawn.
@@ -68,9 +78,23 @@ pub const Canvas = struct {
     frame: *const shaders.Frame,
     /// Where the GPU has it.
     frame_at: shaders.At(shaders.Frame),
+    /// 0 is the picture, and from 1 on it counts the shadow maps.
+    view: u32 = 0,
 
     /// Tells the shaders about the thing that is drawn next.
     pub fn say(self: *const Canvas, thing: u32, numbers: [2]u32) void {
-        self.bindings.push(self.commands, .{ .frame = self.frame_at, .thing = thing, .numbers = numbers });
+        self.bindings.push(self.commands, .{ .frame = self.frame_at, .thing = thing, .numbers = numbers, .view = self.view });
+    }
+
+    /// The same for another view.
+    pub fn of(self: Canvas, view: u32) Canvas {
+        var other = self;
+        other.view = view;
+        return other;
+    }
+
+    /// Decides what is drawn now.
+    pub fn sight(self: *const Canvas) View {
+        return .{ .frame = self.frame, .number = self.view };
     }
 };

@@ -30,18 +30,21 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: Options) !u8 {
     try match.start(gpa, io, options);
     defer match.end();
 
+    // Making scans ready for the first time keeps every thread busy for seconds, and nobody could play beside it.
+    match.rests.store(true, .release);
     var players: [2]Player = undefined;
     for (&players) |*player| {
         try player.start(gpa, io, options);
         player.client.prediction_error.measures = true;
     }
     defer for (&players) |*player| player.end();
+    match.rests.store(false, .release);
 
     var renderer = try startRenderer(gpa, io, options, null);
     defer renderer.deinit();
     // Measurements on a strong GPU are compared with each other. A weak one is checked the way it will be played on.
     renderer.resolution.steady = renderer.gpu.strong;
-    try renderer.refreshPipelines(players[0].host.shared);
+    try renderer.waitForPipelines(players[0].host.shared);
 
     var watch: Watch = .{};
     renderer.watch = &watch;
@@ -81,6 +84,9 @@ const Session = struct {
     /// Pictures that were timed, and all their milliseconds on the GPU.
     timed_pictures: u32 = 0,
     gpu_ms: f32 = 0,
+    cpu_ms: f32 = 0,
+    /// How old the hands in them were.
+    age_ms: f32 = 0,
     longest_gap_ms: f32 = 0,
 
     fn play(self: *Session) !void {
@@ -129,6 +135,7 @@ const Session = struct {
     }
 
     fn step(self: *Session, pose: []const u8) !void {
+        const ready = (try self.renderer.wait()).?;
         const now = net.now(self.io);
         const dt = seconds(now - self.last);
         self.last = now;
@@ -137,7 +144,7 @@ const Session = struct {
         if (pose.len > 0) if (self.options.eye) |eye| lineUp(self.players[0].host.shared, eye, pose);
         const time_now = self.time();
         self.renderer.watch.?.second = time_now;
-        try self.players[0].draw(self.renderer, self.options.eye, time_now);
+        try self.players[0].draw(self.renderer, ready, self.options.eye, time_now);
         self.lookForJumps(dt);
         try self.things.look(self.players[0].host.shared, self.renderer.watch.?, dt);
         self.measure(dt);
@@ -185,6 +192,8 @@ const Session = struct {
 
         self.timed_pictures += 1;
         self.gpu_ms += self.renderer.times.total;
+        self.cpu_ms += self.renderer.times.cpu;
+        self.age_ms += self.renderer.times.age;
         self.longest_gap_ms = @max(self.longest_gap_ms, dt * 1000);
     }
 
@@ -227,6 +236,7 @@ const Report = struct {
         for (self.session.players, self.session.walked, 0..) |*player, walked, i| try self.writePlayer(player, walked, i);
         try self.writeServer();
         try self.writeDrawing();
+        try self.writeMemory();
         if (self.match.host.shared.ledger.change_count > 0) {
             for (self.session.players, 0..) |*player, i| try self.compareChanges(player.host.shared, i);
         }
@@ -272,9 +282,21 @@ const Report = struct {
         try self.out.print("drawing: {s}, {d}x{d} drawn at {d}x{d}, ", .{
             std.mem.sliceTo(&renderer.gpu.name, 0), renderer.targets.width, renderer.targets.height, renderer.drawn[0], renderer.drawn[1],
         });
-        try self.out.print("GPU {d:.2} ms average, worst gap between pictures {d:.1} ms\n", .{
-            self.session.gpu_ms / atLeastOne(self.session.timed_pictures), self.session.longest_gap_ms,
+        const count = atLeastOne(self.session.timed_pictures);
+        try self.out.print("on average GPU {d:.2} ms, CPU {d:.2} ms and shown {d:.1} ms after the hands were read, worst gap between pictures {d:.1} ms\n", .{
+            self.session.gpu_ms / count, self.session.cpu_ms / count, self.session.age_ms / count, self.session.longest_gap_ms,
         });
+    }
+
+    /// Megabytes on the GPU, for everybody who took some.
+    fn writeMemory(self: *Report) !void {
+        const account = &self.session.renderer.gpu.account;
+        try self.out.print("memory: {d:.0} MB on the GPU,", .{megabytes(account.total() - account.beside_the_card)});
+        for (account.all()) |entry| {
+            if (entry.bytes > 0) try self.out.print(" {s} {d:.0}", .{ entry.who, megabytes(entry.bytes) });
+        }
+        if (account.beside_the_card > 0) try self.out.print(", and {d:.0} MB of it FOUND NO PLACE THERE", .{megabytes(account.beside_the_card)});
+        try self.out.writeAll("\n");
     }
 
     /// What a player has is always the beginning of what the server has.
@@ -312,6 +334,10 @@ const Report = struct {
         try self.out.writeAll("   (last picture)\n");
     }
 };
+
+fn megabytes(bytes: u64) f32 {
+    return @as(f32, @floatFromInt(bytes)) / (1 << 20);
+}
 
 /// To divide by.
 fn atLeastOne(count: anytype) f32 {

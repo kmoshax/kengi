@@ -115,7 +115,7 @@ entity Player(max: 64) {
 
     on view {
         if isLocal {
-            sky(sun: placeOnMap("sun", 0)?.look ?? Look(yaw: 2.2rad, pitch: 0.5rad), dust: 0.35)
+            sky(sun: placeOnMap("sun", 0)?.look ?? Look(yaw: 2.2rad, pitch: 0.5rad), dust: 0.12)
             if alive == null { watchBody() } else { lookOut() }
         } else if people.count > 0 {
             drawPerson()
@@ -127,6 +127,7 @@ entity Player(max: 64) {
     fn lookOut() {
         camera(eye, look.tilted(kick * 0.02rad))
         drawRifle(at: eye + look * (0.17, 0, 0.12)m - up * 0.17m)
+        drawAimMarks()
         if let shot = shot {
             if shot.what.victim != null { drawHitMarks(shot.age) }
         }

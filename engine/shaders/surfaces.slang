@@ -68,7 +68,7 @@ void makeConcrete(Spot spot, inout Surface surface) {
 }
 
 /// A frame of thicker boards and a diagonal one.
-void addCrateFrame(Spot spot, inout Surface surface) {
+void addFrame(Spot spot, inout Surface surface) {
     float2 on_side = frac(spot.uv);
     float2 to_edge = 0.5 - abs(on_side - 0.5);
     float edge = step(min(to_edge.x, to_edge.y), 0.1);
@@ -88,7 +88,7 @@ void makeWood(Spot spot, inout Surface surface) {
     surface.color = spot.tint * (0.65 + 0.35 * hash(float3(plank, 4, 2)) + 0.5 * (grain - 0.35)) * lerp(0.35, 1, inside);
     surface.height = inside * 0.005 + grain * 0.002;
     surface.rough = 0.65 + 0.2 * grain;
-    if (spot.kind == crate) addCrateFrame(spot, surface);
+    if (spot.kind == framed) addFrame(spot, surface);
 }
 
 void makeMetal(Spot spot, inout Surface surface) {
@@ -99,8 +99,7 @@ void makeMetal(Spot spot, inout Surface surface) {
     surface.metal = spot.kind == metal ? 0.75 * (1 - rust) : 0;
     surface.rough = lerp(0.42, 0.92, rust);
     surface.height = rust * 0.002 * spot.fine_noise;
-    // Hoops around a barrel.
-    if (spot.kind == barrel) surface.height += 0.01 * smoothstep(0.03, 0.0, abs(frac(spot.uv.y * 3) - 0.5));
+    if (spot.kind == ribbed) surface.height += 0.01 * smoothstep(0.03, 0.0, abs(frac(spot.uv.y * 3) - 0.5));
 }
 
 void makeGround(Spot spot, inout Surface surface) {
@@ -163,7 +162,7 @@ void makeLeaves(Spot spot, inout Surface surface) {
     surface.rough = 0.6;
 }
 
-void makeFence(inout Surface surface) {
+void makeNetting(inout Surface surface) {
     surface.metal = 0.8;
     surface.rough = 0.45;
 }
@@ -186,15 +185,15 @@ Surface surfaceOf(Material material, float2 uv, float pixel_size) {
     case plaster: makePlaster(spot, surface); break;
     case brick: makeBrick(spot, surface); break;
     case concrete: makeConcrete(spot, surface); break;
-    case planks: case door: case crate: makeWood(spot, surface); break;
-    case metal: case barrel: makeMetal(spot, surface); break;
+    case planks: case boards: case framed: makeWood(spot, surface); break;
+    case metal: case ribbed: makeMetal(spot, surface); break;
     case gravel: case soil: makeGround(spot, surface); break;
     case sand: makeSand(spot, surface); break;
     case rock: makeRock(spot, surface); break;
     case grass: makeGrass(spot, surface); break;
     case bark: makeBark(spot, surface); break;
     case leaves: makeLeaves(spot, surface); break;
-    case fence: makeFence(surface); break;
+    case netting: makeNetting(surface); break;
     default: makeTiles(spot, surface);
     }
     return surface;

@@ -1,7 +1,7 @@
 // Writes .kengi files. engine/scene/scene.zig says which sections there are and what is in them, and this follows it:
 // a field that is missing, unknown or of the wrong size stops the conversion.
 import { Bytes } from "./bytes.ts";
-import { sections, type BitField, type Field, type Type } from "./layout.ts";
+import { constant, sections, type BitField, type Field, type Type } from "./layout.ts";
 
 type Value = number | string | boolean | readonly number[] | Row;
 
@@ -19,6 +19,7 @@ interface Section {
 
 export class Pack {
   private sections: Map<string, Section>;
+  private scans = new Map<string, number>();
 
   constructor() {
     this.sections = new Map(sections("Map").map(field => [field.name, { field, bytes: new Bytes(), count: 0 }]));
@@ -31,6 +32,20 @@ export class Pack {
     return section.count++;
   }
 
+  /** Names a scanned material, and returns the kind of the materials that are made of it. It is `wide` metres from left to right.
+   * With `matched` the colour of a material is what all of it looks like from far away, else it dyes what the pictures show. */
+  scan(name: string, wide: number, colors: "dyed" | "matched"): number {
+    const key = `${name} ${wide} ${colors}`;
+    const known = this.scans.get(key);
+    if (known !== undefined) return known;
+
+    const letters = Array.from({ length: 48 }, (_, i) => (i < name.length ? name.charCodeAt(i) : 0));
+    if (name.length > letters.length) throw new Error(`the name of the scanned material ${name} is too long`);
+    const kind = constant("shaders/layout.zig", "first_scan") + this.add("scans", { name: letters, wide, colors });
+    this.scans.set(key, kind);
+    return kind;
+  }
+
   count(name: string): number {
     return this.section(name).count;
   }
@@ -40,16 +55,16 @@ export class Pack {
     this.sections.set(name, { bytes: new Bytes().add(bytes), count: bytes.length });
   }
 
-  /** Starts with "KENGI001" and the number of sections, then the name in 8 letters, place and size of each. */
+  /** Starts with "KENGI002" and the number of sections, then the name in 8 letters, place, size and mark of each. */
   async write(path: string): Promise<number> {
     const file = new Bytes();
-    file.add(new TextEncoder().encode("KENGI001")).u32(this.sections.size, 0);
+    file.add(new TextEncoder().encode("KENGI002")).u32(this.sections.size, 0);
 
-    let at = 16 + this.sections.size * 16;
-    for (const [name, { bytes }] of this.sections) {
+    let at = 16 + this.sections.size * 32;
+    for (const [name, { field, bytes }] of this.sections) {
       if (name.length > 8) throw new Error(`section name too long: ${name}`);
       at = (at + 15) & ~15;
-      file.add(new TextEncoder().encode(name.padEnd(8, "\0"))).u32(at, bytes.size);
+      file.add(new TextEncoder().encode(name.padEnd(8, "\0"))).u32(at, bytes.size, field ? markOf(field.type) : 0, 0, 0, 0);
       at += bytes.size;
     }
 
@@ -67,6 +82,18 @@ export class Pack {
     if (!section) throw new Error(`there is no section called ${name}`);
     return section;
   }
+}
+
+/** The same as `markOf` in scene.zig: it changes with every field. */
+function markOf(type: Type): number {
+  const text = type.kind === "struct" ? type.fields.map(field => `${field.name} ${sizeOf(field.type)}, `).join("") : `${sizeOf(type)}`;
+  return new TextEncoder().encode(text).reduce((mark, byte) => Math.imul(mark ^ byte, 0x01000193) >>> 0, 0x811c9dc5);
+}
+
+function sizeOf(type: Type): number {
+  if (type.kind === "struct") return type.fields.reduce((size, field) => size + sizeOf(field.type), 0);
+  if (type.kind === "enum" || type.kind === "bits") return 4;
+  return type.count * (type.kind === "u8" ? 1 : 4);
 }
 
 /** `where` names the value in messages. */

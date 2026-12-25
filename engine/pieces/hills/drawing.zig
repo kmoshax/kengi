@@ -37,16 +37,15 @@ pub const Piece = struct {
         const share = &shot.shared.pieces.hills;
         const is_outdated = if (self.land) |*land| land.version != share.version else true;
         if (is_outdated) {
-            shot.gpu.waitUntilIdle();
-            if (self.land) |*land| land.free(shot.gpu);
-            self.land = null;
-            self.land = try .init(shot.gpa, shot.gpu, share);
+            const land: Land = try .init(shot.gpa, shot.gpu, share);
+            if (self.land) |*old| old.free(shot.gpu);
+            self.land = land;
         }
         const land = &self.land.?;
 
         shot.frame.heights = land.heights.address;
         shot.frame.heights_side = share.side;
-        shot.plan.* = planAround(shot.frame.eye, share.version, shot.gpu.strong);
+        shot.measure(planAround(shot.frame.eye, share.version, shot.gpu.strong));
 
         const here = shot.room.take(layout.Hills, 1) orelse return error.NoRoom;
         here.items[0] = land.describe();
@@ -62,7 +61,7 @@ pub const Piece = struct {
             .solid => .solid,
             .clear => return,
         }));
-        land.draw(canvas, stage);
+        land.draw(canvas);
     }
 };
 

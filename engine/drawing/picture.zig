@@ -2,8 +2,6 @@ const std = @import("std");
 const vk = @import("vulkan");
 const c = vk.c;
 
-const max_levels = 14;
-
 /// A picture for things to wear. Every level of it is in `bytes`, the largest first.
 pub const Picture = struct {
     width: u32,
@@ -12,10 +10,8 @@ pub const Picture = struct {
     format: Format,
     bytes: []const u8,
 
-    /// Copies it to the GPU.
+    /// Copies it to the GPU, where whatever is drawn next can use it.
     pub fn upload(self: Picture, gpu: *vk.Gpu) !vk.Image {
-        const pixels: vk.Buffer(u8) = try .with(gpu, self.bytes);
-        defer pixels.free(gpu);
         const image: vk.Image = try .init(gpu, .{
             .width = self.width,
             .height = self.height,
@@ -25,10 +21,9 @@ pub const Picture = struct {
         });
         errdefer image.free(gpu);
 
-        const commands = try gpu.beginAlone();
-        const copied = copyLevels(commands, pixels.handle, image, self.format, self.levels);
-        std.debug.assert(copied == self.bytes.len);
-        try gpu.runAlone();
+        const levels: Levels = .of(self.format, self.width, self.height, self.levels);
+        std.debug.assert(levels.bytes == self.bytes.len);
+        try gpu.uploads.send(gpu, self.bytes, image, levels.regions[0..self.levels]);
         return image;
     }
 };
@@ -37,14 +32,13 @@ pub const Picture = struct {
 pub const Painting = struct {
     image: vk.Image,
     pixels: vk.Buffer(u8),
-    levels: u32,
+    levels: Levels,
 
     const format: Format = .four_numbers;
 
     pub fn init(gpu: *vk.Gpu, side: u32, levels: u32) !Painting {
-        var size: u64 = 0;
-        for (0..levels) |level| size += format.size(side >> @intCast(level), side >> @intCast(level));
-        const pixels: vk.Buffer(u8) = try .init(gpu, size, .gpu);
+        const all: Levels = .of(format, side, side, levels);
+        const pixels: vk.Buffer(u8) = try .init(gpu, all.bytes, .gpu);
         errdefer pixels.free(gpu);
         const image: vk.Image = try .init(gpu, .{
             .width = side,
@@ -53,7 +47,7 @@ pub const Painting = struct {
             .usage = c.VK_IMAGE_USAGE_SAMPLED_BIT | c.VK_IMAGE_USAGE_TRANSFER_DST_BIT,
             .levels = levels,
         });
-        return .{ .image = image, .pixels = pixels, .levels = levels };
+        return .{ .image = image, .pixels = pixels, .levels = all };
     }
 
     /// Whoever numbered the image frees that.
@@ -63,38 +57,32 @@ pub const Painting = struct {
 
     /// From here on the shaders read what is in `pixels` now.
     pub fn show(self: *const Painting, commands: c.VkCommandBuffer) void {
-        _ = copyLevels(commands, self.pixels.handle, self.image, format, self.levels);
+        vk.fill(commands, self.image, self.pixels.handle, self.levels.regions[0..self.levels.count]);
     }
 };
 
-/// Gives how many bytes that were.
-fn copyLevels(commands: c.VkCommandBuffer, from: c.VkBuffer, image: vk.Image, format: Format, levels: u32) u64 {
-    var regions: [max_levels]c.VkBufferImageCopy2 = undefined;
-    var at: u64 = 0;
-    for (regions[0..levels], 0..) |*region, level| {
-        const width = @max(1, image.width >> @intCast(level));
-        const height = @max(1, image.height >> @intCast(level));
-        region.* = .{
-            .sType = c.VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2,
-            .bufferOffset = at,
-            .imageSubresource = .{ .aspectMask = c.VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = @intCast(level), .layerCount = 1 },
-            .imageExtent = .{ .width = width, .height = height, .depth = 1 },
-        };
-        at += format.size(width, height);
-    }
+/// Where each level of a picture lies when they follow each other, the largest first.
+const Levels = struct {
+    regions: [vk.max_levels]c.VkBufferImageCopy2 = undefined,
+    count: u32,
+    bytes: u64 = 0,
 
-    vk.discard(commands, image);
-    vk.device.CmdCopyBufferToImage2(commands, &.{
-        .sType = c.VK_STRUCTURE_TYPE_COPY_BUFFER_TO_IMAGE_INFO_2,
-        .srcBuffer = from,
-        .dstImage = image.handle,
-        .dstImageLayout = vk.general,
-        .regionCount = levels,
-        .pRegions = &regions,
-    });
-    vk.finishWriting(commands, image);
-    return at;
-}
+    fn of(format: Format, width: u32, height: u32, count: u32) Levels {
+        var self: Levels = .{ .count = count };
+        for (self.regions[0..count], 0..) |*region, level| {
+            const wide = @max(1, width >> @intCast(level));
+            const high = @max(1, height >> @intCast(level));
+            region.* = .{
+                .sType = c.VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2,
+                .bufferOffset = self.bytes,
+                .imageSubresource = .{ .aspectMask = c.VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = @intCast(level), .layerCount = 1 },
+                .imageExtent = .{ .width = wide, .height = high, .depth = 1 },
+            };
+            self.bytes += format.size(wide, high);
+        }
+        return self;
+    }
+};
 
 pub const Format = enum {
     gray,

@@ -3,14 +3,28 @@ import { corner, repeatingUv } from "./corner.ts";
 import { Pack } from "./pack.ts";
 import { cross, dot, subtract, unit, type Vector2, type Vector3 } from "./vectors.ts";
 
-/** `kind` is one of `Surface` in engine/shaders/layout.zig. */
+/** `kind` is one of `Surface` in engine/shaders/layout.zig, or a scanned material. */
 export interface Look {
-  kind: string;
+  kind: string | Scan;
   tint: Vector3;
+  /** What it is made of: one of `Stuff` in engine/physics/physics.zig. */
+  stuff: string;
+}
+
+export interface Scan {
+  name: string;
+  wide: number;
+  colors: "dyed" | "matched";
 }
 
 export function look(kind: string, red: number, green: number, blue: number): Look {
-  return { kind, tint: [red, green, blue] };
+  return { kind, tint: [red, green, blue], stuff: STUFF[kind] ?? "unknown" };
+}
+
+/** Pictures of something real, in a folder of that name, which show `wide` metres from left to right. With a colour, that is what all of
+ * it together looks like from far away. */
+export function scanned(name: string, wide: number, stuff: string, color?: Vector3): Look {
+  return { kind: { name, wide, colors: color ? "matched" : "dyed" }, tint: color ?? [1, 1, 1], stuff };
 }
 
 /** A door, window or arch. `at` is its middle, measured from the start of the wall. Heights are measured from the foot of the wall. */
@@ -30,13 +44,36 @@ interface Wall {
 }
 
 /** These pictures show one whole thing, so they are stretched over a side. */
-const FITTED = ["crate", "door"];
+const FITTED = ["framed", "boards"];
 const FITTED_UVS: Vector2[] = [
   [0, 0],
   [0, 1],
   [1, 1],
   [1, 0],
 ];
+
+/** What surfaces are made of. One of `Stuff` in engine/physics/physics.zig. */
+export const STUFF: Record<string, string> = {
+  plaster: "stone",
+  brick: "stone",
+  concrete: "stone",
+  tiles: "stone",
+  rock: "stone",
+  planks: "wood",
+  framed: "wood",
+  boards: "wood",
+  bark: "wood",
+  metal: "metal",
+  ribbed: "metal",
+  netting: "metal",
+  gravel: "earth",
+  soil: "earth",
+  sand: "sand",
+  grass: "grass",
+  leaves: "leaves",
+  glass: "glass",
+  water: "water",
+};
 
 const ARCH_PIECES = 8;
 
@@ -56,7 +93,7 @@ export class Level {
 
     const low = [0, 1, 2].map(axis => Math.min(...points.map(point => point[axis]!)));
     const high = [0, 1, 2].map(axis => Math.max(...points.map(point => point[axis]!)));
-    this.pack.add("solids", { low, high, first: firstFace, planes: { count: sides.length, lets_rays_through: false } });
+    this.pack.add("solids", { low, high, first: firstFace, planes: { count: sides.length, lets_rays_through: false }, stuff: look.stuff });
   }
 
   /** A flat outline of x and z, pushed from height `low` to `high`. */
@@ -142,8 +179,9 @@ export class Level {
     this.pack.add("places", { position, yaw, pitch: 0, name });
   }
 
-  lamp(position: Vector3, reach: number): void {
-    this.pack.add("lamps", { position, reach });
+  /** `color` is the light that falls on a wall one metre away. */
+  lamp(position: Vector3, reach: number, color: Vector3 = [6, 4.32, 2.52]): void {
+    this.pack.add("lamps", { position, reach, color });
   }
 
   async write(path: string): Promise<void> {
@@ -151,7 +189,8 @@ export class Level {
     for (const { look, indices } of this.groups.values()) {
       const first = pack.count("indices");
       for (const index of indices) pack.add("indices", index);
-      pack.add("parts", { first, count: indices.length, material: pack.add("material", { ...look }) });
+      const kind = typeof look.kind === "string" ? look.kind : pack.scan(look.kind.name, look.kind.wide, look.kind.colors);
+      pack.add("parts", { first, count: indices.length, material: pack.add("material", { tint: look.tint, kind }) });
     }
 
     const size = await pack.write(path);
@@ -172,7 +211,7 @@ export class Level {
     }
 
     const start = this.pack.count("vertices");
-    const fitted = FITTED.includes(look.kind) && ordered.length === 4;
+    const fitted = typeof look.kind === "string" && FITTED.includes(look.kind) && ordered.length === 4;
     ordered.forEach((position, i) => {
       this.pack.add("vertices", corner(position, normal, fitted ? FITTED_UVS[i]! : repeatingUv(position, normal)));
     });

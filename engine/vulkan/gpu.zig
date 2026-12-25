@@ -1,12 +1,17 @@
 const std = @import("std");
 const vk = @import("vulkan.zig");
 const functions = @import("functions.zig");
+const Account = @import("account.zig").Account;
+const Leftover = @import("leftovers.zig").Leftover;
+const Leftovers = @import("leftovers.zig").Leftovers;
+const Uploads = @import("uploads.zig").Uploads;
 const CommandList = vk.CommandList;
 const c = vk.c;
 
 const vulkan_version = c.VK_API_VERSION_1_3;
 
 pub const Gpu = struct {
+    gpa: std.mem.Allocator,
     instance: c.VkInstance,
     surface: c.VkSurfaceKHR,
     physical: c.VkPhysicalDevice,
@@ -22,8 +27,19 @@ pub const Gpu = struct {
     /// For work outside of any picture.
     list: CommandList,
 
+    /// Counts up to the number of each work that is done. The first one has number 1.
+    progress: c.VkSemaphore = null,
+    /// The number of the newest work.
+    given: u64 = 0,
+    leftovers: Leftovers = .{},
+    uploads: Uploads,
+
+    account: Account = .{},
+    /// Who takes memory from here on.
+    who: []const u8 = "core",
+
     /// `wanted` is part of a GPU's name, or empty for the strongest one. Without a window we only draw to images.
-    pub fn init(window: ?*c.SDL_Window, wanted: []const u8) !Gpu {
+    pub fn init(gpa: std.mem.Allocator, window: ?*c.SDL_Window, wanted: []const u8) !Gpu {
         const instance = try startVulkan(window != null);
         var surface: c.VkSurfaceKHR = null;
         if (window) |shown| {
@@ -33,6 +49,7 @@ pub const Gpu = struct {
         const chosen = try choose(instance, surface, wanted);
         const properties = chosen.properties;
         var self: Gpu = .{
+            .gpa = gpa,
             .instance = instance,
             .surface = surface,
             .physical = chosen.physical,
@@ -44,16 +61,24 @@ pub const Gpu = struct {
             .clock = properties.limits.timestampPeriod,
             .strong = properties.deviceType == c.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU,
             .list = .{},
+            .uploads = undefined,
         };
         vk.device.GetDeviceQueue(self.device, self.family, 0, &self.queue);
         vk.instance.GetPhysicalDeviceMemoryProperties(self.physical, &self.memory);
         self.list = try .init(&self);
+        self.progress = try self.counter();
+        self.who = "uploads";
+        self.uploads = try .init(&self);
+        self.who = "core";
         return self;
     }
 
     pub fn deinit(self: *Gpu) void {
         self.waitUntilIdle();
+        self.uploads.free(self);
+        self.leftovers.free(self);
         self.list.free(self);
+        vk.device.DestroySemaphore(self.device, self.progress, null);
         vk.device.DestroyDevice(self.device, null);
         if (self.surface != null) vk.instance.DestroySurfaceKHR(self.instance, self.surface, null);
         vk.instance.DestroyInstance(self.instance, null);
@@ -69,50 +94,97 @@ pub const Gpu = struct {
         return made;
     }
 
+    fn counter(self: *const Gpu) !c.VkSemaphore {
+        const counts = c.VkSemaphoreTypeCreateInfo{
+            .sType = c.VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+            .semaphoreType = c.VK_SEMAPHORE_TYPE_TIMELINE,
+        };
+        var made: c.VkSemaphore = null;
+        const about = c.VkSemaphoreCreateInfo{ .sType = c.VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &counts };
+        try vk.check(vk.device.CreateSemaphore(self.device, &about, null, &made));
+        return made;
+    }
+
+    /// Whatever is freed goes here. It is destroyed when nobody reads it any more, the work that is being put together included.
+    pub fn leave(self: *Gpu, what: Leftover) void {
+        self.leftovers.add(self, what, self.given + 1);
+    }
+
+    /// Returns when the work with this number is done.
+    pub fn waitFor(self: *Gpu, work: u64) !void {
+        try vk.check(vk.device.WaitSemaphores(self.device, &.{
+            .sType = c.VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+            .semaphoreCount = 1,
+            .pSemaphores = &self.progress,
+            .pValues = &work,
+        }, std.math.maxInt(u64)));
+
+        var done: u64 = 0;
+        try vk.check(vk.device.GetSemaphoreCounterValue(self.device, self.progress, &done));
+        self.leftovers.destroyUntil(self, done);
+    }
+
+    /// Begins to put work together. The GPU must be done with what was in the list. Pictures that wait to be uploaded come first.
+    pub fn begin(self: *Gpu, list: CommandList) !c.VkCommandBuffer {
+        const commands = try list.begin(self);
+        self.uploads.record(commands);
+        return commands;
+    }
+
     /// Commands that run on their own, once the GPU has nothing else to do. `runAlone` runs them.
     pub fn beginAlone(self: *Gpu) !c.VkCommandBuffer {
         self.waitUntilIdle();
-        return self.list.begin(self);
+        return self.begin(self.list);
     }
 
     /// Returns when the GPU is done.
     pub fn runAlone(self: *Gpu) !void {
         try self.list.end();
-        try self.submit(self.list.commands, .{});
-        self.waitUntilIdle();
+        try self.waitFor(try self.submit(self.list.commands, .{}));
+    }
+
+    pub fn uploadNow(self: *Gpu) !void {
+        _ = try self.beginAlone();
+        try self.runAlone();
     }
 
     pub const Order = struct {
         /// It starts after this.
         after: c.VkSemaphore = null,
-        /// And tells these two when it is done.
+        /// And tells this one when it is done.
         before: c.VkSemaphore = null,
-        done: c.VkFence = null,
     };
 
-    pub fn submit(self: *const Gpu, commands: c.VkCommandBuffer, order: Order) !void {
+    /// Gives the number of this work, for `waitFor`.
+    pub fn submit(self: *Gpu, commands: c.VkCommandBuffer, order: Order) !u64 {
+        const number = self.given + 1;
         const work = c.VkCommandBufferSubmitInfo{
             .sType = c.VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
             .commandBuffer = commands,
         };
-        const after = semaphoreInfo(order.after);
-        const before = semaphoreInfo(order.before);
+        const after = semaphoreInfo(order.after, 0);
+        const told = [_]c.VkSemaphoreSubmitInfo{ semaphoreInfo(self.progress, number), semaphoreInfo(order.before, 0) };
         try vk.check(vk.device.QueueSubmit2(self.queue, 1, &.{
             .sType = c.VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
             .waitSemaphoreInfoCount = @intFromBool(order.after != null),
             .pWaitSemaphoreInfos = &after,
             .commandBufferInfoCount = 1,
             .pCommandBufferInfos = &work,
-            .signalSemaphoreInfoCount = @intFromBool(order.before != null),
-            .pSignalSemaphoreInfos = &before,
-        }, order.done));
+            .signalSemaphoreInfoCount = if (order.before == null) 1 else 2,
+            .pSignalSemaphoreInfos = &told,
+        }, null));
+        self.given = number;
+        try self.uploads.wereGiven(self, number);
+        return number;
     }
 };
 
-fn semaphoreInfo(semaphore: c.VkSemaphore) c.VkSemaphoreSubmitInfo {
+/// Only semaphores that count have a `value`.
+fn semaphoreInfo(semaphore: c.VkSemaphore, value: u64) c.VkSemaphoreSubmitInfo {
     return .{
         .sType = c.VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
         .semaphore = semaphore,
+        .value = value,
         .stageMask = c.VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
     };
 }
@@ -204,6 +276,7 @@ fn openDevice(chosen: Choice, with_window: bool) !c.VkDevice {
         .bufferDeviceAddress = 1,
         .scalarBlockLayout = 1,
         .hostQueryReset = 1,
+        .timelineSemaphore = 1,
         .descriptorIndexing = 1,
         .runtimeDescriptorArray = 1,
         .descriptorBindingPartiallyBound = 1,

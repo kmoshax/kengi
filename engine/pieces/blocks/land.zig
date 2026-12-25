@@ -167,8 +167,7 @@ pub const Land = struct {
         const clear = stage == .clear;
 
         var order: [max_seen]Seen = undefined;
-        const view: drawing.View = .{ .frame = canvas.frame, .shadow = stage == .shadow };
-        for (self.whatIsSeen(view, clear, &order)) |seen| {
+        for (self.whatIsSeen(canvas.sight(), clear, &order)) |seen| {
             const part = &self.parts[seen.part];
             for ((if (clear) part.clear else part.solid).items) |page| Pages.draw(commands, page);
         }

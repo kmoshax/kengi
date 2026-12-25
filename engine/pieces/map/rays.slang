@@ -1,6 +1,7 @@
 // The triangles of a map, as rays see them. They are found through boxes in boxes.
 __exported import hit;
 __exported import map.layout;
+import scans;
 
 /// Only for a world that has a map.
 Map readMap() {
@@ -85,6 +86,6 @@ void traceMap(Ray ray, inout Hit hit) {
     if (material == no_material) return;
 
     bool is_back = dot(normal, direction) > 0;
-    float3 color = is_back ? 0 : map.materials[material].tint * 0.85;
+    float3 color = is_back ? 0 : plainColor(map.materials[material]);
     hit = { nearest, normalize(normal), color, is_back };
 }

@@ -11,7 +11,7 @@ pub const Kept = struct {
     /// The folder with compiled shaders.
     folder: []const u8,
     cache: c.VkPipelineCache,
-    /// Whether something was made that may not be in the file yet, and how much is in it.
+    /// Whether something was made that may not be in the file yet, and how many bytes are in it.
     is_new: bool = false,
     saved: usize,
 

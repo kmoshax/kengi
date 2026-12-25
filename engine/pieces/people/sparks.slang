@@ -1,4 +1,4 @@
-// The sun, lamps and fire, as bright points in an eye, and the light that an eye gathers.
+// The sun and lamps, as bright points in an eye, and the light that an eye gathers.
 import light;
 import sights;
 
@@ -21,14 +21,8 @@ float3 sparks(float3 world, float3 normal, float3 mirror, float2 at) {
         float3 to_lamp = lamp.position - world;
         float far = length(to_lamp);
         if (far > lamp.reach) continue;
-        float light = spot(mirror, pixel, to_lamp / far, max(frame.lamp_radius / far, 0.05));
-        if (light > 0) sum += float3(1.0, 0.72, 0.42) * 8 * light * lampSees(i, world, normal);
-    }
-    for (uint i = 0; i < frame.flash_count; i++) {
-        Flash flash = frame.flashes[i];
-        float3 to_flash = flash.position - world;
-        float far = length(to_flash);
-        if (far < flash.reach) sum += flash.color * 2 * spot(mirror, pixel, to_flash / far, 0.12);
+        float light = spot(mirror, pixel, to_lamp / far, max(lamp.radius / far, 0.05));
+        if (light > 0) sum += lamp.color * 1.33 * light * lampSees(lamp, world, normal);
     }
     return sum;
 }

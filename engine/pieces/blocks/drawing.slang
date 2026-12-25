@@ -4,6 +4,7 @@ import blocks.rays;
 import lit;
 import materials;
 import mirror;
+import seeing;
 import world;
 
 static Land land = readLand();
@@ -63,7 +64,7 @@ LandPoint landVertex(uint vertex : SV_VulkanVertexID) {
 float4 landShadowVertex(uint vertex : SV_VulkanVertexID) : SV_Position {
     float3 normal;
     float3 position = landPoint(vertex, normal);
-    return dot(frame.sun_direction, normal) > 0 ? mul(frame.sun, float4(position, 1)) : float4(0);
+    return dot(frame.sun_direction, normal) > 0 ? inShadowMap(position) : float4(0);
 }
 
 /// A lamp: bright in the middle, with a dark frame. `on_side` goes from 0 to 1 over the side of the block.
@@ -101,16 +102,14 @@ float openness(Face face, float2 on_side) {
     return lerp(lerp(corners.x, corners.y, on_side.x), lerp(corners.z, corners.w, on_side.x), on_side.y);
 }
 
-/// The side of a block of something real.
-Seen scannedSide(LandPoint input, Face face, Material material, float2 on_side, float2 uv, float pixel_size) {
-    uint axis = sideOf(face) / 2;
-    float3 flat_normal = sideNormal(sideOf(face));
+/// What a side of a block shows, before its edges are worn.
+Look sideAt(Face face, Material material, Place place, float height, float2 uv, float pixel_size, float far) {
+    if (isScan(material.kind)) return materialAt(material, place);
 
-    Look look = materialAt(material, placeHere(input.world, flat_normal));
-    float3 worn = wornRound(flat_normal, face, on_side, (axis + 1) % 3, (axis + 2) % 3, uv, pixel_size);
-    float3 normal = normalize(look.normal + worn - flat_normal);
-    float open = lerp(0.35, 1, openness(face, on_side)) * look.shade;
-    return seenOf(look.surface, normal, open);
+    Surface surface = surfaceOf(material, uv, pixel_size);
+    if (material.kind == grass && sideOf(face) / 2 != 1) showSoilBelowGrass(height, uv, pixel_size, surface);
+    float3 normal = lerp(bumped(place.world, place.normal, surface.height), place.normal, saturate(far / 45));
+    return { surface, normal, 1, 0.5 };
 }
 
 [shader("fragment")]
@@ -132,14 +131,10 @@ Shining landPixel(LandPoint input) {
     if (kind.glow > 0) return sending(lampColor(kind, on_side, pixel_size));
 
     Material material = { kind.color, kind.surface };
-    if (isScan(kind.surface)) return onlyLit(scannedSide(input, face, material, on_side, uv, pixel_size));
-    Surface surface = surfaceOf(material, uv, pixel_size);
-    if (kind.surface == grass && axis != 1) showSoilBelowGrass(in_land.y, uv, pixel_size, surface);
-
-    float3 normal = lerp(bumped(input.world, flat_normal, surface.height), flat_normal, saturate(far / 45));
-    normal = wornRound(normal, face, on_side, across, along, uv, pixel_size);
-    float open = lerp(0.35, 1, openness(face, on_side));
-    return onlyLit(seenOf(surface, normal, open));
+    Look look = sideAt(face, material, placeHere(input.world, flat_normal), in_land.y, uv, pixel_size, far);
+    float3 normal = wornRound(look.normal, face, on_side, across, along, uv, pixel_size);
+    float open = lerp(0.35, 1, openness(face, on_side)) * look.shade;
+    return onlyLit(seenOf(look.surface, normal, open));
 }
 
 /// Glass mirrors a little, and has a rim that nothing shines through.

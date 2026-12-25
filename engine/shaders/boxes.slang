@@ -1,6 +1,7 @@
 // Plain boxes, for a level without a map and for things the game draws.
 import noise;
 import box_rays;
+import seeing;
 import seen;
 
 struct Corner {
@@ -55,7 +56,7 @@ BoxPoint boxVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) 
 [shader("vertex")]
 float4 boxShadowVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID) : SV_Position {
     Corner corner = boxCorner(frame.boxes[which], vertex, frame.sun_direction);
-    return mul(frame.sun, float4(corner.position, 1));
+    return inShadowMap(corner.position);
 }
 
 [shader("fragment")]

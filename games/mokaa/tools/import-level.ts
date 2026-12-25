@@ -5,8 +5,8 @@
 // their average colour, which colours.ts has measured.
 import { corner, repeatingUv } from "../../../engine/scene/authoring/corner.ts";
 import { Pack } from "../../../engine/scene/authoring/pack.ts";
-import { add, cross, dot, scale, subtract, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
-import { readBsp, type Brush, type Entity, type Model, type Prop, type Surface } from "./bsp.ts";
+import { add, cross, dot, scale, subtract, unit, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
+import { readBsp, type Brush, type Entity, type Model, type Prop, type Side, type Surface } from "./bsp.ts";
 import { trianglesOf, type Net, type Point } from "./cells.ts";
 import { addCrust } from "./crust.ts";
 import type { Colours } from "./colours.ts";
@@ -32,6 +32,9 @@ const CURVED_SURFACE = 2;
 
 const SOLID = 0x1;
 const STOPS_PLAYERS = 0x10000;
+
+/** Round things are smooth, so their corners look a little past their sides. More than this is a mistake. */
+const SLANTED = 0.2;
 
 /** The light of the sun has at least this brightness on a map by day. */
 const DAY = 40;
@@ -83,7 +86,7 @@ function importGrounds(): void {
 
 function isDrawn(shader: number): boolean {
   const { name, flags } = level.shaders[shader]!;
-  return !(flags & (SKY | NOT_DRAWN)) && !/treeline/.test(name);
+  return !(flags & (SKY | NOT_DRAWN)) && !/treeline/.test(name) && !colours[plain(name)]?.onlyShines;
 }
 
 /** Things only bullets hit are left out. */
@@ -104,7 +107,7 @@ function importSurface(surface: Surface, origin: Vector3): void {
 function importNet(net: Net, shader: number, origin: Vector3): void {
   const points = placed(net.points, origin);
   importSurfaces(points, trianglesOf(net.cells), shader);
-  if (stopsPlayers(shader)) addCrust(pack, { points, cells: net.cells });
+  if (stopsPlayers(shader)) addCrust(pack, { points, cells: net.cells }, madeOf(shader).stuff);
 }
 
 function placed(points: Point[], origin: Vector3): Point[] {
@@ -114,25 +117,38 @@ function placed(points: Point[], origin: Vector3): Point[] {
 function importSurfaces(points: Point[], indices: number[], shaderNumber: number): void {
   if (!isDrawn(shaderNumber)) return void skippedSurfaces++;
 
-  const { name, flags } = level.shaders[shaderNumber]!;
-  importTriangles(points, indices, materialOf(name, colours, flags));
+  importTriangles(points, indices, madeOf(shaderNumber));
 }
 
 function importTriangles(points: Point[], indices: number[], material: Material): void {
   const group = indicesOf(material);
   const start = pack.count("vertices");
-  for (const { position, normal, uv } of points) {
+  const addCorner = ({ position, normal, uv }: Point) =>
     pack.add("vertices", corner(position, normal, material.fitted ? uv : repeatingUv(position, normal)));
-  }
+  points.forEach(addCorner);
 
   for (let i = 0; i < indices.length; i += 3) {
     const [a, b, c] = indices.slice(i, i + 3) as Vector3;
-    const [first, second, third] = [points[a]!, points[b]!, points[c]!];
-    const facing = cross(subtract(second.position, first.position), subtract(third.position, first.position));
+    const corners = [points[a]!, points[b]!, points[c]!] as const;
+    const facing = facingOf(corners);
+    if (!facing) continue;
 
-    if (dot(facing, first.normal) > 0) group.push(start + a, start + b, start + c);
-    else group.push(start + a, start + c, start + b);
+    const agrees = corners.map(({ normal }) => dot(normal, facing));
+    const isBack = agrees[0]! + agrees[1]! + agrees[2]! < 0;
+    // Some shapes of the original say that light falls along a side and not onto it.
+    const [first, second, third] = agrees.every(share => Math.abs(share) > SLANTED)
+      ? [start + a, start + b, start + c]
+      : corners.map(point => addCorner({ ...point, normal: isBack ? scale(facing, -1) : facing }));
+
+    if (isBack) group.push(first!, third!, second!);
+    else group.push(first!, second!, third!);
   }
+}
+
+/** Which way a triangle looks, when it has any size. */
+function facingOf([first, second, third]: readonly [Point, Point, Point]): Vector3 | undefined {
+  const across = cross(subtract(second.position, first.position), subtract(third.position, first.position));
+  return Math.hypot(...across) > 1e-9 ? unit(across) : undefined;
 }
 
 function indicesOf(material: Material): number[] {
@@ -146,8 +162,9 @@ function importBrush(brush: Brush, origin: Vector3): void {
   const high: Vector3 = [Infinity, Infinity, Infinity];
   const first = pack.count("faces");
 
-  for (const side of level.sides.slice(brush.firstSide, brush.firstSide + brush.sides)) {
-    const plane = level.planes[side]!;
+  const sides = level.sides.slice(brush.firstSide, brush.firstSide + brush.sides);
+  for (const side of sides) {
+    const plane = level.planes[side.plane]!;
     const normal = turn(plane.normal);
     const far = (plane.far + dot(plane.normal, origin)) * METRES;
     pack.add("faces", { normal, far });
@@ -160,14 +177,30 @@ function importBrush(brush: Brush, origin: Vector3): void {
   if (![...low, ...high].every(Number.isFinite)) throw new Error("a solid part has no end");
 
   const letsRaysThrough = !(level.shaders[brush.shader]!.contents & SOLID);
-  pack.add("solids", { low, high, first, planes: { count: brush.sides, lets_rays_through: letsRaysThrough } });
+  pack.add("solids", { low, high, first, planes: { count: brush.sides, lets_rays_through: letsRaysThrough }, stuff: stuffOf(sides) });
+}
+
+/** What most of its visible sides are made of. */
+function stuffOf(sides: Side[]): string {
+  const counts = new Map<string, number>();
+  for (const { shader } of sides) {
+    if (isDrawn(shader)) counts.set(madeOf(shader).stuff, (counts.get(madeOf(shader).stuff) ?? 0) + 1);
+  }
+  return [...counts].sort(([, a], [, b]) => b - a)[0]?.[0] ?? "unknown";
+}
+
+function madeOf(shader: number): Material {
+  const { name, flags } = level.shaders[shader]!;
+  return materialOf(name, colours, flags);
 }
 
 function writeParts(): void {
   for (const { material, indices } of groups.values()) {
     const first = pack.count("indices");
     for (const index of indices) pack.add("indices", index);
-    pack.add("parts", { first, count: indices.length, material: pack.add("material", { tint: material.tint, kind: material.kind }) });
+    const { kind, tint } = material;
+    const known = typeof kind === "string" ? kind : pack.scan(kind.name, kind.wide, "matched");
+    pack.add("parts", { first, count: indices.length, material: pack.add("material", { tint, kind: known }) });
   }
 }
 
@@ -182,7 +215,7 @@ function importEntities(): void {
     }
     if (classname === "worldspawn") importSun(entity);
     if (classname === "light" && Number(light) < 1000)
-      pack.add("lamps", { position: toMetres(parseVector(origin)), reach: Number(light) * METRES * 5 });
+      pack.add("lamps", { position: toMetres(parseVector(origin)), reach: Number(light) * METRES * 5, color: [6, 4.32, 2.52] });
   }
 }
 
@@ -208,6 +241,7 @@ async function importProps(packs: Packs): Promise<void> {
     const shape = shapes.get(model);
     if (!shape) skippedProps.add(model);
     for (const { shader, points, indices } of shape?.surfaces ?? []) {
+      if (colours[shader]?.onlyShines) continue;
       importTriangles(stood(points, prop), indices, materialOf(shader, colours));
     }
   }

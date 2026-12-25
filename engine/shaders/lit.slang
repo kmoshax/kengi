@@ -48,7 +48,7 @@ float3 lightOnThin(Seen seen, float3 world, float3 to_eye) {
     // It stands among others of its kind, so most of what is left comes from above.
     float3 around = bouncedAround(world, normalize(normal * 0.7 + up)) * seen.open;
     float3 mirrored = around * (straight + 0.25 * grazing(normal, to_eye)) * saturate(normal.y + 0.4);
-    return light + (seen.color + through * 0.5) * around + seen.color * (lamplight(world, normal) + flashlight(world, normal)) + mirrored;
+    return light + (seen.color + through * 0.5) * around + seen.color * lamplight(world, normal) + mirrored;
 }
 
 float3 lightOnPlain(Seen seen, float3 world, float3 to_eye) {
@@ -56,7 +56,7 @@ float3 lightOnPlain(Seen seen, float3 world, float3 to_eye) {
     float3 straight = lerp(float3(0.04), seen.color, seen.share);
     float3 body = seen.color * (1 - seen.share);
 
-    float3 color = body * (lamplight(world, normal) + flashlight(world, normal));
+    float3 color = body * lamplight(world, normal);
     float facing = saturate(dot(normal, frame.sun_direction));
     if (facing > 0) {
         float3 shining = 3.14159 * shine(normal, to_eye, frame.sun_direction, seen.rough, straight);
