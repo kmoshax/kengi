@@ -58,8 +58,8 @@ see them, because the server and the client both ask the world of that tick (`wo
 - A function that works through many numbers is made hot with `hot.function` and named in one file of `hot/`. Give it whole lists, not
   single items, because each call crosses a border. Its package must not need Vulkan.
 - Types that cross the border hold `[2]f32` instead of small vectors, and errors have a named set.
-- `zig build engine -Dwhole` lets LLVM compile the engine as one, which takes minutes. It is only for measuring the times of pictures, and
-  for giving the game to somebody.
+- `--release` lets LLVM compile the engine as one, and the game with it, which takes minutes. Use it to play in earnest, to measure times,
+  and to give the game to somebody. Without it `play` runs a game compiled for quick changes, whose updates take twice as long.
 - No large tables worked out while compiling: they cost everybody time in every build.
 - `--film 9x0.06 --picture a.png` puts nine pictures, 0.06 seconds apart, on one sheet. Use it for everything that moves.
 - The game's Zig file is `.made/game.zig`. Read it when Zig has something to say about a library.

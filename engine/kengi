@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // Builds a game with the engine and runs it. While playing, saved game code and shaders show up in the running match.
 //   engine/kengi play|serve|join|check|build <game folder> [options]     add --help for all options
+//   engine/kengi play <game folder> --release                            as fast as it can run, without watching for changes
 //   engine/kengi check <game folder> <game folder> ...                   checks them all at the same time
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,8 +26,12 @@ if (!existsSync(folder) || !readdirSync(folder).some(file => file.endsWith(".kf"
 
 if (others.length > 0) process.exit(await checkAll([folder, ...others], options.slice(others.length)));
 
-const live = mode !== "check" || options.includes("--live");
-const engineOptions = options.filter(option => option !== "--live");
+// Everything as fast as it can run. Compiling takes a minute or two, and what is saved while playing does not show up.
+const release = options.includes("--release");
+const live = !release && (mode !== "check" || options.includes("--live"));
+const engineOptions = options.filter(option => option !== "--live" && option !== "--release");
+const engineMade = release ? `${engine}/zig-out/release` : `${engine}/zig-out`;
+const gameMade = release ? `${made}/release` : made;
 
 mkdirSync(`${made}/shapes`, { recursive: true });
 const building = `${made}/building`;
@@ -41,12 +46,13 @@ const libraries = ["--library", `${engine}/library`, ...libraryOfFiles()];
 const writeCode = [`${kaflang}/zig-out/bin/kaf`, "write", ...libraries, "--to", code];
 
 const zigBuild = ["zig", "build", "--build-file", `${engine}/build.zig`];
-const buildCode = [`-Dcode=${code}`, `-Dkaflang=${resolve(kaflang, "library")}`, `-Dgame=${live ? "debug" : "safe"}`];
-const buildGame = [...zigBuild, "game", "-p", made, ...buildCode];
+const buildCode = [`-Dcode=${code}`, `-Dkaflang=${resolve(kaflang, "library")}`, `-Dgame=${release ? "fast" : live ? "debug" : "safe"}`];
+const buildGame = [...zigBuild, "game", "-p", gameMade, ...buildCode];
+const buildEngine = [...zigBuild, "engine", "shaders", "-p", engineMade, ...(release ? ["-Dwhole", "-Dengine=fast"] : [])];
 
 await Promise.all([
   need(buildLanguage, [...writeCode, folder], buildGame),
-  need([...zigBuild, "engine", "shaders"]),
+  need(buildEngine),
   ...outdatedMaps().map(command => need(command)),
 ]);
 rmSync(building);
@@ -72,9 +78,9 @@ if (mode === "check") {
 
 const files = [
   "--game",
-  `${made}/bin/game`,
+  `${gameMade}/bin/game`,
   "--shaders",
-  `${engine}/zig-out/shaders`,
+  `${engineMade}/shaders`,
   ...foundMap(),
   ...foundShapes(),
   ...foundCharacters(),
@@ -83,7 +89,7 @@ const files = [
   ...foundPictures(),
   ...foundSounds(),
 ];
-const match = spawn([`${engine}/zig-out/bin/kengi`, mode, ...files, ...engineOptions], { ...inherit, stdin: "inherit" });
+const match = spawn([`${engineMade}/bin/kengi`, mode, ...files, ...engineOptions], { ...inherit, stdin: "inherit" });
 running.push(match);
 process.exit(await match.exited);
 
