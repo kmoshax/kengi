@@ -1,0 +1,12 @@
+import engine.*
+import math.*
+import water.*
+
+/// The sea around the island and the lake in it are one water. Where there is a block of water, it can go.
+const waves = water(level: (sea - 0.13) * 1m, waves: 0.7m, color: rgb(0x0f4650), sight: 9m, reach: reachOfWaves)
+
+/// The lake is nearly calm, and at the shore waves run out.
+fn reachOfWaves(x: float, z: float) -> float {
+    if fromMiddle(x, z) < lake + 25 { return 0.05 }
+    return ramp(sea - heightOf(x, z), from: -1.0, to: 7.0)
+}

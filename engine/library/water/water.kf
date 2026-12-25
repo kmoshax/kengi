@@ -1,0 +1,19 @@
+//! A sea or a lake with waves. All computers know the same waves at the same time, so nothing about them is sent.
+import engine.*
+import math.*
+
+/// All the water there is. It stands at one level everywhere and goes on to the horizon, except where something keeps it out.
+pub native struct Water {
+    /// How far a place is below the surface at this moment. 0 where it is dry.
+    pub native fn depth(_ place: vec3<m>) -> m
+    /// Where the water goes at the surface over a place, and how fast.
+    pub native fn flow(_ place: vec3<m>) -> vec3<m/s>
+    /// Others are seen where they were a moment ago, but the water is seen as it is now. So this is how much it has risen under them
+    /// since then.
+    pub native fn risen(_ place: vec3<m>) -> m
+}
+
+/// The large waves are so high from trough to crest. Deep water has the `color`, and nothing in it is seen from farther than `sight`.
+/// `reach` says how much of the waves arrives at a place, from 0 to 1. It has to give the same for the same place, because every
+/// computer asks for itself.
+pub native fn water(level: m, waves: m, color: vec3, sight: m, reach: fn(float, float) -> float) -> Water

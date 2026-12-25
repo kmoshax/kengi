@@ -17,6 +17,7 @@ const packages = .{
     .hills = .{ "pieces/hills/hills.zig", .{ .math, .shaders, .physics } },
     .map = .{ "pieces/map/map.zig", .{.shaders} },
     .plants = .{ "pieces/plants/plants.zig", .{ .math, .shaders, .physics } },
+    .water = .{ "pieces/water/water.zig", .{ .math, .shaders } },
     .bridge = .{ "bridge/bridge.zig", .{ .math, .input, .shaders, .physics, .scene, .shares } },
     .host = .{ "host/host.zig", .{ .bridge, .scene } },
     .network = .{ "network/network.zig", .{ .math, .input, .bridge, .host } },
@@ -29,6 +30,7 @@ const packages = .{
     .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .blocks } },
     .hills_drawing = .{ "pieces/hills/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .hills } },
     .plants_drawing = .{ "pieces/plants/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .plants } },
+    .water_drawing = .{ "pieces/water/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .water } },
     .renderer = .{ "renderer/renderer.zig", .{ .math, .watch, .images, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces } },
     .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .images, .scans, .scene, .bridge, .host, .network, .people, .vrm, .vulkan, .renderer } },
 };
@@ -42,12 +44,14 @@ const libraries = .{
     .blocks = .{ .math, .shaders, .blocks },
     .hills = .{ .math, .shaders, .hills },
     .plants = .{ .math, .shaders, .plants },
+    .water = .{ .math, .water },
     .physics = .{ .math, .physics },
 };
 
-/// What the world can be made of. This is the only list of them, and the order in which they are asked. Each has a folder in
-/// pieces/, a package with a `layout` for the GPU and a `Share` for the game, which has `walls` if they stop anybody, and a package that draws it.
-const pieces = .{ .map, .people, .blocks, .plants, .hills };
+/// What the world can be made of. This is the only list of them, and the order in which they are asked and drawn. Water comes
+/// first, because glass and hair let it shine through. Each has a folder in pieces/, a package with a `layout` for the GPU and a `Share` for
+/// the game, which has `walls` if they stop anybody, and a package that draws it.
+const pieces = .{ .water, .map, .people, .blocks, .plants, .hills };
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
