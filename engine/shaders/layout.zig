@@ -161,9 +161,8 @@ pub const shadow_growth = 4;
 
 /// All that is the same for a whole picture.
 pub const Frame = extern struct {
-    /// From the world to the screen, and from the world to the shadow map that is drawn now.
+    /// From the world to the screen.
     view: [16]f32,
-    sun: [16]f32 = undefined,
     /// From the world to each of the shadow maps.
     suns: [shadow_maps][16]f32 = undefined,
     eye: [3]f32,
@@ -256,6 +255,8 @@ pub const Push = extern struct {
     /// Which thing it is, and what else has to be said about it. Each shader file says what they mean to it.
     numbers: [2]u32 = @splat(0),
     thing: u32 = 0,
+    /// 0 while the picture is drawn, and from 1 on the number of a shadow map.
+    view: u32 = 0,
 };
 
 /// Pictures the shaders read, by number.

@@ -1,6 +1,7 @@
 // Characters, drawn the way the MToon description says.
 import light;
 import people.layout;
+import seeing;
 
 /// Who is drawn, and which part of the body.
 static Cast* cast = (Cast*)frame.pieces[people_place] + thing;
@@ -61,7 +62,7 @@ DollPoint dollVertex(uint vertex : SV_VertexID) {
 
 [shader("vertex")]
 float4 dollShadowVertex(uint vertex : SV_VertexID) : SV_Position {
-    return mul(frame.sun, float4(posed(vertex).world, 1));
+    return inShadowMap(posed(vertex).world);
 }
 
 /// Reads one of the character's pictures, or gives `without` if the material has none.

@@ -301,7 +301,7 @@ pub const Renderer = struct {
         @memcpy(turn.boxes.items[0..boxes.len], boxes);
         var room: Room = .{ .buffer = turn.room };
         const frame = try self.describe(turn, &room, camera, shared, boxes, time);
-        turn.frames.items[0] = frame;
+        turn.frame.items[0] = frame;
         self.drawn_at = time;
 
         const commands = try gpu.begin(turn.list);
@@ -417,47 +417,37 @@ pub const Renderer = struct {
     /// Tells the GPU what to draw, in this order.
     fn record(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, counts: Counts) void {
         const clock = turn.clock;
-        const canvas: drawing.Canvas = .{ .commands = commands, .bindings = &self.bindings, .frame = frame, .frame_at = turn.frames.address };
+        const canvas: drawing.Canvas = .{ .commands = commands, .bindings = &self.bindings, .frame = frame, .frame_at = turn.frame.address };
         clock.start(commands);
         self.bindings.bind(&self.gpu, commands, turn.place);
-        self.bindings.push(commands, .{ .frame = turn.frames.address });
+        canvas.say(0, .{ 0, 0 });
 
         self.computePieces(&canvas);
         clock.finish(commands, .pieces);
 
         self.targets.discard(commands);
-        self.drawShadows(commands, turn, frame, counts);
+        self.drawShadows(&canvas, counts);
         clock.finish(commands, .shadows);
 
-        self.bindings.push(commands, .{ .frame = turn.frames.address });
+        canvas.say(0, .{ 0, 0 });
         self.light.compute(commands, frame.updates);
         clock.finish(commands, .light);
 
         self.drawWorld(&canvas, counts);
         clock.finish(commands, .world);
 
-        self.finishPicture(commands, turn);
+        self.finishPicture(&canvas);
     }
 
-    /// Whoever draws into a shadow map gets a frame of its own, so nobody needs to know how many maps there are.
-    fn drawShadows(self: *const Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, counts: Counts) void {
+    fn drawShadows(self: *const Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
         var due = self.shadows.due.iterator(.{});
         while (due.next()) |number| {
-            var of_map = frame.*;
-            of_map.sun = frame.suns[number];
-            turn.frames.items[1 + number] = of_map;
-            const canvas: drawing.Canvas = .{
-                .commands = commands,
-                .bindings = &self.bindings,
-                .frame = &of_map,
-                .frame_at = turn.frames.address.plus(1 + number),
-            };
-
-            canvas.say(0, .{ 0, 0 });
-            pass.beginShadows(commands, self.shadows.image, self.shadows.areaOf(number));
-            drawBoxes(commands, self.boxes.get(.shadow), counts.boxes);
-            self.drawPieces(&canvas, .shadow);
-            pass.end(commands, &.{self.shadows.image});
+            const of_map = canvas.of(@intCast(1 + number));
+            of_map.say(0, .{ 0, 0 });
+            pass.beginShadows(canvas.commands, self.shadows.image, self.shadows.areaOf(number));
+            drawBoxes(canvas.commands, self.boxes.get(.shadow), counts.boxes);
+            self.drawPieces(&of_map, .shadow);
+            pass.end(canvas.commands, &.{self.shadows.image});
         }
     }
 
@@ -524,12 +514,12 @@ pub const Renderer = struct {
     }
 
     /// From light to the colours of the screen.
-    fn finishPicture(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn) void {
-        const at = turn.frames.address;
-        self.bindings.push(commands, .{ .frame = at });
+    fn finishPicture(self: *Renderer, canvas: *const drawing.Canvas) void {
+        const commands = canvas.commands;
+        canvas.say(0, .{ 0, 0 });
         if (self.gpu.strong) vk.compute(commands, self.finish.get(.air), self.drawn[0] / 16 + 1, self.drawn[1] / 16 + 1);
         for (self.targets.glow, 0..) |image, level| {
-            self.bindings.push(commands, .{ .frame = at, .thing = @intCast(level) });
+            canvas.say(@intCast(level), .{ 0, 0 });
             vk.compute(commands, self.finish.get(.glow), groups(image.width, 8), groups(image.height, 8));
         }
         vk.compute(commands, self.finish.get(.adapt), 1, 1);

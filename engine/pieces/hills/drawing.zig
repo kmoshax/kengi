@@ -61,7 +61,7 @@ pub const Piece = struct {
             .solid => .solid,
             .clear => return,
         }));
-        land.draw(canvas, stage);
+        land.draw(canvas);
     }
 };
 

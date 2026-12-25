@@ -68,25 +68,25 @@ pub const Piece = struct {
         const groups = layout.near_squares / 8;
         vk.compute(canvas.commands, self.pipelines.get(.light_herbs), groups + 1, groups + 1);
 
-        self.choose(canvas, 0);
+        self.chooseFor(canvas);
         for (canvas.frame.suns[0..layout.shadow_maps_with_trees], self.seen[1..][0..layout.shadow_maps_with_trees], 1..) |sun, *seen, view| {
             const is_same = if (seen.*) |before| std.mem.eql(f32, &before, &sun) else false;
             if (is_same) continue;
-            self.choose(canvas, @intCast(view));
+            self.chooseFor(&canvas.of(@intCast(view)));
             seen.* = sun;
         }
     }
 
-    fn choose(self: *const Piece, canvas: *const drawing.Canvas, view: u32) void {
+    fn chooseFor(self: *const Piece, canvas: *const drawing.Canvas) void {
         const garden = &self.garden.?;
-        canvas.say(0, .{ view, 0 });
+        canvas.say(0, .{ 0, 0 });
         vk.compute(canvas.commands, self.pipelines.get(.begin_choosing), 1, 1);
-        if (view == 0) {
+        if (canvas.view == 0) {
             const groups = layout.near_squares / 8;
             vk.compute(canvas.commands, self.pipelines.get(.choose_blades), groups, groups);
         }
-        vk.compute(canvas.commands, self.pipelines.get(.choose_tiles), garden.tileGroups(canvas.frame, view), 1);
-        vk.computeCounted(canvas.commands, self.pipelines.get(.choose_trees), garden.chosen[view].tiles.handle);
+        vk.compute(canvas.commands, self.pipelines.get(.choose_tiles), garden.tileGroups(canvas.frame, canvas.view), 1);
+        vk.computeCounted(canvas.commands, self.pipelines.get(.choose_trees), garden.chosen[canvas.view].tiles.handle);
         vk.compute(canvas.commands, self.pipelines.get(.end_choosing), 1, 1);
     }
 
@@ -95,33 +95,25 @@ pub const Piece = struct {
         vk.device.CmdBindIndexBuffer(canvas.commands, garden.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
         switch (stage) {
             .solid => {
-                self.drawChosen(canvas, .sticks, 0, &.{ .sticks_round, .sticks_thin });
-                self.drawChosen(canvas, .leaves, 0, &.{ .leaves_near, .leaves_middle, .leaves_far });
-                self.drawChosen(canvas, .blades, 0, &.{ .blades_near, .blades_far });
+                self.drawChosen(canvas, .sticks, &.{ .sticks_round, .sticks_thin });
+                self.drawChosen(canvas, .leaves, &.{ .leaves_near, .leaves_middle, .leaves_far });
+                self.drawChosen(canvas, .blades, &.{ .blades_near, .blades_far });
             },
             .shadow => {
-                const view = viewOf(canvas.frame) orelse return;
-                self.drawChosen(canvas, .stick_shadows, view, &.{.sticks_thin});
-                self.drawChosen(canvas, .leaf_shadows, view, &.{ .leaves_middle, .leaves_far });
+                if (canvas.view > layout.shadow_maps_with_trees) return;
+                self.drawChosen(canvas, .stick_shadows, &.{.sticks_thin});
+                self.drawChosen(canvas, .leaf_shadows, &.{ .leaves_middle, .leaves_far });
             },
             .clear => {},
         }
     }
 
-    /// The shadow map that is drawn now, if trees are in it.
-    fn viewOf(frame: *const shaders.Frame) ?u32 {
-        for (frame.suns[0..layout.shadow_maps_with_trees], 1..) |sun, view| {
-            if (std.mem.eql(f32, &sun, &frame.sun)) return @intCast(view);
-        }
-        return null;
-    }
-
-    fn drawChosen(self: *const Piece, canvas: *const drawing.Canvas, way: Pipelines.Way, view: u32, what: []const Drawn) void {
+    fn drawChosen(self: *const Piece, canvas: *const drawing.Canvas, way: Pipelines.Way, what: []const Drawn) void {
         const size = @sizeOf(layout.Draw);
         vk.use(canvas.commands, self.pipelines.get(way));
         for (what) |one| {
-            canvas.say(0, .{ view, @backingInt(one) });
-            const draws = self.garden.?.chosen[view].draws.handle;
+            canvas.say(0, .{ 0, @backingInt(one) });
+            const draws = self.garden.?.chosen[canvas.view].draws.handle;
             vk.device.CmdDrawIndexedIndirect(canvas.commands, draws, @backingInt(one) * size, 1, size);
         }
     }

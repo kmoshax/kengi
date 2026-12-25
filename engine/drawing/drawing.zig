@@ -65,9 +65,23 @@ pub const Canvas = struct {
     frame: *const shaders.Frame,
     /// Where the GPU has it.
     frame_at: shaders.At(shaders.Frame),
+    /// 0 is the picture, and from 1 on it counts the shadow maps.
+    view: u32 = 0,
 
     /// Tells the shaders about the thing that is drawn next.
     pub fn say(self: *const Canvas, thing: u32, numbers: [2]u32) void {
-        self.bindings.push(self.commands, .{ .frame = self.frame_at, .thing = thing, .numbers = numbers });
+        self.bindings.push(self.commands, .{ .frame = self.frame_at, .thing = thing, .numbers = numbers, .view = self.view });
+    }
+
+    /// The same for another view.
+    pub fn of(self: Canvas, view: u32) Canvas {
+        var other = self;
+        other.view = view;
+        return other;
+    }
+
+    /// Decides what is drawn now.
+    pub fn sight(self: *const Canvas) View {
+        return .{ .frame = self.frame, .number = self.view };
     }
 };

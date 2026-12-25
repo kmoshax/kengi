@@ -3,6 +3,7 @@ import noise;
 import blocks.rays;
 import materials;
 import mirror;
+import seeing;
 import world;
 
 static Land land = readLand();
@@ -62,7 +63,7 @@ LandPoint landVertex(uint vertex : SV_VulkanVertexID) {
 float4 landShadowVertex(uint vertex : SV_VulkanVertexID) : SV_Position {
     float3 normal;
     float3 position = landPoint(vertex, normal);
-    return dot(frame.sun_direction, normal) > 0 ? mul(frame.sun, float4(position, 1)) : float4(0);
+    return dot(frame.sun_direction, normal) > 0 ? inShadowMap(position) : float4(0);
 }
 
 /// A lamp: bright in the middle, with a dark frame. `on_side` goes from 0 to 1 over the side of the block.

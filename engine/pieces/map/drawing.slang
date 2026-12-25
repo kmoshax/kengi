@@ -1,6 +1,7 @@
 // The map.
 import lit;
 import map.rays;
+import seeing;
 import sights;
 
 static Map map = readMap();
@@ -27,7 +28,7 @@ MeshPoint meshVertex(uint vertex : SV_VertexID, uint material : SV_VulkanInstanc
 
 [shader("vertex")]
 float4 meshShadowVertex(uint vertex : SV_VertexID) : SV_Position {
-    return mul(frame.sun, float4(map.vertices[vertex].position, 1));
+    return inShadowMap(map.vertices[vertex].position);
 }
 
 /// Holes between the wires of a netting.

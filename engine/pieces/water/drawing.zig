@@ -123,7 +123,7 @@ pub const Piece = struct {
         const room = shot.room.take(layout.Patch, most_patches) orelse return error.NoRoom;
         var patches: Patches = .{
             .out = room.items,
-            .view = .{ .frame = shot.frame, .shadow = false },
+            .view = .{ .frame = shot.frame },
             .level = share.look.level,
             .margin = 2,
         };
