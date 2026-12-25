@@ -13,6 +13,8 @@ __exported import plants.strips;
 /// The tree of a square, if one grows there. Its place and how it is turned are always the same. `placeIn` in places.zig says where, too.
 struct Planted {
     float2 at;
+    /// Where it comes out of the ground, for whoever has asked how high that is.
+    float3 foot;
     float2 turn;
     float size;
     uint kind;
@@ -25,7 +27,7 @@ Planted plantedIn(int2 square_at, uint4 grows) {
     float3 own = uneven(uint3(square_at, 21));
     float3 other = uneven(uint3(square_at, 22));
 
-    Planted planted;
+    Planted planted = {};
     planted.at = (square_at + margin + (1 - 2 * margin) * own.xy) * square;
     planted.turn = float2(cos(own.z * 6.283), sin(own.z * 6.283));
     planted.kind = grows.x - 1;

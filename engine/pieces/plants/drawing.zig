@@ -21,6 +21,7 @@ const Pipelines = drawing.Pipelines("plants", .{
     .choose_blades = Computing{ .shader = "chooseBlades" },
     .choose_tiles = Computing{ .shader = "chooseTiles" },
     .choose_trees = Computing{ .shader = "chooseTrees" },
+    .choose_placed = Computing{ .shader = "choosePlacedOnes" },
     .end_choosing = Computing{ .shader = "endChoosing" },
 
     .blades = Drawing{ .vertex = "bladeVertex", .pixel = "bladePixel" },
@@ -46,7 +47,7 @@ pub const Piece = struct {
     seen: [views]?[16]f32 = @splat(null),
 
     pub fn isUsed(_: *const Piece, shared: *const Shared) bool {
-        return shared.pieces.plants.side > 0;
+        return shared.pieces.plants.side > 0 or shared.pieces.plants.placed_count > 0;
     }
 
     pub fn refresh(self: *Piece, workshop: *const drawing.Workshop) !void {
@@ -70,23 +71,17 @@ pub const Piece = struct {
         }
         const garden = &self.garden.?;
 
-        shot.frame.blades_end = layout.square * (layout.near_squares / 2 - 1);
-        shot.frame.grass = garden.color;
+        if (garden.side > 0) {
+            shot.frame.blades_end = layout.square * (layout.near_squares / 2 - 1);
+            shot.frame.grass = garden.color;
+        }
         const here = shot.room.take(layout.Plants, 1) orelse return error.NoRoom;
         here.items[0] = garden.describe(share, shot.frame.eye);
         return here.address.as(u32);
     }
 
     pub fn compute(self: *Piece, canvas: *const drawing.Canvas) void {
-        const groups = layout.near_squares / 8;
-        vk.compute(canvas.commands, self.pipelines.get(.light_herbs), groups + 1, groups + 1);
-        vk.compute(canvas.commands, self.pipelines.get(.grow_patches), layout.near_patches / 8, layout.near_patches / 8);
-
-        if (!self.is_covered) {
-            const across = (self.garden.?.side + 7) / 8;
-            vk.compute(canvas.commands, self.pipelines.get(.cover_squares), across, across);
-            self.is_covered = true;
-        }
+        if (self.garden.?.side > 0) self.computeSquares(canvas);
         self.chooseFor(canvas);
         for (canvas.frame.suns[0..layout.shadow_maps_with_trees], self.seen[1..][0..layout.shadow_maps_with_trees], 1..) |sun, *seen, view| {
             const is_same = if (seen.*) |before| std.mem.eql(f32, &before, &sun) else false;
@@ -96,10 +91,29 @@ pub const Piece = struct {
         }
     }
 
+    /// What only hills need.
+    fn computeSquares(self: *Piece, canvas: *const drawing.Canvas) void {
+        const groups = layout.near_squares / 8;
+        vk.compute(canvas.commands, self.pipelines.get(.light_herbs), groups + 1, groups + 1);
+        vk.compute(canvas.commands, self.pipelines.get(.grow_patches), layout.near_patches / 8, layout.near_patches / 8);
+
+        if (self.is_covered) return;
+        const across = (self.garden.?.side + 7) / 8;
+        vk.compute(canvas.commands, self.pipelines.get(.cover_squares), across, across);
+        self.is_covered = true;
+    }
+
     fn chooseFor(self: *const Piece, canvas: *const drawing.Canvas) void {
         const garden = &self.garden.?;
-        canvas.say(0, .{ 0, 0 });
+        canvas.say(0, .{ garden.placed_count, 0 });
         vk.compute(canvas.commands, self.pipelines.get(.begin_choosing), 1, 1);
+        if (garden.placed_count > 0) vk.compute(canvas.commands, self.pipelines.get(.choose_placed), garden.placed_count / 64 + 1, 1);
+        if (garden.side > 0) self.chooseSquares(canvas);
+        vk.compute(canvas.commands, self.pipelines.get(.end_choosing), 1, 1);
+    }
+
+    fn chooseSquares(self: *const Piece, canvas: *const drawing.Canvas) void {
+        const garden = &self.garden.?;
         if (canvas.view == 0) {
             const groups = layout.near_squares / 8;
             vk.compute(canvas.commands, self.pipelines.get(.choose_squares), groups, groups);
@@ -108,7 +122,6 @@ pub const Piece = struct {
         }
         vk.compute(canvas.commands, self.pipelines.get(.choose_tiles), garden.tileGroups(canvas.frame, canvas.view), 1);
         vk.computeCounted(canvas.commands, self.pipelines.get(.choose_trees), garden.chosen[canvas.view].tiles.handle);
-        vk.compute(canvas.commands, self.pipelines.get(.end_choosing), 1, 1);
     }
 
     pub fn draw(self: *const Piece, canvas: *const drawing.Canvas, stage: drawing.Stage) void {

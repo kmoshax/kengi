@@ -6,7 +6,7 @@ const At = gpu.At;
 pub const Plants = extern struct {
     /// What grows in each square, with 8 bits for each part of `Square` in plants.zig.
     squares: At(u32),
-    /// Along each side of the world.
+    /// Along each side of the hills. Zero without any.
     side: u32,
     /// Blades on a square metre right in front of the eye.
     dense: f32,
@@ -17,10 +17,15 @@ pub const Plants = extern struct {
     chosen: At(Chosen),
     /// The crowns over each square, as rays see them. rays.slang says how they are packed.
     roofs: At(u32),
+    /// What a map puts somewhere.
+    placed: At(Placed),
     kinds: At(Kind),
     stones: At(Stone),
     /// Of all kinds.
     highest: f32,
+    /// Along each side of all `roofs`, and how many metres each of them has.
+    roofs_side: u32,
+    roof_size: f32,
     unused: u32 = 0,
     /// The light above the grass, at every corner of the squares around the eye.
     lights: At(Around),
@@ -78,11 +83,26 @@ pub const Chosen = extern struct {
     /// Tiles where trees can be seen, and before them how many there are.
     tiles: At(u32),
     trees: At(Tree),
-    /// For each of the `draws`, one part after the other: bunches of blades, leaves or sticks.
+    /// For each of the `draws`, one part after the other: bunches of leaves or sticks, or whole things.
     bunches: At(u32),
-    /// So many fit into each part of `bunches`, and into `trees`.
-    bunch_room: u32,
+    /// Where each of these parts begins, and where the last one ends. Blades have none.
+    parts: [drawn_count + 1]u32,
+    /// So many fit into `trees`.
     tree_room: u32,
+};
+
+/// A plant that a map puts somewhere.
+pub const Placed = extern struct {
+    foot: [3]f32,
+    size: f32,
+    /// The cosine and the sine of how far it is turned.
+    turn: [2]f32,
+    /// Toward the light, for one that stands at an edge.
+    room: [2]f32,
+    /// One of the ways to stand.
+    stand: u32,
+    kind: u32,
+    unused: [2]u32 = @splat(0),
 };
 
 /// A rock, which stones.slang makes from numbers.
@@ -257,6 +277,8 @@ pub const Around = extern struct { color: [3]f32 = @splat(0), unused: u32 = 0 };
 
 /// Metres along each side of a square.
 pub const square = 4;
+/// The same for the crowns of plants that a map puts somewhere, because they may stand along a street.
+pub const fine_roof = 2;
 
 /// So many squares around the eye have blades, along each side.
 pub const near_squares = 72;
@@ -277,6 +299,8 @@ pub const pieces_far = 2;
 pub const round_sides = 14;
 pub const thin_sides = 4;
 pub const round_sticks = 8;
+/// Of one tree.
+pub const most_round_sticks = 64;
 pub const thin_sticks = 32;
 
 /// Along each side of the grid that is folded around a rock.
