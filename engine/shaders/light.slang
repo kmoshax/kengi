@@ -60,10 +60,29 @@ void add(inout Probe sum, Probe probe, float share) {
     for (int axis = 0; axis < 3; axis++) sum.side[axis] += probe.side[axis] * share;
 }
 
+/// Probes added together, each as much as it counts.
+struct Gathered {
+    Probe sum;
+    float total;
+
+    /// Asks the probe of a cell. `share` is how near it is along x, y and z, and `trust` how much it counts besides that.
+    [mutating]
+    void ask(int3 cell, float3 position, float3 side, float3 share, float trust) {
+        cell = clamp(cell, frame.window, frame.window + frame.grid - 1);
+        Probe probe = frame.probes[probeIndex(cell)];
+        if (probe.count == 0 || probe.tag != probeTag(cell)) return;
+
+        float3 from_probe = position + side * 0.05 - (frame.corner + cell * frame.spacing);
+        float weight = trust * probeWeight(probe, from_probe, side, share);
+        add(sum, probe, weight);
+        total += weight;
+    }
+};
+
 /// What a probe at this place would know, from the eight around it. Probes behind a wall count for almost nothing, and `side` is the side
 /// of the wall where the place is, or nothing where there is no wall.
 Probe probeBeside(float3 position, float3 side) {
-    static const float least_weight = 1e-7;
+    static const float least_weight = 1e-10;
     // Where no probe could look around, not much of the sky is seen.
     static const float seen_from_inside = 0.25;
 
@@ -74,23 +93,24 @@ Probe probeBeside(float3 position, float3 side) {
     int3 base = int3(floor(in_grid));
     float3 inside = in_grid - base;
 
-    Probe sum = {};
-    float total = 0;
+    Gathered found = {};
     for (int i = 0; i < 8; i++) {
         int3 offset = int3(i & 1, i >> 1 & 1, i >> 2);
-        int3 cell = clamp(base + offset, frame.window, frame.window + frame.grid - 1);
-        Probe probe = frame.probes[probeIndex(cell)];
+        found.ask(base + offset, position, side, lerp(1 - inside, inside, offset), 1);
+    }
 
-        float3 from_probe = position + side * 0.05 - (frame.corner + cell * frame.spacing);
-        float weight = probeWeight(probe, from_probe, side, lerp(1 - inside, inside, offset));
-        if (probe.count == 0 || probe.tag != probeTag(cell)) weight = 0;
-
-        add(sum, probe, weight);
-        total += weight;
+    // At the foot of a wall all eight can be beyond it or inside furniture. Then those around them know more, on this side of the wall.
+    static const float too_little = 1e-2;
+    static const float trust_around = 1e-3;
+    if (found.total < too_little) {
+        for (int i = 0; i < 64; i++) {
+            int3 offset = int3(i & 3, i >> 2 & 3, i >> 4) - 1;
+            found.ask(base + offset, position, side, saturate(1 - abs(offset - inside) / 2), trust_around);
+        }
     }
 
     Probe here = {};
-    if (total > least_weight) add(here, sum, (1 - beyond) / total);
+    if (found.total > least_weight) add(here, found.sum, (1 - beyond) / found.total);
     else add(here, *frame.open, (1 - beyond) * seen_from_inside);
     add(here, *frame.open, beyond);
     return here;
@@ -194,6 +214,29 @@ float3 lastingLamplight(float3 position, float3 normal) {
 /// How much of the sun or the moon reaches a point, from 0 to 1.
 float sunlit(float3 position, float3 normal, float2 pixel) {
     return unshaded(position, normal);
+}
+
+/// The same for a solid surface, also where it touches another one. A shadow map cannot tell things apart that are only a few of its
+/// texels away from each other, and at the edge of a shadow it also looks past walls. So light would come in between a wall and its
+/// ceiling, unless a ray looks as far as the map cannot be believed.
+float sunlitSolid(float3 position, float3 normal) {
+    static const float unknown_texels = 24;
+    static const int last_map = 2;
+    static const float out_of_the_world = 300;
+
+    float light = unshaded(position, normal);
+    int map = finestShadowMap(position).map;
+    bool is_edge = light < 1;
+    if (light <= 0 || map > last_map && !is_edge) return light;
+
+    static const float in_front = 0.005;
+    Ray ray = { position + normal * in_front, frame.sun_direction };
+    ray.any = true;
+    ray.only_exact = true;
+    float reach = is_edge ? out_of_the_world : unknown_texels * shadowTexel(map);
+    Hit hit = nothingWithin(reach);
+    traceWorld(ray, hit);
+    return hit.far < reach ? 0 : light;
 }
 
 /// What the eye sees of something so far away. In murk nothing is left of it very soon.
