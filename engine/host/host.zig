@@ -2,6 +2,7 @@
 const std = @import("std");
 const bridge = @import("bridge");
 const pack = @import("scene");
+const Kept = @import("kept.zig").Kept;
 const Shared = bridge.Shared;
 const linux = std.os.linux;
 const Dir = std.Io.Dir;
@@ -55,7 +56,10 @@ pub const Host = struct {
 
         self.changed = try self.stamp();
         try self.copy();
+        var kept: Kept = try .read(gpa, io, path, shared);
+        defer kept.free(gpa);
         if (!try self.launch()) return error.GameDidNotStart;
+        kept.save(gpa, io, shared) catch |err| std.log.warn("what the game worked out could not be kept: {t}", .{err});
         return self;
     }
 

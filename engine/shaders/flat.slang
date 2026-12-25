@@ -65,7 +65,7 @@ FlatPoint flatVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID
         output.sun = unshaded(frame.eye, frame.sun_direction);
         for (int i = 0; i < 6; i++) {
             float3 side = sides_of_world[i];
-            output.sides[i] = bouncedAround(frame.eye, side) + lamplight(frame.eye, side) + flashlight(frame.eye, side);
+            output.sides[i] = bouncedAround(frame.eye, side) + lamplight(frame.eye, side);
         }
     }
     return output;

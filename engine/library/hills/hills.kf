@@ -7,22 +7,24 @@ pub interface Soil {
     material: Material
 }
 
-/// The ground that everybody walks on. Each side of it is 1024m, 2048m, 4096m or 8192m long. `make` is asked about every fourth metre
-/// when the match begins, several times at once, and in between the ground is smooth. It has to give the same for the same place,
-/// because every computer makes its own.
-pub fn hills<Kind: Soil>(size: m, _ make: fn(Spot<Kind>)) -> Hills<Kind> {
-    return begin(size, Kind.all.map(kind => kind.material), make)
+/// The ground that everybody walks on. Each side of it is 1024m, 2048m, 4096m or 8192m long. `height` is asked about every fourth metre
+/// when the match begins, several times at once, and in between the ground is smooth. After that `cover` says what lies there. Both have
+/// to give the same for the same place, because every computer makes its own.
+pub fn hills<Kind: Soil>(size: m, height: fn(m, m) -> m, cover: fn(Spot<Kind>)) -> Hills<Kind> {
+    return begin(size, Kind.all.map(kind => kind.material), height, cover)
 }
 
-native fn begin<Kind>(_ size: m, _ materials: [Material], _ make: fn(Spot<Kind>)) -> Hills<Kind>
+native fn begin<Kind>(_ size: m, _ materials: [Material], _ height: fn(m, m) -> m, _ cover: fn(Spot<Kind>)) -> Hills<Kind>
 
-/// One place, while the hills are made.
+/// One place, once it is known how high the hills are.
 pub native struct Spot<Kind> {
     /// From the middle of the hills.
     pub native x: m
     pub native z: m
+    pub native height: m
+    /// How much it rises for each metre.
+    pub native steepness: float
 
-    pub native fn rise(to: m)
     /// How much of a soil lies there, from 0 to 1. It lies over those before it in the list, and ends where this falls below a half.
     pub native fn cover(_ kind: Kind, share: float)
 }

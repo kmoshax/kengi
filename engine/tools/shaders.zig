@@ -55,7 +55,7 @@ fn namesIn(comptime Namespace: type) []const []const u8 {
 }
 
 fn declarations(comptime Namespace: type) []const u8 {
-    @setEvalBranchQuota(100_000);
+    @setEvalBranchQuota(1_000_000);
     var out: []const u8 = "\n";
     for (namesIn(Namespace)) |name| out = out ++ declaration(Namespace, name);
     return out;
@@ -64,6 +64,7 @@ fn declarations(comptime Namespace: type) []const u8 {
 fn declaration(comptime Namespace: type, comptime name: []const u8) []const u8 {
     const value = @field(Namespace, name);
     if (@TypeOf(value) == comptime_int) return print("static const int {s} = {d};\n", .{ name, value });
+    if (@TypeOf(value) == comptime_float) return print("static const float {s} = {d};\n", .{ name, value });
     // Functions are only for Zig.
     if (@TypeOf(value) != type) return "";
 

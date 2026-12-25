@@ -96,7 +96,7 @@ Look soilsAt(Place place, float pixel_size) {
 float3 matte(float3 world, float3 flat_normal, Look look, float2 pixel) {
     float facing = saturate(dot(look.normal, frame.sun_direction));
     float sun = facing > 0 && dot(flat_normal, frame.sun_direction) > 0 ? facing * sunlit(world, flat_normal, pixel) : 0;
-    return look.surface.color * (frame.sun_light * sun + flashlight(world, look.normal) + bounced(world, look.normal) * look.shade);
+    return look.surface.color * (frame.sun_light * sun + lamplight(world, look.normal) + bounced(world, look.normal) * look.shade);
 }
 
 [shader("fragment")]

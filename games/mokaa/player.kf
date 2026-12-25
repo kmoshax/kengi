@@ -27,7 +27,7 @@ entity Player(max: 64) {
         var above = 0rad
         var aside = 0rad
         for shot in shots.all() {
-            let push = shot.what.gun.recoil * pushOf(shot.age)
+            let push = shot.what.gun.recoil * (shot.what.isAimed ? 0.7 : 1) * pushOf(shot.age)
             above += push
             aside += push * (chance(shot.what.seed) - 0.5) * 0.9
         }
@@ -40,8 +40,11 @@ entity Player(max: 64) {
     tight: m = 0
     /// The gun points down while it is loaded, from 0 to 1.
     lowered = 0.0
+    /// How far the gun is up at the eye, from 0 to 1. Whoever aims shoots more exactly and walks more slowly.
+    raised = 0.0
+    loose: float => 1 - raised * 0.85
     /// It is held down in front of a wall.
-    aim: Look => sway.late(sight().tilted(kick * 0.03rad - tight / long * 0.6rad - lowered * 0.5rad))
+    aim: Look => sway.late(sight().tilted(kick * loose * 0.03rad - tight / long * 0.6rad - lowered * 0.5rad), loose)
 
     /// Another one comes with the next life.
     main = full(.garand)
@@ -65,20 +68,24 @@ entity Player(max: 64) {
             pick = input.pick % 4
             changeHands(wantsSide: pick == 3)
             sway.follow(from: look, to: input.look, speed: isGrounded ? flat.length : 0m/s, dt)
-            walk(input, dt, past: self, pace: inHand.gun.pace)
+            walk(input, dt, past: self, pace: inHand.gun.pace * mix(1.0, to: 0.55, raised))
             tight = approach(tight, to: long - distanceToWall(eye, look.forward, reach: long), by: 5m/s * dt)
             lowered = approach(lowered, to: inHand.isLoading ? 1 : 0, by: dt / 0.25s)
+            raised = approach(raised, to: input.holds(aimed) && canAim ? 1 : 0, by: dt / 0.17s)
             let isPulled = input.holds(fire)
             let wantsLoad = input.holds(load)
             let speed = flat.length / run
             let bullet = hasSide ? side.use(isPulled, wantsLoad, speed, dt) : main.use(isPulled, wantsLoad, speed, dt)
-            if let miss = bullet { shoot(missed(sight(), by: miss, round(clock / 0.001s) * 64 + slot)) }
+            if let miss = bullet { shoot(missed(sight(), by: miss * mix(1.0, to: 0.3, raised), round(clock / 0.001s) * 64 + slot)) }
         }
+
+        canAim: bool => !inHand.isLoading && tight < 0.25m
 
         fn changeHands(wantsSide: bool) {
             if wantsSide == hasSide { return }
 
             hasSide = wantsSide
+            raised = 0
             if hasSide { side.takeOut() } else { main.takeOut() }
         }
 
@@ -124,10 +131,20 @@ entity Player(max: 64) {
         let crate = hit?.entity as? Crate
         let end = hit?.place ?? eye + way * 200m
         let stuff = crate == null ? hit?.stuff ?? .unknown : .wood
-        shots.add(Shot(inHand.gun, from: eye, place: end, out: hit?.out ?? -way, stuff, victim: target))
+        let spot = target?.spotOf(eye, way) ?? .chest
+        shots.add(Shot(inHand.gun, from: eye, place: end, out: hit?.out ?? -way, stuff, victim: target, spot, isAimed: raised > 0.5))
 
-        if let victim = target { send victim.hurt(inHand.gun.damage, from: self) }
+        if let victim = target { send victim.hurt(round(inHand.gun.damage * spot.harm), from: self) }
         if let box = crate { send box.shot(at: end, along: way) }
+    }
+
+    /// What a bullet hits first that is known to hit this body.
+    fn spotOf(_ from: vec3<m>, _ way: vec3) -> Spot {
+        let head = eye - from
+        if (head - way * head.dot(way)).length < headSize { return .head }
+
+        let above = (from + way * head.dot(way) - feet).dot(up)
+        return above < height * 0.45 ? .legs : .chest
     }
 
     on view {
@@ -142,8 +159,9 @@ entity Player(max: 64) {
     }
 
     fn lookOut() {
-        camera(eye, sight())
-        drawRifle(at: eye + sight() * (sway.step() + (0.17, -0.17, 0.12)m))
+        let part = raised * raised * (3 - 2 * raised)
+        camera(eye, sight(), view: mix(1.2rad, to: 0.86rad, part))
+        drawRifle(at: eye + sight() * (sway.step() * loose + mix(atHip, to: atEye, part)))
     }
 
     /// Whoever has died sees from above how they fall. The bullet pushes them that way.
@@ -180,7 +198,7 @@ entity Player(max: 64) {
 
     /// Where the gun begins when it has room at that place.
     fn stock(_ place: vec3<m>) -> vec3<m> {
-        return place - aim.forward * (kick * 0.06m + tight * 0.45)
+        return place - aim.forward * (kick * loose * 0.06m + tight * 0.45)
     }
 
     fn drawRifle(at: vec3<m>) {

@@ -67,7 +67,7 @@ if (mode === "check") {
   engineOptions.unshift("--problems", problems, "--turns", `${tmpdir()}/kengi-turns`);
 }
 
-const files = ["--game", `${made}/bin/game`, "--shaders", `${engine}/zig-out/shaders`, ...foundMap(), ...foundCharacters(), ...foundMaterials(), ...foundFonts(), ...foundPictures()];
+const files = ["--game", `${made}/bin/game`, "--shaders", `${engine}/zig-out/shaders`, ...foundMap(), ...foundCharacters(), ...foundMaterials(), ...foundFonts(), ...foundPictures(), ...foundSounds()];
 const match = spawn([`${engine}/zig-out/bin/kengi`, mode, ...files, ...engineOptions], { ...inherit, stdin: "inherit" });
 running.push(match);
 process.exit(await match.exited);
@@ -210,12 +210,17 @@ function libraryOfMaterials(): string[] {
 
 function describeScan(name: string): string {
   const about = `${materials}/${name}/about.json`;
-  const { wide } = existsSync(about) ? JSON.parse(readFileSync(about, "utf8")) : {};
-  const isSheet = ["cover.jpg", "cover.png"].some(file => existsSync(`${materials}/${name}/${file}`));
+  const { wide, over } = existsSync(about) ? JSON.parse(readFileSync(about, "utf8")) : {};
+  const isSheet = !over && ["cover.jpg", "cover.png"].some(file => existsSync(`${materials}/${name}/${file}`));
   if (!wide && !isSheet) stop(`${about} has to say how many metres the pictures show from left to right: { "wide": 2 }`);
   return `${isSheet ? "sheet" : "scanned"}("${name}"${wide ? `, wide: ${wide}m` : ""})`;
 }
 
 function foundMaterials(): string[] {
   return existsSync(materials) ? ["--materials", materials, "--packed", `${made}/materials`] : [];
+}
+
+function foundSounds(): string[] {
+  const sounds = `${folder}/sounds`;
+  return existsSync(sounds) ? ["--sounds", sounds] : [];
 }

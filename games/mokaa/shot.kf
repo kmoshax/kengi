@@ -13,11 +13,23 @@ struct Shot {
     out: vec3
     stuff: Stuff
     victim: Player? = null
+    spot: Spot = .chest
+    isAimed = false
 
     way: vec3 => (place - from).direction
     /// Always the same for this one, and different for every other.
     seed: int => round(place.x / 1mm) + round(place.z / 1mm) * 31
 }
+
+/// Where a bullet hits somebody.
+enum Spot(harm: float) {
+    head(2.6)
+    chest(1)
+    legs(0.65)
+}
+
+/// From the middle of a head to its side.
+const headSize = 0.15m
 
 /// All that is left to see of it. `from` is where the gun ends now.
 fn drawShot(_ shot: Shot, age: s, from: vec3<m>) {
@@ -67,7 +79,7 @@ fn drawShell(_ shot: Shot, age: s) {
     let begin = shot.from + shot.way * 0.42m + aside * 0.16m - up * 0.13m
     let speed = (aside * (2.6 + chance(shot.seed) * 1.2) + up * (1.3 + chance(shot.seed + 1) * 0.8) - shot.way * 0.5) * 1m/s
     let turned = Look(yaw: age * 23rad/s, pitch: age * 31rad/s)
-    box(at: flown(begin, speed, age), size: (0.011, 0.011, 0.055)m, brass, turned)
+    box(at: flown(begin, speed, age), size: (0.009, 0.009, 0.034)m, brass, turned)
 }
 
 /// Where something is that was thrown and falls.

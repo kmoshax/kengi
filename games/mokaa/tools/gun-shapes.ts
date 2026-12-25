@@ -19,8 +19,15 @@ interface Gun {
   triangles: { corners: number[]; isWood: boolean }[];
 }
 
+/** Where the picture does not tell the grips from the steel, they are all that is behind and below these places. Both are parts of the length,
+ * counted from the back and from the top. */
+interface Grip {
+  ahead: number;
+  below: number;
+}
+
 /** By their names in games/mokaa/gun.kf. */
-const GUNS: Record<string, { model: string; picture: string }> = {
+const GUNS: Record<string, { model: string; picture: string; grip?: Grip }> = {
   garand: { model: "m1_garand", picture: "m1garand/garand" },
   thompson: { model: "thompsonsmg", picture: "thompsonsmg/thompsonsmg" },
   bar: { model: "bar", picture: "bar/bar" },
@@ -28,7 +35,7 @@ const GUNS: Record<string, { model: string; picture: string }> = {
   kar98: { model: "kar98", picture: "kar98/kar98" },
   mp40: { model: "mp40", picture: "mp40/mp40" },
   mp44: { model: "mp44", picture: "mp44/mp44" },
-  p38: { model: "p38", picture: "p38/p38" },
+  p38: { model: "p38", picture: "p38/p38", grip: { ahead: 0.33, below: 0.17 } },
 };
 
 /** Rounds that are only seen while somebody loads. */
@@ -46,17 +53,17 @@ if (!game || !output) {
 
 const packs = await Packs.open(game);
 const guns: Record<string, Gun> = {};
-for (const [name, { model, picture }] of Object.entries(GUNS)) {
+for (const [name, { model, picture, grip }] of Object.entries(GUNS)) {
   const shape = await shapeOf(packs, `models/weapons/${model}.tik`);
   if (!shape) throw new Error(`the original game has no ${model}`);
 
-  guns[name] = gunOf(shape, await readPicture(`textures/models/weapons/${picture}.tga`));
+  guns[name] = gunOf(shape, await readPicture(`textures/models/weapons/${picture}.tga`), grip);
   const wooden = guns[name].triangles.filter(triangle => triangle.isWood).length;
   console.log(`${name}: ${guns[name].triangles.length} triangles, ${wooden} of them wood`);
 }
 await Bun.write(output, JSON.stringify(guns));
 
-function gunOf(shape: Shape, picture: Picture): Gun {
+function gunOf(shape: Shape, picture: Picture, grip?: Grip): Gun {
   const gun: Gun = { points: [], triangles: [] };
   for (const { shader, points, indices } of shape.surfaces) {
     if (shader === LOOSE) continue;
@@ -69,7 +76,17 @@ function gunOf(shape: Shape, picture: Picture): Gun {
     }
   }
   for (let round = 0; round < ROUNDS; round++) agree(gun);
+  if (grip) for (const triangle of gun.triangles) triangle.isWood = isIn(grip, gun, triangle.corners);
   return gun;
+}
+
+/** Down is +z in the original. */
+function isIn(grip: Grip, gun: Gun, corners: number[]): boolean {
+  const [ahead, , down] = [0, 1, 2].map(axis => gun.points.map(point => point[axis]!)) as [number[], number[], number[]];
+  const back = Math.min(...ahead);
+  const top = Math.min(...down);
+  const long = Math.max(...ahead) - back;
+  return corners.every(corner => ahead[corner]! < back + grip.ahead * long && down[corner]! > top + grip.below * long);
 }
 
 /** One triangle of steel in the middle of wood is a scratch in the picture and no steel. */

@@ -18,10 +18,11 @@ struct Sight {
         let held = player.inHand
         let miss = held.gun.spread.angle(player.flat.length / run, held.heat)
         gap.follow(0.0045 + miss * perAngle, half: 0.03s, dt: dt)
-        drawLines(pane)
+        // Whoever looks along the barrel needs no other marks.
+        if player.raised < 0.3 { drawLines(pane) }
 
         for shot in player.shots.all() {
-            if shot.what.victim != null { drawHit(pane, shot.age) }
+            if shot.what.victim != null { drawHit(pane, shot.age, isHead: shot.what.spot == .head) }
         }
     }
 
@@ -33,13 +34,15 @@ struct Sight {
         }
     }
 
-    /// Somebody was hit, and no wall.
-    fn drawHit(_ pane: Pane, _ age: s) {
+    /// Somebody was hit, and no wall. A head gets larger and red lines.
+    fn drawHit(_ whole: Pane, _ age: s, isHead: bool) {
+        let pane = whole.scaled(by: isHead ? 1.35 : 1)
+        let color = isHead ? rgb(0xe8402a) : chalk
         let left = 1 - ramp(age, from: 0.08s, to: 0.22s)
         for i in 0..<4 {
             let arm = pane.turned(by: 45deg + i * 90deg).faded(to: left)
             arm.box((0.019, 0), size: (0.014, 0.0045), soot, strength: 0.35, soft: 0.002)
-            arm.box((0.019, 0), size: (0.0115, 0.0022), chalk)
+            arm.box((0.019, 0), size: (0.0115, 0.0022), color)
         }
     }
 }

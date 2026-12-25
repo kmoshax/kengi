@@ -10,13 +10,14 @@ const few = 4;
 /// How many places along each axis are tried for dividing a box.
 const slot_count = 12;
 
-/// Boxes in boxes around a map's triangles, so that a ray looks at a few dozen of them instead of all.
+/// Boxes in boxes around a map's triangles, so that a ray looks at a few dozen of them instead of all. Whatever has holes is left out:
+/// most light goes through it.
 pub const Tree = struct {
     nodes: []Node,
     triangles: []Triangle,
 
-    pub fn build(gpa: std.mem.Allocator, map: scene.Map) !Tree {
-        const triangles = try readTriangles(gpa, map);
+    pub fn build(gpa: std.mem.Allocator, map: scene.Map, has_holes: []const bool) !Tree {
+        const triangles = try readTriangles(gpa, map, has_holes);
         errdefer gpa.free(triangles);
 
         var builder: Builder = .{ .gpa = gpa, .triangles = triangles };
@@ -32,12 +33,13 @@ pub const Tree = struct {
     }
 };
 
-fn readTriangles(gpa: std.mem.Allocator, map: scene.Map) ![]Triangle {
+fn readTriangles(gpa: std.mem.Allocator, map: scene.Map, has_holes: []const bool) ![]Triangle {
     const vertices = map.list(.vertices);
     var triangles: std.ArrayList(Triangle) = .empty;
     errdefer triangles.deinit(gpa);
 
     for (map.list(.parts)) |part| {
+        if (has_holes[part.material]) continue;
         const indices = map.list(.indices)[part.first..][0 .. part.count / 3 * 3];
         var i: usize = 0;
         while (i < indices.len) : (i += 3) {

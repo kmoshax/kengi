@@ -14,9 +14,11 @@ const directions = shaders.sight_size * shaders.sight_size;
 
 /// A map on the GPU: its triangles to draw, and the tree over them that light travels through.
 pub const Mesh = struct {
+    gpa: std.mem.Allocator,
     /// Lists in the file, which stays in memory.
     parts: []const scene.Part,
-    looks: []const shaders.Material,
+    /// For each material, whether there is nothing in some places.
+    has_holes: []const bool,
     /// Where light is measured.
     grid: Grid,
 
@@ -25,44 +27,65 @@ pub const Mesh = struct {
     materials: vk.Buffer(shaders.Material),
     nodes: vk.Buffer(layout.Node),
     triangles: vk.Buffer(layout.Triangle),
-    lamps: vk.Buffer(shaders.Lamp),
     /// How far each lamp sees.
     sights: vk.Buffer(f32),
+    lamps: []const shaders.Lamp,
 
-    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map) !Mesh {
+    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map, scans: []const shaders.Scan) !Mesh {
         const level = 1;
-        const tree: Tree = try .build(gpa, file);
+        const materials = try materialsOf(gpa, file);
+        defer gpa.free(materials);
+        const has_holes = try gpa.alloc(bool, materials.len);
+        errdefer gpa.free(has_holes);
+        for (materials, has_holes) |material, *has| has.* = hasHoles(material, scans);
+
+        const tree: Tree = try .build(gpa, file, has_holes);
         defer tree.free(gpa);
         const root = tree.nodes[0];
-        const lamps = file.list(.lamps);
+        const sights: vk.Buffer(f32) = try .init(gpu, @max(1, file.list(.lamps).len * directions), .gpu);
 
         return .{
+            .gpa = gpa,
             .parts = file.list(.parts),
-            .looks = file.list(.material),
+            .has_holes = has_holes,
             .grid = .between(root.low, root.high, level),
             .vertices = try .with(gpu, file.list(.vertices)),
             .indices = try .with(gpu, file.list(.indices)),
-            .materials = try materialsOf(gpa, gpu, file),
+            .materials = try .with(gpu, materials),
             .nodes = try .with(gpu, tree.nodes),
             .triangles = try .with(gpu, tree.triangles),
-            .lamps = try .with(gpu, lamps),
-            .sights = try .init(gpu, @max(1, lamps.len * directions), .gpu),
+            .sights = sights,
+            .lamps = try lampsOf(gpa, file.list(.lamps), sights.address),
         };
     }
 
     /// The renderer lists the scans of the world after all that a game could name.
-    fn materialsOf(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map) !vk.Buffer(shaders.Material) {
+    fn materialsOf(gpa: std.mem.Allocator, file: scene.Map) ![]shaders.Material {
         const materials = try gpa.dupe(shaders.Material, file.list(.material));
-        defer gpa.free(materials);
         for (materials) |*material| {
             const kind = @backingInt(material.kind);
             if (kind >= shaders.first_scan) material.kind = @fromBackingInt(kind + max_scans);
         }
-        return .with(gpu, materials);
+        return materials;
+    }
+
+    fn hasHoles(material: shaders.Material, scans: []const shaders.Scan) bool {
+        const kind = @backingInt(material.kind);
+        return material.kind.hasHoles() or (kind >= shaders.first_scan and scans[kind - shaders.first_scan].has_holes != 0);
+    }
+
+    fn lampsOf(gpa: std.mem.Allocator, marked: []const scene.Lamp, sights: shaders.At(f32)) ![]const shaders.Lamp {
+        const lamps = try gpa.alloc(shaders.Lamp, marked.len);
+        for (lamps, marked, 0..) |*lamp, from, number| {
+            lamp.* = .{ .position = from.position, .reach = from.reach, .color = from.color, .sights = sights.plus(number * directions) };
+        }
+        return lamps;
     }
 
     pub fn free(self: Mesh, gpu: *vk.Gpu) void {
-        inline for (.{ self.vertices, self.indices, self.materials, self.nodes, self.triangles, self.lamps, self.sights }) |buffer| buffer.free(gpu);
+        self.gpa.free(self.has_holes);
+        self.gpa.free(self.lamps);
+        inline for (.{ self.vertices, self.indices, self.materials, self.nodes, self.triangles, self.sights }) |buffer| buffer.free(gpu);
     }
 
     /// Tells the shaders where it is.
@@ -75,12 +98,11 @@ pub const Mesh = struct {
         };
     }
 
-    /// What has holes is left out when only depth is drawn, and casts no shadow yet.
-    pub fn draw(self: *const Mesh, commands: c.VkCommandBuffer, which: enum { all, without_holes }) void {
+    /// What has holes is drawn in another way, because its pictures say where they are.
+    pub fn draw(self: *const Mesh, commands: c.VkCommandBuffer, which: enum { with_holes, without_holes }) void {
         device.CmdBindIndexBuffer(commands, self.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
         for (self.parts) |part| {
-            const has_holes = self.looks[part.material].kind.hasHoles();
-            if (has_holes and which == .without_holes) continue;
+            if (self.has_holes[part.material] != (which == .with_holes)) continue;
             // The shader finds the material through the instance number.
             device.CmdDrawIndexed(commands, part.count, 1, part.first, 0, part.material);
         }
