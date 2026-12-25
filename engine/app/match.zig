@@ -3,66 +3,78 @@ const net = @import("network");
 const Host = @import("host").Host;
 const Options = @import("options.zig").Options;
 
-/// A server on its own thread, so that drawing never slows it down.
+/// Nanoseconds from one tick to the next.
+const step = std.time.ns_per_s / net.rate;
+
 pub const Match = struct {
     host: Host,
     server: net.Server,
-    thread: std.Thread,
+    clock: net.Clock,
+    /// When the next tick is due.
+    next: i96,
+
+    thread: ?std.Thread = null,
     over: std.atomic.Value(bool) = .init(false),
-    /// Time stands still, for whoever has to do something that is not part of the match.
-    rests: std.atomic.Value(bool) = .init(false),
+
     tick_count: u32 = 0,
-    /// Nanoseconds, without the first second, which includes starting up.
+    /// Real nanoseconds, without the first second, which includes starting up.
     slowest_tick: i96 = 0,
     all_ticks: i96 = 0,
 
     /// It must stay where it is until `end`.
-    pub fn start(self: *Match, gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
+    pub fn start(self: *Match, gpa: std.mem.Allocator, clock: net.Clock, options: Options) !void {
         self.* = .{
-            .host = try .init(gpa, io, options.game, options.world),
+            .host = try .init(gpa, clock.io, options.game, options.world),
             .server = undefined,
-            .thread = undefined,
+            .clock = clock,
+            .next = undefined,
         };
         errdefer self.host.deinit();
         self.host.shared.pieces.people.model_count = options.characterCount();
 
-        self.server = try .init(gpa, &self.host, options.port);
+        self.server = try .init(gpa, &self.host, clock, options.port);
         self.server.tick_count = @intFromFloat(options.clock * net.rate);
         options.makeWorse(&self.server.wire);
         self.server.addBots(options.bots);
-        self.thread = try std.Thread.spawn(.{}, run, .{self});
+        self.next = clock.now();
     }
 
     pub fn end(self: *Match) void {
         self.over.store(true, .release);
-        self.thread.join();
+        if (self.thread) |thread| thread.join();
         self.server.deinit();
         self.host.deinit();
     }
 
-    fn run(self: *Match) void {
-        const io = self.host.io;
-        var next = net.now(io);
+    /// From now on it plays on a thread of its own, so that drawing never slows it down.
+    pub fn goOn(self: *Match) !void {
+        self.thread = try std.Thread.spawn(.{}, run, .{self});
+    }
+
+    pub fn run(self: *Match) void {
         while (!self.over.load(.acquire)) {
-            if (self.rests.load(.acquire)) {
-                const since = net.now(io);
-                std.Io.sleep(io, .fromMilliseconds(1), .awake) catch return;
-                next += net.now(io) - since;
-                continue;
-            }
-            const began = net.now(io);
-            if (began < next) {
-                std.Io.sleep(io, .fromNanoseconds(next - began), .awake) catch return;
+            const time = self.clock.now();
+            if (time < self.next) {
+                std.Io.sleep(self.clock.io, .fromNanoseconds(self.next - time), .awake) catch return;
                 continue;
             }
             // After a long stop, carry on from here instead of racing to catch up.
-            if (began - next > std.time.ns_per_s) next = began;
-            next += std.time.ns_per_s / net.rate;
-
-            self.host.refresh();
-            self.server.tick();
-            self.measure(net.now(io) - began);
+            if (time - self.next > std.time.ns_per_s) self.next = time;
+            self.tick();
         }
+    }
+
+    /// Plays every tick that is due by now.
+    pub fn catchUp(self: *Match) void {
+        while (self.next <= self.clock.now()) self.tick();
+    }
+
+    fn tick(self: *Match) void {
+        const began = net.realNow(self.clock.io);
+        self.next += step;
+        self.host.refresh();
+        self.server.tick();
+        self.measure(net.realNow(self.clock.io) - began);
     }
 
     fn measure(self: *Match, spent: i96) void {

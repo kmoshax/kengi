@@ -1,0 +1,103 @@
+import engine.*
+import math.*
+
+const flame: vec3 = (16, 6.5, 1.5)
+const brass = rgb(0xb5893c)
+const corners: [vec2] = [(1, 1), (1, -1), (-1, 1), (-1, -1)]
+
+/// One bullet: who sent it from where, and where it ended.
+struct Shot {
+    gun: Gun
+    from: vec3<m>
+    place: vec3<m>
+    /// The way out of what it hit.
+    out: vec3
+    stuff: Stuff
+    victim: Player? = null
+
+    way: vec3 => (place - from).direction
+    /// Always the same for this one, and different for every other.
+    seed: int => round(place.x / 1mm) + round(place.z / 1mm) * 31
+}
+
+/// All that is left to see of it. `from` is where the gun ends now.
+fn drawShot(_ shot: Shot, age: s, from: vec3<m>) {
+    if age < 0.05s { drawFire(from, shot.way, 1 - age / 0.05s, shot.seed) }
+    if age < 0.06s && (shot.place - from).length > 3m { drawBullet(from, to: shot.place, age) }
+    drawSmoke(from, age)
+    drawShell(shot, age - shot.gun.ejects)
+
+    if shot.victim != null { drawBlood(shot, age) } else { drawImpact(shot, age) }
+}
+
+/// A flame ahead, smaller ones to all sides, and what shines around them. No two look the same.
+fn drawFire(from: vec3<m>, ahead: vec3, strength: float, _ seed: int) {
+    let size = 0.75 + chance(seed) * 0.5
+    light(from + ahead * 0.15m, reach: 9m, (11, 6, 2.4) * strength * size)
+    glow(from, to: from, width: 0.7m, flame * 0.03 * strength)
+    glow(from, to: from + ahead * 0.38m * strength * size, width: 0.13m, flame * 0.35 * strength)
+    glow(from, to: from + ahead * 0.2m * strength * size, width: 0.06m, flame * strength)
+
+    for i in 0..<5 {
+        let way = around(ahead, i * 1.257rad + chance(seed + 1) * 6rad, apart: 2 - chance(seed + i + 2) * 0.8)
+        glow(from, to: from + way * 0.11m * strength * size, width: 0.07m, flame * 0.4 * strength)
+    }
+}
+
+/// Too fast to be seen as more than a line.
+fn drawBullet(from: vec3<m>, to: vec3<m>, age: s) {
+    let way = (to - from).direction
+    let whole = (to - from).length
+    let end = min(whole, 4m + age * 900m/s)
+    let begin = clamp(end - 14m, 2.5m, end)
+    glow(from + way * end, to: from + way * begin, width: 0.018m, (4, 2.6, 1.1))
+}
+
+fn drawSmoke(from: vec3<m>, age: s) {
+    let left = 1 - ramp(age, from: 0s, to: 0.7s)
+    if left == 0 { return }
+
+    smoke(from + up * age * 0.3m/s, width: 0.1m + age * 0.7m/s, rgb(0xb8b4ac), thickness: left * left * 0.16)
+}
+
+/// It flies to the right and up out of the gun, and turns.
+fn drawShell(_ shot: Shot, age: s) {
+    if age < 0s || age > 0.7s { return }
+
+    let aside = shot.way.cross(up).direction
+    let begin = shot.from + shot.way * 0.42m + aside * 0.16m - up * 0.13m
+    let speed = (aside * (1.6 + chance(shot.seed) * 0.8) + up * (1.5 + chance(shot.seed + 1) * 0.8) - shot.way * 0.3) * 1m/s
+    let turned = Look(yaw: age * 23rad/s, pitch: age * 31rad/s)
+    box(at: flown(begin, speed, age), size: (0.011, 0.011, 0.055)m, brass, turned)
+}
+
+/// Where something is that was thrown and falls.
+fn flown(from: vec3<m>, speed: vec3<m/s>, time: s) -> vec3<m> => from + speed * time - up * 4.9m/s/s * time * time
+
+/// A way near `ahead`. With `apart` 1 it is halfway to the side, and `angle` says to which.
+fn around(_ ahead: vec3, _ angle: rad, apart: float) -> vec3 {
+    let aside = (abs(ahead.y) > 0.9 ? ahead.cross((1, 0, 0)) : ahead.cross(up)).direction
+    let above = aside.cross(ahead)
+    return (ahead + (aside * cos(angle) + above * sin(angle)) * apart).direction
+}
+
+/// How much of its push a shot still has. It comes within a few hundredths of a second and goes slowly.
+fn pushOf(age: s) -> float => (1 - exp(-age / 0.02s)) * exp(-age / 0.13s) * 1.5
+
+/// Where a bullet goes: four short lines around an open middle.
+fn drawAimMarks() {
+    for way in [-0.0083, 0.0083] {
+        panel(at: (way, 0), size: (0.0074, 0.002), rgb(0xe6e6e6))
+        panel(at: (0, way), size: (0.002, 0.0074), rgb(0xe6e6e6))
+    }
+}
+
+/// Four short lines around the middle of the picture tell whoever shot that it was no wall.
+fn drawHitMarks(age: s) {
+    if age > 0.18s { return }
+
+    for i in 0..<4 {
+        let far = 0.012 + i * 0.0022
+        for corner in corners { panel(at: corner * far, size: 0.0026, (1, 0.93, 0.85)) }
+    }
+}

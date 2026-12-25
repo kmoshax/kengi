@@ -20,9 +20,7 @@ pub const Light = struct {
     });
 
     pub fn init(gpu: *vk.Gpu) !Light {
-        const self: Light = .{ .probes = try .init(gpu, drawing.max_probes + 1, .gpu) };
-        self.forget();
-        return self;
+        return .{ .probes = try unmeasured(gpu) };
     }
 
     pub fn free(self: Light, gpu: *vk.Gpu) void {
@@ -31,21 +29,24 @@ pub const Light = struct {
     }
 
     /// Starts over when the level is another one.
-    fn moveTo(self: *Light, gpu: *vk.Gpu, grid: Grid) void {
+    fn moveTo(self: *Light, gpu: *vk.Gpu, grid: Grid) !void {
         if (grid.level == self.grid.level) return;
-        gpu.waitUntilIdle();
+        const probes = try unmeasured(gpu);
+        self.probes.free(gpu);
+        self.probes = probes;
         self.grid = grid;
         self.measured = 0;
-        self.forget();
     }
 
-    fn forget(self: *const Light) void {
-        @memset(std.mem.sliceAsBytes(self.probes.items), 0);
+    fn unmeasured(gpu: *vk.Gpu) !vk.Buffer(shaders.Probe) {
+        const probes: vk.Buffer(shaders.Probe) = try .init(gpu, drawing.max_probes + 1, .gpu);
+        @memset(std.mem.sliceAsBytes(probes.items), 0);
+        return probes;
     }
 
     /// Chooses the probes to measure in this picture.
-    pub fn describe(self: *Light, gpu: *vk.Gpu, frame: *shaders.Frame, plan: Plan) void {
-        self.moveTo(gpu, plan.grid);
+    pub fn describe(self: *Light, gpu: *vk.Gpu, frame: *shaders.Frame, plan: Plan) !void {
+        try self.moveTo(gpu, plan.grid);
         const total = self.grid.total();
         const amount = plan.amount(self.measured / total);
 

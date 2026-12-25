@@ -2,17 +2,18 @@ const math = @import("math");
 const shaders = @import("shaders");
 const V3 = math.V3;
 
-/// Decides what to draw, for the eye or for the shadow map that is drawn now.
+/// Decides what to draw, for the picture or for one of the shadow maps. shaders/seeing.slang says the same on the GPU.
 pub const View = struct {
     frame: *const shaders.Frame,
-    shadow: bool,
+    /// 0 is the picture, and from 1 on it counts the shadow maps.
+    number: u32 = 0,
 
     /// How far a ball is from the eye, or null when it cannot be seen.
     pub fn sees(self: View, middle: V3, radius: f32) ?f32 {
         const frame = self.frame;
         const way = middle - @as(V3, frame.eye);
         const distance = math.length(way);
-        if (self.shadow) return if (throwsShadow(frame.sun, middle, radius)) distance else null;
+        if (self.number > 0) return if (throwsShadow(frame.suns[self.number - 1], middle, radius)) distance else null;
 
         const ahead = math.dot(way, frame.forward);
         const aside = @abs(math.dot(way, frame.right));

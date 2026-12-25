@@ -28,9 +28,10 @@ pub const DrawBody = extern struct {
     /// Tells characters apart from one picture to the next.
     key: u32,
     model: u32,
-    /// An expression by number, and how far the mouth is open from talking.
+    /// An expression by number.
     mood: u32 = 255,
-    talk: f32 = 0,
+    /// How much of `aa`, `ih`, `ou`, `ee` and `oh` the mouth shows while it talks. Whoever knows what is said decides that.
+    mouth: [5]f32 = @splat(0),
     /// How far the knees are bent, from 0 to 1.
     bent: f32 = 0,
     /// Something long in both hands: where it begins, where it points, and how far along it each hand is.

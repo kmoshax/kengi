@@ -10,6 +10,9 @@ const device = vk.device;
 const places = shaders.picture_places;
 const max_pictures = 1024;
 
+/// Pictures that are made at the same time: one that is prepared, while the GPU still draws the one before.
+pub const turns = 2;
+
 /// Numbered as in shaders/frame.slang.
 const Slot = enum(u32) { read, written, smooth, compare, pictures, tiled };
 
@@ -17,14 +20,28 @@ pub const Bindings = struct {
     samplers: Samplers,
     set_layout: c.VkDescriptorSetLayout = null,
     pool: c.VkDescriptorPool = null,
-    set: c.VkDescriptorSet = null,
+    /// A list for each turn, because none may change while the GPU reads it.
+    sets: [turns]Set = @splat(.{}),
     layout: c.VkPipelineLayout = null,
+
+    read: ReadImages = undefined,
+    written: WrittenImages = undefined,
     pictures: std.ArrayList(vk.Image) = .empty,
+
+    const ReadImages = std.enums.EnumArray(shaders.Read, vk.Image);
+    const WrittenImages = std.enums.EnumArray(shaders.Written, vk.Image);
+
+    const Set = struct {
+        handle: c.VkDescriptorSet = null,
+        /// Which of the images it does not know yet.
+        has_old_images: bool = true,
+        old_pictures: std.StaticBitSet(max_pictures) = .empty,
+    };
 
     pub fn init(gpu: *vk.Gpu) !Bindings {
         var self: Bindings = .{ .samplers = try .init(gpu) };
         try self.makeSetLayout(gpu);
-        try self.makeSet(gpu);
+        try self.makeSets(gpu);
 
         const pushed = c.VkPushConstantRange{ .stageFlags = c.VK_SHADER_STAGE_ALL, .size = @sizeOf(shaders.Push) };
         try vk.check(device.CreatePipelineLayout(gpu.device, &.{
@@ -72,24 +89,24 @@ pub const Bindings = struct {
         };
     }
 
-    fn makeSet(self: *Bindings, gpu: *vk.Gpu) !void {
+    fn makeSets(self: *Bindings, gpu: *vk.Gpu) !void {
         const sizes = [_]c.VkDescriptorPoolSize{
-            .{ .type = c.VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .descriptorCount = places + max_pictures },
-            .{ .type = c.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = places },
-            .{ .type = c.VK_DESCRIPTOR_TYPE_SAMPLER, .descriptorCount = 3 },
+            .{ .type = c.VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .descriptorCount = turns * (places + max_pictures) },
+            .{ .type = c.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = turns * places },
+            .{ .type = c.VK_DESCRIPTOR_TYPE_SAMPLER, .descriptorCount = turns * 3 },
         };
         try vk.check(device.CreateDescriptorPool(gpu.device, &.{
             .sType = c.VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-            .maxSets = 1,
+            .maxSets = turns,
             .poolSizeCount = sizes.len,
             .pPoolSizes = &sizes,
         }, null, &self.pool));
-        try vk.check(device.AllocateDescriptorSets(gpu.device, &.{
+        for (&self.sets) |*set| try vk.check(device.AllocateDescriptorSets(gpu.device, &.{
             .sType = c.VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
             .descriptorPool = self.pool,
             .descriptorSetCount = 1,
             .pSetLayouts = &self.set_layout,
-        }, &self.set));
+        }, &set.handle));
     }
 
     pub fn free(self: *Bindings, gpa: std.mem.Allocator, gpu: *vk.Gpu) void {
@@ -101,58 +118,68 @@ pub const Bindings = struct {
         self.samplers.free(gpu);
     }
 
-    /// For everything that is drawn and computed from here on.
-    pub fn bind(self: *const Bindings, commands: c.VkCommandBuffer) void {
+    /// For everything that is drawn and computed in this turn. The GPU must be done with the last one of the same number.
+    pub fn bind(self: *Bindings, gpu: *vk.Gpu, commands: c.VkCommandBuffer, turn: usize) void {
+        const set = &self.sets[turn];
+        self.renew(gpu, set);
         for ([_]u32{ c.VK_PIPELINE_BIND_POINT_GRAPHICS, c.VK_PIPELINE_BIND_POINT_COMPUTE }) |point| {
-            device.CmdBindDescriptorSets(commands, point, self.layout, 0, 1, &self.set, 0, null);
+            device.CmdBindDescriptorSets(commands, point, self.layout, 0, 1, &set.handle, 0, null);
         }
+    }
+
+    fn renew(self: *const Bindings, gpu: *vk.Gpu, set: *Set) void {
+        // Places without a name of their own get the first image.
+        if (set.has_old_images) for (0..places) |place| {
+            write(gpu, set, .read, place, self.read.values[if (place < self.read.values.len) place else 0]);
+            write(gpu, set, .written, place, self.written.values[if (place < self.written.values.len) place else 0]);
+        };
+        set.has_old_images = false;
+
+        var numbers = set.old_pictures.iterator(.{});
+        while (numbers.next()) |number| write(gpu, set, .pictures, number, self.pictures.items[number]);
+        set.old_pictures = .empty;
     }
 
     pub fn push(self: *const Bindings, commands: c.VkCommandBuffer, what: shaders.Push) void {
         device.CmdPushConstants(commands, self.layout, c.VK_SHADER_STAGE_ALL, 0, @sizeOf(shaders.Push), &what);
     }
 
-    const ReadImages = std.enums.EnumArray(shaders.Read, vk.Image);
-    const WrittenImages = std.enums.EnumArray(shaders.Written, vk.Image);
-
-    /// Which image each number stands for. Places without a name of their own get the first one.
-    pub fn setImages(self: *Bindings, gpu: *vk.Gpu, read: ReadImages, written: WrittenImages) void {
-        for (0..places) |place| {
-            self.write(gpu, .read, place, read.values[if (place < read.values.len) place else 0]);
-            self.write(gpu, .written, place, written.values[if (place < written.values.len) place else 0]);
-        }
+    /// Which image each number stands for from the next picture on.
+    pub fn setImages(self: *Bindings, read: ReadImages, written: WrittenImages) void {
+        self.read = read;
+        self.written = written;
+        for (&self.sets) |*set| set.has_old_images = true;
     }
 
     /// The shaders find it at the next number.
     pub fn addPicture(self: *Bindings, gpa: std.mem.Allocator, gpu: *vk.Gpu, picture: Picture) !void {
         const image = try picture.upload(gpu);
         errdefer image.free(gpu);
-        _ = try self.add(gpa, gpu, image);
+        _ = try self.add(gpa, image);
     }
 
     /// Gives the number at which the shaders find it. It is freed together with everything here.
-    pub fn add(self: *Bindings, gpa: std.mem.Allocator, gpu: *vk.Gpu, image: vk.Image) !u32 {
+    pub fn add(self: *Bindings, gpa: std.mem.Allocator, image: vk.Image) !u32 {
         const number = self.pictures.items.len;
         if (number == max_pictures) return error.TooManyPictures;
         try self.pictures.append(gpa, image);
-        self.write(gpu, .pictures, number, image);
+        for (&self.sets) |*set| set.old_pictures.set(number);
         return @intCast(number);
     }
 
     /// From now on this one has that number.
     pub fn replacePicture(self: *Bindings, gpu: *vk.Gpu, number: usize, picture: Picture) !void {
         const image = try picture.upload(gpu);
-        gpu.waitUntilIdle();
         self.pictures.items[number].free(gpu);
         self.pictures.items[number] = image;
-        self.write(gpu, .pictures, number, image);
+        for (&self.sets) |*set| set.old_pictures.set(number);
     }
 
-    fn write(self: *Bindings, gpu: *vk.Gpu, slot: Slot, place: usize, image: vk.Image) void {
+    fn write(gpu: *vk.Gpu, set: *const Set, slot: Slot, place: usize, image: vk.Image) void {
         const info = c.VkDescriptorImageInfo{ .imageView = image.view, .imageLayout = vk.general };
         device.UpdateDescriptorSets(gpu.device, 1, &.{
             .sType = c.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = self.set,
+            .dstSet = set.handle,
             .dstBinding = @backingInt(slot),
             .dstArrayElement = @intCast(place),
             .descriptorCount = 1,

@@ -75,6 +75,7 @@ pub const Host = struct {
         @memcpy(shared.planes[0..planes.len], planes);
         @memcpy(shared.places[0..place_count], places[0..place_count]);
         shared.solid_count = @intCast(solids.len);
+        shared.solid_group_count = @intCast(pack.solids.arrange(shared.solids[0..solids.len], &shared.solid_groups));
         shared.plane_count = @intCast(planes.len);
         shared.place_count = @intCast(place_count);
     }

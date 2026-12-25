@@ -17,8 +17,8 @@ pub struct Material {
 
 /// All but the last are made from numbers while they are drawn. Eyes and light go through glass and water.
 pub enum Surface {
-    plaster, brick, concrete, planks, metal, gravel, soil, crate, door, barrel
-    fence, tiles, sand, rock, grass, bark, leaves, glass, water
+    plaster, brick, concrete, planks, metal, gravel, soil, framed, boards, ribbed
+    netting, tiles, sand, rock, grass, bark, leaves, glass, water
     scanned(scan: Scan)
 }
 

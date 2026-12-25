@@ -10,51 +10,42 @@ const room_size = 12 * 1024 * 1024;
 
 /// What belongs to one picture while the GPU may still be drawing it.
 pub const Turn = struct {
+    /// Which of all turns this is.
+    place: usize,
     list: vk.CommandList,
-    done: c.VkFence = null,
+    /// The number of its last picture among all work, and 0 before the first one.
+    work: u64 = 0,
     /// Says that the window's image is free.
     acquired: c.VkSemaphore,
     clock: Clock,
-    used: bool = false,
+    /// When it was known that this picture can be made, when that began, and when the GPU had it. In nanoseconds.
+    ready_at: i96 = 0,
+    began_at: i96 = 0,
+    given_at: i96 = 0,
 
-    /// The picture, and then each shadow map.
-    frames: vk.Buffer(shaders.Frame),
+    frame: vk.Buffer(shaders.Frame),
     boxes: vk.Buffer(shaders.Box),
     panels: vk.Buffer(shaders.Panel),
     /// What each piece of the world needs for this picture, handed out by a `Room`.
     room: vk.Buffer(u8),
 
-    pub fn init(gpu: *vk.Gpu) !Turn {
-        var self: Turn = .{
+    pub fn init(gpu: *vk.Gpu, place: usize) !Turn {
+        return .{
+            .place = place,
             .list = try .init(gpu),
             .acquired = try gpu.semaphore(),
             .clock = try .init(gpu),
-            .frames = try .init(gpu, 1 + shaders.shadow_maps, .gpu),
+            .frame = try .init(gpu, 1, .gpu),
             .boxes = try .init(gpu, bridge.max_boxes, .gpu),
             .panels = try .init(gpu, bridge.max_panels, .gpu),
             .room = try .init(gpu, room_size, .gpu),
         };
-        try vk.check(vk.device.CreateFence(gpu.device, &.{
-            .sType = c.VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
-            .flags = c.VK_FENCE_CREATE_SIGNALED_BIT,
-        }, null, &self.done));
-        return self;
     }
 
     pub fn free(self: Turn, gpu: *vk.Gpu) void {
         self.list.free(gpu);
         self.clock.free(gpu);
-        vk.device.DestroyFence(gpu.device, self.done, null);
         vk.device.DestroySemaphore(gpu.device, self.acquired, null);
-        inline for (.{ self.frames, self.boxes, self.panels, self.room }) |buffer| buffer.free(gpu);
-    }
-
-    pub fn wait(self: *const Turn, gpu: *vk.Gpu) !void {
-        try vk.check(vk.device.WaitForFences(gpu.device, 1, &self.done, 1, std.math.maxInt(u64)));
-    }
-
-    pub fn start(self: *Turn, gpu: *vk.Gpu) !void {
-        try vk.check(vk.device.ResetFences(gpu.device, 1, &self.done));
-        self.used = true;
+        inline for (.{ self.frame, self.boxes, self.panels, self.room }) |buffer| buffer.free(gpu);
     }
 };

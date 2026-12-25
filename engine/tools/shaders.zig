@@ -27,7 +27,7 @@ fn layoutOf(comptime piece: []const u8, comptime place: usize) []const u8 {
 }
 
 /// `traceWorld` asks each piece that is in the world what a ray hits, and `isDry` those with `has_dry_places` whether a
-/// place is one.
+/// place is one. Whoever has just come into the world or left it may still find pipelines that were made without this change.
 fn questions() []const u8 {
     var imports: []const u8 = "";
     var constants: []const u8 = "";
@@ -37,9 +37,10 @@ fn questions() []const u8 {
         const Name = .{std.ascii.toUpper(name[0])} ++ name[1..];
         imports = imports ++ print("import {s}.rays;\n", .{name});
         constants = constants ++ print("[vk::constant_id({d})] const bool uses_{s} = false;\n", .{ place + 1, name });
-        calls = calls ++ print("    if (uses_{s}) trace{s}(ray, hit);\n", .{ name, Name });
+        const is_here = print("uses_{s} && frame.pieces[{d}] != nullptr", .{ name, place });
+        calls = calls ++ print("    if ({s}) trace{s}(ray, hit);\n", .{ is_here, Name });
         if (@hasDecl(@field(pieces, name), "has_dry_places")) {
-            answers = answers ++ print("    if (uses_{s} && isDryIn{s}(place)) return true;\n", .{ name, Name });
+            answers = answers ++ print("    if ({s} && isDryIn{s}(place)) return true;\n", .{ is_here, Name });
         }
     }
 

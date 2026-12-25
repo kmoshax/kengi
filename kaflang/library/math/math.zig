@@ -27,3 +27,12 @@ pub fn exp(value: f64) f64 {
 pub fn log(value: f64) f64 {
     return @log(value);
 }
+
+/// Turns every bit of the number into all others (Steele and others 2014, "splitmix").
+pub fn chance(number: i64) f64 {
+    var bits: u64 = @as(u64, @bitCast(number)) +% 0x9e3779b97f4a7c15;
+    bits = (bits ^ (bits >> 30)) *% 0xbf58476d1ce4e5b9;
+    bits = (bits ^ (bits >> 27)) *% 0x94d049bb133111eb;
+    bits ^= bits >> 31;
+    return @as(f64, @floatFromInt(bits >> 11)) / (1 << 53);
+}

@@ -1,3 +1,4 @@
+const std = @import("std");
 const math = @import("math");
 const physics = @import("physics");
 const Solid = @import("scene.zig").Solid;
@@ -7,24 +8,142 @@ const V3 = math.V3;
 pub const Solids = struct {
     list: []const Solid = &.{},
     planes: []const physics.Plane = &.{},
+    /// Boxes in boxes around the shapes, so that a question looks at a few dozen of them instead of all. The first holds everything.
+    groups: []const Group = &.{},
 
     pub fn near(self: Solids, low: V3, high: V3, found: *physics.Near) void {
-        for (self.list) |solid| {
-            const is_apart = @reduce(.Or, @as(V3, solid.low) > high) or @reduce(.Or, @as(V3, solid.high) < low);
-            if (!is_apart) found.addShape(self.shapeOf(solid));
+        var open: Open = .from(self.groups);
+        while (open.next()) |group| {
+            if (areApart(group.low, group.high, low, high)) continue;
+            if (group.count == 0) {
+                open.add(&self.groups[group.first]);
+                open.add(&self.groups[group.first + 1]);
+            } else for (self.list[group.first..][0..group.count]) |solid| {
+                if (!areApart(solid.low, solid.high, low, high)) found.addShape(self.shapeOf(solid));
+            }
         }
     }
 
     pub fn distance(self: Solids, from: V3, direction: V3, reach: f32) ?f32 {
         var nearest = reach;
-        for (self.list) |solid| {
-            if (solid.planes.lets_rays_through) continue;
-            nearest = @min(nearest, physics.rayShape(from, direction, self.shapeOf(solid), nearest) orelse continue);
+        var open: Open = .from(self.groups);
+        while (open.next()) |group| {
+            const away = distanceTo(group, from, direction) orelse continue;
+            if (away >= nearest) continue;
+            if (group.count == 0) {
+                self.openInOrder(&open, group.first, from, direction);
+            } else for (self.list[group.first..][0..group.count]) |solid| {
+                if (solid.planes.lets_rays_through) continue;
+                nearest = @min(nearest, physics.rayShape(from, direction, self.shapeOf(solid), nearest) orelse continue);
+            }
         }
         return if (nearest < reach) nearest else null;
     }
 
+    /// The nearer of two groups is looked at first, because what is found there often hides the other.
+    fn openInOrder(self: Solids, open: *Open, first: u32, from: V3, direction: V3) void {
+        const pair = self.groups[first..][0..2];
+        const never = std.math.inf(f32);
+        const second_is_nearer = (distanceTo(&pair[1], from, direction) orelse never) < (distanceTo(&pair[0], from, direction) orelse never);
+        open.add(&pair[@intFromBool(!second_is_nearer)]);
+        open.add(&pair[@intFromBool(second_is_nearer)]);
+    }
+
     fn shapeOf(self: Solids, solid: Solid) physics.Shape {
-        return .{ .low = solid.low, .high = solid.high, .planes = self.planes[solid.first..][0..solid.planes.count] };
+        return .{ .low = solid.low, .high = solid.high, .planes = self.planes[solid.first..][0..solid.planes.count], .stuff = solid.stuff };
     }
 };
+
+/// A box around some shapes, or around two other groups.
+pub const Group = extern struct {
+    low: [3]f32,
+    /// Its first shape, or the first of the two groups in it.
+    first: u32,
+    high: [3]f32,
+    /// How many shapes. 0 when there are groups in it.
+    count: u32,
+};
+
+/// Puts shapes that are close to each other side by side, and writes the groups around them. Gives how many groups there are, which
+/// is never more than twice as many as shapes.
+pub fn arrange(list: []Solid, groups: []Group) usize {
+    var arranging: Arranging = .{ .list = list, .groups = groups, .count = 1 };
+    arranging.divide(0, 0, list.len);
+    return arranging.count;
+}
+
+const Arranging = struct {
+    list: []Solid,
+    groups: []Group,
+    count: usize,
+
+    /// A group with this few shapes is not divided any further.
+    const few = 4;
+
+    fn divide(self: *Arranging, group: usize, first: usize, count: usize) void {
+        const shapes = self.list[first..][0..count];
+        const low, const high = cornersOf(shapes);
+        self.groups[group] = .{ .low = low, .high = high, .first = @intCast(first), .count = @intCast(count) };
+        if (count <= few) return;
+
+        std.mem.sortUnstable(Solid, shapes, longestSide(high - low), isBefore);
+        const pair = self.count;
+        self.count += 2;
+        self.groups[group].first = @intCast(pair);
+        self.groups[group].count = 0;
+        self.divide(pair, first, count / 2);
+        self.divide(pair + 1, first + count / 2, count - count / 2);
+    }
+
+    fn isBefore(axis: usize, a: Solid, b: Solid) bool {
+        return a.low[axis] + a.high[axis] < b.low[axis] + b.high[axis];
+    }
+};
+
+/// Groups that are still to be looked at. Each is half as large as the one before, so there are never many.
+const Open = struct {
+    list: [64]*const Group = undefined,
+    count: usize = 0,
+
+    fn from(groups: []const Group) Open {
+        var open: Open = .{};
+        if (groups.len > 0) open.add(&groups[0]);
+        return open;
+    }
+
+    fn add(self: *Open, group: *const Group) void {
+        self.list[self.count] = group;
+        self.count += 1;
+    }
+
+    fn next(self: *Open) ?*const Group {
+        if (self.count == 0) return null;
+        self.count -= 1;
+        return self.list[self.count];
+    }
+};
+
+fn cornersOf(shapes: []const Solid) struct { V3, V3 } {
+    var low: V3 = @splat(std.math.inf(f32));
+    var high: V3 = @splat(-std.math.inf(f32));
+    for (shapes) |shape| {
+        low = @min(low, @as(V3, shape.low));
+        high = @max(high, @as(V3, shape.high));
+    }
+    return .{ low, high };
+}
+
+fn longestSide(size: V3) usize {
+    if (size[0] >= size[1] and size[0] >= size[2]) return 0;
+    return if (size[1] >= size[2]) 1 else 2;
+}
+
+fn areApart(low: V3, high: V3, other_low: V3, other_high: V3) bool {
+    return @reduce(.Or, low > other_high) or @reduce(.Or, high < other_low);
+}
+
+fn distanceTo(group: *const Group, from: V3, direction: V3) ?f32 {
+    const low: V3 = group.low;
+    const high: V3 = group.high;
+    return physics.rayBox(from, direction, (low + high) * math.splat(0.5), high - low);
+}

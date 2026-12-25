@@ -8,6 +8,8 @@ const parts = @import("parts.zig");
 const Examination = @import("examine.zig").Examination;
 const Face = @import("face.zig").Face;
 const Gait = @import("gait.zig").Gait;
+const Gaze = @import("gaze.zig").Gaze;
+const Around = @import("gaze.zig").Around;
 const Limp = @import("limp.zig").Limp;
 const Motion = @import("limp.zig").Motion;
 const Pile = @import("limp.zig").Pile;
@@ -41,22 +43,26 @@ pub const Body = struct {
     motion: Motion = .{},
     /// While nothing holds it up.
     limp: ?Limp = null,
+    gaze: Gaze,
     face: Face = .{},
     sway: Sway,
     examination: Examination = .{},
     last_used: u64 = 0,
 
-    pub fn init(gpa: std.mem.Allocator, model: *const Model) !Body {
-        return .{ .model = model, .sway = try .init(gpa, model.link_count) };
+    /// Two with different keys never look around in the same way.
+    pub fn init(gpa: std.mem.Allocator, model: *const Model, key: u32) !Body {
+        var self: Body = .{ .model = model, .gaze = .init(key), .sway = try .init(gpa, model.link_count) };
+        @memcpy(self.places[0..model.rest.len], model.rest);
+        return self;
     }
 
     pub fn free(self: *Body, gpa: std.mem.Allocator) void {
         self.sway.free(gpa);
     }
 
-    /// Moves the character on by `seconds`. `eye` is who is looking, so that faces can look back.
+    /// Moves the character on by `seconds`.
     /// `world` is what the feet stand on, and `pile` has moved already.
-    pub fn step(self: *Body, look: DrawBody, eye: V3, world: anytype, pile: *Pile, seconds: f32) void {
+    pub fn step(self: *Body, look: DrawBody, around: Around, world: anytype, pile: *Pile, seconds: f32) void {
         const dt = @min(seconds, 0.1);
         const has_a_pose = self.motion.has_places;
         if (!look.limp) self.rise(pile);
@@ -71,12 +77,13 @@ pub const Body = struct {
         if (self.limp) |*limp| {
             limp.push(pile, look.push, dt);
             limp.pose(pile, self, dt);
-            self.face.step(self, look, eye, dt);
+            self.face.step(self, look, dt);
             self.placeFrom(0);
         } else {
             for (self.model.parts.nodes, 0..) |node, i| self.turns[i] = node.rotation;
+            self.gaze.step(self, look, around, world, dt);
             self.gait.walk(self, look, world, dt);
-            self.face.step(self, look, eye, dt);
+            self.face.step(self, look, dt);
             self.placeFrom(0);
             self.gait.reach(self, dt);
             self.motion.follow(self, look.velocity, dt);
@@ -130,6 +137,12 @@ pub const Body = struct {
 
     pub fn above(self: *const Body, n: usize) Place {
         return self.model.above(&self.places, self.model.parts.nodes[n]);
+    }
+
+    /// Where it sees from, in the world.
+    pub fn eyes(self: *const Body) V3 {
+        const head = self.places[self.model.node(.head).?];
+        return self.toWorld(head.p + rotation.turn(head.q, self.model.sees_from));
     }
 
     pub fn toWorld(self: *const Body, position: V3) V3 {

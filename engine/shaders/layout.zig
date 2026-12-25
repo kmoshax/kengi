@@ -32,10 +32,13 @@ pub const Surface = enum(u32) {
     metal = 4,
     gravel = 5,
     soil = 6,
-    crate = 7,
-    door = 8,
-    barrel = 9,
-    fence = 10,
+    /// Boards in a frame of thicker ones.
+    framed = 7,
+    boards = 8,
+    /// Painted metal with ribs around it.
+    ribbed = 9,
+    /// Wire with holes between.
+    netting = 10,
     tiles = 11,
     sand = 12,
     rock = 13,
@@ -45,6 +48,10 @@ pub const Surface = enum(u32) {
     glass = 17,
     water = 18,
     _,
+
+    pub fn hasHoles(self: Surface) bool {
+        return self == .netting;
+    }
 };
 
 pub const Material = extern struct { tint: [3]f32, kind: Surface };
@@ -62,12 +69,15 @@ pub const Scan = extern struct {
     rest: u32,
     /// It lies in straight rows, such as planks, so no part of it may be moved.
     in_rows: u32,
-    /// Of all its colours.
+    /// Of all its colours, after they were dyed.
     average: [3]f32,
     unused: u32 = 0,
+    /// What each colour of its pictures is multiplied with.
+    dye: [3]f32,
+    unused_too: u32 = 0,
     /// How many times it fits into a metre, from left to right and from bottom to top.
     per_metre: [2]f32,
-    unused_too: [2]u32 = @splat(0),
+    unused_at_all: [2]u32 = @splat(0),
 };
 
 /// One box to draw.
@@ -91,7 +101,8 @@ pub const Vertex = extern struct {
     joints: [4]u8,
     uv: [2]f32,
     weights: [4]u8,
-    unused: u32,
+    /// Which way the place is open and how much of it, in four bytes. Only people fill this in.
+    open: u32 = 0,
 };
 
 /// A flat rectangle on the screen. The middle is 0, and the screen is 1 high with up as plus.
@@ -147,6 +158,34 @@ pub const Murk = extern struct {
     also_unused: u32 = 0,
 };
 
+/// What the air is made of, as on earth (the numbers of Hillaire 2020), for each metre at height 0.
+pub const Air = extern struct {
+    /// The light of the sun before it meets any air, for a camera that shows it white on a clear afternoon.
+    sun: [3]f32 = .{ 5.4, 5.7, 6.2 },
+    /// The ground is a ball of this radius.
+    earth: f32 = 6360e3,
+    /// The gas sends light aside, blue most of all.
+    gas: [3]f32 = .{ 5.802e-6, 13.558e-6, 33.1e-6 },
+    /// The share it loses on each metre up.
+    gas_falls: f32 = 1.0 / 8000.0,
+    /// Ozone swallows light, most of it at one height, and none so many metres above and below.
+    ozone: [3]f32 = .{ 0.650e-6, 1.881e-6, 0.085e-6 },
+    ozone_height: f32 = 25e3,
+    /// Droplets and dust send light on nearly straight, and swallow a little of what they take.
+    haze_sends: [3]f32,
+    haze_falls: f32 = 1.0 / 1000.0,
+    haze_takes: [3]f32,
+    ozone_reach: f32 = 15e3,
+};
+
+/// Light that arrives from all around because the air sent it aside more than once. Only rgb is used.
+pub const Scattered = extern struct { light: [4]f32 };
+
+/// The clear sky is measured at so many heights in the air, and in so many directions around and up.
+pub const air_heights = 8;
+pub const sky_around = 192;
+pub const sky_up = 96;
+
 /// So many shadow maps follow the eye. The finest reaches so many metres, and each other one so many times as far as the one before.
 pub const shadow_maps = 6;
 pub const finest_shadow = 12;
@@ -154,9 +193,8 @@ pub const shadow_growth = 4;
 
 /// All that is the same for a whole picture.
 pub const Frame = extern struct {
-    /// From the world to the screen, and from the world to the shadow map that is drawn now.
+    /// From the world to the screen.
     view: [16]f32,
-    sun: [16]f32 = undefined,
     /// From the world to each of the shadow maps.
     suns: [shadow_maps][16]f32 = undefined,
     eye: [3]f32,
@@ -202,11 +240,12 @@ pub const Frame = extern struct {
     panel_count: u32 = 0,
     /// The first probe in each direction.
     window: [3]i32 = @splat(0),
-    /// How much light the haze takes away on each metre at height 0.
-    haze: f32,
+    /// How much dust is in the air, from 0 to 1.
+    dust: f32,
     /// The light of the sun or the moon.
     sun_light: [3]f32,
-    dust: f32,
+    /// How much color the film in the camera shows: 1 is natural.
+    colourfulness: f32,
     /// The part of the picture that is used.
     drawn: [2]u32 = @splat(0),
     /// How much light takes back of the shade in corners: where it is dark, and where it is bright.
@@ -224,6 +263,9 @@ pub const Frame = extern struct {
     /// The light on open land, far from everything.
     open: At(Probe) = .nowhere,
     murk: Murk = .{},
+    air: Air,
+    /// One for each of `air_heights`.
+    scattered: At(Scattered) = .nowhere,
 
     puffs: At(Puff) = .nowhere,
     flashes: At(Flash) = .nowhere,
@@ -249,16 +291,18 @@ pub const Push = extern struct {
     /// Which thing it is, and what else has to be said about it. Each shader file says what they mean to it.
     numbers: [2]u32 = @splat(0),
     thing: u32 = 0,
+    /// 0 while the picture is drawn, and from 1 on the number of a shadow map.
+    view: u32 = 0,
 };
 
 /// Pictures the shaders read, by number.
-pub const Read = enum(u32) { hdr, shadow_map, depth, air_read, glow_read, glow_wide_read, glow_widest_read, behind, behind_depth };
+pub const Read = enum(u32) { hdr, shadow_map, depth, air_read, glow_read, glow_wide_read, glow_widest_read, behind, behind_depth, sky_read };
 
 /// Pictures the shaders write.
-pub const Written = enum(u32) { screen, air_written, glow_written, glow_wide_written, glow_widest_written };
+pub const Written = enum(u32) { screen, air_written, glow_written, glow_wide_written, glow_widest_written, sky_written };
 
 /// Places for each of the two. Every one is filled, because a shader may only declare places that hold something.
-pub const picture_places = 9;
+pub const picture_places = 10;
 
 /// The most pieces that the world can be made of.
 pub const piece_places = 8;

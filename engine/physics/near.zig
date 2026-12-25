@@ -52,6 +52,23 @@ pub const Near = struct {
         return false;
     }
 
+    /// Closer than this to a side is on it.
+    pub const touching = 0.01;
+
+    pub const Side = struct { out: V3, stuff: physics.Stuff, gap: f32 };
+
+    /// The side that something came to on its way. What says what it is made of goes before what does not.
+    pub fn sideAt(self: *const Near, place: V3, direction: V3) ?Side {
+        var best: ?Side = null;
+        for (self.shapes[0..self.shape_count]) |shape| {
+            best = better(best, sideOf(shape.planes, shape.stuff, place, direction));
+        }
+        for (self.boxes[0..self.box_count]) |box| {
+            best = better(best, sideOf(&planesOf(box), box.stuff, place, direction));
+        }
+        return best;
+    }
+
     /// Where along `axis` something in the way leaves a box that has just moved there by `step`, or null when the way is free.
     pub fn stop(self: *const Near, moved_to: V3, size: V3, axis: usize, step: f32) ?f32 {
         const back: f32 = if (step > 0) -1 else 1;
@@ -95,4 +112,38 @@ fn wayOut(shape: Shape, position: V3, size: V3, axis: usize, direction: f32) ?f3
         if (along > 1e-3) nearest = @min(nearest, inside / along);
     }
     return nearest;
+}
+
+fn better(known: ?Near.Side, other: ?Near.Side) ?Near.Side {
+    const first = known orelse return other;
+    const second = other orelse return known;
+    const first_says = first.stuff != .unknown;
+    const second_says = second.stuff != .unknown;
+    if (first_says != second_says) return if (first_says) first else second;
+    return if (first.gap <= second.gap) first else second;
+}
+
+/// The side of a shape that this place lies on, seen from where `direction` comes from.
+fn sideOf(planes: []const Plane, stuff: physics.Stuff, place: V3, direction: V3) ?Near.Side {
+    var side: ?Near.Side = null;
+    for (planes) |plane| {
+        const normal: V3 = plane.normal;
+        const above = math.dot(normal, place) - plane.far;
+        if (above > Near.touching) return null;
+        if (@abs(above) > Near.touching or math.dot(normal, direction) >= 0) continue;
+        side = better(side, .{ .out = normal, .stuff = stuff, .gap = @abs(above) });
+    }
+    return side;
+}
+
+fn planesOf(box: Box) [6]Plane {
+    var planes: [6]Plane = undefined;
+    inline for (0..3) |axis| {
+        var normal: [3]f32 = @splat(0);
+        normal[axis] = 1;
+        planes[axis * 2] = .{ .normal = normal, .far = box.center[axis] + box.size[axis] * 0.5 };
+        normal[axis] = -1;
+        planes[axis * 2 + 1] = .{ .normal = normal, .far = box.size[axis] * 0.5 - box.center[axis] };
+    }
+    return planes;
 }
