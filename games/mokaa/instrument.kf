@@ -8,9 +8,11 @@ const bend = 2.4
 
 /// Half of the angle that life takes, and the rounds.
 const barOpen = 2.9deg
-/// From the middle to where a bar has its outer end, and to the figures behind that.
-const barEnd = 14.0deg
-const figuresAt = 14.75deg
+/// From the middle of a bar to the figures at its outer end.
+const figuresAt = 3.75deg
+/// Where the bars are. A gun at the hip needs the room between them and the compass.
+const barAt = 0.667
+const barLean = 5deg
 
 const pointer = Outline([.move((0, 0)), .line((0.42, 0.85)), .line((-0.42, 0.85))])
 
@@ -33,18 +35,24 @@ struct Instrument {
         shown.follow(player.alive == null ? 0 : 1, half: 0.14s, dt: dt)
         if shown.value < 0.004 { return }
 
-        let all = pane.moved(by: (0, -0.408 - (1 - shown.value) * 0.1)).scaled(by: 0.8).moved(by: (0, -bend)).faded(to: shown.value)
+        let sheet = pane.moved(by: (0, -(1 - shown.value) * 0.1)).faded(to: shown.value)
+        let compass = sheet.moved(by: (0, -0.408)).scaled(by: 0.8).moved(by: (0, -bend))
         // Whoever looks along the barrel needs only the way.
-        let rest = all.faded(to: 1 - player.raised * 0.65)
-        if let blow = player.blow { heatUp(all, from: -blow.what, player.look, heat) }
+        let rest = sheet.faded(to: 1 - player.raised * 0.4)
+        if let blow = player.blow { heatUp(compass, from: -blow.what, player.look, heat) }
 
-        drawCompass(all)
-        for end in [-1, 1] { rest.turned(by: end * 11.1deg).band(pictures.rail, at: 0, radius: bend, height: 0.0125, open: 6deg) }
-        drawLife(rest.turned(by: barEnd), life, heat)
-        clip.draw(rest.turned(by: -barEnd), player.inHand)
-        drawNumber(rest.turned(by: figuresAt), round(life * 100), at: (0, bend), size: 0.021)
-        drawNumber(rest.turned(by: -figuresAt), player.inHand.rounds, at: (0, bend), size: 0.021)
+        drawCompass(compass)
+        for end in [-1, 1] { placeOfBar(rest, end).band(pictures.rail, at: 0, radius: bend, height: 0.0125, open: barOpen * 2 + 0.2deg) }
+        drawLife(placeOfBar(rest, -1).turned(by: barOpen), life, heat)
+        clip.draw(placeOfBar(rest, 1).turned(by: -barOpen), player.inHand)
+
+        let figures = sheet.faded(to: 1 - player.raised * 0.15)
+        drawNumber(placeOfBar(figures, -1).turned(by: figuresAt), round(life * 100), at: (0, bend), size: 0.023)
+        drawNumber(placeOfBar(figures, 1).turned(by: -figuresAt), player.inHand.rounds, at: (0, bend), size: 0.023)
     }
+
+    /// The left one with -1 and the right one with 1. It has 0 where the middle is around which the bar is bent.
+    fn placeOfBar(_ pane: Pane, _ end: float) -> Pane => pane.moved(by: (end * barAt, -0.436)).turned(by: -end * barLean).moved(by: (0, -bend))
 
     /// It is heavy: it comes late, swings past and settles.
     fn turnNeedle(to: rad, _ dt: s) {

@@ -376,14 +376,14 @@ fn forgetTinyNumbers() void {
     if (builtin.cpu.arch != .x86_64) return;
     const flush_and_ignore = 0x8040;
     var control: u32 = undefined;
-    asm volatile ("stmxcsr (%[at])"
+    asm volatile ("stmxcsr (%%rax)"
         :
-        : [at] "r" (&control),
+        : [_] "{rax}" (&control),
         : .{ .memory = true });
     control |= flush_and_ignore;
-    asm volatile ("ldmxcsr (%[at])"
+    asm volatile ("ldmxcsr (%%rax)"
         :
-        : [at] "r" (&control),
+        : [_] "{rax}" (&control),
         : .{ .memory = true });
 }
 
