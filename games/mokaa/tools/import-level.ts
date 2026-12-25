@@ -16,11 +16,12 @@ import type { Colours } from "./colours.ts";
 import { flatten } from "./curve.ts";
 import { greeneryOf, GROWN, isPlant, UNITS } from "./greenery.ts";
 import { netsOf } from "./ground.ts";
-import { isLeafyWall, leafyWallsOf } from "./leafy-walls.ts";
+import { isLeafyWall, leafyWallsOf, postsBetween } from "./leafy-walls.ts";
 import { FRESH_SNOW, isWater, materialOf, type Material, type Scan } from "./materials.ts";
 import { Packs, plain } from "./packs.ts";
 import type { Paintings } from "./paint.ts";
 import { shapeOf, type Shape } from "./shape.ts";
+import { tuftsBeside, type Triangle } from "./tufts.ts";
 import { crateOf, isCrate, isPartOf, thingFor, type Crate } from "./things.ts";
 
 const [game, input, measured, painted, output] = process.argv.slice(2);
@@ -49,7 +50,7 @@ const SLANTED = 0.2;
 const PANE: Material = { kind: "glass", tint: [1, 1, 1], fitted: false, stuff: "glass", hasPane: false };
 
 /** Below hedges and trees. */
-const EARTH = groundOf({ name: "leaves_forest_ground", wide: 2, stuff: "earth" }, [0.075, 0.07, 0.04]);
+const EARTH = groundOf({ name: "brown_mud_leaves_01", wide: 2, stuff: "earth" }, [0.085, 0.066, 0.042]);
 const SNOW = groundOf(FRESH_SNOW, [0.75, 0.78, 0.82]);
 
 /** The light of the sun has at least this brightness on a map by day. */
@@ -74,6 +75,8 @@ const groups = new Map<string, { material: Material; indices: number[] }>();
 let skippedSurfaces = 0;
 const skippedProps = new Set<string>();
 const crates: Crate[] = [];
+/** Everything that grass grows on, in metres. */
+const lawns: Triangle[] = [];
 
 importModels();
 importGrounds();
@@ -159,7 +162,14 @@ function placed(points: Point[], origin: Vector3): Point[] {
 function importSurfaces(points: Point[], indices: number[], shaderNumber: number): void {
   if (!isDrawn(shaderNumber)) return void skippedSurfaces++;
 
-  importTriangles(points, indices, madeOf(shaderNumber));
+  const material = madeOf(shaderNumber);
+  if (material.stuff === "grass") lawns.push(...trianglesIn(points, indices));
+  importTriangles(points, indices, material);
+}
+
+function trianglesIn(points: Point[], indices: number[]): Triangle[] {
+  const corners = indices.map(index => points[index]!.position);
+  return Array.from({ length: corners.length / 3 }, (_, i) => corners.slice(i * 3, i * 3 + 3) as Triangle);
 }
 
 function importTriangles(points: Point[], indices: number[], material: Material): void {
@@ -325,6 +335,13 @@ async function importGreenery(packs: Packs): Promise<void> {
   }
   for (const { kind, foot, yaw, high } of await greeneryOf(level, walls, packs)) {
     pack.stand(pack.kind(kind), toMetres(foot), yaw, high / GROWN[kind]);
+  }
+  const posts = walls.flatMap(wall => wall.posts.slice(1).flatMap((to, i) => postsBetween(wall.posts[i]!, to)));
+  for (const { foot, yaw, high } of tuftsBeside(
+    posts.map(({ foot }) => toMetres(foot)),
+    lawns,
+  )) {
+    pack.stand(pack.kind("tuft"), foot, yaw, high / GROWN.tuft);
   }
 }
 

@@ -118,6 +118,17 @@ enum Green(plant: Plant): Kind {
         bark: palm_tree_bark,
         sways: 0.15,
     ))
+    /// Grass that nobody mows, beside a road.
+    tuft(Plant(
+        height: 0.4m,
+        girth: 4mm,
+        stem: Stem(count: 14, lean: 1rad, reaches: 0.5, droop: -0.3rad),
+        crown: .even,
+        branches: [],
+        leaf: Leaf(form: .long, color: rgb(0x4a5a2c), length: 28cm, width: 7mm, apart: 2cm, from: 0, angle: 0.5rad, droop: 0.1rad, limp: 0.5, withers: 0.06, withered: rgb(0x6f6540)),
+        bark: bark_brown_02,
+        sways: 0.6,
+    ))
 }
 
 const greenery = plantsOnMap(Green.all)

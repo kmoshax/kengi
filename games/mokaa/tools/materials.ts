@@ -62,6 +62,8 @@ export const MADE_OF_WORDS: Record<string, number> = {
 const BRIGHTER = 1.6;
 /** Painted pictures are more colourful than what they show. */
 const CALMER = 0.35;
+/** Short grass in summer, with a little of last year's in it. */
+const MEADOW: Vector3 = [0.062, 0.078, 0.026];
 /** Nothing real gives back more light, not even snow. */
 const BRIGHTEST = 0.85;
 /** Colours that differ by less are drawn together. */
@@ -191,9 +193,9 @@ export function materialOf(shader: string, colours: Colours, paintings: Painting
     return { kind: painting, tint: brighterFor(average), fitted: true, stuff, hasPane };
   }
 
-  const tint = tintOf(average);
   const fitted = firstFor(FITTED, name);
   const kind = fitted ?? madeOf(name, flags);
+  const tint = tintOf(kind === SHORT_GRASS ? greener(average) : average);
   const stuff = typeof kind === "string" ? (STUFF[kind] ?? "unknown") : kind.stuff;
   return { kind, tint, fitted: fitted !== undefined, stuff, hasPane: false };
 }
@@ -219,8 +221,17 @@ function brighterFor(average: Vector3): Vector3 {
   return [rounded, rounded, rounded];
 }
 
+/** The original paints its grass as yellow as mustard. Only how bright it is counts. */
+function greener(average: Vector3): Vector3 {
+  return scale(MEADOW, brightnessOf(average) / brightnessOf(MEADOW));
+}
+
+function brightnessOf(color: Vector3): number {
+  return dot(color, [0.21, 0.72, 0.07]);
+}
+
 function tintOf(average: Vector3): Vector3 {
-  const grey = dot(average, [0.21, 0.72, 0.07]);
+  const grey = brightnessOf(average);
   const calm = average.map(part => part + (grey - part) * CALMER) as Vector3;
   const bright = scale(calm, BRIGHTER);
   const inReach = scale(bright, Math.min(1, BRIGHTEST / Math.max(...bright)));
