@@ -151,8 +151,8 @@ function libraryOfMaterials(): string[] {
 
 function describeScan(name: string): string {
   const about = `${materials}/${name}/about.json`;
-  const { wide } = existsSync(about) ? JSON.parse(readFileSync(about, "utf8")) : {};
-  const isSheet = ["cover.jpg", "cover.png"].some(file => existsSync(`${materials}/${name}/${file}`));
+  const { wide, over } = existsSync(about) ? JSON.parse(readFileSync(about, "utf8")) : {};
+  const isSheet = !over && ["cover.jpg", "cover.png"].some(file => existsSync(`${materials}/${name}/${file}`));
   if (!wide && !isSheet) stop(`${about} has to say how many metres the pictures show from left to right: { "wide": 2 }`);
   return `${isSheet ? "sheet" : "scanned"}("${name}"${wide ? `, wide: ${wide}m` : ""})`;
 }

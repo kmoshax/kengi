@@ -29,7 +29,7 @@ pub const max_flashes = 16;
 pub const max_marks = 256;
 /// A scanned material that a game or a map names, and how many each of them can use.
 pub const Scan = pack.Scan;
-pub const max_scans = pack.max_scans;
+pub const max_scans = 64;
 
 pub const Camera = extern struct {
     position: [3]f32 = .{ 0, 2, 6 },

@@ -363,7 +363,7 @@ pub const Renderer = struct {
 
         var plan: ?Plan = null;
         var lamps: drawing.Lamps = try .init(room);
-        const shot: drawing.Shot = .{
+        var shot: drawing.Shot = .{
             .gpa = self.gpa,
             .gpu = &self.gpu,
             .shared = shared,
@@ -380,6 +380,7 @@ pub const Renderer = struct {
         defer gpu.who = "core";
         gpu.who = "scans";
         frame.scans = try self.scans.prepare(&shot);
+        shot.scans = self.scans.table.items;
         inline for (piece_names, self.present, 0..) |name, is_present, place| {
             gpu.who = name;
             if (is_present) frame.pieces[place] = try @field(self.pieces, name).prepare(&shot);
