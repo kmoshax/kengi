@@ -8,7 +8,8 @@ const device = vk.device;
 const nothing_in_shadow = 1;
 const nothing_in_view = 0;
 
-pub fn beginShadows(commands: c.VkCommandBuffer, shadow: vk.Image) void {
+/// Only one map, which is a part of the image.
+pub fn beginShadows(commands: c.VkCommandBuffer, shadow: vk.Image, area: c.VkRect2D) void {
     const depth = c.VkRenderingAttachmentInfo{
         .sType = c.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .imageView = shadow.view,
@@ -17,7 +18,7 @@ pub fn beginShadows(commands: c.VkCommandBuffer, shadow: vk.Image) void {
         .storeOp = c.VK_ATTACHMENT_STORE_OP_STORE,
         .clearValue = .{ .depthStencil = .{ .depth = nothing_in_shadow } },
     };
-    begin(commands, .{ shadow.width, shadow.height }, null, &depth);
+    begin(commands, area, null, &depth);
 }
 
 /// The several samples of a pixel become one at the end. Only a part of the images is used, `size` from their corner.
@@ -43,7 +44,7 @@ pub fn beginWorld(commands: c.VkCommandBuffer, targets: *const Targets, size: [2
         .storeOp = c.VK_ATTACHMENT_STORE_OP_DONT_CARE,
         .clearValue = .{ .depthStencil = .{ .depth = nothing_in_view } },
     };
-    begin(commands, size, &color, &depth);
+    begin(commands, .{ .extent = .{ .width = size[0], .height = size[1] } }, &color, &depth);
 }
 
 /// What was drawn can be read from now on.
@@ -54,12 +55,10 @@ pub fn end(commands: c.VkCommandBuffer, written: []const vk.Image) void {
 
 fn begin(
     commands: c.VkCommandBuffer,
-    size: [2]u32,
+    area: c.VkRect2D,
     color: ?*const c.VkRenderingAttachmentInfo,
     depth: *const c.VkRenderingAttachmentInfo,
 ) void {
-    const width, const height = size;
-    const area = c.VkRect2D{ .extent = .{ .width = width, .height = height } };
     device.CmdBeginRendering(commands, &.{
         .sType = c.VK_STRUCTURE_TYPE_RENDERING_INFO,
         .renderArea = area,
@@ -68,6 +67,12 @@ fn begin(
         .pColorAttachments = color,
         .pDepthAttachment = depth,
     });
-    device.CmdSetViewport(commands, 0, 1, &.{ .width = @floatFromInt(width), .height = @floatFromInt(height), .maxDepth = 1 });
+    device.CmdSetViewport(commands, 0, 1, &.{
+        .x = @floatFromInt(area.offset.x),
+        .y = @floatFromInt(area.offset.y),
+        .width = @floatFromInt(area.extent.width),
+        .height = @floatFromInt(area.extent.height),
+        .maxDepth = 1,
+    });
     device.CmdSetScissor(commands, 0, 1, &area);
 }

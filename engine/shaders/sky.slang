@@ -1,37 +1,14 @@
-// The sky: sun, moon, stars and clouds.
+// The sky: sun, moon, stars and clouds, and what lies below the horizon.
 import noise;
-__exported import frame;
+__exported import air;
 
-/// 0 at night, 1 by day.
-float daylight() {
-    return smoothstep(-0.20, 0.25, frame.day);
-}
-
+/// Without sun, moon, stars and clouds. Below the horizon there is ground or sea at height 0, as far as one can see.
 float3 sky(float3 direction) {
-    float upward = saturate(direction.y);
-    float dust = frame.dust;
-    float light = daylight();
-    float low_sun = exp(-abs(frame.day) * 7);
+    if (direction.y >= 0) return airColor(direction);
 
-    float3 horizon = lerp(float3(0.52, 0.86, 1.28), float3(1.15, 1.18, 1.18), dust);
-    float3 high = lerp(float3(0.07, 0.25, 0.86), float3(0.34, 0.62, 1.10), dust);
-
-    // At night frame.sun_direction is the moon's, and the sun is on the other side.
-    float3 sun = frame.day < 0 ? -frame.sun_direction : frame.sun_direction;
-    float toward_sun = saturate(dot(direction, sun));
-    float beside_sun = saturate(dot(normalize(direction.xz + 1e-4), normalize(sun.xz + 1e-4)) * 0.5 + 0.5);
-
-    // A low sun shines through a lot of air, which leaves red near the horizon and purple above.
-    horizon = lerp(horizon, lerp(float3(0.75, 0.50, 0.55), float3(2.1, 0.80, 0.26), beside_sun * beside_sun), low_sun * 0.85);
-    high = lerp(high, float3(0.20, 0.24, 0.62), low_sun * 0.6);
-
-    float3 color = lerp(horizon, high, pow(upward, lerp(0.42, 0.55, dust))) * light;
-    color += float3(1.0, 0.65, 0.35) * (0.25 * pow(toward_sun, 8) + 0.5 * pow(toward_sun, 64)) * light * lerp(0.5, 1, dust);
-    color += lerp(float3(0.030, 0.045, 0.080), float3(0.008, 0.014, 0.035), pow(upward, 0.5)) * (1 - light);
-
-    // Below the horizon there is ground or sea, which fades into the haze.
-    float3 below = frame.ground * (light + 0.03);
-    return direction.y < 0 ? lerp(color, below, smoothstep(0, 0.35, -direction.y)) : color;
+    float height = max(frame.eye.y, 1);
+    float3 ground = frame.ground * (daylight() + 0.03);
+    return behindAir(ground, direction, height / max(-direction.y, 1e-5));
 }
 
 float3 sunDisc(float toward_sun) {

@@ -6,12 +6,8 @@ const Camera = @import("bridge").Camera;
 const V3 = math.V3;
 const splat = math.splat;
 
-/// Metres from the eye to the edge of the shadow map, and how deep the map is.
-const shadow_reach = 34;
-const shadow_depth = 100;
-
 /// The start of what the shaders need to know. The rest is filled in by whoever has it.
-pub fn look(camera: Camera, shape: f32, sky: [3]f32, shadow_size: u32, time: f32) shaders.Frame {
+pub fn look(camera: Camera, shape: f32, sky: [3]f32, time: f32) shaders.Frame {
     const eye: V3 = camera.position;
     const forward = math.aim(camera.yaw, camera.pitch);
     const right = math.normalize(math.cross(forward, .{ 0, 1, 0 }));
@@ -25,20 +21,19 @@ pub fn look(camera: Camera, shape: f32, sky: [3]f32, shadow_size: u32, time: f32
     const light: Light = .at(sun_yaw, sun_height);
     return .{
         .view = matrix(.{ right / splat(tan_x), up / splat(-tan_y), splat(0), forward }, .{ 0, 0, near, 0 }, eye),
-        .sun = shadowMatrix(light.direction, eye, shadow_size),
         .eye = eye,
         .time = time,
         .sun_direction = light.direction,
         .day = light.day,
         .sun_light = light.color,
         .dust = dust,
-        .haze = 0.0015 + 0.0045 * dust,
+        // Between 30 kilometres on a clear day and one in a storm of dust, before nothing can be seen.
+        .haze = 0.00006 + 0.005 * dust * dust,
         .right = right,
         .tan_x = tan_x,
         .up = up,
         .tan_y = tan_y,
         .forward = forward,
-        .shadow_texel = 1 / @as(f32, @floatFromInt(shadow_size)),
     };
 }
 
@@ -74,21 +69,8 @@ const Light = struct {
     }
 };
 
-/// The shadow map follows the eye in whole texels, so that the edges of shadows do not shimmer.
-fn shadowMatrix(toward_light: V3, eye: V3, size: u32) [16]f32 {
-    const side = math.normalize(math.cross(toward_light, .{ 0, 1, 0 }));
-    const top = math.cross(side, toward_light);
-    const texel = 2 * @as(f32, shadow_reach) / @as(f32, @floatFromInt(size));
-    const aside = @round(math.dot(eye, side) / texel) * texel;
-    const above = @round(math.dot(eye, top) / texel) * texel;
-
-    const middle = side * splat(aside) + top * splat(above);
-    const axes = [4]V3{ side / splat(shadow_reach), top / splat(shadow_reach), toward_light / splat(-shadow_depth), splat(0) };
-    return matrix(axes, .{ 0, 0, 0.5, 1 }, middle);
-}
-
 /// From four rows and what is added to each, applied to positions relative to `origin`.
-fn matrix(rows: [4]V3, add: [4]f32, origin: V3) [16]f32 {
+pub fn matrix(rows: [4]V3, add: [4]f32, origin: V3) [16]f32 {
     var out: [16]f32 = undefined;
     for (rows, add, 0..) |row, extra, i| {
         const numbers: [3]f32 = row;

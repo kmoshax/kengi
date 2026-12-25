@@ -22,7 +22,7 @@ float3 lightAlong(float3 from, float3 direction, Hit hit) {
     else {
         float3 position = from + direction * hit.far + hit.normal * 0.01;
         float sun = saturate(dot(hit.normal, frame.sun_direction));
-        if (sun > 0 && trace(position, frame.sun_direction, probe_ray_reach, frame.traced).far < probe_ray_reach) sun = 0;
+        if (sun > 0) sun *= sunlit(position, hit.normal, 0);
         // Last time's probes light what we hit, so light keeps bouncing.
         light = hit.color * (frame.sun_light * sun + lamplight(position, hit.normal) + bounced(position, hit.normal));
     }
