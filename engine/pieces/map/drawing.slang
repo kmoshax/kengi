@@ -1,5 +1,5 @@
 // The map.
-import lit;
+import materials;
 import map.rays;
 import sights;
 
@@ -36,14 +36,25 @@ bool isFenceHole(float2 uv) {
     return max(to_wire.x, to_wire.y) < 0.42;
 }
 
+/// What is made from numbers lies on a map as its file says, and so does what has rows, such as planks and tiles. All other scans are
+/// laid on in a way that never repeats.
+Look lookAt(Material material, Place place, float2 uv, float far) {
+    if (isScan(material.kind)) {
+        bool has_rows = scanOf(material).in_rows != 0;
+        return has_rows ? materialAlong(material, place, float2(uv.x, -uv.y)) : materialAt(material, place);
+    }
+
+    Surface surface = surfaceOf(material, uv, max(length(ddx(uv)), length(ddy(uv))));
+    float3 normal = normalize(lerp(bumped(place.world, place.normal, surface.height), place.normal, saturate(far / 40)));
+    return { surface, normal, 1, 0.5 };
+}
+
 [shader("fragment")]
 float4 meshPixel(MeshPoint input) : SV_Target {
     Material material = map.materials[input.material];
-    float pixel_size = max(length(ddx(input.uv)), length(ddy(input.uv)));
     if (material.kind == fence) {
         if (isFenceHole(input.uv)) discard;
     }
-    Surface surface = surfaceOf(material, input.uv, pixel_size);
 
     float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);
@@ -51,9 +62,9 @@ float4 meshPixel(MeshPoint input) : SV_Target {
 
     float3 flat_normal = normalize(input.normal);
     if (dot(flat_normal, to_eye) < 0) flat_normal = -flat_normal;
-    float3 normal = lerp(bumped(input.world, flat_normal, surface.height), flat_normal, saturate(far / 40));
-    normal = normalize(normal);
-    return float4(hazy(lit(input.world, flat_normal, normal, to_eye, surface, input.place.xy, 1), -to_eye, far), 1);
+    Look look = lookAt(material, placeHere(input.world, flat_normal), input.uv, far);
+    float3 light = lit(input.world, flat_normal, look.normal, to_eye, look.surface, input.place.xy, look.shade);
+    return float4(hazy(light, -to_eye, far), 1);
 }
 
 /// Each lamp looks around, one direction at a time.

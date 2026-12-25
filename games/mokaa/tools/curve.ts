@@ -18,7 +18,9 @@ export function flatten(points: Point[], wide: number): Net {
   const down = ((deep - 1) / 2) * stripsDown + 1;
 
   return {
-    points: Array.from({ length: across * down }, (_, i) => pointAt(rows, (i % across) / stripsAcross, Math.floor(i / across) / stripsDown)),
+    points: Array.from({ length: across * down }, (_, i) =>
+      pointAt(rows, (i % across) / stripsAcross, Math.floor(i / across) / stripsDown),
+    ),
     cells: Array.from({ length: (across - 1) * (down - 1) }, (_, i): Cell => {
       const first = i + Math.floor(i / (across - 1));
       return [first, first + across, first + across + 1, first + 1];

@@ -88,6 +88,8 @@ pub const Settings = struct {
     /// The scanned materials that the game may name.
     shelf: ?Shelf = null,
     fonts: []const Font = &.{},
+    /// Those that the world itself names. They stay in memory as long as the renderer.
+    scans: []const bridge.Scan = &.{},
 };
 
 /// Smooth edges and sharp shadows cost most, so a GPU inside the CPU gets less of both.
@@ -166,7 +168,7 @@ pub const Renderer = struct {
             .targets = images,
             .adapted = adapted,
             .pieces = settings.pieces,
-            .scans = .{ .shelf = settings.shelf },
+            .scans = .{ .shelf = settings.shelf, .of_world = settings.scans },
             .air = air,
             .light = try .init(&gpu),
             .flats = try .init(gpa, &gpu, settings.fonts),

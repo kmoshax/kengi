@@ -1,6 +1,8 @@
 const std = @import("std");
 const math = @import("math");
+const Near = @import("near.zig").Near;
 const Shape = @import("physics.zig").Shape;
+const Stuff = @import("physics.zig").Stuff;
 const V3 = math.V3;
 const splat = math.splat;
 
@@ -64,4 +66,19 @@ pub fn ray(world: anytype, from: V3, direction: V3, reach: f32) f32 {
         if (@field(world, part).distance(from, direction, nearest)) |far| nearest = @min(nearest, far);
     }
     return nearest;
+}
+
+/// What a ray ran into. `out` is the way out of the side that it hit.
+pub const Hit = struct { distance: f32, out: V3, stuff: Stuff };
+
+/// The same as `ray`, with what was hit there. It only reads, but takes a little longer.
+pub fn hit(world: anytype, from: V3, direction: V3, reach: f32) ?Hit {
+    const distance = ray(world, from, direction, reach);
+    if (distance >= reach) return null;
+
+    const place = from + direction * splat(distance);
+    var near: Near = .{};
+    near.find(world, place - splat(Near.touching), place + splat(Near.touching));
+    const side = near.sideAt(place, direction) orelse return .{ .distance = distance, .out = -direction, .stuff = .unknown };
+    return .{ .distance = distance, .out = side.out, .stuff = side.stuff };
 }
