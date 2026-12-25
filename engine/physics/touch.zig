@@ -218,7 +218,7 @@ fn wayApart(a: *const Hull, b: *const Hull, margin: f32) ?Way {
     for (b.allFaces(), 0..) |face, number| {
         const apart = spanOf(a, face.normal).low - face.far;
         if (apart >= margin) return null;
-        if (comesOutOfHidden(b, face.normal)) {
+        if (face.hidden) {
             best_hidden = @max(best_hidden, apart);
             continue;
         }

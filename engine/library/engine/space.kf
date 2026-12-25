@@ -93,6 +93,9 @@ pub struct Climb {
 /// how fast it goes, and whether it stands on something.
 pub native fn slide(from: vec3<m>, speed: vec3<m/s>, dt: s, size: vec3<m>, step: m) -> (vec3<m>, vec3<m/s>, bool)
 
+/// Whether somebody of this size touches no wall there.
+pub native fn hasRoom(at: vec3<m>, size: vec3<m>) -> bool
+
 /// How somebody goes on who may walk into others: slower the nearer they are, and slowly out of whoever is in the same place.
 /// It is soft, because each player sees the others a little late.
 pub fn keepApart(_ velocity: vec3<m/s>, _ body: Box, past: Entity) -> vec3<m/s> {
