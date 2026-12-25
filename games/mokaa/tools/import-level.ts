@@ -12,10 +12,11 @@ import { addCrust } from "./crust.ts";
 import type { Colours } from "./colours.ts";
 import { flatten } from "./curve.ts";
 import { netsOf } from "./ground.ts";
-import { isWater, materialOf, type Material } from "./materials.ts";
+import { materialOf, waterName, type Material } from "./materials.ts";
 import { Packs, plain } from "./packs.ts";
 import type { Paintings } from "./paint.ts";
 import { shapeOf, type Shape } from "./shape.ts";
+import { watersOf } from "./water.ts";
 
 const [game, input, measured, painted, output] = process.argv.slice(2);
 if (!game || !input || !measured || !painted || !output) {
@@ -69,6 +70,7 @@ importGrounds();
 await importProps(await Packs.open(game));
 writeParts();
 importEntities();
+for (const water of watersOf(level, toMetres)) pack.add("waters", water);
 
 const size = await pack.write(output);
 report(output, size);
@@ -99,8 +101,8 @@ function importGrounds(): void {
 
 function isDrawn(shader: number): boolean {
   const { name, flags } = level.shaders[shader]!;
-  if (flags & (SKY | NOT_DRAWN) || /treeline|window\w*broken/.test(name)) return false;
-  return isWater(name) || !colours[plain(name)]?.onlyShines;
+  if (flags & (SKY | NOT_DRAWN) || waterName(name) || /treeline|window\w*broken/.test(name)) return false;
+  return !colours[plain(name)]?.onlyShines;
 }
 
 /** Things only bullets hit are left out. The sky stands around the whole map and keeps everybody in it. */
@@ -312,6 +314,7 @@ function report(path: string, size: number): void {
     `${pack.count("solids")} solid parts`,
     `${pack.count("places")} starting places`,
     `${pack.count("lamps")} lamps`,
+    `${pack.count("waters")} waters`,
     `${level.props.length} props, ${skippedProps.size} kinds without a shape`,
     `${skippedSurfaces} surfaces left out`,
     `${(size / 1e6).toFixed(1)} MB`,
