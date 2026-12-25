@@ -3,7 +3,7 @@
 import { add, scale, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
 import { earthBehind } from "./bank.ts";
 import type { Bsp } from "./bsp.ts";
-import { apartOf, between, unevenAt, type LeafyWall } from "./leafy-walls.ts";
+import { apartOf, between, distanceTo, unevenAt, type LeafyWall } from "./leafy-walls.ts";
 import { plain, type Packs } from "./packs.ts";
 import { shapeOf } from "./shape.ts";
 
@@ -45,6 +45,8 @@ interface Row {
   /** From the lowest to the highest, compared with the wall. */
   high: [number, number];
   kinds: Green[];
+  /** Not where a hedge stands in front, because nobody would see them. */
+  isLow?: boolean;
 }
 
 const ROWS: Record<LeafyWall["kind"], Row[]> = {
@@ -55,7 +57,7 @@ const ROWS: Record<LeafyWall["kind"], Row[]> = {
   /** Below the crowns bushes close a wood at its edge. */
   wood: [
     { apart: 7, behind: 4, uneven: 1, high: [0.6, 0.9], kinds: ["oak", "beech"] },
-    { apart: 2.4, behind: 1.5, uneven: 0.6, high: [0.15, 0.28], kinds: ["hazel", "hawthorn", "hazel"] },
+    { apart: 2.4, behind: 1.5, uneven: 0.6, high: [0.15, 0.28], kinds: ["hazel", "hawthorn", "hazel"], isLow: true },
   ],
   "snowy wood": [
     { apart: 4, behind: 1.5, uneven: 1.2, high: [0.45, 0.9], kinds: ["spruce"] },
@@ -69,8 +71,17 @@ export function isPlant(model: string): boolean {
 
 export async function greeneryOf(level: Bsp, walls: LeafyWall[], packs: Packs): Promise<Growing[]> {
   const planted: Growing[] = [];
-  for (const wall of walls) for (const row of ROWS[wall.kind]) plantAlong(wall, row, planted);
+  const hedges = walls.filter(({ kind }) => kind === "hedge");
+  for (const wall of walls) {
+    const isHidden = isBehind(wall, hedges);
+    for (const row of ROWS[wall.kind]) if (!(isHidden && row.isLow)) plantAlong(wall, row, planted);
+  }
   return [...planted, ...(await propsOf(level, packs))];
+}
+
+function isBehind({ posts }: LeafyWall, hedges: LeafyWall[]): boolean {
+  const { foot, back } = posts[posts.length >> 1]!;
+  return hedges.some(hedge => distanceTo(hedge.posts, foot, scale(back, -1)) < 8 * UNITS);
 }
 
 /** Trees and bushes keep their height. */
@@ -103,6 +114,8 @@ function plantAlong({ kind: ground, posts }: LeafyWall, row: Row, planted: Growi
       const post = between(from, to, (number + 0.5) / count);
       const [first, second, third] = unevenAt(post.foot);
       const behind = row.behind + (first * 2 - 1) * row.uneven;
+      if (behind * UNITS > post.deep) continue;
+
       const foot = add(add(post.foot, scale(post.back, behind * UNITS)), [0, 0, earthBehind(ground, behind) * UNITS]);
       const high = (post.high / UNITS) * (row.high[0] + (row.high[1] - row.high[0]) * second);
       const kind = row.kinds[Math.floor(third * row.kinds.length)]!;

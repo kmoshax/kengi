@@ -8,6 +8,8 @@ pub const Placing = struct {
     /// The crowns over each square, as rays.slang reads them, and how many squares there are along each side.
     roofs: []u32,
     side: u32,
+    /// Between which heights all crowns are.
+    crowns: [2]f32,
 
     pub fn init(gpa: std.mem.Allocator, placed: []const plants.Placed, kinds: []const layout.Kind) !Placing {
         const known = try gpa.alloc(layout.Placed, placed.len);
@@ -25,7 +27,7 @@ pub const Placing = struct {
         }
 
         const side = sideFor(placed, kinds);
-        return .{ .plants = known, .side = side, .roofs = try coverAll(gpa, placed, kinds, side) };
+        return .{ .plants = known, .side = side, .crowns = heightsOf(placed, kinds), .roofs = try coverAll(gpa, placed, kinds, side) };
     }
 
     pub fn free(self: Placing, gpa: std.mem.Allocator) void {
@@ -78,6 +80,16 @@ const Neighbours = struct {
         return @as(f32, @floatFromInt(way)) * std.math.tau / Ways.bit_length;
     }
 };
+
+fn heightsOf(placed: []const plants.Placed, kinds: []const layout.Kind) [2]f32 {
+    var low: f32 = std.math.floatMax(f32);
+    var high: f32 = -std.math.floatMax(f32);
+    for (placed) |plant| {
+        low = @min(low, plant.foot[1]);
+        high = @max(high, plant.foot[1] + kinds[plant.kind].height * plant.size);
+    }
+    return .{ low, high };
+}
 
 fn sideFor(placed: []const plants.Placed, kinds: []const layout.Kind) u32 {
     var far: f32 = 0;

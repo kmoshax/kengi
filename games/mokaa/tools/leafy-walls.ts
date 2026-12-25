@@ -1,5 +1,5 @@
 // The walls on which the original paints hedges and the edges of its woods: where they stand, and which side of them is behind.
-import { add, scale, subtract, unit, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
+import { add, dot, scale, subtract, unit, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
 import type { Bsp, Surface } from "./bsp.ts";
 import type { Point } from "./cells.ts";
 
@@ -20,6 +20,8 @@ export interface Post {
   high: number;
   /** Level, and away from whoever sees the wall. */
   back: Vector3;
+  /** How far there is room behind it, until a wall that looks the other way. */
+  deep: number;
 }
 
 /** Whether a surface is only a picture of plants. It still stops whoever walks into it. */
@@ -39,7 +41,28 @@ export function leafyWallsOf(level: Bsp): LeafyWall[] {
     const kind = kindOf(level.shaders[surface.shader]!.name);
     return kind ? [{ kind, posts: postsOf(level, surface) }] : [];
   });
-  return joined(walls.filter(({ posts }) => looksAtPeople(posts, starts)));
+  return withRoom(joined(walls.filter(({ posts }) => looksAtPeople(posts, starts))));
+}
+
+function withRoom(walls: LeafyWall[]): LeafyWall[] {
+  return walls.map(({ kind, posts }) => ({ kind, posts: posts.map(post => ({ ...post, deep: roomBehind(post, walls) })) }));
+}
+
+function roomBehind({ foot, back }: Post, walls: LeafyWall[]): number {
+  return Math.min(...walls.map(({ posts }) => (dot(posts[0]!.back, back) < 0 ? distanceTo(posts, foot, back) : Infinity)));
+}
+
+/** How far a wall is from a place, seen from above, or Infinity when it is not on this way. */
+export function distanceTo(posts: Post[], from: Vector3, way: Vector3): number {
+  const crossings = posts.slice(1).map((to, i) => {
+    const start = subtract(posts[i]!.foot, from);
+    const along = subtract(to.foot, posts[i]!.foot);
+    const turned = way[0] * along[1] - way[1] * along[0];
+    const far = (start[0] * along[1] - start[1] * along[0]) / turned;
+    const share = (start[0] * way[1] - start[1] * way[0]) / turned;
+    return far > 1 && share >= 0 && share <= 1 ? far : Infinity;
+  });
+  return Math.min(...crossings);
 }
 
 /** Where two walls meet, both have the same behind them. */
@@ -90,7 +113,7 @@ function rising(lines: Point[][]): number {
 
 function postOf(column: Point[], back: Vector3): Post {
   const foot = column.reduce((lowest, { position }) => (position[2] < lowest[2] ? position : lowest), column[0]!.position);
-  return { foot, high: Math.max(...column.map(({ position }) => position[2])) - foot[2], back };
+  return { foot, high: Math.max(...column.map(({ position }) => position[2])) - foot[2], back, deep: Infinity };
 }
 
 /** `share` of the way from one to the next. */
@@ -99,6 +122,7 @@ export function between(from: Post, to: Post, share: number): Post {
     foot: add(from.foot, scale(subtract(to.foot, from.foot), share)),
     high: from.high + (to.high - from.high) * share,
     back: level(add(from.back, scale(subtract(to.back, from.back), share))),
+    deep: Math.min(from.deep, to.deep),
   };
 }
 

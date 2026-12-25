@@ -26,6 +26,9 @@ pub const Plants = extern struct {
     /// Along each side of all `roofs`, and how many metres each of them has.
     roofs_side: u32,
     roof_size: f32,
+    /// No crown is lower or higher.
+    roofs_from: f32,
+    roofs_to: f32,
     unused: u32 = 0,
     /// The light above the grass, at every corner of the squares around the eye.
     lights: At(Around),

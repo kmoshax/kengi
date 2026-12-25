@@ -45,13 +45,14 @@ void tracePlants(Ray ray, inout Hit hit) {
     float3 way = select(abs(ray.direction) < 1e-6, 1e-6, ray.direction);
     float2 ahead = select(way.xz > 0, 1.0, 0.0);
 
-    // Nothing grows outside of the squares.
+    // Nothing grows outside of the squares, or below and above all crowns.
     float size = plants.roof_size;
     float edge = plants.roofs_side * size * 0.5;
     float2 to_sides = -ray.from.xz / way.xz;
     float2 to_edges = edge / abs(way.xz);
-    float begins = max(0, max(to_sides.x - to_edges.x, to_sides.y - to_edges.y));
-    float last = min(hit.far, min(to_sides.x + to_edges.x, to_sides.y + to_edges.y));
+    float2 to_crowns = (float2(plants.roofs_from, plants.roofs_to) - ray.from.y) / way.y;
+    float begins = max(max(0, min(to_crowns.x, to_crowns.y)), max(to_sides.x - to_edges.x, to_sides.y - to_edges.y));
+    float last = min(min(hit.far, max(to_crowns.x, to_crowns.y)), min(to_sides.x + to_edges.x, to_sides.y + to_edges.y));
 
     // A ray that begins between leaves gets out.
     float passed = 0;

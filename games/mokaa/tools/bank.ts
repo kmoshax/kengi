@@ -14,15 +14,16 @@ const WOODLAND: Slope = [
   [18, 0],
 ];
 
-/** An old hedge stands on a bank, which people made when they dug the ditch beside it. */
+/** An old hedge stands on a bank, which people made when they dug the ditch beside it. It is so high that nobody looks through the stems. */
 const SLOPES: Record<LeafyWall["kind"], Slope> = {
   hedge: [
     [-0.2, -0.15],
     [0.2, 0.45],
     [0.8, 0.85],
-    [2, 0.9],
-    [3.5, 0.4],
-    [7, 0.1],
+    [1.8, 1.2],
+    [2.8, 2],
+    [3.6, 1.9],
+    [6, 0.6],
     [14, -0.4],
   ],
   wood: WOODLAND,
@@ -72,7 +73,7 @@ export function bankOf({ kind, posts }: LeafyWall, units: number): Net {
   return { points, cells };
 }
 
-function earthAt({ foot, back }: Post, behind: number, high: number, units: number): Vector3 {
-  const place = add(foot, scale(back, behind * units));
+function earthAt({ foot, back, deep }: Post, behind: number, high: number, units: number): Vector3 {
+  const place = add(foot, scale(back, Math.min(behind * units, deep)));
   return add(place, [0, 0, (high + (unevenAt(place)[0] * 2 - 1) * UNEVEN) * units]);
 }
