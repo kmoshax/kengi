@@ -15,6 +15,7 @@ pub const help =
     \\  --game <file>  --shaders <folder>  what to run
     \\  --map <file>                       a .kengi map to play in
     \\  --characters <files>               .vrm files with commas between
+    \\  --materials <folder>               scanned materials, and --packed <folder> for what is made of them
     \\  --port <n>     --bots <n>          the match
     \\  --gpu <name>   --size <w>x<h>      the picture, and --fast to not wait for the screen
     \\  --delay <ms>   --loss <percent>    pretend to have a bad connection (delay counts both ways)
@@ -28,7 +29,7 @@ pub const help =
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "picture", "problems", "pose" };
+const simple = .{ "game", "shaders", "map", "characters", "materials", "packed", "port", "bots", "gpu", "delay", "loss", "seconds", "clock", "picture", "problems", "pose" };
 
 pub const Options = struct {
     mode: Mode,
@@ -43,6 +44,10 @@ pub const Options = struct {
     characters: []const u8 = "",
     /// Read from those files, wherever there is a picture to draw.
     models: []const Model = &.{},
+
+    /// Where the scanned materials are, and where what is made of them is kept.
+    materials: []const u8 = "",
+    @"packed": []const u8 = "",
 
     gpu: []const u8 = "",
     width: u32 = 1920,

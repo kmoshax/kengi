@@ -1,14 +1,15 @@
 //! A green valley: a stream bed that has run dry, meadows above it, and wooded hills all around.
 import engine.*
 import hills.*
+import materials.*
 import math.*
 
 enum Ground(material: Material): Soil {
-    meadow(Material(rgb(0x6d8a3c), .grass))
-    litter(Material(rgb(0x4d3d28), .soil))
-    trodden(Material(rgb(0x8f7a58), .soil))
-    pebbles(Material(rgb(0x97948a), .gravel))
-    cliff(Material(rgb(0x7f7a6e), .rock))
+    meadow(Material(surface: .grass))
+    litter(forest_leaves_02)
+    trodden(stony_dirt_path)
+    pebbles(river_small_rocks)
+    cliff(rock_face_03)
 }
 
 const land = hills(size: 8192m, makeGround)

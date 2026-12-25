@@ -1,5 +1,8 @@
 const std = @import("std");
 
+/// Pixels. A file that asks for more is wrong.
+pub const largest_side = 8192;
+
 pub const Picture = struct {
     width: u32,
     height: u32,

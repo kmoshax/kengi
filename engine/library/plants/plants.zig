@@ -82,9 +82,9 @@ fn herbOf(herb: anytype, until: f32) layout.Herb {
         .head = @floatCast(herb.head),
         .until = until,
         .patchy = @floatCast(herb.patchy),
-        .color = hills.brightnessOf(@floatCast(herb.color)),
+        .color = engine.brightnessOf(@floatCast(herb.color)),
         .rough = 0.42,
-        .head_color = hills.brightnessOf(@floatCast(herb.headColor)),
+        .head_color = engine.brightnessOf(@floatCast(herb.headColor)),
     };
 }
 
@@ -125,10 +125,10 @@ fn plantOf(plant: anytype) piece.Plant {
             .droop = @floatCast(plant.leaf.droop),
             .limp = @floatCast(plant.leaf.limp),
             .in_rows = @intFromBool(plant.leaf.inRows),
-            .color = hills.brightnessOf(@floatCast(plant.leaf.color)),
+            .color = engine.brightnessOf(@floatCast(plant.leaf.color)),
             .rough = @floatCast(plant.leaf.rough),
         },
-        .bark_color = hills.brightnessOf(@floatCast(plant.bark.color)),
+        .bark_color = engine.brightnessOf(@floatCast(plant.bark.color)),
         .furrow = @floatCast(plant.bark.furrow),
         .sways = @floatCast(plant.sways),
     };
