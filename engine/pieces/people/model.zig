@@ -41,6 +41,7 @@ pub const Model = struct {
     scale: f32,
     /// No point is farther than this from what holds it, in metres.
     reach: f32,
+    chest: Depth,
     /// The first has everything, and each other one fewer triangles than the one before it.
     levels: []const Level,
     /// All that is left of the first one where only the arms are drawn.
@@ -79,6 +80,7 @@ pub const Model = struct {
             .legs = rest[from.bones.get(.leftUpperLeg).?].p[1],
             .scale = scale,
             .reach = reachOf(from, rest) * scale + most_moved,
+            .chest = depthOfChest(from, rest, scale),
             .levels = all.levels,
             .arms = all.arms,
             .wet = all.wet,
@@ -174,6 +176,33 @@ fn reachOf(from: Parts, rest: []const Place) f32 {
         reach = @max(reach, far);
     };
     return reach;
+}
+
+/// From the front of the chest to the back of all that it carries, in the resting pose, in metres.
+pub const Depth = struct { front: f32, back: f32 };
+
+fn depthOfChest(from: Parts, rest: []const Place, scale: f32) Depth {
+    const middle = rest[from.bones.get(.spine).?].p[2];
+    var depth: Depth = .{ .front = middle, .back = middle };
+
+    for (from.pieces) |piece| for (from.indices[piece.first..][0..piece.count]) |index| {
+        const vertex = from.vertices[index];
+        for (vertex.joints, vertex.weights) |number, weight| {
+            if (weight < 128) continue;
+            const joint = from.joints[piece.first_joint + number];
+            if (!isChest(from, joint.node)) continue;
+
+            const place = rest[joint.node];
+            const z = place.p[2] + rotation.turn(place.q, inJoint(joint, vertex.position) * place.s)[2];
+            depth = .{ .front = @min(depth.front, z), .back = @max(depth.back, z) };
+        }
+    };
+    return .{ .front = depth.front * scale, .back = depth.back * scale };
+}
+
+fn isChest(from: Parts, node: u16) bool {
+    for ([_]Bone{ .spine, .chest, .upperChest }) |bone| if (from.bones.get(bone) == node) return true;
+    return false;
 }
 
 fn inJoint(joint: parts.Joint, position: V3) V3 {

@@ -74,9 +74,10 @@ const Builder = struct {
         const shoulders = (self.at(.rightUpperArm) + self.at(.leftUpperArm)) * splat(0.5);
         const wide = @abs(self.at(.rightUpperArm)[0] - self.at(.leftUpperArm)[0]);
         const tall = shoulders[1] - from[1];
+        const chest = self.model.chest;
         return self.add(.{
             .bone = .spine,
-            .body = box(.{ 0, from[1] + tall * 0.55, shoulders[2] }, .{ wide * 0.95, tall * 0.9, 0.18 }, 24),
+            .body = box(.{ 0, from[1] + tall * 0.55, (chest.front + chest.back) * 0.5 }, .{ wide * 0.95, tall * 0.9, chest.back - chest.front }, 24),
             .carried = .{ .by = hips, .hold = ball(from, up, .{ 0, 1, -0.3 }, 40, 35) },
         });
     }
