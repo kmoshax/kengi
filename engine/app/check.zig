@@ -39,6 +39,7 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: Options) !u8 {
 
     var renderer = try startRenderer(gpa, io, options, null);
     defer renderer.deinit();
+    try renderer.refreshPipelines(players[0].host.shared);
     // Measurements on a strong GPU are compared with each other. A weak one is checked the way it will be played on.
     renderer.resolution.steady = renderer.gpu.strong;
 

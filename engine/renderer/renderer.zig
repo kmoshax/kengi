@@ -184,8 +184,9 @@ pub const Renderer = struct {
         gpu.deinit();
     }
 
-    /// Makes the pipelines for the first picture, and again when their shaders were compiled or another piece is in the world.
-    fn refreshPipelines(self: *Renderer, shared: *const Shared) !void {
+    /// Makes the pipelines for the first picture, and again when their shaders were compiled or another piece is in the world. The first
+    /// time takes seconds, so whoever plays does it before they join a match: the server forgets those who are silent for so long.
+    pub fn refreshPipelines(self: *Renderer, shared: *const Shared) !void {
         var workshop: Workshop = .{
             .gpa = self.gpa,
             .io = self.io,
