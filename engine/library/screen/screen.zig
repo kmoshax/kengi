@@ -14,6 +14,8 @@ pub const putBox = flats.putBox;
 pub const putArc = flats.putArc;
 pub const putShape = flats.putShape;
 pub const putPicture = flats.putPicture;
+pub const putBand = flats.putBand;
+pub const putLamp = flats.putLamp;
 pub const putText = text.putText;
 pub const widthOf = text.widthOf;
 

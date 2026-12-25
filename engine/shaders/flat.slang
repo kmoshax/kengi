@@ -1,7 +1,9 @@
 // Flat things over the finished picture: boxes, arcs, letters, outlines and pictures. All of them are one draw call: a rectangle for each, in the
 // order in which the game said them, and the pixel asks what it is.
-import frame;
+import film;
+import light;
 import noise;
+import shadows;
 
 struct FlatPoint {
     float4 place : SV_Position;
@@ -10,6 +12,13 @@ struct FlatPoint {
     /// Where it is in the thing, as that is turned. For an outline in steps.
     float2 inside : INSIDE;
     nointerpolation uint which : WHICH;
+    /// What reaches the eye from right, left, above, below, behind and ahead, for things with a relief. The last one is how much of the sun does.
+    nointerpolation float3 sides[6] : SIDES;
+    nointerpolation float sun : SUN;
+};
+
+static const float3 sides_of_world[6] = {
+    float3(1, 0, 0), float3(-1, 0, 0), float3(0, 1, 0), float3(0, -1, 0), float3(0, 0, 1), float3(0, 0, -1),
 };
 
 Outlines outlinesOf(Flat thing) {
@@ -32,8 +41,12 @@ FlatPoint flatVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID
     if (thing.shape == box || thing.shape == picture) {
         away = corner * (thing.half + around);
         inside = away;
-    } else if (thing.shape == arc) {
-        away = corner * (thing.half.x + thing.half.y + around);
+    } else if (thing.shape == arc || thing.shape == band) {
+        // Only as much as the arc needs. Its middle is ahead.
+        float outer = thing.half.x + thing.half.y + around;
+        float inner = min((thing.half.x - thing.half.y - around) * cos(thing.open), outer * cos(thing.open)) - around;
+        float aside = outer * sin(min(thing.open, 1.5708)) + around;
+        away = float2(corner.x < 0 ? inner : outer, corner.y * aside);
         inside = away;
     } else {
         Outline outline = outlinesOf(thing).shapes[thing.number];
@@ -46,7 +59,65 @@ FlatPoint flatVertex(uint vertex : SV_VertexID, uint which : SV_VulkanInstanceID
     output.place = float4(output.page * float2(frame.picture.y / frame.picture.x, -1) * 2, 0, 1);
     output.inside = inside;
     output.which = which;
+    output.sun = 0;
+    for (int i = 0; i < 6; i++) output.sides[i] = 0;
+    if (thing.relief != 0) {
+        output.sun = unshaded(frame.eye, frame.sun_direction);
+        for (int i = 0; i < 6; i++) {
+            float3 side = sides_of_world[i];
+            output.sides[i] = bouncedAround(frame.eye, side) + lamplight(frame.eye, side) + flashlight(frame.eye, side);
+        }
+    }
     return output;
+}
+
+/// What comes from the side where `direction` points, between the six that are known (ambient cube, McTaggart 2004).
+float3 lightFrom(FlatPoint input, float3 direction) {
+    float3 part = direction * direction;
+    return input.sides[direction.x > 0 ? 0 : 1] * part.x + input.sides[direction.y > 0 ? 2 : 3] * part.y
+        + input.sides[direction.z > 0 ? 4 : 5] * part.z;
+}
+
+/// A surface in the hands of whoever looks, in the light of the place where they stand. `right` and `up` are those of the thing on the picture.
+float3 litSurface(FlatPoint input, float3 color, float4 relief, float2 right, float2 up, float lean) {
+    float3 normal = float3(relief.xy * 2 - 1, 0);
+    normal.z = sqrt(max(1 - dot(normal.xy, normal.xy), 0.01));
+    // Toward its ends the inside of a drum looks back to the middle.
+    normal = float3(normal.x * cos(lean) - normal.z * sin(lean), normal.y, normal.z * cos(lean) + normal.x * sin(lean));
+    float2 flat_way = right * normal.x + up * normal.y;
+    float3 out = normalize(frame.right * flat_way.x + frame.up * flat_way.y - frame.forward * normal.z);
+
+    float rough = max(relief.z, 0.08);
+    float metal = saturate(1 - relief.w * 2);
+    float shines = saturate(relief.w * 2 - 1);
+
+    float3 mirrored = reflect(frame.forward, out);
+    float3 around = lightFrom(input, mirrored);
+    // The sky ends at the horizon, and so does its image in something smooth.
+    around *= lerp(1, 0.35 + 1.3 * smoothstep(-0.35, 0.35, mirrored.y), 1 - rough);
+    float3 between = normalize(frame.sun_direction - frame.forward);
+    float square = rough * rough;
+    float spread = pow(saturate(dot(out, between)), 2) * (square * square - 1) + 1;
+    float3 from_sun = frame.sun_light * input.sun * saturate(dot(out, frame.sun_direction));
+    float glint = min(square * square / (3.1416 * spread * spread * 4 * max(rough, 0.2)), 12);
+
+    // Paint mirrors little, and the less the rougher it is.
+    float3 mirrors = lerp(0.04 * (1 - rough * 0.8), color, metal);
+    // The sides of what is round see mostly itself and what stands beside it.
+    float open = lerp(1, smoothstep(0, 0.8, normal.z), metal);
+    float3 light = color * (1 - metal) * (lightFrom(input, out) + from_sun) + mirrors * open * (around + from_sun * glint);
+
+    // These shine as bright on the picture, whatever the camera makes of the world.
+    float3 near = color * shines * 0.45;
+    for (uint i = 0; i < frame.flat_lamp_count; i++) {
+        FlatLamp lamp = frame.flat_lamps[i];
+        float3 way = float3(lamp.at - input.page, lamp.reach * 0.25);
+        float far = length(way) / lamp.reach;
+        way = normalize(way);
+        float facing = saturate(dot(float3(flat_way, normal.z), way));
+        near += lamp.color * (color * (1 - metal) + mirrors * 2) * facing * pow(saturate(1 - far), 2);
+    }
+    return film(light * frame.adapted[0] + near);
 }
 
 /// How much of a pixel is covered whose middle is so far outside of the edge.
@@ -145,7 +216,8 @@ float inOutline(Flat thing, float2 at, float2 pixel) {
 }
 
 /// The colours of a picture are multiplied by how much is there already, so its edges mix rightly. A soft one is read from a smaller copy.
-float4 inPicture(Flat thing, float2 at) {
+float4 inPicture(FlatPoint input, Flat thing) {
+    float2 at = input.inside;
     float2 uv = at / thing.half * float2(0.5, -0.5) + 0.5;
     Texture2D<float4> shown = pictures[NonUniformResourceIndex(thing.number)];
     uint width, height;
@@ -154,8 +226,38 @@ float4 inPicture(Flat thing, float2 at) {
     float softest = log2(max(thing.soft / thing.half.y * 0.5 * height, 1));
     float4 color = shown.SampleLevel(smooth, uv, max(level, softest));
 
+    if (thing.relief != 0 && thing.soft == 0) {
+        float4 relief = pictures[NonUniformResourceIndex(thing.relief)].SampleLevel(smooth, uv, level);
+        float2 up = float2(-thing.along.y, thing.along.x);
+        color.rgb = litSurface(input, color.rgb / max(color.a, 1e-3), relief, thing.along, up, 0) * color.a;
+    }
+
     float2 outside = abs(at) - thing.half;
     return color * covered(max(outside.x, outside.y), 0);
+}
+
+float4 inBand(FlatPoint input, Flat thing) {
+    float far = length(input.inside);
+    float2 up = input.inside / max(far, 1e-5);
+    // From -1 at the left end of the window to 1 at the right one.
+    float across = -atan2(up.y, up.x) / thing.open;
+    float lean = asin(clamp(across * sin(thing.seen), -1, 1));
+    float along = thing.seen == 0 ? across * 0.5 + 0.5 : (thing.turned + lean) / 6.28319;
+    float height = 0.5 - (far - thing.half.x) / thing.half.y * 0.5;
+
+    float2 uv = float2(along, clamp(height, 0.01, 0.99));
+    float2 to_right = ddx(uv);
+    float2 to_below = ddy(uv);
+    float4 color = pictures[NonUniformResourceIndex(thing.number)].SampleGrad(tiled, uv, to_right, to_below);
+    if (thing.relief != 0) {
+        float4 relief = pictures[NonUniformResourceIndex(thing.relief)].SampleGrad(tiled, uv, to_right, to_below);
+        float2 beside = float2(-thing.along.y, thing.along.x);
+        float2 up_there = thing.along * up.x + beside * up.y;
+        color.rgb = litSurface(input, color.rgb / max(color.a, 1e-3), relief, float2(up_there.y, -up_there.x), up_there, lean) * color.a;
+    }
+
+    float past_end = abs(input.inside.y) * cos(thing.open) - input.inside.x * sin(thing.open);
+    return color * covered(past_end, thing.soft) * covered(abs(far - thing.half.x) - thing.half.y, 0);
 }
 
 /// Its colour at a height from 0 to 1, as an amount of light.
@@ -176,8 +278,8 @@ float4 flatPixel(FlatPoint input) : SV_Target {
     float height;
     // What is not a plain colour is multiplied by the one that the thing has.
     float4 own = 1;
-    if (thing.shape == picture) {
-        own = inPicture(thing, input.inside);
+    if (thing.shape == picture || thing.shape == band) {
+        own = thing.shape == band ? inBand(input, thing) : inPicture(input, thing);
         seen = 1;
         height = input.inside.y / thing.half.y * 0.5 + 0.5;
     } else if (thing.shape == box) {

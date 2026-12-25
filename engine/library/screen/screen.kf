@@ -112,6 +112,21 @@ pub struct Pane {
         putPicture(flat, picture.name)
     }
 
+    /// A picture bent along an arc, whose middle is above `at`. With `seen` it is wound around the inside of a drum and goes once around it, beginning
+    /// at its left edge. So much of the drum is seen, and `turned` stands in the middle.
+    pub fn band(
+        _ picture: Picture, at: vec2, radius: float, height: float, open: rad, turned: rad = 0, seen: rad = 0, _ color: vec3 = 1,
+        strength: float = 1, soft: float = 0,
+    ) {
+        var flat = flatAt(at, color, strength, soft)
+        flat.turn += 90deg
+        flat.half = (radius, height / 2) * scale
+        putBand(flat, picture.name, open: open, turned: turned, seen: seen)
+    }
+
+    /// Shines on pictures that have a relief, and on nothing else.
+    pub fn lamp(at: vec2, reach: float, _ color: vec3) { putLamp(at: placeOf(at), reach: reach * scale, color * strength) }
+
     /// One line in any language. `size` is how high its capital letters are, and `at` is the middle of that height. All figures are as wide as
     /// each other, so a number does not move while it changes. `apart` puts that much between two letters, where they are not joined.
     pub fn text(
@@ -148,7 +163,8 @@ pub enum Side { left, middle, right }
 /// A font file beside the game. `import fonts` has one for each, so nobody has to write its name.
 pub struct Font { pub name: string }
 
-/// A picture beside the game. `import pictures` has one for each. It is so wide when it is 1 high.
+/// A picture beside the game. `import pictures` has one for each. It is so wide when it is 1 high. When the relief of `dial.png` lies beside it as
+/// `dial-relief.png`, the light of the world falls on it, as on something in the hands of whoever looks.
 pub struct Picture {
     pub name: string
     pub wide: float
@@ -234,4 +250,6 @@ native fn putBox(_ flat: Flat)
 native fn putArc(_ flat: Flat, open: rad)
 native fn putShape(_ flat: Flat, _ strokes: [Stroke])
 native fn putPicture(_ flat: Flat, _ name: string)
+native fn putBand(_ flat: Flat, _ name: string, open: rad, turned: rad, seen: rad)
+native fn putLamp(at: vec2, reach: float, _ color: vec3)
 native fn putText(_ flat: Flat, _ text: string, font: Font, side: Side, apart: float)

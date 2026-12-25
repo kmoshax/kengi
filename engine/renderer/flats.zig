@@ -14,32 +14,28 @@ const Pipelines = drawing.Pipelines("flat", .{
     .all = drawing.Drawing{ .vertex = "flatVertex", .pixel = "flatPixel", .flat = true },
 });
 
+/// Where a picture has a relief, the light of the world falls on it. Red and green say where the surface looks, from left to right and from bottom
+/// to top, and blue how rough it is. The fourth number is 0.5 for paint, less for metal and more for what shines by itself.
+pub const Shown = struct { color: images.Picture, relief: ?images.Picture };
+
 pub const Flats = struct {
     pipelines: Pipelines = .{},
     letters: Letters,
     /// Where the shaders find each picture of the game.
     picture_numbers: [bridge.max_pictures]u32 = @splat(0),
+    relief_numbers: [bridge.max_pictures]u32 = @splat(0),
 
     pub fn init(
         gpa: std.mem.Allocator,
         gpu: *vk.Gpu,
         bindings: *drawing.Bindings,
         fonts: []const outlines.Font,
-        pictures: []const images.Picture,
+        pictures: []const Shown,
     ) !Flats {
         var self: Flats = .{ .letters = try .init(gpa, gpu, fonts) };
-        for (self.picture_numbers[0..pictures.len], pictures) |*number, picture| {
-            const levels = std.math.log2_int(u32, @max(picture.width, picture.height)) + 1;
-            const pixels = try asLight(gpa, picture, levels);
-            defer gpa.free(pixels);
-            const light: drawing.Picture = .{
-                .width = picture.width,
-                .height = picture.height,
-                .levels = levels,
-                .format = .four_numbers,
-                .bytes = std.mem.sliceAsBytes(pixels),
-            };
-            number.* = try bindings.add(gpa, try light.upload(gpu));
+        for (pictures, 0..) |picture, i| {
+            self.picture_numbers[i] = try hang(gpa, gpu, bindings, picture.color, asLight);
+            if (picture.relief) |relief| self.relief_numbers[i] = try hang(gpa, gpu, bindings, relief, asWritten);
         }
         return self;
     }
@@ -57,8 +53,12 @@ pub const Flats = struct {
         frame.flats = flats.address;
         for (flats.items, overlay.flats[0..flats.items.len]) |*flat, said| {
             flat.* = said;
-            if (said.shape == .picture) flat.number = self.picture_numbers[said.number];
+            if (said.shape != .picture and said.shape != .band) continue;
+            flat.number = self.picture_numbers[said.number];
+            flat.relief = self.relief_numbers[said.number];
         }
+        frame.flat_lamps = try copied(shaders.FlatLamp, room, overlay.lamps[0..overlay.lamp_count]);
+        frame.flat_lamp_count = overlay.lamp_count;
         frame.drawn_shapes = .{
             .shapes = try copied(shaders.Outline, room, overlay.shapes[0..@min(overlay.shape_count, overlay.shapes.len)]),
             .bands = try copied(shaders.Band, room, overlay.bands[0..@min(overlay.band_count, overlay.bands.len)]),
@@ -83,24 +83,46 @@ fn copied(comptime Item: type, room: *drawing.Room, items: []const Item) !shader
 
 const Light = @Vector(4, f32);
 
-/// As amounts of light, each multiplied by how much is there, so that every pixel may be mixed with those beside it. Every level is there,
-/// the largest first.
-fn asLight(gpa: std.mem.Allocator, picture: images.Picture, levels: u32) ![]const [4]f16 {
-    var amounts: [256]f32 = undefined;
-    for (&amounts, 0..) |*amount, i| {
-        const said = @as(f32, @floatFromInt(i)) / 255;
-        amount.* = if (said <= 0.04045) said / 12.92 else std.math.pow(f32, (said + 0.055) / 1.055, 2.4);
-    }
+/// Gives the number at which the shaders find it, with every smaller copy.
+fn hang(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *drawing.Bindings, picture: images.Picture, comptime meaning: fn ([4]u8) Light) !u32 {
+    const levels = std.math.log2_int(u32, @max(picture.width, picture.height)) + 1;
+    const pixels = try allLevels(gpa, picture, levels, meaning);
+    defer gpa.free(pixels);
+    const whole: drawing.Picture = .{
+        .width = picture.width,
+        .height = picture.height,
+        .levels = levels,
+        .format = .four_numbers,
+        .bytes = std.mem.sliceAsBytes(pixels),
+    };
+    return bindings.add(gpa, try whole.upload(gpu));
+}
 
+/// As amounts of light, each multiplied by how much is there, so that every pixel may be mixed with those beside it.
+fn asLight(from: [4]u8) Light {
+    const amounts = comptime amounts: {
+        @setEvalBranchQuota(100_000);
+        var all: [256]f32 = undefined;
+        for (&all, 0..) |*amount, i| {
+            const said = @as(f32, @floatFromInt(i)) / 255;
+            amount.* = if (said <= 0.04045) said / 12.92 else std.math.pow(f32, (said + 0.055) / 1.055, 2.4);
+        }
+        break :amounts all;
+    };
+    const cover = @as(f32, @floatFromInt(from[3])) / 255;
+    return .{ amounts[from[0]] * cover, amounts[from[1]] * cover, amounts[from[2]] * cover, cover };
+}
+
+fn asWritten(from: [4]u8) Light {
+    return @as(Light, @floatFromInt(@as(@Vector(4, u8), from))) / @as(Light, @splat(255));
+}
+
+/// The largest first.
+fn allLevels(gpa: std.mem.Allocator, picture: images.Picture, levels: u32, comptime meaning: fn ([4]u8) Light) ![]const [4]f16 {
     var size: usize = 0;
     for (0..levels) |level| size += sideOf(picture.width, level) * sideOf(picture.height, level);
     const pixels = try gpa.alloc([4]f16, size);
-
-    for (pixels[0..picture.pixels.len], picture.pixels) |*to, from| {
-        const cover = @as(f32, @floatFromInt(from[3])) / 255;
-        const light: Light = .{ amounts[from[0]] * cover, amounts[from[1]] * cover, amounts[from[2]] * cover, cover };
-        to.* = @as(@Vector(4, f16), @floatCast(light));
-    }
+    for (pixels[0..picture.pixels.len], picture.pixels) |*to, from| to.* = @as(@Vector(4, f16), @floatCast(meaning(from)));
 
     var larger = pixels[0..picture.pixels.len];
     for (1..levels) |level| {

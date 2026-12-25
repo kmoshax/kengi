@@ -25,6 +25,7 @@ pub const max_flats = 4096;
 /// Font files that one game can use.
 pub const max_fonts = 8;
 pub const max_pictures = 64;
+pub const max_flat_lamps = 8;
 pub const max_puffs = 4096;
 pub const max_flashes = 16;
 /// So many stay on the walls. A new one takes the place of the oldest.
@@ -69,16 +70,19 @@ pub const Overlay = extern struct {
     shape_count: u32,
     band_count: u32,
     curve_count: u32,
+    lamp_count: u32,
     flats: [max_flats]gpu.Flat,
     shapes: [256]gpu.Outline,
     bands: [4096]gpu.Band,
     curves: [16384]gpu.Curve,
+    lamps: [max_flat_lamps]gpu.FlatLamp,
 
     pub fn clear(self: *Overlay) void {
         self.flat_count = 0;
         self.shape_count = 0;
         self.band_count = 0;
         self.curve_count = 0;
+        self.lamp_count = 0;
     }
 };
 

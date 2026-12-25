@@ -118,7 +118,7 @@ pub const Lens = extern struct {
 };
 
 /// What a flat thing is: a box or an arc, a letter of a font, an outline that the game has drawn itself, or a picture.
-pub const FlatShape = enum(u32) { box, arc, letter, drawn, picture };
+pub const FlatShape = enum(u32) { box, arc, letter, drawn, picture, band };
 
 /// Something flat on the picture, whose middle is 0. The picture is 1 high, and up is plus.
 pub const Flat = extern struct {
@@ -140,6 +140,12 @@ pub const Flat = extern struct {
     shape: FlatShape,
     /// Which letter, outline or picture it is.
     number: u32 = 0,
+    /// The picture of its relief. 0 is none.
+    relief: u32 = 0,
+    /// A band is wound around the inside of a drum and seen through a window. This is what stands in the middle of the window, and half of what
+    /// is seen of the drum. When nothing is, the whole band lies flat in the window.
+    turned: f32 = 0,
+    seen: f32 = 0,
     /// Its colours at the lower and at the upper end, as 0xAABBGGRR. AA is how much of what is behind it cannot be seen.
     low_color: u32,
     high_color: u32,
@@ -147,6 +153,9 @@ pub const Flat = extern struct {
     window: [4]f32 = .{ 0, 0, 1e3, 1e3 },
     window_soft: [2]f32 = .{ 0, 0 },
 };
+
+/// A small light over the picture, at which only things with a relief are lit up.
+pub const FlatLamp = extern struct { at: [2]f32, reach: f32, unused: u32 = 0, color: [3]f32, also_unused: u32 = 0 };
 
 /// A closed shape. Its corners are in steps, as its curves are.
 pub const Outline = extern struct {
@@ -296,6 +305,9 @@ pub const Frame = extern struct {
     pieces: [piece_places]At(u32) = @splat(.nowhere),
 
     flats: At(Flat) = .nowhere,
+    flat_lamps: At(FlatLamp) = .nowhere,
+    flat_lamp_count: u32 = 0,
+    flats_unused: u32 = 0,
     /// How many pixels the finished picture has.
     picture: [2]f32 = .{ 1, 1 },
     /// Of all fonts, and those that the game has drawn for this picture.

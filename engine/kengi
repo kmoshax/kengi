@@ -171,7 +171,8 @@ function libraryOfPictures(): string[] {
   if (!existsSync(pictures)) stop(`the pictures of this game are missing: there is no folder ${pictures}`);
 
   const files = [...new Bun.Glob("**/*.png").scanSync({ cwd: pictures, followSymlinks: true })];
-  const lines = files.sort().map(file => {
+  const shown = files.filter(file => !file.endsWith("-relief.png")).sort();
+  const lines = shown.map(file => {
     const name = file.slice(file.lastIndexOf("/") + 1, -".png".length);
     return `pub const ${nameOf(name)} = Picture("${name}", wide: ${wideOf(`${pictures}/${file}`)})`;
   });
@@ -189,7 +190,9 @@ function wideOf(file: string): number {
 }
 
 function nameOf(file: string): string {
-  return file[0]!.toLowerCase() + file.slice(1).replace(/[^A-Za-z0-9]/g, "");
+  const words = file.split(/[^A-Za-z0-9]+/).filter(word => word.length > 0);
+  const joined = words.map(word => word[0]!.toUpperCase() + word.slice(1)).join("");
+  return joined[0]!.toLowerCase() + joined.slice(1);
 }
 
 /**

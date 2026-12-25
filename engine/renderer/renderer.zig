@@ -7,7 +7,6 @@ const bridge = @import("bridge");
 const Watch = @import("watch").Watch;
 const vk = @import("vulkan");
 const drawing = @import("drawing");
-const Picture = @import("images").Picture;
 const Font = @import("outlines").Font;
 const noise = @import("noise.zig");
 const pass = @import("pass.zig");
@@ -15,6 +14,7 @@ const targets = @import("targets.zig");
 const view = @import("view.zig");
 const Air = @import("air.zig").Air;
 const Flats = @import("flats.zig").Flats;
+pub const Shown = @import("flats.zig").Shown;
 const Light = @import("light.zig").Light;
 const Resolution = @import("resolution.zig").Resolution;
 const Scans = @import("scans.zig").Scans;
@@ -86,7 +86,7 @@ pub const Settings = struct {
     /// The scanned materials that the game may name.
     shelf: ?Shelf = null,
     fonts: []const Font = &.{},
-    pictures: []const Picture = &.{},
+    pictures: []const Shown = &.{},
     /// Those that the world itself names. They stay in memory as long as the renderer.
     scans: []const bridge.Scan = &.{},
 };

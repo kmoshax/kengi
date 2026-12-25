@@ -89,12 +89,29 @@ pub fn putShape(flat: anytype, strokes: anytype) void {
 
 pub fn putPicture(flat: anytype, name: core.Text) void {
     const new = add(flat, .picture) orelse return;
+    new.number = numberOf(name);
+}
+
+pub fn putBand(flat: anytype, name: core.Text, open: f64, turned: f64, seen: f64) void {
+    const new = add(flat, .band) orelse return;
+    new.number = numberOf(name);
+    new.open = @floatCast(open / 2);
+    new.turned = @floatCast(turned);
+    new.seen = @floatCast(@min(seen / 2, std.math.pi * 0.499));
+}
+
+fn numberOf(name: core.Text) u32 {
     for (engine.shared.*.pictureFiles(), 0..) |*file, number| {
-        if (!std.mem.eql(u8, file.name(), name.slice())) continue;
-        new.number = @intCast(number);
-        return;
+        if (std.mem.eql(u8, file.name(), name.slice())) return @intCast(number);
     }
     std.debug.panic("there is no picture {s} beside the game", .{name.slice()});
+}
+
+pub fn putLamp(at: Place, reach: f64, color: @Vector(3, f64)) void {
+    const overlay = &(engine.canvas() orelse return).shared.overlay;
+    if (overlay.lamp_count == overlay.lamps.len) return;
+    overlay.lamps[overlay.lamp_count] = .{ .at = near(at), .reach = @floatCast(reach), .color = @as(@Vector(3, f32), @floatCast(color)) };
+    overlay.lamp_count += 1;
 }
 
 /// Those that lie in this picture already, by what they were made of.
