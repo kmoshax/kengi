@@ -41,6 +41,9 @@ pub const Chosen = extern struct {
 /// A plant of its usual size has this number in its square.
 pub const size_parts = 160;
 
+/// No tree stands nearer than this to the edge of its square, counted in squares.
+pub const margin = 0.1;
+
 /// Squares along each side of a tile.
 pub const tile_squares = 16;
 

@@ -186,7 +186,8 @@ async function paintPanes(
   const glow = script?.glow && ENDINGS.map(ending => script.glow!.replace(/\.\w+$/, `.${ending}`)).find(path => packs.has(path));
   const glass = join(folder, "glass.png");
   if (glow) {
-    await $`magick ${await unpacked(packs, temporary, glow)} -alpha off -colorspace Gray -filter Mitchell -resize ${size} -level 8%,30% -depth 8 ${glass}`;
+    const light = await unpacked(packs, temporary, glow);
+    await $`magick ${light} -alpha off -colorspace Gray -filter Mitchell -resize ${size} -level 8%,30% -depth 8 ${glass}`;
     return true;
   }
   const hasGlass = HAS_GLASS.test(surface);

@@ -46,7 +46,10 @@ function widened(picture: Grey, by: number): Grey {
 
 /** Every pixel becomes the least or the most of those around it, first along and then down. */
 function changed({ width, height, values }: Grey, by: number, choose: (...values: number[]) => number): Grey {
-  const along = values.map((_, i) => choose(...values.subarray(Math.max(i - by, i - (i % width)), Math.min(i + by + 1, i - (i % width) + width))));
+  const along = values.map((_, i) => {
+    const start = i - (i % width);
+    return choose(...values.subarray(Math.max(i - by, start), Math.min(i + by + 1, start + width)));
+  });
   const rows = Array.from({ length: 2 * by + 1 }, (_, i) => (i - by) * width);
   const down = along.map((value, i) => choose(...rows.map(row => along[i + row] ?? value)));
   return { width, height, values: down };

@@ -225,7 +225,7 @@ function importEntities(): void {
     }
     if (classname === "worldspawn") importSun(entity);
     if (classname === "light" && Number(light) < 1000)
-      pack.add("lamps", { position: toMetres(parseVector(origin)), reach: Number(light) * METRES * 5 });
+      pack.add("lamps", { position: toMetres(parseVector(origin)), reach: Number(light) * METRES * 5, color: [6, 4.32, 2.52] });
   }
 }
 

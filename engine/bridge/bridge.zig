@@ -4,6 +4,7 @@ const math = @import("math");
 const gpu = @import("shaders");
 const pack = @import("scene");
 const physics = @import("physics");
+const Sounds = @import("sound").Share;
 const Shares = @import("shares").Shares;
 const input = @import("input");
 const V3 = math.V3;
@@ -122,7 +123,7 @@ pub const Shared = extern struct {
     puff_count: u32,
     puffs: [max_puffs]gpu.Puff,
     flash_count: u32,
-    flashes: [max_flashes]gpu.Flash,
+    flashes: [max_flashes]gpu.Lamp,
     /// How many were left since the match began.
     mark_count: u32,
     marks: [max_marks]gpu.Mark,
@@ -157,6 +158,8 @@ pub const Shared = extern struct {
     places: [256]pack.Place,
     /// What the game says about each piece of the world, by its name in the list. Zeros where it says nothing.
     pieces: Shares,
+    /// What can be heard.
+    sounds: Sounds,
     ledger: Ledger,
 
     pub fn leftMarks(self: *const Shared) []const gpu.Mark {

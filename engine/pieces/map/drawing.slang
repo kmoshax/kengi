@@ -90,6 +90,7 @@ float4 holePixel(MeshPoint input, out uint samples : SV_Coverage) : SV_Target {
     return colorOfMap(input);
 }
 
+<<<<<<< HEAD
 [shader("fragment")]
 float4 clearPixel(MeshPoint input) : SV_Target {
     float3 to_eye = frame.eye - input.world;
@@ -104,12 +105,15 @@ float4 clearPixel(MeshPoint input) : SV_Target {
 }
 
 /// Each lamp looks around, one direction at a time.
+=======
+/// Each lamp of the map looks around, one direction at a time. `thing` is the first of them.
+>>>>>>> main
 [shader("compute")] [numthreads(64, 1, 1)]
 void lookAround(uint3 id : SV_DispatchThreadID) {
     int2 at = int2(id.x % sight_size, id.x / sight_size);
-    Lamp lamp = frame.lamps[id.y];
+    Lamp lamp = frame.lamps[thing + id.y];
     Ray ray = { lamp.position, fromSquare((at + 0.5) / sight_size) };
     Hit hit = nothingWithin(lamp.reach);
     traceMap(ray, hit);
-    frame.sights[sightIndex(id.y, at)] = hit.far;
+    lamp.sights[sightIndex(at)] = hit.far;
 }

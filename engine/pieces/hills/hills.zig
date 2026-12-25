@@ -35,6 +35,13 @@ pub const Share = extern struct {
     /// Hills stay from one picture to the next.
     pub fn clear(_: *Share) void {}
 
+    /// What the same game would only make again.
+    pub fn lasting(self: *Share) [3][]u8 {
+        const count = @as(usize, self.side) * self.side;
+        const before_heights = std.mem.asBytes(self)[0..@offsetOf(Share, "heights")];
+        return .{ before_heights, std.mem.sliceAsBytes(self.heights[0..count]), std.mem.sliceAsBytes(self.covers[0..count]) };
+    }
+
     pub fn walls(self: *const Share, _: [*]u8) Hills {
         return .{ .side = @intCast(self.side), .heights = &self.heights };
     }
@@ -198,7 +205,7 @@ const Triangle = struct {
         const middle = (self.first + self.last) * splat(0.5);
         const outward = middle - self.aside;
         const across: V3 = .{ std.math.sign(outward[0]), 0, std.math.sign(outward[2]) };
-        found.addMadeShape(bottom, top, .{
+        found.addMadeShape(bottom, top, &.{
             through(self.first, math.normalize(self.upward())),
             through(bottom, .{ 0, -1, 0 }),
             through(middle, across * splat(std.math.sqrt1_2)),

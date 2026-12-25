@@ -145,7 +145,10 @@ const BETTER_ALONE = new Set([
 /** The scan that lies under the picture of a surface. Nothing when the picture is not needed. */
 export function scanFor(shader: string, flags: number, isClear: boolean): Scan | undefined {
   const name = plain(shader).split("/").at(-1)!;
-  if (firstFor(FITTED, name) || flags & (GRILL | GLASS)) return flags & (WOOD | GLASS) || !(flags & (METAL | GRILL)) ? FURNITURE : PAINTED_METAL;
+  if (firstFor(FITTED, name) || flags & (GRILL | GLASS)) {
+    const isMetal = flags & (METAL | GRILL) && !(flags & (WOOD | GLASS));
+    return isMetal ? PAINTED_METAL : FURNITURE;
+  }
 
   const kind = madeOf(name, flags);
   if (typeof kind === "string") return isClear ? FURNITURE : undefined;
@@ -160,7 +163,10 @@ export function materialOf(shader: string, colours: Colours, paintings: Painting
   const flags = flagsInLevel || (known?.flags ?? 0);
   const average = known?.color ?? ([0.2, 0.19, 0.17] satisfies Vector3);
   const painting = paintings[plain(shader)];
-  if (painting) return { kind: painting, tint: brighterFor(average), fitted: true, stuff: painting.stuff, hasPane: painting.hasPane ?? false };
+  if (painting) {
+    const { stuff, hasPane = false } = painting;
+    return { kind: painting, tint: brighterFor(average), fitted: true, stuff, hasPane };
+  }
 
   const tint = tintOf(average);
   const fitted = firstFor(FITTED, name);

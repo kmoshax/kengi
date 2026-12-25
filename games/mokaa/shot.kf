@@ -14,11 +14,23 @@ struct Shot {
     out: vec3
     stuff: Stuff
     victim: Player? = null
+    spot: Spot = .chest
+    isAimed = false
 
     way: vec3 => (place - from).direction
     /// Always the same for this one, and different for every other.
     seed: int => round(place.x / 1mm) + round(place.z / 1mm) * 31
 }
+
+/// Where a bullet hits somebody.
+enum Spot(harm: float) {
+    head(2.6)
+    chest(1)
+    legs(0.65)
+}
+
+/// From the middle of a head to its side.
+const headSize = 0.15m
 
 /// All that is left to see of it. `from` is where the gun ends now.
 fn drawShot(_ shot: Shot, age: s, from: vec3<m>) {
@@ -68,7 +80,7 @@ fn drawShell(_ shot: Shot, age: s) {
     let begin = shot.from + shot.way * 0.42m + aside * 0.16m - up * 0.13m
     let speed = (aside * (2.6 + chance(shot.seed) * 1.2) + up * (1.3 + chance(shot.seed + 1) * 0.8) - shot.way * 0.5) * 1m/s
     let turned = Look(yaw: age * 23rad/s, pitch: age * 31rad/s)
-    box(at: flown(begin, speed, age), size: (0.011, 0.011, 0.055)m, brass, turned)
+    box(at: flown(begin, speed, age), size: (0.009, 0.009, 0.034)m, brass, turned)
 }
 
 /// Where something is that was thrown and falls.
@@ -92,12 +104,12 @@ fn drawAimMarks() {
     }
 }
 
-/// Four short lines around the middle of the picture tell whoever shot that it was no wall.
-fn drawHitMarks(age: s) {
+/// Four short lines around the middle of the picture tell whoever shot that it was no wall. A head gets larger and red ones.
+fn drawHitMarks(age: s, _ spot: Spot) {
     if age > 0.18s { return }
 
     for i in 0..<4 {
-        let far = 0.012 + i * 0.0022
-        for corner in corners { panel(at: corner * far, size: 0.0026, (1, 0.93, 0.85)) }
+        let far = (0.012 + i * 0.0022) * (spot == .head ? 1.35 : 1)
+        for corner in corners { panel(at: corner * far, size: 0.0026, spot == .head ? (1, 0.16, 0.08) : (1, 0.93, 0.85)) }
     }
 }

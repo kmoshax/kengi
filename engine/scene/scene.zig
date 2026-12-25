@@ -18,7 +18,7 @@ pub const Map = File(struct {
     solids: Solid,
     faces: physics.Plane,
     places: Place,
-    lamps: gpu.Lamp,
+    lamps: Lamp,
 });
 
 /// Triangles that share a material.
@@ -60,6 +60,9 @@ pub const Solid = extern struct {
 
 /// Somewhere the game wants to find again by its name, and which way to look there.
 pub const Place = extern struct { position: [3]f32, yaw: f32, pitch: f32, name: [12]u8 };
+
+/// What it says about light is meant as in `Lamp` of shaders/layout.zig.
+pub const Lamp = extern struct { position: [3]f32, reach: f32, color: [3]f32 };
 
 /// Files may come from anywhere, so every number that points somewhere is looked at once, here.
 pub fn readMap(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Map {

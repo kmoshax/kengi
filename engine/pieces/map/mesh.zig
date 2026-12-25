@@ -30,9 +30,9 @@ pub const Mesh = struct {
     materials: vk.Buffer(shaders.Material),
     nodes: vk.Buffer(layout.Node),
     triangles: vk.Buffer(layout.Triangle),
-    lamps: vk.Buffer(shaders.Lamp),
     /// How far each lamp sees.
     sights: vk.Buffer(f32),
+    lamps: []const shaders.Lamp,
 
     pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map, scans: []const shaders.Scan) !Mesh {
         const level = 1;
@@ -45,7 +45,7 @@ pub const Mesh = struct {
         const tree: Tree = try .build(gpa, file, ways);
         defer tree.free(gpa);
         const root = tree.nodes[0];
-        const lamps = file.list(.lamps);
+        const sights: vk.Buffer(f32) = try .init(gpu, @max(1, file.list(.lamps).len * directions), .gpu);
 
         return .{
             .gpa = gpa,
@@ -57,8 +57,8 @@ pub const Mesh = struct {
             .materials = try .with(gpu, materials),
             .nodes = try .with(gpu, tree.nodes),
             .triangles = try .with(gpu, tree.triangles),
-            .lamps = try .with(gpu, lamps),
-            .sights = try .init(gpu, @max(1, lamps.len * directions), .gpu),
+            .sights = sights,
+            .lamps = try lampsOf(gpa, file.list(.lamps), sights.address),
         };
     }
 
@@ -79,9 +79,18 @@ pub const Mesh = struct {
         return if (has_holes) .with_holes else .whole;
     }
 
+    fn lampsOf(gpa: std.mem.Allocator, marked: []const scene.Lamp, sights: shaders.At(f32)) ![]const shaders.Lamp {
+        const lamps = try gpa.alloc(shaders.Lamp, marked.len);
+        for (lamps, marked, 0..) |*lamp, from, number| {
+            lamp.* = .{ .position = from.position, .reach = from.reach, .color = from.color, .sights = sights.plus(number * directions) };
+        }
+        return lamps;
+    }
+
     pub fn free(self: Mesh, gpu: *vk.Gpu) void {
         self.gpa.free(self.ways);
-        inline for (.{ self.vertices, self.indices, self.materials, self.nodes, self.triangles, self.lamps, self.sights }) |buffer| buffer.free(gpu);
+        self.gpa.free(self.lamps);
+        inline for (.{ self.vertices, self.indices, self.materials, self.nodes, self.triangles, self.sights }) |buffer| buffer.free(gpu);
     }
 
     /// Tells the shaders where it is.

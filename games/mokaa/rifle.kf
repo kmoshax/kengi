@@ -7,6 +7,10 @@ const steel = rgb(0x26272a)
 /// Where the bullets come out.
 const muzzle: vec3<m> = (0, 0.022, 1.03)m
 
+/// Where it is when the eye looks along its sights, and when it is only held.
+const atEye: vec3<m> = (0, -0.0555, 0.1)m
+const atHip: vec3<m> = (0.17, -0.17, 0.12)m
+
 /// From the eye to a little past its end.
 const long = 1.25m
 
@@ -18,6 +22,8 @@ const rifle = [
     Part((0, 0.020, 0.36)m, size: (0.034, 0.034, 0.20)m, steel),
     Part((0, 0.022, 0.68)m, size: (0.018, 0.018, 0.68)m, steel),
     Part((0, 0.042, 1.00)m, size: (0.006, 0.026, 0.012)m, steel),
-    Part((0, 0.044, 0.42)m, size: (0.016, 0.014, 0.05)m, steel),
+    Part((-0.0085, 0.047, 0.44)m, size: (0.007, 0.018, 0.012)m, steel),
+    Part((0.0085, 0.047, 0.44)m, size: (0.007, 0.018, 0.012)m, steel),
+    Part((0, 0.039, 0.42)m, size: (0.024, 0.006, 0.05)m, steel),
     Part((0.04, 0.015, 0.34)m, size: (0.05, 0.012, 0.012)m, steel),
 ]

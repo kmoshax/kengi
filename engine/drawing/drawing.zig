@@ -30,6 +30,7 @@ pub const Painting = @import("picture.zig").Painting;
 pub const Picture = @import("picture.zig").Picture;
 pub const Grid = @import("grid.zig").Grid;
 pub const max_probes = @import("grid.zig").max_probes;
+pub const Lamps = @import("lamps.zig").Lamps;
 pub const Plan = @import("plan.zig").Plan;
 pub const Room = @import("room.zig").Room;
 pub const View = @import("view.zig").View;
@@ -54,10 +55,17 @@ pub const Shot = struct {
     scans: []const shaders.Scan = &.{},
     /// A piece may change what it does to the light.
     frame: *shaders.Frame,
-    /// How light is measured. The last piece that has a plan decides.
-    plan: *Plan,
+    lamps: *Lamps,
+    /// How light is measured. Nothing until somebody wants it in a certain way.
+    plan: *?Plan,
     /// Whom a piece tells what looks wrong. Nothing when nobody asked.
     watch: ?*Watch,
+
+    /// Says how a piece wants light to be measured. If several want something, the finest grid wins, whoever comes first.
+    pub fn measure(self: *const Shot, plan: Plan) void {
+        const is_finest = if (self.plan.*) |known| plan.grid.spacing < known.grid.spacing else true;
+        if (is_finest) self.plan.* = plan;
+    }
 };
 
 /// One picture while it is drawn.

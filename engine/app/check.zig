@@ -2,12 +2,15 @@
 const std = @import("std");
 const net = @import("network");
 const draw = @import("renderer");
+const units = @import("sound").units;
 const Shared = @import("bridge").Shared;
 const Options = @import("options.zig").Options;
 const Player = @import("player.zig").Player;
 const Session = @import("session.zig").Session;
 const seconds = @import("time.zig").seconds;
 
+/// In metres each second. Whoever plays by itself presses every key of the game, also those that make it slow, and may be in a small room.
+const slowest_walk = 0.5;
 /// How far a player may be from where the server says, in metres and on average. Whoever touches others cannot know better.
 const largest_correction = 0.01;
 /// What looks wrong this seldom is reported, but the check still passes. In percent.
@@ -20,8 +23,11 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: Options) !u8 {
     defer session.end();
     try session.play();
 
-    const targets = &session.renderer.targets;
-    if (options.problems.len > 0) try session.evidence.save(io, options.problems, targets.width, targets.height);
+    if (session.renderer) |*renderer| {
+        if (options.problems.len > 0) try session.evidence.save(io, options.problems, renderer.targets.width, renderer.targets.height);
+    }
+    session.recorder.examine(&session.watch);
+    if (options.heard.len > 0) try session.recorder.save(options.heard);
 
     var text: [16384]u8 = undefined;
     var report: Report = .{ .out = .fixed(&text), .session = &session };
@@ -38,8 +44,11 @@ const Report = struct {
     fn write(self: *Report) !void {
         for (&self.session.players, self.session.walked, 0..) |*player, walked, i| try self.writePlayer(player, walked, i);
         try self.writeServer();
-        try self.writeDrawing();
-        try self.writeMemory();
+        if (self.session.renderer) |*renderer| {
+            try self.writeDrawing(renderer);
+            try self.writeMemory(&renderer.gpu.account);
+        } else try self.out.writeAll("drawing: nothing was drawn, so NOBODY LOOKED AT PICTURES. Bodies and things were looked at.\n");
+        try self.writeSound();
         if (self.session.match.host.shared.ledger.change_count > 0) {
             for (&self.session.players, 0..) |*player, i| try self.compareChanges(player.host.shared, i);
         }
@@ -56,7 +65,7 @@ const Report = struct {
         const is_corrected = client.prediction_error.average() > largest_correction and missed == 0;
         const stands = number == 0 and self.session.options.stand != null;
         const plays = client.state == .playing and snapshots_behind < 30;
-        const walks = stands or walked > self.session.options.seconds;
+        const walks = stands or walked > slowest_walk * self.session.options.seconds;
         if (!plays or !walks or crashes > 0 or is_corrected) self.fine = false;
 
         try self.out.print("player {d}: {t}, walked {d:.0} m, {d} snapshots behind, ", .{ number, client.state, walked, snapshots_behind });
@@ -81,8 +90,7 @@ const Report = struct {
         try self.out.print("{d} entities found no place, {d} crashes, {d} code changes\n", .{ host.shared.dropped, host.crashes, host.reloads });
     }
 
-    fn writeDrawing(self: *Report) !void {
-        const renderer = &self.session.renderer;
+    fn writeDrawing(self: *Report, renderer: *const draw.Renderer) !void {
         try self.out.print("drawing: {s}, {d}x{d} drawn at {d}x{d}\n", .{
             std.mem.sliceTo(&renderer.gpu.name, 0), renderer.targets.width, renderer.targets.height, renderer.drawn[0], renderer.drawn[1],
         });
@@ -95,9 +103,27 @@ const Report = struct {
         }
     }
 
+    fn writeSound(self: *Report) !void {
+        const recorder = &self.session.recorder;
+        const hearing = recorder.hearing;
+        const mixer = &hearing.mixer;
+        const sounds = &hearing.shared.sounds;
+        if (sounds.recipe_count == 0) return;
+
+        const heard: f32 = units.seconds(recorder.heard.items.len);
+        try self.out.print("sound: {d} began, {d} found no voice, {d:.1} ways to the ear on average and {d} at most, ", .{
+            hearing.stage.begun, hearing.stage.lost, @as(f32, @floatFromInt(mixer.all_ways)) / atLeastOne(mixer.blocks), mixer.most,
+        });
+        try self.out.print("{d:.2} % of a thread to mix and {d:.2} % to look around, loudest {d:.1} dB, ", .{
+            seconds(hearing.mixing) * 100 / heard, seconds(hearing.looking) * 100 / heard, units.decibels(recorder.loudest()),
+        });
+        try self.out.print("{d} sounds of {d:.1} MB made in {d:.2} s, {d} recordings are missing\n", .{
+            sounds.recipe_count, @as(f32, @floatFromInt(hearing.shelf.bytes())) / 1e6, hearing.made_in, hearing.shelf.missing,
+        });
+    }
+
     /// Megabytes on the GPU, for everybody who took some.
-    fn writeMemory(self: *Report) !void {
-        const account = &self.session.renderer.gpu.account;
+    fn writeMemory(self: *Report, account: anytype) !void {
         try self.out.print("memory: {d:.0} MB on the GPU,", .{megabytes(account.total() - account.beside_the_card)});
         for (account.all()) |entry| {
             if (entry.bytes > 0) try self.out.print(" {s} {d:.0}", .{ entry.who, megabytes(entry.bytes) });
