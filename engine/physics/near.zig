@@ -15,8 +15,15 @@ pub const Near = struct {
 
     pub fn between(world: anytype, low: V3, high: V3) Near {
         var near: Near = .{};
-        inline for (comptime std.meta.fieldNames(@TypeOf(world))) |part| @field(world, part).near(low, high, &near);
+        near.find(world, low, high);
         return near;
+    }
+
+    /// Forgets what it knew and looks around again.
+    pub fn find(self: *Near, world: anytype, low: V3, high: V3) void {
+        self.box_count = 0;
+        self.shape_count = 0;
+        inline for (comptime std.meta.fieldNames(@TypeOf(world))) |part| @field(world, part).near(low, high, self);
     }
 
     pub fn addBox(self: *Near, box: Box) void {

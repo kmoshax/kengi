@@ -18,3 +18,9 @@ pub const Plane = extern struct { normal: [3]f32, far: f32 };
 
 /// A solid shape without dents: everything behind all of its planes. `low` and `high` are the corners of the box around it.
 pub const Shape = struct { low: [3]f32, high: [3]f32, planes: []const Plane };
+
+pub const Bodies = @import("bodies.zig").Bodies;
+pub const BodyId = @import("bodies.zig").BodyId;
+pub const Body = @import("body.zig").Body;
+pub const Form = @import("form.zig").Form;
+pub const Hold = @import("joints.zig").Hold;
