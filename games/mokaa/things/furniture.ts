@@ -110,9 +110,10 @@ function roundSeat(thing: Thing, look: Look, far: number, high: number, middle: 
     [far, -0.018],
     [far - 0.004, -0.005],
     [far - 0.02, 0],
-    [0, -0.006],
   ];
-  thing.turned(outline, lying([0, high, middle], [0, 0, 1], [0, 1, 0]), look, { around: 28, dye: 0.8 });
+  const upward = lying([0, high, middle], [0, 0, 1], [0, 1, 0]);
+  thing.turned(outline, upward, look, { around: 28, dye: 0.8 });
+  thing.disc(far - 0.02, upward, look, { around: 28, dye: 0.8 });
 }
 
 /** Boards on four legs. With a `rail` the legs are also joined near the ground. */

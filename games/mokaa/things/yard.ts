@@ -79,17 +79,18 @@ export function pew([wide, high, deep]: Vector3, look: Look, seed: number): Thin
 export function spool(wood: Look, cable: Look, seed: number): Thing {
   const thing = new Thing(seed);
   const [far, high, thick] = [0.6, 0.91, 0.075];
+  const [round, flat] = [far - 0.006, { around: 36, dye: 0.75 }];
   for (const low of [0, high - thick]) {
     const outline: Vector2[] = [
-      [0, 0],
-      [far - 0.006, 0],
+      [round, 0],
       [far, 0.006],
       [far, thick - 0.006],
-      [far - 0.006, thick],
-      [0, thick],
+      [round, thick],
     ];
-    thing.turned(outline, lying([0, low, 0], [0, 0, 1], [0, 1, 0]), wood, { around: 36, dye: 0.75 });
+    thing.turned(outline, lying([0, low, 0], [0, 0, 1], [0, 1, 0]), wood, flat);
+    thing.disc(round, lying([0, low + thick, 0], [0, 0, 1], [0, 1, 0]), wood, flat);
   }
+  thing.disc(round, lying([0, high - thick, 0], [0, 0, 1], [0, -1, 0]), wood, flat);
 
   const turns = 17;
   const each = (high - 2 * thick) / turns;

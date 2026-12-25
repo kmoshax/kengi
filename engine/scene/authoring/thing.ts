@@ -131,6 +131,17 @@ export class Thing {
     this.sheet(lines, look, (line, point) => [(line / around) * 2 * Math.PI * widest, outline[point]![1]], dye);
   }
 
+  /** Round and flat, seen from ahead, and cut out of a board: its grain runs upward. */
+  disc(radius: number, frame: Frame, look: Look, { around = 24, dye = 1 } = {}): void {
+    const moved: Vector2 = [this.between(0, 5), this.between(0, 5)];
+    const edge = Array.from({ length: around }, (_, step): Vector2 => {
+      const angle = (-2 * Math.PI * step) / around;
+      return [radius * Math.cos(angle), radius * Math.sin(angle)];
+    });
+    const points = edge.map(([x, y]) => placed(frame, [x, y, 0]));
+    this.add([{ points, uv: edge.map(([x, y]): Vector2 => [moved[0] + x, moved[1] + y]), dye }], look);
+  }
+
   /** Round and as thick everywhere, along these places. Where the last is the first it closes. */
   rod(places: Vector3[], radius: number, look: Look, around = 8): void {
     const isClosed = nameOf(places[0]!) === nameOf(places.at(-1)!);
