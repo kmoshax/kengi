@@ -10,8 +10,10 @@ float3 throughLeaf(float3 color) {
 /// The light of the sun or the moon that reaches a surface, before it is known how the surface is turned.
 float3 sunOn(Seen seen, float3 world, float3 side) {
     if (seen.sun <= 0) return 0;
-    bool grows = seen.nature == thin || seen.nature == crown;
-    return frame.sun_light * seen.sun * (grows ? sunlit(world, side, 0) : sunlitSolid(world, side));
+    if (seen.nature == thin) return frame.sun_light * seen.sun * sunlit(world, side, 0);
+    // A crown knows its own shade already, and the shadow maps show it a second time.
+    if (seen.nature == crown) return frame.sun_light * min(seen.sun, sunlit(world, side, 0));
+    return frame.sun_light * seen.sun * sunlitSolid(world, side);
 }
 
 /// Light on something that grows, and through it.
