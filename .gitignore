@@ -3,7 +3,8 @@
 zig-out/
 .made/
 
-# Stays on this machine: converted levels and characters, and where the original game is installed
+# Stays on this machine: converted levels, characters and scanned materials, and where the original game is installed
 local/
 local.json
 games/*/characters
+games/*/materials

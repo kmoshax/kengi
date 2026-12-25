@@ -10,6 +10,7 @@ const Drift = @import("drift.zig").Drift;
 const Input = @import("input").Input;
 const keys = @import("keys.zig");
 const marks = @import("marks.zig");
+const materials = @import("materials.zig");
 const messages = @import("messages.zig");
 const saving = @import("saving.zig");
 const walls = @import("walls.zig");
@@ -41,6 +42,7 @@ pub fn main(arguments: core.List(core.Text)) void {
     const shared = open(arguments) orelse return core.complain(.fixed("the engine starts a game: engine/kengi play <its folder>"));
     ignoreCtrlC();
     work.shared = shared;
+    materials.begin();
     makeWorlds();
 
     // What a tick makes is gone after it.

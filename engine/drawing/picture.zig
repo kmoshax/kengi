@@ -64,12 +64,15 @@ pub const Format = enum {
     gray,
     packed_colors,
     packed_numbers,
+    /// Two numbers.
+    packed_pairs,
 
     fn vulkan(self: Format) c.VkFormat {
         return switch (self) {
             .gray => c.VK_FORMAT_R8_UNORM,
             .packed_colors => c.VK_FORMAT_BC7_SRGB_BLOCK,
             .packed_numbers => c.VK_FORMAT_BC7_UNORM_BLOCK,
+            .packed_pairs => c.VK_FORMAT_BC5_UNORM_BLOCK,
         };
     }
 

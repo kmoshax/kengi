@@ -33,6 +33,8 @@ pub const ground = drawing.ground;
 
 /// For other libraries. One that puts something into the world has a `PartOfWorld`, which walls.zig describes.
 pub const canvas = drawing.canvas;
+pub const materialOf = @import("native/materials.zig").materialOf;
+pub const sheetOf = @import("native/materials.zig").sheetOf;
 pub const shared = &work.shared;
 pub const isGuess = work.isGuess;
 pub const current = &work.current;

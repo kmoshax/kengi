@@ -2,6 +2,7 @@ const std = @import("std");
 const vulkan = @import("vulkan");
 const Renderer = @import("renderer").Renderer;
 const Options = @import("options.zig").Options;
+const shelfOf = @import("scans.zig").shelfOf;
 
 /// Without a window it only draws to images.
 pub fn startRenderer(gpa: std.mem.Allocator, io: std.Io, options: Options, window: ?*vulkan.c.SDL_Window) !Renderer {
@@ -12,6 +13,7 @@ pub fn startRenderer(gpa: std.mem.Allocator, io: std.Io, options: Options, windo
         .height = options.height,
         .vsync = !options.fast,
         .shaders = options.shaders,
+        .shelf = shelfOf(gpa, io, options),
         .pieces = .{ .map = .{ .file = options.world }, .people = .{ .models = options.models } },
     });
 }
