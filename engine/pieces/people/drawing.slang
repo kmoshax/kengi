@@ -3,6 +3,7 @@ import film;
 import mirror;
 import moving;
 import picture;
+import people.cloth;
 import people.eye;
 import people.hair;
 import people.mouth;
@@ -267,6 +268,18 @@ float4 wetPixel(WetPoint input) : SV_Target {
     share = max(share, 0.01);
     float3 seen = mirrored(input.world + normal * 0.01, mirror) + added / share;
     return float4(hazy(seen, -to_eye, far), share * near);
+}
+
+[shader("vertex")]
+ClothPoint clothVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID) {
+    find(instance);
+    return clothPoint(vertex);
+}
+
+[shader("fragment")]
+Told clothPixel(ClothPoint input, bool front : SV_IsFrontFace) {
+    find(input.whose);
+    return told(clothSeen(input, front));
 }
 
 [shader("vertex")]

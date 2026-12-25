@@ -2,6 +2,8 @@
 const std = @import("std");
 const vrm0 = @import("vrm0.zig");
 const vrm1 = @import("vrm1.zig");
+const Scan = @import("people").parts.Scan;
+const Surface = @import("shaders").Surface;
 const Tissue = @import("people").layout.Toon.Tissue;
 
 pub const Description = struct {
@@ -68,9 +70,16 @@ pub const Material = struct {
     extensions: struct {
         VRMC_materials_mtoon: ?vrm1.Toon = null,
         KHR_materials_unlit: ?struct {} = null,
-        KENGI_tissue: ?struct { tissue: Tissue } = null,
+        KENGI_tissue: ?MadeOf = null,
         KHR_materials_emissive_strength: struct { emissiveStrength: f32 = 1 } = .{},
     } = .{},
+};
+/// What something on a body really is. Cloth is a scanned material or a surface of the engine, in a colour as it looks on a screen.
+pub const MadeOf = struct {
+    tissue: Tissue,
+    scan: ?Scan = null,
+    surface: Surface = .plaster,
+    color: [3]f32 = .{ 1, 1, 1 },
 };
 pub const TextureUse = struct {
     index: u32,

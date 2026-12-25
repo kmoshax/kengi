@@ -38,7 +38,7 @@ pub const Scan = extern struct {
     }
 
     /// Files from anywhere must not reach other folders.
-    fn isFine(self: *const Scan) bool {
+    pub fn isFine(self: *const Scan) bool {
         for (self.text()) |letter| if (!std.ascii.isAlphanumeric(letter) and letter != '_') return false;
         return self.text().len > 0 and std.math.isFinite(self.wide) and self.wide > 0;
     }

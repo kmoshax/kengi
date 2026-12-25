@@ -19,12 +19,17 @@ pub const Parts = struct {
     pieces: []const Piece,
     joints: []const Joint,
     materials: []const Toon,
+    /// Scanned materials that its cloth is made of.
+    scans: []const Scan,
     textures: []const Texture,
 
     faces: []const Face,
     springs: []const Spring,
     followers: []const Follower,
 };
+
+/// The name of a scanned material, and how many metres its pictures show from left to right.
+pub const Scan = struct { name: []const u8, wide: f32 };
 
 pub const Node = struct {
     parent: ?u16,

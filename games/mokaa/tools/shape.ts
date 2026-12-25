@@ -5,8 +5,8 @@ import type { Point } from "./cells.ts";
 import type { Packs } from "./packs.ts";
 
 export interface Shape {
-  /** By the name of what it is made of. */
-  surfaces: { shader: string; points: Point[]; indices: number[] }[];
+  /** By the name of what it is made of. `bones` has the one that holds each point. */
+  surfaces: { name: string; shader: string; points: Point[]; bones: string[]; indices: number[] }[];
 }
 
 interface Description {
@@ -20,6 +20,7 @@ interface Description {
 type Quaternion = [number, number, number, number];
 
 interface Bone {
+  name: string;
   turn: Quaternion;
   position: Vector3;
 }
@@ -82,16 +83,18 @@ function readShape(data: DataView, pose: Map<string, Quaternion> | undefined, de
   const [surfaceCount, boneCount] = [int(data, 72), int(data, 76)];
   if (!pose && boneCount > 1) return undefined;
 
-  const bones = pose ? readBones(data, int(data, 80), boneCount, pose) : [turned(UPRIGHT)];
+  const bones = pose ? readBones(data, int(data, 80), boneCount, pose) : [turned("", UPRIGHT)];
   if (!bones) return undefined;
 
   const surfaces: Shape["surfaces"] = [];
   let at = int(data, 84);
   for (let i = 0; i < surfaceCount; i++) {
+    const name = text(data, at + 4, 64).toLowerCase();
     const [triangles, points] = [int(data, at + 68), int(data, at + 72)];
     surfaces.push({
-      shader: description.shaders.get(text(data, at + 4, 64).toLowerCase()) ?? "",
-      points: readPoints(data, at + int(data, at + 84), points, bones, description.scale),
+      name,
+      shader: description.shaders.get(name) ?? "",
+      ...readPoints(data, at + int(data, at + 84), points, bones, description.scale),
       indices: Array.from({ length: triangles * 3 }, (_, corner) => int(data, at + int(data, at + 80) + corner * 4)),
     });
     at += int(data, at + 92);
@@ -108,9 +111,9 @@ function readBones(data: DataView, start: number, count: number, pose: Map<strin
     const [turn, position] = [pose.get(`${name} rot`), pose.get(`${name} pos`)];
     if (int(data, at + 64) !== FREE_BONE || !turn || !position) return undefined;
 
-    const own: Bone = { ...turned(turn), position: position.slice(0, 3) as Vector3 };
+    const own: Bone = { ...turned(name.trim(), turn), position: position.slice(0, 3) as Vector3 };
     const parent = known.get(parentName);
-    const bone = parent ? { turn: multiply(parent.turn, own.turn), position: placeOn(parent, own.position) } : own;
+    const bone = parent ? { name: own.name, turn: multiply(parent.turn, own.turn), position: placeOn(parent, own.position) } : own;
     known.set(name, bone);
     bones.push(bone);
     at += int(data, at + 80);
@@ -119,13 +122,14 @@ function readBones(data: DataView, start: number, count: number, pose: Map<strin
 }
 
 /** They write the angle the other way round. */
-function turned([x, y, z, w]: Quaternion): Bone {
-  return { turn: [x, y, z, -w], position: [0, 0, 0] };
+function turned(name: string, [x, y, z, w]: Quaternion): Bone {
+  return { name, turn: [x, y, z, -w], position: [0, 0, 0] };
 }
 
 /** Each point is told where it is from every bone that pulls at it. */
-function readPoints(data: DataView, start: number, count: number, bones: Bone[], size: number): Point[] {
+function readPoints(data: DataView, start: number, count: number, bones: Bone[], size: number): { points: Point[]; bones: string[] } {
   const points: Point[] = [];
+  const holders: string[] = [];
   let at = start;
   for (let i = 0; i < count; i++) {
     const [weights, morphs] = [int(data, at + 20), int(data, at + 24)];
@@ -137,11 +141,13 @@ function readPoints(data: DataView, start: number, count: number, bones: Bone[],
     for (let j = 0; j < weights; j++, at += 20) {
       const bone = bones[int(data, at)]!;
       position = add(position, scale(placeOn(bone, vector(data, at + 8)), float(data, at + 4)));
-      if (j === 0) normal = rotate(bone.turn, normal);
+      if (j > 0) continue;
+      normal = rotate(bone.turn, normal);
+      holders.push(bone.name);
     }
     points.push({ position: scale(position, size), normal, uv });
   }
-  return points;
+  return { points, bones: holders };
 }
 
 function placeOn(bone: Bone, place: Vector3): Vector3 {

@@ -13,6 +13,7 @@ const V3 = math.V3;
 /// Everything that is drawn with the same pipeline, in the order in which that happens.
 pub const Way = enum {
     solid,
+    cloth,
     skin,
     gums,
     teeth,
@@ -32,7 +33,7 @@ pub const Way = enum {
 
     pub fn isClear(self: Way) bool {
         return switch (self) {
-            .solid, .skin, .gums, .teeth, .eye, .line => false,
+            .solid, .cloth, .skin, .gums, .teeth, .eye, .line => false,
             .wet, .clear, .lids, .tears, .hair => true,
         };
     }
@@ -60,6 +61,8 @@ pub const Doll = struct {
     parts: vk.Buffer(layout.Part),
     wet: vk.Buffer(layout.Wet),
     picture: u32,
+    /// Where its scans begin in the list of all scans.
+    first_scan: u32,
     /// What there is to draw of each level.
     levels: []const Portions,
     /// What there is to draw where only the arms are.
@@ -68,7 +71,7 @@ pub const Doll = struct {
     pub const Portions = std.EnumArray(Way, std.EnumArray(Sides, []const Portion));
 
     /// Adds its corners to those of all dolls. Its portions live in `arena`.
-    pub fn init(arena: std.mem.Allocator, gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, model: *const Model, corners: *std.ArrayList(u32)) !Doll {
+    pub fn init(arena: std.mem.Allocator, gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, model: *const Model, first_scan: u32, corners: *std.ArrayList(u32)) !Doll {
         const first_picture = bindings.pictures.items.len;
         for (model.parts.textures) |texture| try bindings.addPicture(gpa, gpu, pictureOf(texture));
         const levels = try std.mem.concat(arena, Level, &.{ model.levels, &.{model.arms} });
@@ -80,6 +83,7 @@ pub const Doll = struct {
             .parts = try .with(gpu, try partsOf(arena, levels)),
             .wet = try .with(gpu, model.wet),
             .picture = @intCast(first_picture),
+            .first_scan = first_scan,
             .levels = portions[0..model.levels.len],
             .arms = portions[model.levels.len],
         };

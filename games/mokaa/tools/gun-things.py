@@ -12,10 +12,10 @@ from gun_mesh import build
 shapes, out = sys.argv[sys.argv.index("--") + 1:]
 
 
-def triangles_of(name, gun):
+def triangles_of(name, gun, piece):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     materials = [bpy.data.materials.new(stuff) for stuff in ("steel", "wood")]
-    thing = build(name, gun, materials, segments=1)
+    thing = build(name, gun, materials, segments=1, pieces=(piece,))
     mesh = thing.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
     mesh.calc_loop_triangles()
 
@@ -31,7 +31,11 @@ def triangles_of(name, gun):
     return found
 
 
+def pieces_of(gun):
+    return sorted({triangle["piece"] for triangle in gun["triangles"]})
+
+
 with open(shapes) as file:
     guns = json.load(file)
 with open(out, "w") as file:
-    json.dump({name: triangles_of(name, gun) for name, gun in guns.items()}, file)
+    json.dump({name: {piece: triangles_of(name, gun, piece) for piece in pieces_of(gun)} for name, gun in guns.items()}, file)

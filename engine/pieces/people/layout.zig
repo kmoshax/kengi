@@ -25,7 +25,8 @@ pub const Cast = extern struct {
     hair_width: f32 = 1,
     /// 1 for arms that somebody sees as their own.
     is_in_front: u32 = 0,
-    unused: f32 = 0,
+    /// Where the scans of this character begin among those of everything.
+    first_scan: u32 = 0,
     features: Features = .{},
 };
 
@@ -98,9 +99,11 @@ pub const Toon = extern struct {
     shift_scale: f32,
     mode: Mode,
     queue: i32,
+    /// What cloth is made of. A scan is counted among those that this character names.
+    stuff: gpu.Material,
 
     /// What it is made of. With `none` it is drawn the way its file says, and otherwise like the real thing.
-    pub const Tissue = enum(u3) { none, skin, gums, teeth, eye, tears, lids, hair };
+    pub const Tissue = enum(u4) { none, skin, gums, teeth, eye, tears, lids, hair, cloth };
 
     pub const Mode = packed struct(u32) {
         see: enum(u2) { solid, cut_out, clear, _ },
@@ -108,7 +111,7 @@ pub const Toon = extern struct {
         writes_depth: bool,
         tissue: Tissue,
         /// 0 for none, 1 as wide as the world says, 2 as wide as the screen says.
-        line: u25,
+        line: u24,
     };
 
     pub fn clear(self: Toon) bool {

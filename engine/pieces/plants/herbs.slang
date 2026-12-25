@@ -11,6 +11,7 @@ __exported import plants.patches;
 __exported import plants.small;
 __exported import plants.squares;
 __exported import plants.strips;
+__exported import materials;
 
 /// Less than 1 while there are more blades than room for them, so that all the grass gets thinner and no part of it is missing.
 float shareOfBlades() {
@@ -168,6 +169,12 @@ float2 alongArc(float length, float lean, float bend, float part) {
     return float2(cos(lean) - cos(angle), sin(angle) - sin(lean)) / max(bend, 0.01) * length;
 }
 
+/// Stands for a piece of a sheet with scanned stalks. The strip ends in a point, which is put onto the edge before it.
+OnStrip onStalk(OnStrip on) {
+    static const float upper = float(pieces_near - 1) / pieces_near;
+    return { min(on.along / upper, 1), on.side };
+}
+
 /// The shape of a blade in still air.
 struct Shape {
     /// How far forward and up from the root, how far from upright it goes on there, and how wide it is.
@@ -211,14 +218,17 @@ struct OnBlade {
     float is_head;
 };
 
-OnBlade onBlade(Blade blade, Stands stands, OnStrip on) {
+/// A scanned stalk always faces the eye.
+OnBlade onBlade(Blade blade, Stands stands, OnStrip on, bool is_stalk) {
     Herb herb = plants.herbs[blade.leaf_turn_and_herb >> 16];
     float2 turn_and_lean = unpackedPair(stands.turn_and_lean);
     float2 way = turned(turn_and_lean.x);
     float2 leaf_way = turned(f16tof32(blade.leaf_turn_and_herb & 65535));
     float length = unpackedPair(blade.length_and_blue).x;
+    float wider = unpackedPair(blade.wider_and_around).x;
 
     Shape shape = shapeOf(herb, length, turn_and_lean.y, unpackedPair(stands.bend).x, on.along);
+    if (is_stalk) shape.width = length / herb.stalks / wider;
     bool is_leaf = herb.form >= leafy && shape.is_head > 0;
     float3 position = blade.root + float3(way.x, 0, way.y) * shape.reached.x + float3(0, shape.reached.y, 0);
     if (herb.form == umbel) position += float3(leaf_way.x, 0.4, leaf_way.y) * herb.head * 2.5 * on.along * on.along;
@@ -234,25 +244,25 @@ OnBlade onBlade(Blade blade, Stands stands, OnStrip on) {
         // Seen on its edge it would be nothing, so it turns a little toward the eye.
         float3 across = normalize(cross(tangent, normalize(frame.eye - position)));
         if (dot(across, aside) < 0) across = -across;
-        aside = normalize(lerp(aside, across, 0.35));
+        aside = normalize(lerp(aside, across, is_stalk ? 1 : 0.35));
     }
     float3 normal = normalize(cross(aside, tangent));
 
     OnBlade output;
-    output.position = position + aside * on.side * shape.width * unpackedPair(blade.wider_and_around).x * 0.5;
+    output.position = position + aside * on.side * shape.width * wider * 0.5;
     // Folded along the middle.
     output.normal = normalize(normal + aside * on.side * 0.45);
     output.is_head = shape.is_head;
     return output;
 }
 
-SmallPoint pointOf(Blade blade, OnStrip on) {
+SmallPoint pointOf(Blade blade, OnStrip on, bool is_stalk) {
     Herb herb = plants.herbs[blade.leaf_turn_and_herb >> 16];
-    OnBlade here = onBlade(blade, blade.stands, on);
+    OnBlade here = onBlade(blade, blade.stands, on, is_stalk);
     float around = unpackedPair(blade.wider_and_around).y;
     float high = saturate((here.position.y - blade.root.y) / max(around, 0.01));
     float3 plain = float3(unpackedPair(blade.red_and_green), unpackedPair(blade.length_and_blue).y);
-    float3 color = lerp(plain, herb.head_color, herb.form == leafy ? 0 : here.is_head);
+    float3 color = lerp(plain, herb.head_color, herb.form == leafy || is_stalk ? 0 : here.is_head);
 
     SmallPoint output;
     output.place = mul(frame.view, float4(here.position, 1));
@@ -260,8 +270,38 @@ SmallPoint pointOf(Blade blade, OnStrip on) {
     output.color = color * lerp(0.55, 1.1, high);
     output.open = lerp(open_between, 1, high * high);
     output.sun = sunBetween(here.position, 1 - high, around);
-    output.moved = movedFrom(onBlade(blade, blade.stood, on).position, here.position);
+    output.moved = movedFrom(onBlade(blade, blade.stood, on, is_stalk).position, here.position);
     output.rough = herb.rough;
     output.nature = thin;
     return output;
+}
+
+struct StalkPoint {
+    SmallPoint small;
+    float2 uv : ON_SHEET;
+    nointerpolation uint herb : HERB;
+};
+
+StalkPoint stalkPoint(Blade blade, OnStrip corner) {
+    OnStrip on = onStalk(corner);
+    StalkPoint output;
+    output.herb = blade.leaf_turn_and_herb >> 16;
+    Herb herb = plants.herbs[output.herb];
+    uint which = (blade.leaf_turn_and_herb & 65535) % herb.stalks;
+    output.small = pointOf(blade, on, true);
+    output.uv = float2((which + 0.5 + on.side * 0.5) / herb.stalks, 1 - on.along);
+    return output;
+}
+
+Seen stalkSeen(StalkPoint input) {
+    Material sheet = plants.herbs[input.herb].sheet;
+    Leaf scanned = leafAt(sheet, input.uv);
+    if (!isCovered(scanned.cover, input.uv, frame.turn)) discard;
+
+    // The game says which colour it has, and the picture what is lighter and darker on it.
+    Seen seen = seenSmall(input.small);
+    seen.color *= clamp(scanned.color / scanOf(sheet).average, 0.3, 2.5);
+    // Seeds are thick, so little light comes through them.
+    seen.share = 0.25;
+    return seen;
 }

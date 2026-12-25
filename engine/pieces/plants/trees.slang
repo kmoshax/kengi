@@ -11,7 +11,7 @@ __exported import plants.small;
 __exported import plants.squares;
 __exported import plants.strips;
 
-/// The tree of a square, if one grows there. Its place and how it is turned are always the same. `placeIn` in plants.zig says where, too.
+/// The tree of a square, if one grows there. Its place and how it is turned are always the same. `placeIn` in places.zig says where, too.
 struct Planted {
     float2 at;
     float2 turn;
