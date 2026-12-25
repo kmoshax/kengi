@@ -6,9 +6,12 @@ pub const Shapes = extern struct {
     /// Of all files, one after the other.
     vertices: At(gpu.Vertex),
     materials: At(gpu.Material),
-    /// Those in this picture. The number of an instance is a place in this list.
+    /// Those in this picture. The number of a thing says with its first bits which of them it belongs to, and with its last
+    /// `material_bits` bits its material.
     placed: At(Placed),
 };
+
+pub const material_bits = 16;
 
 /// Where a shape is, and where it was in the last picture.
 pub const Placed = extern struct { now: Pose, before: Pose };

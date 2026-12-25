@@ -19,6 +19,7 @@ pub const Piece = struct {
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     land: ?Land = null,
+    things: drawing.Things.Range = .{},
 
     pub fn isUsed(_: *const Piece, shared: *const Shared) bool {
         return shared.pieces.hills.side > 0;
@@ -43,6 +44,7 @@ pub const Piece = struct {
         }
         const land = &self.land.?;
 
+        self.things = try land.addTo(shot.things, shot.frame.eye);
         shot.frame.heights = land.heights.address;
         shot.frame.heights_side = share.side;
         shot.measure(planAround(shot.frame.eye, share.version, shot.gpu.strong));
@@ -61,7 +63,8 @@ pub const Piece = struct {
             .solid => .solid,
             .clear => return,
         }));
-        land.draw(canvas);
+        vk.device.CmdBindIndexBuffer(canvas.commands, land.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
+        canvas.draw(self.things);
     }
 };
 

@@ -7,8 +7,11 @@ const Body = @import("people").Body;
 const Company = @import("people").Company;
 const Model = @import("people").Model;
 const layout = @import("people").layout;
-const Tissue = layout.Toon.Tissue;
+const Ball = Body.Ball;
 const Doll = @import("doll.zig").Doll;
+const Sides = @import("doll.zig").Sides;
+const Way = @import("doll.zig").Way;
+const Range = drawing.Things.Range;
 const Bindings = drawing.Bindings;
 const Room = drawing.Room;
 const DrawBody = @import("people").DrawBody;
@@ -21,27 +24,27 @@ const device = vk.device;
 const face_pixels = 55;
 /// The same for what eyes mirror.
 const wet_pixels = 150;
-/// Everybody is inside of a ball around the hips that is so large, whatever arms and legs do, in metres.
-const ball = 1.5;
-
-/// What of a body is drawn at once.
-const What = enum { shadow, solid, line, clear };
 
 /// Everyone in the picture: the models on the GPU, and where each body is right now.
 pub const Crowd = struct {
-    gpa: std.mem.Allocator,
+    /// For whatever lives as long as this does.
+    arena: std.heap.ArenaAllocator,
     dolls: []Doll,
     company: Company,
+    /// The corners of all dolls.
+    indices: vk.Buffer(u32),
     /// Where the points of one face are added up. The memory of the graphics card is slow to read, so it only gets the sums.
     sums: []layout.Soft,
+    /// Who is there now.
     shown: [max_bodies]Shown = undefined,
     shown_count: usize = 0,
+    /// What there is of them to draw.
+    ranges: std.EnumArray(Way, std.EnumArray(Sides, Range)) = .initFill(.initFill(.{})),
 
-    /// Somebody who is in this picture.
     const Shown = struct {
         doll: *const Doll,
-        middle: V3,
-        /// Where the eye sees them. A shadow never needs more.
+        ball: Ball,
+        /// Where the eye sees them. Shadows may be rougher, but never need more.
         level: usize,
         /// Whether what their eyes mirror can be seen.
         is_wet: bool,
@@ -53,18 +56,22 @@ pub const Crowd = struct {
         errdefer company.free();
         var most_soft: usize = 0;
         for (models) |model| most_soft = @max(most_soft, model.levels[0].soft_count);
-        const sums = try gpa.alloc(layout.Soft, most_soft);
-        errdefer gpa.free(sums);
-        const dolls = try gpa.alloc(Doll, models.len);
-        for (models, dolls) |*model, *doll| doll.* = try .init(gpa, gpu, bindings, model);
-        return .{ .gpa = gpa, .dolls = dolls, .company = company, .sums = sums };
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        errdefer arena.deinit();
+        const sums = try arena.allocator().alloc(layout.Soft, most_soft);
+
+        var corners: std.ArrayList(u32) = .empty;
+        defer corners.deinit(gpa);
+        const dolls = try arena.allocator().alloc(Doll, models.len);
+        for (models, dolls) |*model, *doll| doll.* = try .init(arena.allocator(), gpa, gpu, bindings, model, &corners);
+        return .{ .arena = arena, .dolls = dolls, .company = company, .indices = try .with(gpu, corners.items), .sums = sums };
     }
 
     pub fn free(self: *Crowd, gpu: *vk.Gpu) void {
         for (self.dolls) |doll| doll.free(gpu);
-        self.gpa.free(self.dolls);
-        self.gpa.free(self.sums);
+        self.indices.free(gpu);
         self.company.free();
+        self.arena.deinit();
     }
 
     /// Moves everyone and writes their bones for the GPU. Gives one `Cast` for each who is shown.
@@ -84,18 +91,50 @@ pub const Crowd = struct {
             const body = self.company.bodyOf(look) orelse continue;
             const doll = &self.dolls[look.model];
 
-            const pixels = pixelsInMetre(shot.frame, math.length(body.eyes() - eye));
+            const pixel = pixelAt(shot.frame, math.length(body.eyes() - eye));
             const shown: Shown = .{
                 .doll = doll,
-                .middle = body.middle(),
-                .level = doll.model.levelFor(pixels),
-                .is_wet = pixels > wet_pixels,
+                .ball = body.ball(),
+                .level = doll.model.levelFor(pixel),
+                .is_wet = pixel * wet_pixels < 1,
             };
-            casts.items[self.shown_count] = self.describe(shot.room, shown, body, pixels > face_pixels) orelse break;
+            casts.items[self.shown_count] = self.describe(shot.room, shown, body, pixel * face_pixels < 1) orelse break;
             self.shown[self.shown_count] = shown;
             self.shown_count += 1;
         }
+        try self.addThings(shot.things);
         return casts.address;
+    }
+
+    /// Whatever is drawn in the same way follows each other, so that it can be drawn at once.
+    fn addThings(self: *Crowd, things: *drawing.Things) !void {
+        for (std.enums.values(Way)) |way| for (std.enums.values(Sides)) |sides| {
+            const first = things.count();
+            for (self.shown[0..self.shown_count], 0..) |shown, who| {
+                if (way == .wet and !shown.is_wet) continue;
+                try addLevels(things, shown, way, sides, @intCast(who));
+            }
+            self.ranges.getPtr(way).set(sides, things.since(first));
+        };
+    }
+
+    /// The level that the eye sees, and for shadow maps all rougher ones. The shader takes one of them.
+    fn addLevels(things: *drawing.Things, shown: Shown, way: Way, sides: Sides, who: u32) !void {
+        const levels = shown.doll.levels;
+        const last = if (way.throwsShadow()) levels.len - 1 else shown.level;
+        for (shown.level..last + 1) |level| {
+            const finest = if (level == shown.level) 0 else shown.doll.model.pixelFor(level);
+            const coarsest = if (level == last) std.math.inf(f32) else shown.doll.model.pixelFor(level + 1);
+            for (levels[level].get(way).get(sides)) |portion| _ = try things.add(&.{.{
+                .middle = shown.ball.middle,
+                .radius = shown.ball.radius,
+                .finest = finest,
+                .coarsest = @min(coarsest, portion.size),
+                .first = portion.first,
+                .count = portion.count,
+                .number = who << layout.part_bits | portion.part,
+            }});
+        }
     }
 
     /// Nothing when there is no room left.
@@ -119,6 +158,7 @@ pub const Crowd = struct {
         return .{
             .vertices = doll.vertices.address,
             .toons = if (has_face) toons.address else doll.toons.address,
+            .parts = doll.parts.address,
             .joints = joints.address,
             .soft = soft.address,
             .wet = doll.wet.address,
@@ -130,80 +170,30 @@ pub const Crowd = struct {
         };
     }
 
-    /// Over the eyes that are drawn already.
-    pub fn drawWet(self: *const Crowd, canvas: *const drawing.Canvas) void {
-        for (self.shown[0..self.shown_count], 0..) |shown, who| {
-            const wet = shown.doll.model.levels[shown.level].wet;
-            if (!shown.is_wet or wet.count == 0) continue;
-            device.CmdSetCullMode(canvas.commands, c.VK_CULL_MODE_NONE);
-            canvas.say(@intCast(who), .{ 0, 0 });
-            device.CmdDraw(canvas.commands, wet.count, 1, wet.first, 0);
+    /// Everybody in one way.
+    pub fn draw(self: *const Crowd, canvas: *const drawing.Canvas, way: Way) void {
+        for (std.enums.values(Sides)) |sides| {
+            device.CmdSetCullMode(canvas.commands, hiddenSide(way, sides));
+            canvas.draw(self.ranges.get(way).get(sides));
         }
     }
 
-    pub fn draw(self: *const Crowd, canvas: *const drawing.Canvas, what: What) void {
-        self.drawPieces(canvas, what, .none);
-    }
-
-    /// Whether anybody has some of it.
-    pub fn shows(self: *const Crowd, tissue: Tissue) bool {
-        for (self.shown[0..self.shown_count]) |shown| {
-            for (shown.doll.model.parts.materials) |material| if (material.mode.tissue == tissue) return true;
-        }
-        return false;
-    }
-
-    /// Everything that is made of it.
-    pub fn drawTissue(self: *const Crowd, canvas: *const drawing.Canvas, tissue: Tissue) void {
-        self.drawPieces(canvas, .solid, tissue);
-    }
-
-    fn drawPieces(self: *const Crowd, canvas: *const drawing.Canvas, what: What, tissue: Tissue) void {
-        const commands = canvas.commands;
-        const view = canvas.sight();
-        for (self.shown[0..self.shown_count], 0..) |shown, who| {
-            if (view.sees(shown.middle, ball) == null) continue;
-            const model = shown.doll.model;
-            const level = if (what == .shadow) @max(shown.level, model.levelFor(texelsInMetre(view))) else shown.level;
-            device.CmdBindIndexBuffer(commands, shown.doll.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
-            for (model.levels[level].pieces) |piece| {
-                const toon = model.parts.materials[piece.material];
-                if (!belongs(toon, what, tissue)) continue;
-
-                device.CmdSetCullMode(commands, hiddenSide(toon, what));
-                canvas.say(@intCast(who), .{ piece.first_joint, piece.material });
-                device.CmdDrawIndexed(commands, piece.count, 1, piece.first, 0, 0);
-            }
-        }
+    /// Everything solid throws one, from both sides. All of it follows each other.
+    pub fn drawShadows(self: *const Crowd, canvas: *const drawing.Canvas) void {
+        const first = self.ranges.get(.solid).get(.front).first;
+        const after = self.ranges.get(.line).get(.front).first;
+        device.CmdSetCullMode(canvas.commands, c.VK_CULL_MODE_NONE);
+        canvas.draw(.{ .first = first, .count = after - first });
     }
 };
 
-/// How long something is on the screen that is one metre long and so far away.
-fn pixelsInMetre(frame: *const shaders.Frame, far: f32) f32 {
-    const high: f32 = @floatFromInt(frame.drawn[1]);
-    return high / (2 * frame.tan_y * @max(far, 0.01));
-}
-
-/// The same in a shadow map.
-fn texelsInMetre(view: drawing.View) f32 {
-    const sun = view.frame.suns[view.number - 1];
-    const across: V3 = .{ sun[0], sun[4], sun[8] };
-    return math.length(across) / (2 * view.frame.shadow_texel);
-}
-
-fn belongs(toon: layout.Toon, what: What, tissue: Tissue) bool {
-    if (what == .shadow) return !toon.clear();
-    if (tissue != .none or toon.mode.tissue != .none) return toon.mode.tissue == tissue;
-    return switch (what) {
-        .shadow, .solid => !toon.clear(),
-        .line => toon.outlined(),
-        .clear => toon.clear(),
-    };
+/// Metres that a pixel shows so far away.
+fn pixelAt(frame: *const shaders.Frame, far: f32) f32 {
+    return 2 * frame.tan_y * @max(far, 0.01) / @as(f32, @floatFromInt(frame.drawn[1]));
 }
 
 /// An outline is the inside of a slightly larger body.
-fn hiddenSide(toon: layout.Toon, what: What) u32 {
-    if (what == .line) return c.VK_CULL_MODE_FRONT_BIT;
-    const shows_both = toon.mode.both_sides or what == .shadow;
-    return if (shows_both) c.VK_CULL_MODE_NONE else c.VK_CULL_MODE_BACK_BIT;
+fn hiddenSide(way: Way, sides: Sides) u32 {
+    if (way == .line) return c.VK_CULL_MODE_FRONT_BIT;
+    return if (sides == .both) c.VK_CULL_MODE_NONE else c.VK_CULL_MODE_BACK_BIT;
 }

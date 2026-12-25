@@ -11,6 +11,7 @@ struct HairPoint {
     float open : OPEN;
     nointerpolation float random : RANDOM;
     nointerpolation float darkness : DARKNESS;
+    nointerpolation uint whose : WHOSE;
 };
 
 HairPoint hairPoint(uint which) {
@@ -35,6 +36,7 @@ HairPoint hairPoint(uint which) {
     output.open = fromBytes(point.from.open).w;
     output.random = look.x;
     output.darkness = look.y;
+    output.whose = whose;
     return output;
 }
 

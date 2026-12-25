@@ -2,12 +2,16 @@ const std = @import("std");
 const shaders = @import("shaders");
 const scene = @import("scene");
 const vk = @import("vulkan");
+const Ball = @import("drawing").Ball;
 const max_scans = @import("bridge").max_scans;
+
+/// What one material covers of a shape.
+pub const Portion = struct { first: u32, count: u32, material: u32, ball: Ball };
 
 /// All shapes that a game may use, on the GPU.
 pub const Shelf = struct {
-    /// The parts of each file. `first` and `material` count through all files.
-    shapes: []const []const scene.Part,
+    /// What there is to draw of each file. Corners and materials are counted through all files.
+    shapes: []const []const Portion,
     vertices: vk.Buffer(shaders.Vertex),
     indices: vk.Buffer(u32),
     materials: vk.Buffer(shaders.Material),
@@ -21,8 +25,8 @@ pub const Shelf = struct {
 
         var arena: std.heap.ArenaAllocator = .init(gpa);
         errdefer arena.deinit();
-        const shapes = try arena.allocator().alloc([]const scene.Part, files.len);
-        for (files, shapes) |file, *parts| parts.* = try all.add(arena.allocator(), file);
+        const shapes = try arena.allocator().alloc([]const Portion, files.len);
+        for (files, shapes) |file, *portions| portions.* = try all.add(arena.allocator(), file);
 
         return .{
             .shapes = shapes,
@@ -48,7 +52,7 @@ const Everything = struct {
     /// How many scans the map and the files so far have named.
     scans: usize,
 
-    fn add(self: *Everything, gpa: std.mem.Allocator, file: scene.Map) ![]const scene.Part {
+    fn add(self: *Everything, gpa: std.mem.Allocator, file: scene.Map) ![]const Portion {
         const first_vertex: u32 = @intCast(self.vertices.items.len);
         const first_index: u32 = @intCast(self.indices.items.len);
         const first_material: u32 = @intCast(self.materials.items.len);
@@ -58,12 +62,14 @@ const Everything = struct {
         for (file.list(.material)) |material| try self.materials.append(self.arena, .{ .tint = material.tint, .kind = self.kindOf(material.kind) });
         self.scans += file.list(.scans).len;
 
-        const parts = try gpa.dupe(scene.Part, file.list(.parts));
-        for (parts) |*part| {
-            part.first += first_index;
-            part.material += first_material;
-        }
-        return parts;
+        const portions = try gpa.alloc(Portion, file.list(.parts).len);
+        for (portions, file.list(.parts)) |*portion, part| portion.* = .{
+            .first = first_index + part.first,
+            .count = part.count,
+            .material = first_material + part.material,
+            .ball = .around(file.list(.vertices), file.list(.indices)[part.first..][0..part.count]),
+        };
+        return portions;
     }
 
     /// The renderer lists the scans of all files after those that a game could name.

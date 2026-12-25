@@ -2,6 +2,7 @@ const std = @import("std");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
 const drawing = @import("drawing");
+const V3 = @import("math").V3;
 const hills = @import("hills");
 const layout = hills.layout;
 const Patches = @import("patches.zig").Patches;
@@ -72,8 +73,7 @@ pub const Land = struct {
         return .{ .covers = self.covers.address, .soils = self.soils.address, .tops = self.tops.address };
     }
 
-    pub fn draw(self: *const Land, canvas: *const drawing.Canvas) void {
-        vk.device.CmdBindIndexBuffer(canvas.commands, self.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
-        self.patches.draw(canvas, @intCast(self.indices.items.len));
+    pub fn addTo(self: *const Land, things: *drawing.Things, eye: V3) !drawing.Things.Range {
+        return self.patches.addTo(things, eye, @intCast(self.indices.items.len));
     }
 };
