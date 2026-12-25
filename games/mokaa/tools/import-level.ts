@@ -103,10 +103,9 @@ function isDrawn(shader: number): boolean {
   return isWater(name) || !colours[plain(name)]?.onlyShines;
 }
 
-/** Things only bullets hit are left out. */
+/** Things only bullets hit are left out. The sky stands around the whole map and keeps everybody in it. */
 function stopsPlayers(shader: number): boolean {
-  const { flags, contents } = level.shaders[shader]!;
-  return (contents & (SOLID | STOPS_PLAYERS)) !== 0 && !(flags & SKY);
+  return (level.shaders[shader]!.contents & (SOLID | STOPS_PLAYERS)) !== 0;
 }
 
 function importSurface(surface: Surface, origin: Vector3): void {
@@ -196,7 +195,8 @@ function importBrush(brush: Brush, origin: Vector3): void {
   }
   if (![...low, ...high].every(Number.isFinite)) throw new Error("a solid part has no end");
 
-  const letsRaysThrough = !(level.shaders[brush.shader]!.contents & SOLID);
+  const { flags, contents } = level.shaders[brush.shader]!;
+  const letsRaysThrough = !(contents & SOLID) || (flags & SKY) !== 0;
   pack.add("solids", { low, high, first, planes: { count: brush.sides, lets_rays_through: letsRaysThrough }, stuff: stuffOf(sides) });
 }
 
