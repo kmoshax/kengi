@@ -47,19 +47,23 @@ pub const Body = struct {
     }
 
     /// Moves the character on by `seconds`. `eye` is who is looking, so that faces can look back.
-    pub fn step(self: *Body, look: DrawBody, eye: V3, seconds: f32) void {
+    /// `world` is what the feet stand on.
+    pub fn step(self: *Body, look: DrawBody, eye: V3, world: anytype, seconds: f32) void {
         const dt = @min(seconds, 0.1);
         const feet: V3 = look.feet;
-        if (math.length(feet - self.feet) > longest_step) self.sway.settled = false;
+        if (math.length(feet - self.feet) > longest_step) {
+            self.sway.settled = false;
+            self.gait.steps.forget();
+        }
         self.feet = feet;
         self.yaw = look.yaw;
         self.clock += dt;
 
         for (self.model.parts.nodes, 0..) |node, i| self.turns[i] = node.rotation;
-        self.gait.walk(self, look, dt);
+        self.gait.walk(self, look, world, dt);
         self.face.step(self, look, eye, dt);
         self.placeFrom(0);
-        self.gait.reach(self, look);
+        self.gait.reach(self, look, dt);
         for (self.model.parts.followers) |follower| self.follow(follower);
         self.sway.step(self, dt);
     }
@@ -91,6 +95,10 @@ pub const Body = struct {
 
     pub fn toWorld(self: *const Body, position: V3) V3 {
         return self.feet + rotation.turn(rotation.ry(self.yaw), position * splat(self.model.scale));
+    }
+
+    pub fn toModel(self: *const Body, position: V3) V3 {
+        return rotation.turn(rotation.ry(-self.yaw), position - self.feet) / splat(self.model.scale);
     }
 
     fn follow(self: *Body, follower: parts.Follower) void {

@@ -1,4 +1,5 @@
 import engine.*
+import math.*
 
 const tall = 1.8m
 const low = 1.2m
@@ -11,9 +12,12 @@ struct Walker {
     look = Look()
     isGrounded = false
     height: m = tall
+    /// How far the body, and how far the eyes, still have to rise. Nobody is lifted by a stair at once.
+    climb: m = 0
+    dip: m = 0
 
-    feet: vec3<m> => position - up * height / 2
-    eye: vec3<m> => position + up * (height / 2 - 0.15m)
+    feet: vec3<m> => position - up * (height / 2 + climb)
+    eye: vec3<m> => position + up * (height / 2 - 0.15m - climb - dip)
     size: vec3<m> => (wide, height, wide)
     isCrouching: bool => height < tall
 
@@ -26,12 +30,19 @@ struct Walker {
         let before: vec3<m/s> = (velocity.x, 0, velocity.z)
         let flat = before.approach(input.way * speed, by: grip * dt)
         let rise = isGrounded && input.holds(jump) ? 6.4m/s : velocity.y - 20m/s/s * dt
+        let from = position.y
+        let wasGrounded = isGrounded
         position, velocity, isGrounded = slide(position, flat + up * rise, dt, size, step: 0.45m)
+
+        let left = exp(-dt / 0.07s)
+        climb = (wasGrounded && isGrounded ? climb + position.y - from : climb) * left
+        dip *= left
     }
 
     /// The feet stay where they are.
     fn stand(wanted: m) {
         position += up * (wanted - height) / 2
+        dip += wanted - height
         height = wanted
     }
 }

@@ -14,6 +14,8 @@ entity Player(max: 64) {
     deaths = 0
     /// Where the last shot ended.
     shot: Moment<vec3<m>>? = null
+    /// Which way the last bullet pushed that hit us.
+    blow: Moment<vec3>? = null
 
     kick: float => kickOf(shot?.age ?? 1s)
     /// How much of the gun has no room, because a wall is near.
@@ -42,6 +44,7 @@ entity Player(max: 64) {
 
         on hurt(damage: int, from: Player) {
             health -= damage
+            blow = now((position - from.position).direction)
             if health > 0 { return }
 
             deaths += 1
@@ -84,6 +87,7 @@ entity Player(max: 64) {
     }
 
     fn drawPerson() {
+        let push = (blow?.what ?? 0) * kickOf(blow?.age ?? 1s) - look.forward * kick * 0.5
         let shoulder = eye + look.right * 0.13m - up * 0.24m
         let isDead = alive == null
         people.Person(
@@ -94,6 +98,7 @@ entity Player(max: 64) {
             grounded: isGrounded,
             bent: isCrouching ? 1 : 0,
             lying: isDead ? 1 : 0,
+            pushed: push,
             holds: isDead ? null : people.Bar(shoulder, right: 0.22m, left: 0.5m),
         ).draw()
         if !isDead { drawRifle(at: shoulder) }

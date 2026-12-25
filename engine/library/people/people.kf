@@ -15,6 +15,8 @@ pub struct Person {
     /// How far the knees are bent, and how far the body lies on the ground, from 0 to 1.
     pub bent = 0.0
     pub lying = 0.0
+    /// What pushes the upper body right now, and which way. A blow is about as long as 1.
+    pub pushed: vec3 = 0
     pub holds: Bar? = null
 
     /// Anywhere else than in `on view` it does nothing.

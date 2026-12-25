@@ -25,6 +25,7 @@ pub fn drawPerson(person: anytype) void {
         .grounded = person.grounded,
         .bent = part(person.bent),
         .lying = part(person.lying),
+        .push = near(person.pushed),
     };
     if (person.holds) |bar| {
         body.holds_bar = true;

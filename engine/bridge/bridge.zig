@@ -45,6 +45,8 @@ pub const DrawBody = extern struct {
     bar: [3]f32 = @splat(0),
     right_hand: f32 = 0,
     left_hand: f32 = 0,
+    /// Something that pushes the upper body right now, and which way. A blow is about as long as 1.
+    push: [3]f32 = @splat(0),
     holds_bar: bool = false,
     grounded: bool = true,
 };
@@ -155,6 +157,11 @@ pub const Shared = extern struct {
     pub fn blocks(self: *Shared) blocks_of.Cells {
         const size: @Vector(3, i32) = @intCast(@as(@Vector(3, u32), self.grid));
         return .{ .size = size, .kinds = &self.kinds, .at = &self.ledger.bytes };
+    }
+
+    /// Everything that stops movement and rays.
+    pub fn walls(self: *Shared) struct { pack.Solids, blocks_of.Cells } {
+        return .{ .{ .list = self.solids[0..self.solid_count], .planes = self.planes[0..self.plane_count] }, self.blocks() };
     }
 
     /// Changes one byte of the ledger, in a way that others can follow.
