@@ -15,6 +15,10 @@ struct Shot {
     victim: Player? = null
     spot: Spot = .chest
     isAimed = false
+    /// The first of those that left the gun at once. The gun is seen and heard with this one.
+    isFirst = true
+    /// The first of them that hit somebody.
+    isFelt = false
 
     way: vec3 => (place - from).direction
     /// Always the same for this one, and different for every other.
@@ -33,10 +37,12 @@ const headSize = 0.15m
 
 /// All that is left to see of it. `from` is where the gun ends now.
 fn drawShot(_ shot: Shot, age: s, from: vec3<m>) {
-    if age < 0.05s { drawFire(from, shot.way, 1 - age / 0.05s, shot.seed) }
     if age < 0.06s && (shot.place - from).length > 3m { drawBullet(from, to: shot.place, age) }
-    drawSmoke(from, age)
-    drawShell(shot, age - shot.gun.ejects)
+    if shot.isFirst {
+        if age < 0.05s { drawFire(from, shot.way, 1 - age / 0.05s, shot.seed) }
+        drawSmoke(from, age)
+        drawShell(shot, age - shot.gun.ejects)
+    }
 
     if shot.victim != null { drawBlood(shot, age) } else { drawImpact(shot, age) }
 }
@@ -84,7 +90,7 @@ fn drawShell(_ shot: Shot, age: s) {
     let far, high, isLying = tossed(age, rise: 1.3m/s + chance(shot.seed + 1) * 0.8m/s, speed, above)
 
     let turned = Look(yaw: far / 1m * 9rad + chance(shot.seed + 3) * 6rad, pitch: isLying ? 0rad : age * 31rad/s)
-    let shape = shot.gun.isSmall ? shapes.shortshell : shapes.longshell
+    let shape = shot.gun.isPumped ? shapes.shotshell : shot.gun.isSmall ? shapes.shortshell : shapes.longshell
     shape.draw(at: begin + way * min(far, room) + up * (high - above), facing: turned)
 }
 

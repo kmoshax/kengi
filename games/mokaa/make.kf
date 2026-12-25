@@ -33,6 +33,7 @@ struct Make {
     fn draw(at: vec3<m>, facing: Look, _ now: Working, isInFront: bool = false) {
         shape.draw(at, facing, isInFront)
         works.bolt?.draw(at: at - facing.forward * works.travel * now.back, facing: facing.leaning(now.turned * 1.1rad), isInFront)
+        works.pump?.draw(at: at - facing.forward * works.travel * now.back, facing, isInFront)
         works.magazine?.draw(at: at + facing * now.fed, facing, isInFront)
         if now.seesRounds { works.rounds?.draw(at: at + facing * (works.seat + now.fed), facing, isInFront) }
     }
@@ -55,5 +56,6 @@ fn makeOf(_ gun: Gun) -> Make => match gun {
     kar98sniper => Make(shapes.kar98sniper, 1.11m, rear: (-0.019, 0.021, 0.32)m, front: (-0.019, 0.021, 0.57)m, right: neck((0, -0.052, 0.258)m, trigger: (0.022, -0.052, 0.34)m), left: under((0, -0.033, 0.645)m), works: Works(bolt: shapes.kar98sniperBolt, travel: 0.09m, knob: (0.036, -0.055, 0.33)m, isTurned: true, rounds: shapes.kar98Rounds, seat: (0.009, 0.03, 0.605)m, hold: (0, -0.02, 0.44)m), relief: 0.08m)
     mp40 => Make(shapes.mp40, 0.833m, rear: (0, 0.0292, 0.412)m, front: (0, 0.0305, 0.806)m, right: handle((0, -0.095, 0.258)m, trigger: (0.022, -0.066, 0.325)m), left: under((0, -0.048, 0.465)m), works: Works(magazine: shapes.mp40Magazine, hold: (0, -0.16, 0.562)m), relief: 0.26m)
     mp44 => Make(shapes.mp44, 0.94m, rear: (-0.0038, 0.071, 0.5)m, front: (-0.004, 0.0567, 0.923)m, right: handle((0, -0.075, 0.29)m, trigger: (0.022, -0.045, 0.36)m), left: under((0, -0.014, 0.656)m), works: Works(bolt: shapes.mp44Bolt, knob: (-0.032, 0.013, 0.432)m, magazine: shapes.mp44Magazine, hold: (0.01, -0.18, 0.51)m), relief: 0.32m)
+    shotgun => Make(shapes.shotgun, 1m, rear: (0, 0.0235, 0.49)m, front: (0, 0.0235, 0.985)m, right: neck((0, -0.047, 0.285)m, trigger: (0.022, -0.052, 0.37)m), left: under((0, -0.026, 0.7)m), works: Works(pump: shapes.shotgunPump, travel: 0.09m, rounds: shapes.shotshell, seat: (0, -0.03, 0.45)m, hold: (0, -0.045, 0.44)m), relief: 0.33m)
     p38 => Make(shapes.p38, 0.216m, rear: (0, 0.011, 0.022)m, front: (0, 0.0133, 0.208)m, right: handle((0, -0.053, 0.033)m, trigger: (0.022, -0.028, 0.096)m), left: overHand((0, -0.07, 0.04)m), works: Works(magazine: shapes.p38Magazine, hold: (0.004, -0.11, 0.045)m), relief: 0.5m)
 }

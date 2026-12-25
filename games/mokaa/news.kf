@@ -42,6 +42,7 @@ fn titleOf(_ gun: Gun) -> string => match gun {
     kar98sniper => "Kar98k scoped"
     mp40 => "MP 40"
     mp44 => "MP 44"
+    shotgun => "Shotgun"
     p38 => "P38"
 }
 
