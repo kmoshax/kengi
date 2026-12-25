@@ -28,7 +28,7 @@ float3 lightOnThin(Seen seen, float3 world, float3 to_eye) {
     // It stands among others of its kind, so most of what is left comes from above.
     float3 toward_light = normalize(normal * 0.7 + up);
     float3 around = seen.open * (seen.nature == crown ? lightOfProbe(*frame.open, toward_light) : bouncedAround(world, toward_light));
-    float3 mirrored = around * (straight + 0.25 * grazing(normal, to_eye)) * saturate(normal.y + 0.4);
+    float3 mirrored = around * (straight + 0.12 * grazing(normal, to_eye)) * saturate(normal.y + 0.4);
     FromLamps lamps = lightOfLamps(world, normal, to_eye, seen.rough, straight, frame.lamp_count);
     return light + (seen.color + through * 0.5) * around + seen.color * lamps.arriving + lamps.shining + mirrored;
 }
