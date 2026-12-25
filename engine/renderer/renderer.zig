@@ -349,7 +349,7 @@ pub const Renderer = struct {
         clock.finish(commands, .shadows);
 
         self.bindings.push(commands, .{ .frame = turn.frames.address });
-        vk.compute(commands, self.light.pipelines.get(.measure), groups(frame.updates, 16), 1);
+        self.light.compute(commands, frame.updates);
         clock.finish(commands, .light);
 
         pass.beginWorld(commands, &self.targets, self.drawn);

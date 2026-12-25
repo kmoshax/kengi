@@ -6,8 +6,9 @@ __exported import air;
 float3 sky(float3 direction) {
     if (direction.y >= 0) return airColor(direction);
 
+    static const float3 up = float3(0, 1, 0);
     float height = max(frame.eye.y, 1);
-    float3 ground = frame.ground * (daylight() + 0.03);
+    float3 ground = frame.ground * (frame.sun_light * frame.sun_direction.y + lightOfProbe(*frame.open, up));
     return behindAir(ground, direction, height / max(-direction.y, 1e-5));
 }
 
