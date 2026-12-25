@@ -26,11 +26,6 @@ pub fn faceOf(cells: Cells, place: Place, kind: u8, side: usize) ?Face {
     return .{ .place = packPlace(place, side), .look = kind | shade };
 }
 
-/// One of the four large pieces of water around the world, which begins at height `y`.
-pub fn seaFace(piece: usize, y: i32, kind: u8) Face {
-    return .{ .place = packPlace(.{ @intCast(piece), y, 0 }, Face.sea), .look = @as(u32, kind) | all_open };
-}
-
 fn packPlace(place: Place, side: usize) u32 {
     const x, const y, const z = @as([3]u32, @as(@Vector(3, u32), @intCast(place)));
     return x | y << 8 | z << 16 | @as(u32, @intCast(side)) << 24;

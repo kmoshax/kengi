@@ -36,7 +36,4 @@ pub const Face = extern struct {
     place: u32,
     /// The kind, then how open each corner is with 2 bits each, then which edges are round.
     look: u32,
-
-    /// Instead of one of the six sides: a large piece of the water around the world.
-    pub const sea = 7;
 };
