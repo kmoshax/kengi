@@ -1,7 +1,9 @@
 // The map.
 import lit;
-import map_rays;
+import map.rays;
 import sights;
+
+static Map map = readMap();
 
 struct MeshPoint {
     precise float4 place : SV_Position;
@@ -13,7 +15,7 @@ struct MeshPoint {
 
 [shader("vertex")]
 MeshPoint meshVertex(uint vertex : SV_VertexID, uint material : SV_VulkanInstanceID) {
-    Vertex corner = frame.vertices[vertex];
+    Vertex corner = map.vertices[vertex];
     MeshPoint output;
     output.place = mul(frame.view, float4(corner.position, 1));
     output.world = corner.position;
@@ -25,7 +27,7 @@ MeshPoint meshVertex(uint vertex : SV_VertexID, uint material : SV_VulkanInstanc
 
 [shader("vertex")]
 float4 meshShadowVertex(uint vertex : SV_VertexID) : SV_Position {
-    return mul(frame.sun, float4(frame.vertices[vertex].position, 1));
+    return mul(frame.sun, float4(map.vertices[vertex].position, 1));
 }
 
 /// Holes between the wires of a fence.
@@ -36,7 +38,7 @@ bool isFenceHole(float2 uv) {
 
 [shader("fragment")]
 float4 meshPixel(MeshPoint input) : SV_Target {
-    Material material = frame.materials[input.material];
+    Material material = map.materials[input.material];
     float pixel_size = max(length(ddx(input.uv)), length(ddy(input.uv)));
     if (material.kind == fence) {
         if (isFenceHole(input.uv)) discard;

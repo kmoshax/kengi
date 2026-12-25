@@ -13,6 +13,6 @@ pub fn startRenderer(gpa: std.mem.Allocator, io: std.Io, options: Options, windo
         .vsync = !options.fast,
         .shaders = options.shaders,
         .models = options.models,
-        .map = options.world,
+        .pieces = .{ .map = .{ .file = options.world } },
     });
 }

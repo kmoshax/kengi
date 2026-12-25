@@ -2,11 +2,9 @@
 //! `record` holds the order.
 const std = @import("std");
 const shaders = @import("shaders");
-const scene = @import("scene");
 const bridge = @import("bridge");
 const vk = @import("vulkan");
 const drawing = @import("drawing");
-const Pieces = @import("pieces").Pieces;
 const Model = @import("characters").Model;
 const noise = @import("noise.zig");
 const pass = @import("pass.zig");
@@ -15,7 +13,6 @@ const view = @import("view.zig");
 const Bindings = @import("bindings.zig").Bindings;
 const Clock = @import("clock.zig").Clock;
 const Light = @import("light.zig").Light;
-const Map = @import("map.zig").Map;
 const People = @import("people.zig").People;
 const Resolution = @import("resolution.zig").Resolution;
 const Targets = targets.Targets;
@@ -32,6 +29,8 @@ const Shared = bridge.Shared;
 const c = vk.c;
 const device = vk.device;
 
+/// What the world is made of. The app fills in what a piece needs from it.
+pub const Pieces = @import("pieces").Pieces;
 pub const Part = @import("clock.zig").Part;
 
 const piece_names = std.meta.fieldNames(Pieces);
@@ -40,7 +39,6 @@ const piece_names = std.meta.fieldNames(Pieces);
 const ahead = 2;
 /// Boxes that bounced light can see. The level comes first, so this drops players before walls.
 const max_traced = 512;
-const max_traced_in_map = 64;
 
 const Boxes = drawing.Pipelines("boxes", .{
     .solid = Drawing{ .vertex = "boxVertex", .pixel = "boxPixel" },
@@ -67,9 +65,9 @@ pub const Settings = struct {
     vsync: bool = false,
     /// The folder with compiled shaders.
     shaders: []const u8,
-    /// Characters and the map must live as long as the renderer.
+    /// Characters must live as long as the renderer.
     models: []const Model,
-    map: ?scene.Map,
+    pieces: Pieces,
 };
 
 /// Smooth edges and sharp shadows cost most, so a GPU inside the CPU gets less of both.
@@ -104,8 +102,7 @@ pub const Renderer = struct {
     /// How bright the picture is made, and since when.
     adapted: vk.Buffer(f32),
 
-    pieces: Pieces = .{},
-    map: ?Map = null,
+    pieces: Pieces,
     people: People,
     light: Light,
 
@@ -139,7 +136,7 @@ pub const Renderer = struct {
             .shadow = shadow,
             .targets = images,
             .adapted = adapted,
-            .map = if (settings.map) |map| try .init(gpa, &gpu, map) else null,
+            .pieces = settings.pieces,
             .people = try .init(gpa, &gpu, &bindings, settings.models),
             .light = try .init(&gpu),
             .bindings = bindings,
@@ -152,7 +149,6 @@ pub const Renderer = struct {
         gpu.waitUntilIdle();
         if (self.window) |*window| window.free(gpu);
         inline for (piece_names) |name| @field(self.pieces, name).free(gpu);
-        if (self.map) |map| map.free(gpu);
         self.people.free(gpu);
         self.light.free(gpu);
         self.adapted.free(gpu);
@@ -183,7 +179,6 @@ pub const Renderer = struct {
 
         try self.light.pipelines.refresh(&workshop);
         try self.boxes.refresh(&workshop);
-        if (self.map) |*map| try map.pipelines.refresh(&workshop);
         try self.people.pipelines.refresh(&workshop);
         try self.background.refresh(&workshop);
         try self.finish.refresh(&workshop);
@@ -260,12 +255,10 @@ pub const Renderer = struct {
         frame.boxes = turn.boxes.address;
         describePanels(&frame, turn, shared.panels[0..@min(shared.panel_count, bridge.max_panels)]);
 
-        const most_traced: usize = if (self.map == null) max_traced else max_traced_in_map;
         frame.level = @intCast(@min(level.len, max_traced));
-        frame.traced = @intCast(@min(if (strong) boxes.len else level.len, most_traced));
+        frame.traced = @intCast(@min(if (strong) boxes.len else level.len, max_traced));
 
         var plan = self.planFor(level);
-        if (self.map) |*map| map.describe(&frame);
         const shot: drawing.Shot = .{
             .gpa = self.gpa,
             .gpu = &self.gpu,
@@ -291,12 +284,9 @@ pub const Renderer = struct {
     }
 
     fn planFor(self: *const Renderer, level: []const shaders.Box) Plan {
-        const strong = self.gpu.strong;
-        if (self.map) |*map| return map.plan(strong);
-
         const number = std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(level));
         const grid: Grid = if (number == self.light.grid.level) self.light.grid else .overBoxes(level, number);
-        return .still(grid, 2048, strong);
+        return .still(grid, 2048, self.gpu.strong);
     }
 
     /// Tells the GPU what to draw, in this order.
@@ -306,7 +296,7 @@ pub const Renderer = struct {
         self.bindings.bind(commands);
         self.bindings.push(commands, .{ .frame = turn.frame.address });
 
-        if (self.map) |*map| map.lookAround(commands);
+        self.computePieces(commands, frame);
         vk.compute(commands, self.light.pipelines.get(.measure), groups(frame.updates, 16), 1);
         clock.finish(commands, .light);
 
@@ -327,7 +317,6 @@ pub const Renderer = struct {
 
     fn drawShadows(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, box_count: u32) void {
         drawBoxes(commands, self.boxes.get(.shadow), box_count);
-        if (self.map) |*map| map.draw(commands, .shadow);
         self.drawPieces(commands, frame, .shadow);
         self.people.draw(commands, &self.bindings, turn.frame.address, .shadow);
     }
@@ -335,7 +324,6 @@ pub const Renderer = struct {
     fn drawWorld(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, box_count: u32) void {
         const at = turn.frame.address;
         drawBoxes(commands, self.boxes.get(.solid), box_count);
-        if (self.map) |*map| map.draw(commands, .solid);
         self.drawPieces(commands, frame, .solid);
         self.people.draw(commands, &self.bindings, at, .solid);
         self.people.draw(commands, &self.bindings, at, .line);
@@ -345,6 +333,14 @@ pub const Renderer = struct {
 
         self.people.draw(commands, &self.bindings, at, .clear);
         self.drawPieces(commands, frame, .clear);
+    }
+
+    fn computePieces(self: *Renderer, commands: c.VkCommandBuffer, frame: *const shaders.Frame) void {
+        const canvas: drawing.Canvas = .{ .commands = commands, .frame = frame };
+        inline for (piece_names, 0..) |name, place| {
+            const is_used = frame.pieces[place] != .nowhere;
+            if (is_used) @field(self.pieces, name).compute(&canvas);
+        }
     }
 
     fn drawPieces(self: *const Renderer, commands: c.VkCommandBuffer, frame: *const shaders.Frame, stage: drawing.Stage) void {

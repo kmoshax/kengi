@@ -1,0 +1,84 @@
+//! How a map is drawn, and what it does to the light. drawing.zig in `drawing` says what the renderer asks.
+const shaders = @import("shaders");
+const scene = @import("scene");
+const vk = @import("vulkan");
+const drawing = @import("drawing");
+const layout = @import("map").layout;
+const Shared = @import("bridge").Shared;
+const Mesh = @import("mesh.zig").Mesh;
+const Computing = drawing.Computing;
+const Drawing = drawing.Drawing;
+
+/// Rays through many triangles are slow, so only so many boxes are asked as well. The level comes first, which drops players
+/// before walls.
+const most_boxes = 64;
+
+const Pipelines = drawing.Pipelines("map", .{
+    .look = Computing{ .shader = "lookAround" },
+    .shadow = Drawing{ .vertex = "meshShadowVertex", .shadow = true },
+    .depth = Drawing{ .vertex = "meshVertex" },
+    .solid = Drawing{ .vertex = "meshVertex", .pixel = "meshPixel" },
+});
+
+pub const Piece = struct {
+    /// Nothing when the game has no map. It must live as long as this does.
+    file: ?scene.Map = null,
+    pipelines: Pipelines = .{},
+    /// Nothing before the first picture.
+    mesh: ?Mesh = null,
+    lamps_have_looked: bool = false,
+
+    pub fn isUsed(self: *const Piece, _: *const Shared) bool {
+        return self.file != null;
+    }
+
+    pub fn refresh(self: *Piece, workshop: *const drawing.Workshop) !void {
+        try self.pipelines.refresh(workshop);
+    }
+
+    pub fn free(self: *Piece, gpu: *vk.Gpu) void {
+        self.pipelines.free(gpu);
+        if (self.mesh) |mesh| mesh.free(gpu);
+    }
+
+    pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
+        if (self.mesh == null) self.mesh = try .init(shot.gpa, shot.gpu, self.file.?);
+        const mesh = &self.mesh.?;
+
+        const strong = shot.gpu.strong;
+        shot.plan.* = .still(mesh.grid, if (strong) 192 else 48, strong);
+        shot.frame.traced = @min(shot.frame.traced, most_boxes);
+        shot.frame.lamps = mesh.lamps.address;
+        shot.frame.lamp_count = @intCast(mesh.lamps.items.len);
+        shot.frame.sights = mesh.sights.address;
+
+        const here = shot.room.take(layout.Map, 1) orelse return error.NoRoom;
+        here.items[0] = mesh.describe();
+        return here.address.as(u32);
+    }
+
+    /// Before the first picture every lamp looks around. It never has to again, because nothing in a map moves.
+    pub fn compute(self: *Piece, canvas: *const drawing.Canvas) void {
+        if (self.lamps_have_looked) return;
+        vk.compute(canvas.commands, self.pipelines.get(.look), shaders.sight_size * shaders.sight_size / 64, canvas.frame.lamp_count);
+        self.lamps_have_looked = true;
+    }
+
+    pub fn draw(self: *const Piece, canvas: *const drawing.Canvas, stage: drawing.Stage) void {
+        const mesh = if (self.mesh) |*mesh| mesh else return;
+        switch (stage) {
+            .shadow => {
+                vk.use(canvas.commands, self.pipelines.get(.shadow));
+                mesh.draw(canvas.commands, .without_fences);
+            },
+            .solid => {
+                // Depth first, so the costly part runs only for what can be seen.
+                vk.use(canvas.commands, self.pipelines.get(.depth));
+                mesh.draw(canvas.commands, .without_fences);
+                vk.use(canvas.commands, self.pipelines.get(.solid));
+                mesh.draw(canvas.commands, .with_fences);
+            },
+            .clear => {},
+        }
+    }
+};

@@ -3,6 +3,7 @@
 //!   isUsed    whether there is any of it in this match
 //!   refresh   to make the pipelines it draws with, or make them again
 //!   prepare   what its shaders read, and how it changes the light. The address it gives is `frame.pieces[place]`
+//!   compute   what its shaders work out before anything is drawn
 //!   draw      itself, once for each `Stage`
 //!   free
 //!

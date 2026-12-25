@@ -15,8 +15,6 @@ pub const Grid = struct {
     /// Tells which world it was made for. The light starts over when it changes.
     level: u64 = 0,
 
-    pub const map_level = 1;
-
     pub fn overBoxes(boxes: []const shaders.Box, level: u64) Grid {
         if (boxes.len == 0) return .{ .level = level };
         var low: V3 = @splat(std.math.inf(f32));

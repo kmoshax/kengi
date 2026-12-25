@@ -56,6 +56,8 @@ pub const Piece = struct {
         return here.address.as(u32);
     }
 
+    pub fn compute(_: *Piece, _: *const drawing.Canvas) void {}
+
     pub fn draw(self: *const Piece, canvas: *const drawing.Canvas, stage: drawing.Stage) void {
         const way: Pipelines.Way = switch (stage) {
             .shadow => .shadow,

@@ -1,5 +1,11 @@
 // The triangles of a map, as rays see them. They are found through boxes in boxes.
 __exported import hit;
+__exported import map.layout;
+
+/// Only for a world that has a map.
+Map readMap() {
+    return *(Map*)frame.pieces[map_place];
+}
 
 static const float out_of_reach = 1e30;
 /// A little less, to compare with.
@@ -19,9 +25,12 @@ float distanceToNode(Node node, float3 from, float3 inverse, float far) {
 
 /// The nearest triangle of the map, if it is nearer than what was hit before.
 void traceMap(Ray ray, inout Hit hit) {
+    if (ray.only_changing) return;
+
     static const int most_waiting = 24;
     static const uint no_material = 0xffffffffu;
 
+    Map map = readMap();
     float3 from = ray.from;
     float3 direction = ray.direction;
     float3 inverse = 1 / select(abs(direction) < 1e-7, 1e-7, direction);
@@ -31,14 +40,14 @@ void traceMap(Ray ray, inout Hit hit) {
     float nearest = hit.far;
     float3 normal = 0;
     uint material = no_material;
-    if (distanceToNode(frame.nodes[0], from, inverse, nearest) > nearly_out_of_reach) return;
+    if (distanceToNode(map.nodes[0], from, inverse, nearest) > nearly_out_of_reach) return;
 
     while (true) {
-        Node node = frame.nodes[current];
+        Node node = map.nodes[current];
         if (node.count > 0) {
             for (uint i = node.first; i < node.first + node.count; i++) {
                 // Möller and Trumbore's way to hit a triangle.
-                Triangle triangle = frame.triangles[i];
+                Triangle triangle = map.triangles[i];
                 float3 across_v = cross(direction, triangle.v);
                 float3 from_corner = from - triangle.corner;
                 float3 across_u = cross(from_corner, triangle.u);
@@ -57,8 +66,8 @@ void traceMap(Ray ray, inout Hit hit) {
         } else {
             uint left = node.first;
             uint right = node.first + 1;
-            float to_left = distanceToNode(frame.nodes[left], from, inverse, nearest);
-            float to_right = distanceToNode(frame.nodes[right], from, inverse, nearest);
+            float to_left = distanceToNode(map.nodes[left], from, inverse, nearest);
+            float to_right = distanceToNode(map.nodes[right], from, inverse, nearest);
             uint nearer = to_left <= to_right ? left : right;
             uint other = to_left <= to_right ? right : left;
 
@@ -76,6 +85,6 @@ void traceMap(Ray ray, inout Hit hit) {
     if (material == no_material) return;
 
     bool is_back = dot(normal, direction) > 0;
-    float3 color = is_back ? 0 : frame.materials[material].tint * 0.85;
+    float3 color = is_back ? 0 : map.materials[material].tint * 0.85;
     hit = { nearest, normalize(normal), color, is_back };
 }

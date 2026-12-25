@@ -26,7 +26,7 @@ fn layoutOf(comptime piece: []const u8, comptime place: usize) []const u8 {
     return warning ++ "__exported import gpu;\n\n" ++ where ++ declarations(@field(pieces, piece));
 }
 
-/// `tracePieces` asks each piece that is in the world what a ray hits.
+/// `traceWorld` asks each piece that is in the world what a ray hits.
 fn questions() []const u8 {
     var imports: []const u8 = "";
     var constants: []const u8 = "";
@@ -40,7 +40,7 @@ fn questions() []const u8 {
 
     return "// Made from the list of pieces in build.zig.\n__exported import hit;\n" ++ imports ++
         "\n// Set while a pipeline is made, from `Constants.uses` in drawing/pipelines.zig.\n" ++ constants ++
-        "\nvoid tracePieces(Ray ray, inout Hit hit) {\n" ++ calls ++ "}\n";
+        "\n/// The nearest thing along a ray, if it is nearer than what was hit before.\nvoid traceWorld(Ray ray, inout Hit hit) {\n" ++ calls ++ "}\n";
 }
 
 fn namesIn(comptime Namespace: type) []const []const u8 {

@@ -2,8 +2,8 @@ const std = @import("std");
 const shaders = @import("shaders");
 const scene = @import("scene");
 const V3 = @import("math").V3;
-const Node = shaders.Node;
-const Triangle = shaders.Triangle;
+const Node = @import("map").layout.Node;
+const Triangle = @import("map").layout.Triangle;
 
 /// A box with this few triangles is not divided any further.
 const few = 4;

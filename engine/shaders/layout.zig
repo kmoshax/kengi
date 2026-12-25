@@ -1,4 +1,4 @@
-//! Everything the GPU reads, described once. generate.zig writes the same structs and numbers for the shaders
+//! Everything the GPU reads, described once. tools/shaders.zig writes the same structs and numbers for the shaders
 //! while building, and scene/authoring/layout.ts reads them to write files, so the three can never differ.
 //!
 //! Keep the fields packed the way a shader sees them: three numbers and then one more fill a row of 16 bytes.
@@ -71,12 +71,6 @@ pub const Vertex = extern struct {
     unused: u32,
 };
 
-/// Part of the tree over the map's triangles. With `count` 0 its two children are at `first` and `first + 1`.
-pub const Node = extern struct { low: [3]f32, first: u32, high: [3]f32, count: u32 };
-
-/// A corner, the two edges from it, and the material.
-pub const Triangle = extern struct { corner: [3]f32, material: u32, u: [3]f32, unused0: u32 = 0, v: [3]f32, unused1: u32 = 0 };
-
 /// A flat rectangle on the screen. The middle is 0, and the screen is 1 high with up as plus.
 pub const Panel = extern struct { center: [2]f32, size: [2]f32, color: [3]f32, unused: u32 = 0 };
 
@@ -142,11 +136,6 @@ pub const Frame = extern struct {
     /// How bright the picture is made, and the time that was decided.
     adapted: At(f32) = .nowhere,
 
-    // The map, if there is one.
-    vertices: At(Vertex) = .nowhere,
-    materials: At(Material) = .nowhere,
-    nodes: At(Node) = .nowhere,
-    triangles: At(Triangle) = .nowhere,
     lamps: At(Lamp) = .nowhere,
     /// How far each lamp sees in every direction, when neither the lamps nor the walls ever move.
     sights: At(f32) = .nowhere,
