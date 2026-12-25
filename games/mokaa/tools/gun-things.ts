@@ -18,6 +18,7 @@ interface Triangle {
 const STEEL = [0.09, 0.092, 0.097] as const;
 /** The scan of the wood is a deep red with hardly any green and blue in it. This makes it brown. */
 const WALNUT = [0.08, 0.14, 0.07] as const;
+const BRASS = [0.62, 0.42, 0.16] as const;
 /** The grips of the P38 are of dark plastic. */
 const DARK = [0.022, 0.015, 0.012] as const;
 
@@ -74,45 +75,62 @@ if (!shapes || !output) {
 
 const triangles = `${tmpdir()}/kengi-guns-${process.pid}.json`;
 await $`blender -b --python-exit-code 1 -P ${import.meta.dir}/gun-things.py -- ${shapes} ${triangles}`.quiet();
-const guns: Record<string, Triangle[]> = await Bun.file(triangles).json();
+const guns: Record<string, { body: Triangle[] } & Record<string, Triangle[]>> = await Bun.file(triangles).json();
 await Bun.file(triangles).delete();
-for (const [name, gun] of Object.entries(guns)) await write(name, gun);
+for (const [name, pieces] of Object.entries(guns)) {
+  const zero = zeroOf(pieces.body);
+  for (const [piece, all] of Object.entries(pieces)) await write(name, piece, all, zero);
+}
 
-async function write(name: string, gun: Triangle[]): Promise<void> {
-  const places = gun.flatMap(triangle => triangle.corners);
+/** Where the barrel is and the gun ends, as Blender has them: ahead, left, up. */
+function zeroOf(body: Triangle[]): Vector3 {
+  const places = body.flatMap(triangle => triangle.corners);
   const back = Math.min(...places.map(([ahead]) => ahead!));
   const front = Math.max(...places.map(([ahead]) => ahead!));
   const muzzle = places.filter(([ahead]) => ahead! > front - 0.002);
-  const left = middleOf(muzzle.map(place => place[1]!));
-  const up = middleOf(muzzle.map(place => place[2]!));
+  return [back, middleOf(muzzle.map(place => place[1]!)), middleOf(muzzle.map(place => place[2]!))];
+}
 
-  const sights = SIGHTS[name]!;
+/** Each piece has the zero of the whole gun, so that it is in its place where the gun is. */
+async function write(name: string, piece: string, triangles: Triangle[], [back, left, up]: Vector3): Promise<void> {
+  const sights = piece === "body" ? SIGHTS[name] : undefined;
   const pack = new Pack();
-  const wood = pack.scan("wood_table_001", 0.5, "matched");
+  const wood = triangles.some(triangle => triangle.isWood) ? pack.scan("wood_table_001", 0.5, "matched") : undefined;
+  const reach = { low: [Infinity, Infinity, Infinity], high: [-Infinity, -Infinity, -Infinity] };
   for (const isWood of [false, true]) {
     const first = pack.count("indices");
-    for (const triangle of gun.filter(one => one.isWood === isWood)) {
+    for (const triangle of triangles.filter(one => one.isWood === isWood)) {
       const corners = (triangle.corners as [number, number, number, number, number, number][]).map(
         ([x, y, z, normalX, normalY, normalZ]) => ({
           place: [left - y, z - up, back - x] as Vector3,
           normal: [-normalY, normalZ, -normalX] as Vector3,
         }),
       );
-      if (sights.without && corners.every(({ place }) => isWithin(sights.without!, place))) continue;
-      for (const { place, normal } of corners) addCorner(pack, place, normal);
+      if (sights?.without && corners.every(({ place }) => isWithin(sights.without!, place))) continue;
+      for (const { place, normal } of corners) {
+        addCorner(pack, place, normal);
+        [place[0], place[1], -place[2]].forEach((part, axis) => {
+          reach.low[axis] = Math.min(reach.low[axis]!, part);
+          reach.high[axis] = Math.max(reach.high[axis]!, part);
+        });
+      }
     }
-    if (!isWood) {
+    if (sights && !isWood) {
       for (const box of sights.boxes ?? []) addBox(pack, box.low, box.high);
       if (sights.hole) addRing(pack, sights.rear, sights.hole);
     }
 
     const count = pack.count("indices") - first;
     if (count === 0) continue;
-    const look = isWood ? { tint: name === "p38" ? DARK : WALNUT, kind: wood } : { tint: STEEL, kind: "steel" };
+    const steel = { tint: piece === "rounds" ? BRASS : STEEL, kind: "steel" };
+    const look = isWood ? { tint: name === "p38" ? DARK : WALNUT, kind: wood } : steel;
     pack.add("parts", { first, count, material: pack.add("material", look) });
   }
-  await pack.write(`${output}/${name}.kengi`);
-  console.log(`${name}: ${pack.count("indices") / 3} triangles, ${(front - back).toFixed(3)} m`);
+
+  const file = piece === "body" ? name : `${name}${piece[0]!.toUpperCase()}${piece.slice(1)}`;
+  await pack.write(`${output}/${file}.kengi`);
+  const [low, high] = [reach.low, reach.high].map(place => place.map(part => part.toFixed(3)).join(" "));
+  console.log(`${file}: ${pack.count("indices") / 3} triangles, right, up and ahead from ${low} to ${high}`);
 }
 
 function addCorner(pack: Pack, place: Vector3, normal: Vector3): void {
