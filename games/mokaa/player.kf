@@ -1,6 +1,7 @@
 import engine.*
 import math.*
 import people
+import sound.*
 
 enum Team(name: string, coat: vec3) {
     allies("allies", rgb(0x5c6b40))
@@ -36,6 +37,7 @@ entity Player(max: 64) {
     kick: float => pushOf(shots.last?.age ?? 1s)
 
     sway = Sway()
+    noises = Noises()
     /// How much of the gun has no room, because a wall is near.
     tight: m = 0
     /// The gun points down while it is loaded, from 0 to 1.
@@ -78,6 +80,7 @@ entity Player(max: 64) {
             lowered = approach(lowered, to: inHand.isLoading ? 1 : 0, by: dt / 0.25s)
             hidden = approach(hidden, to: inHand.isComing ? 1 : 0, by: dt / 0.18s)
             raised = approach(raised, to: input.holds(aimed) && canAim ? 1 : 0, by: dt / 0.17s)
+            noises.follow(body, walked: sway.walked, inHand, isRaised: raised > 0, hasSide)
             let isPulled = input.holds(fire)
             let wantsLoad = input.holds(load)
             let speed = flat.length / run
@@ -172,6 +175,7 @@ entity Player(max: 64) {
     }
 
     on view {
+        hearAll()
         if isLocal {
             sky(sun: placeOnMap("sun", 0)?.look ?? Look(yaw: 2.2rad, pitch: 0.5rad), dust: 0.3)
             if alive == null { watchBody() } else { lookOut() }
@@ -180,6 +184,16 @@ entity Player(max: 64) {
         } else if alive != null {
             drawBoxes()
         }
+    }
+
+    fn hearAll() {
+        if isLocal { hearAir(eye) }
+        noises.hear(feet, hands: eye + look.forward * 0.4m - up * 0.2m, inHand.gun, isMine: isLocal)
+        for shot in shots.all() { hearShot(shot.what, shot.age, ground: feet, isMine: isLocal) }
+
+        if let dead = dead { hearFall(feet, 3s - dead.rest.left) }
+        let hurt = blow?.age ?? return
+        if isLocal && isFresh(hurt) { tell(struck, hurt) }
     }
 
     fn lookOut() {

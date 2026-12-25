@@ -19,6 +19,12 @@ enum Gun(clip: int, load: s, rest: s, damage: int, spread: Spread, pace: float, 
         else => false
     }
 
+    /// It takes the short rounds of pistols.
+    isSmall: bool => match self {
+        thompson, mp40, colt, p38 => true
+        else => false
+    }
+
     /// Some throw out the empty shell at once, and the bolt of others has to be pulled first.
     ejects: s => self == .kar98 ? 0.45s : 0.01s
 
