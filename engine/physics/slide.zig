@@ -15,10 +15,12 @@ pub const Moved = extern struct {
 };
 
 /// Moves an upright box through the world. It slides along what it touches and climbs steps up to `step_up`.
-pub fn slide(world: anytype, position: V3, velocity: V3, size: V3, step_up: f32, dt: f32) Moved {
+pub fn slide(world: anytype, from: V3, velocity: V3, size: V3, step_up: f32, dt: f32) Moved {
     const reach = @abs(velocity) * splat(dt) + size * splat(0.5) + V3{ 0.05 + step_depth, step_up + 0.05, 0.05 + step_depth };
     var near: Near = .{};
-    near.find(world, position - reach, position + reach);
+    near.find(world, from - reach, from + reach);
+
+    const position = risen(&near, from, size, step_up, dt);
     const on_ground = near.touches(position - V3{ 0, ground_gap, 0 }, size);
 
     var flat = push(&near, position, velocity, size, dt);
@@ -29,6 +31,15 @@ pub fn slide(world: anytype, position: V3, velocity: V3, size: V3, step_up: f32,
     const stopped = got < wanted * 0.999;
     if (!stopped or !on_ground or step_up <= 0) return flat;
     return climb(&near, position, velocity, size, step_up, dt, flat) orelse flat;
+}
+
+/// On top of a floor that has come up into the feet, like the deck of a ship. Otherwise nobody could move there.
+fn risen(near: *const Near, position: V3, size: V3, step_up: f32, dt: f32) V3 {
+    if (step_up <= 0 or !near.touches(position, size)) return position;
+
+    const lifted = position + V3{ 0, step_up, 0 };
+    if (near.touches(lifted, size)) return position;
+    return push(near, lifted, .{ 0, -step_up / dt, 0 }, size, dt).position;
 }
 
 /// Down stairs or off a kerb: stays on the ground instead of flying off every step.
