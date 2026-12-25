@@ -9,6 +9,16 @@ Scan scanOf(Material material) {
     return frame.scans[material.kind - first_scan];
 }
 
+/// Whether it is a picture that says what is where, over scans that say everything small.
+bool isPainted(Scan scan) {
+    return scan.over != no_scan;
+}
+
+/// Whether there is nothing in some places.
+bool hasHoles(Material material) {
+    return material.kind == fence || (isScan(material.kind) && scanOf(material).has_holes != 0);
+}
+
 /// What the colours in the pictures of a scan are multiplied with.
 float3 dyeOf(Material material) {
     return material.tint * scanOf(material).dye;

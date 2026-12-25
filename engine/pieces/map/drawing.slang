@@ -30,41 +30,63 @@ float4 meshShadowVertex(uint vertex : SV_VertexID) : SV_Position {
     return mul(frame.sun, float4(map.vertices[vertex].position, 1));
 }
 
-/// Holes between the wires of a fence.
-bool isFenceHole(float2 uv) {
-    float2 to_wire = abs(frac(float2(uv.x + uv.y, uv.x - uv.y) * 12) - 0.5);
-    return max(to_wire.x, to_wire.y) < 0.42;
+/// Of the pictures on it, for shadows of what has holes.
+struct HolePoint {
+    precise float4 place : SV_Position;
+    float2 uv : UV;
+    nointerpolation uint material : MATERIAL;
+};
+
+[shader("vertex")]
+HolePoint holeShadowVertex(uint vertex : SV_VertexID, uint material : SV_VulkanInstanceID) {
+    return { meshShadowVertex(vertex), map.vertices[vertex].uv, material };
 }
 
-/// What is made from numbers lies on a map as its file says, and so does what has rows, such as planks and tiles. All other scans are
-/// laid on in a way that never repeats.
-Look lookAt(Material material, Place place, float2 uv, float far) {
-    if (isScan(material.kind)) {
-        bool has_rows = scanOf(material).in_rows != 0;
-        return has_rows ? materialAlong(material, place, float2(uv.x, -uv.y)) : materialAt(material, place);
-    }
+/// The wires of a fence that is made from numbers, 12 for each metre.
+float wiresAt(float2 uv) {
+    float2 across = float2(uv.x + uv.y, uv.x - uv.y) * 12;
+    float2 to_wire = 0.5 - abs(frac(across) - 0.5);
+    float pixel = max(length(ddx(across)), length(ddy(across)));
+    // Narrower than a pixel they cover a part of it.
+    float2 covered = saturate((0.08 - to_wire) / max(pixel, 1e-4) + 0.5);
+    float share = saturate(pixel - 0.5);
+    float2 far = lerp(covered, float2(0.16), share);
+    return max(far.x, far.y) + min(far.x, far.y) * (1 - max(far.x, far.y));
+}
 
-    Surface surface = surfaceOf(material, uv, max(length(ddx(uv)), length(ddy(uv))));
-    float3 normal = normalize(lerp(bumped(place.world, place.normal, surface.height), place.normal, saturate(far / 40)));
-    return { surface, normal, 1, 0.5 };
+/// How much of the pixel is there.
+float coverOfMap(Material material, float2 uv) {
+    if (material.kind == fence) return wiresAt(uv);
+    return coverAt(material, isPainted(scanOf(material)) ? uv : uv * scanOf(material).per_metre);
 }
 
 [shader("fragment")]
-float4 meshPixel(MeshPoint input) : SV_Target {
-    Material material = map.materials[input.material];
-    if (material.kind == fence) {
-        if (isFenceHole(input.uv)) discard;
-    }
+void holeShadowPixel(HolePoint input) {
+    if (samplesOf(coverOfMap(map.materials[input.material], input.uv), input.uv) % 2 == 0) discard;
+}
 
+float4 colorOfMap(MeshPoint input) {
     float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);
     to_eye /= far;
 
     float3 flat_normal = normalize(input.normal);
     if (dot(flat_normal, to_eye) < 0) flat_normal = -flat_normal;
-    Look look = lookAt(material, placeHere(input.world, flat_normal), input.uv, far);
+    Look look = materialOn(map.materials[input.material], placeHere(input.world, flat_normal), input.uv);
     float3 light = lit(input.world, flat_normal, look.normal, to_eye, look.surface, input.place.xy, look.shade);
     return float4(hazy(light, -to_eye, far), 1);
+}
+
+[shader("fragment")]
+float4 meshPixel(MeshPoint input) : SV_Target {
+    return colorOfMap(input);
+}
+
+[shader("fragment")]
+float4 holePixel(MeshPoint input, out uint samples : SV_Coverage) : SV_Target {
+    samples = samplesOf(coverOfMap(map.materials[input.material], input.uv), input.uv);
+    if (samples == 0) discard;
+    return colorOfMap(input);
 }
 
 /// Each lamp looks around, one direction at a time.

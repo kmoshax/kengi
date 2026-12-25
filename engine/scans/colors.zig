@@ -4,18 +4,29 @@ const images = @import("images");
 const Level = @import("level.zig").Level;
 const Pixel = @import("level.zig").Pixel;
 const most = @import("level.zig").most;
-const Pictures = @import("making.zig").Pictures;
+const Field = @import("field.zig").Field;
+
+/// The number that is kept beside the three of a colour.
+pub const Fourth = union(enum) {
+    /// The same everywhere.
+    nothing,
+    height: images.Picture,
+    /// Where there is something at all.
+    cover: images.Picture,
+    /// Where the second thing of a painted picture lies.
+    second: Field,
+};
 
 pub const Colors = struct {
     /// Writes all sizes into `out`, the largest first, and returns the average as light.
-    pub fn pack(gpa: std.mem.Allocator, pictures: *const Pictures, out: []u8) ![3]f32 {
-        const is_sheet = pictures.get(.cover) != null;
-        const levels = try levelsOf(gpa, pictures);
+    pub fn pack(gpa: std.mem.Allocator, color: images.Picture, fourth: Fourth, out: []u8) ![3]f32 {
+        const has_holes = fourth == .cover;
+        const levels = try levelsOf(gpa, color, fourth);
         defer {
             for (levels) |level| level.free(gpa);
             gpa.free(levels);
         }
-        if (is_sheet) spreadColors(levels);
+        if (has_holes) spreadColors(levels);
 
         var rest = out;
         for (levels) |level| {
@@ -28,32 +39,37 @@ pub const Colors = struct {
         return levels[levels.len - 1].average()[0..3].*;
     }
 
-    fn levelsOf(gpa: std.mem.Allocator, pictures: *const Pictures) ![]Level {
-        const is_sheet = pictures.get(.cover) != null;
+    fn levelsOf(gpa: std.mem.Allocator, color: images.Picture, fourth: Fourth) ![]Level {
         var levels: std.ArrayList(Level) = .empty;
         errdefer {
             for (levels.items) |level| level.free(gpa);
             levels.deinit(gpa);
         }
-        try levels.append(gpa, try first(gpa, pictures));
+        try levels.append(gpa, try first(gpa, color, fourth));
         while (true) {
             const last = levels.items[levels.items.len - 1];
             if (@max(last.width, last.height) < 8) return levels.toOwnedSlice(gpa);
             try levels.ensureUnusedCapacity(gpa, 1);
-            levels.appendAssumeCapacity(try last.halved(gpa, is_sheet));
+            levels.appendAssumeCapacity(try last.halved(gpa, fourth == .cover));
         }
     }
 
-    fn first(gpa: std.mem.Allocator, pictures: *const Pictures) !Level {
-        const color = pictures.get(.color).?;
+    fn first(gpa: std.mem.Allocator, color: images.Picture, fourth: Fourth) !Level {
         const level: Level = try .init(gpa, color.width, color.height);
         for (color.pixels, level.pixels) |shown, *pixel| pixel.* = .{ light_of[shown[0]], light_of[shown[1]], light_of[shown[2]], most / 2 };
 
-        if (pictures.get(.cover)) |cover| {
-            for (cover.pixels, level.pixels) |shown, *pixel| pixel.*[3] = withoutNoise(shown[0]);
-        } else if (pictures.get(.height)) |height| {
-            const stretched = wholeRange(height);
-            for (height.pixels, level.pixels) |shown, *pixel| pixel.*[3] = stretched[shown[0]];
+        switch (fourth) {
+            .nothing => {},
+            .height => |height| {
+                const stretched = wholeRange(height);
+                for (height.pixels, level.pixels) |shown, *pixel| pixel.*[3] = stretched[shown[0]];
+            },
+            .cover => |cover| for (cover.pixels, level.pixels) |shown, *pixel| {
+                pixel.*[3] = withoutNoise(shown[0]);
+            },
+            .second => |shares| for (shares.values, level.pixels) |share, *pixel| {
+                pixel.*[3] = @intFromFloat(std.math.clamp(share, 0, 1) * most);
+            },
         }
         return level;
     }
@@ -115,7 +131,7 @@ fn look(_: void, pixel: Pixel, _: usize) [4]u8 {
 }
 
 /// Pictures hold colours as a screen shows them. Only light can be added up.
-const light_of: [256]u16 = made: {
+pub const light_of: [256]u16 = made: {
     @setEvalBranchQuota(100_000);
     var table: [256]u16 = undefined;
     for (&table, 0..) |*light, shown| light.* = @intFromFloat(lightOf(@as(f32, shown) / 255.0) * most + 0.5);
@@ -126,7 +142,7 @@ fn lightOf(shown: f32) f32 {
     return if (shown <= 0.04045) shown / 12.92 else std.math.pow(f32, (shown + 0.055) / 1.055, 2.4);
 }
 
-const shown_as: [most + 1]u8 = made: {
+pub const shown_as: [most + 1]u8 = made: {
     @setEvalBranchQuota(1_000_000);
     var table: [most + 1]u8 = undefined;
     var shown: usize = 0;

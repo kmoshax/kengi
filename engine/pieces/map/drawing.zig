@@ -18,6 +18,8 @@ const Pipelines = drawing.Pipelines("map", .{
     .shadow = Drawing{ .vertex = "meshShadowVertex", .shadow = true },
     .depth = Drawing{ .vertex = "meshVertex" },
     .solid = Drawing{ .vertex = "meshVertex", .pixel = "meshPixel" },
+    .holes = Drawing{ .vertex = "meshVertex", .pixel = "holePixel" },
+    .shadow_of_holes = Drawing{ .vertex = "holeShadowVertex", .pixel = "holeShadowPixel", .shadow = true },
 });
 
 pub const Piece = struct {
@@ -42,7 +44,7 @@ pub const Piece = struct {
     }
 
     pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
-        if (self.mesh == null) self.mesh = try .init(shot.gpa, shot.gpu, self.file.?);
+        if (self.mesh == null) self.mesh = try .init(shot.gpa, shot.gpu, self.file.?, shot.scans);
         const mesh = &self.mesh.?;
 
         const strong = shot.gpu.strong;
@@ -69,14 +71,18 @@ pub const Piece = struct {
         switch (stage) {
             .shadow => {
                 vk.use(canvas.commands, self.pipelines.get(.shadow));
-                mesh.draw(canvas.commands, .without_fences);
+                mesh.draw(canvas.commands, .without_holes);
+                vk.use(canvas.commands, self.pipelines.get(.shadow_of_holes));
+                mesh.draw(canvas.commands, .with_holes);
             },
             .solid => {
                 // Depth first, so the costly part runs only for what can be seen.
                 vk.use(canvas.commands, self.pipelines.get(.depth));
-                mesh.draw(canvas.commands, .without_fences);
+                mesh.draw(canvas.commands, .without_holes);
                 vk.use(canvas.commands, self.pipelines.get(.solid));
-                mesh.draw(canvas.commands, .with_fences);
+                mesh.draw(canvas.commands, .without_holes);
+                vk.use(canvas.commands, self.pipelines.get(.holes));
+                mesh.draw(canvas.commands, .with_holes);
             },
             .clear => {},
         }

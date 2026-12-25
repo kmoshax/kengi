@@ -186,8 +186,9 @@ pub const Renderer = struct {
         gpu.deinit();
     }
 
-    /// Makes the pipelines for the first picture, and again when their shaders were compiled or another piece is in the world.
-    fn refreshPipelines(self: *Renderer, shared: *const Shared) !void {
+    /// Makes the pipelines for the first picture, and again when their shaders were compiled or another piece is in the world. The
+    /// first time takes seconds, so whoever plays with others does it before joining them.
+    pub fn refreshPipelines(self: *Renderer, shared: *const Shared) !void {
         var workshop: Workshop = .{
             .gpa = self.gpa,
             .io = self.io,
@@ -290,7 +291,7 @@ pub const Renderer = struct {
         frame.traced = @intCast(@min(if (strong) boxes.len else level.len, max_traced));
 
         var plan = self.planFor(level);
-        const shot: drawing.Shot = .{
+        var shot: drawing.Shot = .{
             .gpa = self.gpa,
             .gpu = &self.gpu,
             .shared = shared,
@@ -303,6 +304,7 @@ pub const Renderer = struct {
             .watch = self.watch,
         };
         frame.scans = try self.scans.prepare(&shot);
+        shot.scans = self.scans.table.items;
         inline for (piece_names, 0..) |name, place| {
             const piece = &@field(self.pieces, name);
             if (piece.isUsed(shared)) frame.pieces[place] = try piece.prepare(&shot);

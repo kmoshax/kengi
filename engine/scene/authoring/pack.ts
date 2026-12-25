@@ -33,7 +33,9 @@ export class Pack {
   }
 
   /** Names a scanned material, and returns the kind of the materials that are made of it. It is `wide` metres from left to right.
-   * With `matched` the colour of a material is what all of it looks like from far away, else it dyes what the pictures show. */
+   * With `matched` the colour of a material is what all of it looks like from far away, else it dyes what the pictures show.
+   *
+   * The `uv` of its corners count metres. Only if it is painted, which means that its `about.json` says `over`, they count pictures. */
   scan(name: string, wide: number, colors: "dyed" | "matched"): number {
     const key = `${name} ${wide} ${colors}`;
     const known = this.scans.get(key);

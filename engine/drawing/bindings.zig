@@ -8,7 +8,7 @@ const c = vk.c;
 const device = vk.device;
 
 const places = shaders.picture_places;
-const max_pictures = 1024;
+const max_pictures = 2048;
 
 /// Numbered as in shaders/frame.slang.
 const Slot = enum(u32) { read, written, smooth, compare, pictures, tiled };

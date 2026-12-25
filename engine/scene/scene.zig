@@ -42,7 +42,7 @@ pub const Scan = extern struct {
         return self.text().len > 0 and std.math.isFinite(self.wide) and self.wide > 0;
     }
 };
-pub const max_scans = 64;
+pub const max_scans = 512;
 
 /// A solid shape without dents: everything behind all of its planes.
 pub const Solid = extern struct {

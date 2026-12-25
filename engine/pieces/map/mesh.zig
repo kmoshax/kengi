@@ -14,9 +14,11 @@ const directions = shaders.sight_size * shaders.sight_size;
 
 /// A map on the GPU: its triangles to draw, and the tree over them that light travels through.
 pub const Mesh = struct {
+    gpa: std.mem.Allocator,
     /// Lists in the file, which stays in memory.
     parts: []const scene.Part,
-    looks: []const shaders.Material,
+    /// For each material, whether there is nothing in some places.
+    has_holes: []const bool,
     /// Where light is measured.
     grid: Grid,
 
@@ -29,20 +31,27 @@ pub const Mesh = struct {
     /// How far each lamp sees.
     sights: vk.Buffer(f32),
 
-    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map) !Mesh {
+    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map, scans: []const shaders.Scan) !Mesh {
         const level = 1;
-        const tree: Tree = try .build(gpa, file);
+        const materials = try materialsOf(gpa, file);
+        defer gpa.free(materials);
+        const has_holes = try gpa.alloc(bool, materials.len);
+        errdefer gpa.free(has_holes);
+        for (materials, has_holes) |material, *has| has.* = hasHoles(material, scans);
+
+        const tree: Tree = try .build(gpa, file, has_holes);
         defer tree.free(gpa);
         const root = tree.nodes[0];
         const lamps = file.list(.lamps);
 
         return .{
+            .gpa = gpa,
             .parts = file.list(.parts),
-            .looks = file.list(.material),
+            .has_holes = has_holes,
             .grid = .between(root.low, root.high, level),
             .vertices = try .with(gpu, file.list(.vertices)),
             .indices = try .with(gpu, file.list(.indices)),
-            .materials = try materialsOf(gpa, gpu, file),
+            .materials = try .with(gpu, materials),
             .nodes = try .with(gpu, tree.nodes),
             .triangles = try .with(gpu, tree.triangles),
             .lamps = try .with(gpu, lamps),
@@ -51,17 +60,22 @@ pub const Mesh = struct {
     }
 
     /// The renderer lists the scans of the world after all that a game could name.
-    fn materialsOf(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map) !vk.Buffer(shaders.Material) {
+    fn materialsOf(gpa: std.mem.Allocator, file: scene.Map) ![]shaders.Material {
         const materials = try gpa.dupe(shaders.Material, file.list(.material));
-        defer gpa.free(materials);
         for (materials) |*material| {
             const kind = @backingInt(material.kind);
             if (kind >= shaders.first_scan) material.kind = @fromBackingInt(kind + max_scans);
         }
-        return .with(gpu, materials);
+        return materials;
+    }
+
+    fn hasHoles(material: shaders.Material, scans: []const shaders.Scan) bool {
+        const kind = @backingInt(material.kind);
+        return material.kind == .fence or (kind >= shaders.first_scan and scans[kind - shaders.first_scan].has_holes != 0);
     }
 
     pub fn free(self: Mesh, gpu: *vk.Gpu) void {
+        self.gpa.free(self.has_holes);
         inline for (.{ self.vertices, self.indices, self.materials, self.nodes, self.triangles, self.lamps, self.sights }) |buffer| buffer.free(gpu);
     }
 
@@ -75,12 +89,11 @@ pub const Mesh = struct {
         };
     }
 
-    /// Wire fences have holes, so they are left out when only depth is drawn, and cast no shadow yet.
-    pub fn draw(self: *const Mesh, commands: c.VkCommandBuffer, fences: enum { with_fences, without_fences }) void {
+    /// What has holes is drawn in another way, because its pictures say where they are.
+    pub fn draw(self: *const Mesh, commands: c.VkCommandBuffer, which: enum { with_holes, without_holes }) void {
         device.CmdBindIndexBuffer(commands, self.indices.handle, 0, c.VK_INDEX_TYPE_UINT32);
         for (self.parts) |part| {
-            const is_fence = self.looks[part.material].kind == .fence;
-            if (is_fence and fences == .without_fences) continue;
+            if (self.has_holes[part.material] != (which == .with_holes)) continue;
             // The shader finds the material through the instance number.
             device.CmdDrawIndexed(commands, part.count, 1, part.first, 0, part.material);
         }

@@ -47,6 +47,8 @@ pub const Shot = struct {
     room: *Room,
     /// Takes the pictures that a piece brings along.
     bindings: *Bindings,
+    /// What is known about each scanned material, by its place in `Frame.scans`.
+    scans: []const shaders.Scan = &.{},
     /// A piece may change what it does to the light.
     frame: *shaders.Frame,
     /// How light is measured. The last piece that has a plan decides.

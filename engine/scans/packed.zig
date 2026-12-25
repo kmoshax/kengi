@@ -2,16 +2,41 @@
 const std = @import("std");
 const images = @import("images");
 
-/// The pictures that the GPU gets.
+/// The pictures that the GPU gets. A painted one has only the first, and the second when a part of it stands out.
 pub const Part = enum {
-    /// Red, green and blue, and how high it is there. For a sheet, whether there is something at all.
+    /// Red, green and blue, and how high it is there. Where there can be holes, whether there is something at all. For a painted one,
+    /// whether its second scan is there.
     color,
     /// Which way it looks: to the right and up.
     normal,
     /// How rough it is, and how open to the sky. For a sheet, how much light goes through.
     rest,
 };
-pub const part_count = std.enums.values(Part).len;
+
+/// Of a folder of pictures, with zeros after it.
+pub const Name = [48]u8;
+pub const nobody: Name = @splat(0);
+
+pub fn nameOf(text: []const u8) !Name {
+    if (text.len >= nobody.len) return error.NameIsTooLong;
+    var name = nobody;
+    @memcpy(name[0..text.len], text);
+    return name;
+}
+
+pub fn textOf(name: *const Name) []const u8 {
+    return std.mem.sliceTo(name, 0);
+}
+
+/// How its parts belong together.
+pub const Order = enum(u32) {
+    /// Any part of it may be moved and turned.
+    none,
+    /// It has a way to go, such as wood: it may be moved, but not turned.
+    grain,
+    /// Straight rows, such as planks and bricks: it stays as it is.
+    rows,
+};
 
 pub const Head = extern struct {
     /// Another number when anything here is made in another way.
@@ -23,13 +48,22 @@ pub const Head = extern struct {
     stamp: u64,
     /// Of all its colours, as light.
     average: [3]f32,
-    /// Leaves or blades with nothing between them.
-    is_sheet: u32,
-    /// Straight rows, such as planks, which must not be moved against each other.
-    in_rows: u32,
+    /// There is nothing in some places, such as between leaves and wires.
+    has_holes: u32,
+    order: Order,
+    /// How many metres it is from left to right. 0 when nobody has said it.
+    wide: f32,
+    part_count: u32,
     unused: u32 = 0,
+    /// The scan under a painted picture, and the one under its second thing.
+    over: Name = nobody,
+    second: Name = nobody,
 
-    const current = 2;
+    const current = 5;
+
+    pub fn isPainted(self: *const Head) bool {
+        return self.over[0] != 0;
+    }
 
     /// Without so many of the largest levels. One always stays.
     pub fn withoutLargest(self: Head, wanted: u32) Head {
@@ -43,17 +77,17 @@ pub const Head = extern struct {
 
     /// Of all parts, in bytes.
     pub fn size(self: Head) usize {
-        return sizeOf(self.width, self.height, self.levels) * part_count;
+        return sizeOf(self.width, self.height, self.levels) * self.part_count;
     }
 };
 
 pub const Packed = struct {
     head: Head,
-    /// Every level of the first part, the largest first, and then the other parts.
+    /// Every level of the first part, the largest first, and then those of the next.
     bytes: []const u8,
 
     pub fn part(self: Packed, wanted: Part) []const u8 {
-        const size = self.bytes.len / part_count;
+        const size = self.bytes.len / self.head.part_count;
         return self.bytes[@backingInt(wanted) * size ..][0..size];
     }
 
