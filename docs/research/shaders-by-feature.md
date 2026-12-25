@@ -68,7 +68,47 @@ engine/
 - **A missing answer does not compile.** Even people have a `rays.slang`. It says that light passes through them.
 
 ## What it costs and brings
-The table of all views on both GPUs is not in this document yet.
+**Speed.** Before is `240f91a`, which had blocks as a piece already. After is the same with the lamps that remember, the map and the people.
+Average in ms on the GPU, 10 bots, `--clock 60`, two runs of each in turns. For each number the lower run is shown, because other programs
+were running at times. RTX draws 1920x1080, Intel 960x540.
+
+| View | `--eye` | RTX `light` | RTX `world` | Intel `world` |
+|---|---|---|---|---|
+| `shooter`, yard | 0,2,14,0,0 | 2.54 → 2.06 | 4.01 → 3.09 | 7.53 → 7.80 |
+| `shooter`, hall | 9,1.7,-15.2,1.4,0 | 2.50 → 2.04 | 4.86 → 2.65 | 7.14 → 7.62 |
+| `shooter`, track | 0,2,6,0,0 | 2.54 → 2.05 | 4.10 → 2.67 | 6.17 → 6.31 |
+| `shooter`, from above | 10,8,30,0.4,-0.2 | 2.54 → 2.07 | 3.91 → 3.26 | 6.17 → 6.27 |
+| `waha`, wide | 0,30,60,0,-0.3 | 3.17 → 3.13 | 4.35 → 4.40 | 15.04 → 14.47 |
+| `waha`, lake | 5,15,22,0.3,-0.35 | 3.23 → 3.19 | 11.67 → 10.32 | 20.79 → 19.21 |
+| `waha`, dry land | 30,30,8,-0.9,-0.25 | 3.26 → 3.22 | 3.51 → 3.48 | 12.23 → 11.75 |
+| `waha`, lamps | 44,25,-20,0,0 | 3.25 → 3.20 | 3.60 → 3.54 | 11.56 → 11.24 |
+| `waha`, under water | 5,9,10,2.6,0.1 | 3.27 → 3.22 | 2.98 → 2.94 | 9.77 → 9.02 |
+| `waha`, from far | 0,60,100,0,-0.4 | 3.06 → 3.01 | 5.15 → 5.04 | 23.00 → 21.91 |
+| `waha`, night | 44,25,-20,0,0 and `--clock 295` | 3.26 → 3.22 | 3.70 → 3.63 | 11.93 → 11.74 |
+
+- RTX is quicker everywhere, except `world` in the wide view of `waha`, which is 0.05 ms slower.
+- On Intel `world` is 2 to 8 % quicker in `waha`, and 2 to 7 % slower in `shooter`. Its lamps stop at walls now. Before, they shone through.
+- `light` on Intel is left out. It jumps too much to compare.
+
+**Pictures.** How far two pictures of the same view are apart (RMSE, on RTX, without bots). Two runs of the same code differ too, from film
+grain and moving water. Each pair was compared once.
+
+| View | Same code twice | Before and after |
+|---|---|---|
+| `shooter`, yard | 0.23 % | 0.30 % |
+| `shooter`, hall | 0.23 % | **0.84 %** |
+| `shooter`, track | 0.23 % | 0.24 % |
+| `shooter`, from above | 0.23 % | 0.23 % |
+| `waha`, wide | 0.22 % | 0.24 % |
+| `waha`, lake | 0.45 % | 0.47 % |
+| `waha`, dry land | 0.26 % | 0.27 % |
+| `waha`, lamps | 0.33 % | 0.28 % |
+| `waha`, under water | 0.24 % | 0.24 % |
+| `waha`, from far | 0.28 % | 0.26 % |
+| `waha`, night | 0.23 % | 0.23 % |
+
+The hall changed on purpose: the edges of lamp shadows are softer. The yard changed a little. In the other nine views no change can be told
+from what the same code does twice.
 
 One view from the very beginning (`cda7c02`, sun stopped, RTX): lake `world` 10.79 before everything, 11.79 with one trace for all light, 10.43 now.
 
