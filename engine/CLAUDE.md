@@ -10,9 +10,9 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | `images` | reads and writes PNG, and packs pictures for the GPU |
 | `watch` | collects what looks wrong while a match goes on |
 | `scene` | `.kengi` files. `authoring/` writes them from levels made as TypeScript |
-| `physics` | moves boxes and sends rays through a world. It asks each part of the world two questions, `near` and `distance`, and knows none of them |
+| `physics` | moves boxes and sends rays through a world, and lets bodies fall, push each other and hang together (`Bodies`). It asks each part of the world two questions, `near` and `distance`, and knows none of them |
 | `pieces/map` | a map from a file, drawn as triangles |
-| `pieces/people` | people: their skeleton, faces, hair and clothes, and how they move |
+| `pieces/people` | people: their skeleton, faces, hair and clothes, and how they move. `limp.zig` gives whoever nothing holds up to physics |
 | `pieces/blocks` | a world of blocks |
 | `vrm` | reads people from `.vrm` files, version 0.x and 1.0 |
 | `vulkan` | a thin layer over Vulkan, and the window |
@@ -42,7 +42,7 @@ that go to other computers and to the next program.
   appear by themselves. A file with a mistake is used as it was before, so it holds up nobody else.
 - Run `engine/kengi check games/shooter games/waha games/course` after every change, with `--bots 20 --delay 100 --loss 2`.
   After a change to drawing look at the picture. `--eye x,y,z,yaw,pitch` takes it from a fixed place, `--clock 290` at night in `waha`.
-- `check` looks at every body in every picture: feet that slide or sink, knees, hands in walls, sudden jumps. For each kind of fault it says
+- `check` looks at every body in every picture: feet that slide or sink, knees, hands in walls, sudden jumps, also of the view. For each kind of fault it says
   how often, how bad, when and where, and puts a photograph of the worst moment, with the bones drawn over it, into `.made/problems/`.
   What a piece should look like is measured by the piece itself: see `pieces/people/examine.zig` and `watch/`.
 - `--film 9x0.06 --picture a.png` puts nine pictures, 0.06 seconds apart, on one sheet. Use it for everything that moves.
