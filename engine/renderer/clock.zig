@@ -10,6 +10,10 @@ const part_count = std.enums.values(Part).len;
 pub const Times = struct {
     parts: std.enums.EnumArray(Part, f32) = .initFill(0),
     total: f32 = 0,
+    /// What the CPU took to prepare it.
+    cpu: f32 = 0,
+    /// How long ago the player's hands were read when it was finished.
+    age: f32 = 0,
 };
 
 /// Measures one picture on the GPU: when it began, and when each part was done.

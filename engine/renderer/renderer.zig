@@ -11,7 +11,6 @@ const noise = @import("noise.zig");
 const pass = @import("pass.zig");
 const targets = @import("targets.zig");
 const view = @import("view.zig");
-const Clock = @import("clock.zig").Clock;
 const Light = @import("light.zig").Light;
 const Resolution = @import("resolution.zig").Resolution;
 const Scans = @import("scans.zig").Scans;
@@ -85,6 +84,13 @@ pub const Settings = struct {
     shelf: ?Shelf = null,
 };
 
+/// The GPU and the window can take another picture. Only `wait` gives this, so that nobody reads hands too early.
+pub const Ready = struct {
+    /// Which image of the window it will be in.
+    image: u32,
+    since: i96,
+};
+
 /// Smooth edges and sharp shadows cost most, so a GPU inside the CPU gets less of both.
 const Quality = struct {
     samples: u32,
@@ -126,8 +132,9 @@ pub const Renderer = struct {
 
     resolution: Resolution = .{},
     drawn: [2]u32 = .{ 0, 0 },
-    /// Of the newest finished picture.
+    /// Of the newest finished picture, and when it was finished.
     times: Times = .{},
+    finished_at: i96 = 0,
     /// Looks for mistakes in what is drawn.
     watch: ?*Watch = null,
 
@@ -222,23 +229,42 @@ pub const Renderer = struct {
         self.targets.bind(&self.gpu, &self.bindings, self.shadows.image);
     }
 
-    /// Draws what the game put into `shared`.
-    pub fn draw(self: *Renderer, camera: Camera, shared: *Shared, time: f32) !void {
+    /// Waits until another picture can be made. Read hands and move things after this, so that the picture shows them as they are
+    /// now. Nothing while the window is hidden.
+    pub fn wait(self: *Renderer) !?Ready {
         const gpu = &self.gpu;
-        var size: [2]u32 = .{ self.targets.width, self.targets.height };
+        const turn = self.nextTurn();
+        try turn.wait(gpu);
+
+        var image: u32 = 0;
         if (self.window) |*window| {
             if (window.old) try window.make(gpu);
             const is_hidden = window.chain == null;
-            if (is_hidden) return;
-            size = .{ window.width, window.height };
+            if (is_hidden) return null;
+            image = try window.next(gpu, turn.acquired) orelse return null;
         }
+        if (turn.used) self.takeTimes(turn);
+        return .{ .image = image, .since = self.now() };
+    }
+
+    fn nextTurn(self: *Renderer) *Turn {
+        return &self.turns[self.count % ahead];
+    }
+
+    fn now(self: *const Renderer) i96 {
+        return std.Io.Clock.awake.now(self.io).nanoseconds;
+    }
+
+    /// Draws what the game put into `shared`.
+    pub fn draw(self: *Renderer, ready: Ready, camera: Camera, shared: *Shared, time: f32) !void {
+        const gpu = &self.gpu;
+        const turn = self.nextTurn();
+        turn.ready_at = ready.since;
+        turn.began_at = self.now();
+
+        const size = if (self.window) |window| .{ window.width, window.height } else .{ self.targets.width, self.targets.height };
         try self.fitTargets(size[0], size[1], self.looksBehind(shared));
         try self.refreshPipelines(shared);
-
-        const turn = &self.turns[self.count % ahead];
-        try turn.wait(gpu);
-        const target = if (self.window) |*window| try window.next(gpu, turn.acquired) orelse return else 0;
-        if (turn.used) self.takeTimes(turn.clock);
         try turn.start(gpu);
         self.count += 1;
 
@@ -251,18 +277,25 @@ pub const Renderer = struct {
 
         const commands = try turn.list.begin(gpu);
         self.record(commands, turn, &frame, .{ .boxes = @intCast(boxes.len), .marks = @intCast(shared.leftMarks().len), .puffs = @min(shared.puff_count, bridge.max_puffs) });
-        if (self.window) |*window| window.copy(commands, self.targets.screen, target);
+        if (self.window) |*window| window.copy(commands, self.targets.screen, ready.image);
         turn.clock.finish(commands, .finish);
         try turn.list.end();
+        turn.given_at = self.now();
 
         const window = if (self.window) |*window| window else return gpu.submit(commands, .{ .done = turn.done });
-        try gpu.submit(commands, .{ .after = turn.acquired, .before = window.ready[target], .done = turn.done });
-        try window.show(gpu, target);
+        try gpu.submit(commands, .{ .after = turn.acquired, .before = window.ready[ready.image], .done = turn.done });
+        try window.show(gpu, ready.image);
     }
 
-    fn takeTimes(self: *Renderer, clock: Clock) void {
-        self.times = clock.read(&self.gpu) orelse return;
+    fn takeTimes(self: *Renderer, turn: *const Turn) void {
+        self.times = turn.clock.read(&self.gpu) orelse return;
         self.resolution.follow(self.times.total, self.count);
+
+        // The GPU begins a picture when it has it and is done with the one before.
+        const took: i96 = @intFromFloat(self.times.total * std.time.ns_per_ms);
+        self.finished_at = @max(self.finished_at, turn.given_at) + took;
+        self.times.cpu = milliseconds(turn.given_at - turn.began_at);
+        self.times.age = milliseconds(self.finished_at - turn.ready_at);
     }
 
     /// Everything the shaders need to know about this picture.
@@ -481,6 +514,10 @@ pub const Renderer = struct {
         return gpa.dupe(u8, pixels.items);
     }
 };
+
+fn milliseconds(nanoseconds: i96) f32 {
+    return @as(f32, @floatFromInt(nanoseconds)) / std.time.ns_per_ms;
+}
 
 /// How many groups a compute shader runs in, when each does `size`.
 fn groups(amount: u32, size: u32) u32 {

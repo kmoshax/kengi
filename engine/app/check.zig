@@ -80,6 +80,9 @@ const Session = struct {
     /// Pictures that were timed, and all their milliseconds on the GPU.
     timed_pictures: u32 = 0,
     gpu_ms: f32 = 0,
+    cpu_ms: f32 = 0,
+    /// How old the hands in them were.
+    age_ms: f32 = 0,
     longest_gap_ms: f32 = 0,
 
     fn play(self: *Session) !void {
@@ -128,6 +131,7 @@ const Session = struct {
     }
 
     fn step(self: *Session, pose: []const u8) !void {
+        const ready = (try self.renderer.wait()).?;
         const now = net.now(self.io);
         const dt = seconds(now - self.last);
         self.last = now;
@@ -136,7 +140,7 @@ const Session = struct {
         if (pose.len > 0) if (self.options.eye) |eye| lineUp(self.players[0].host.shared, eye, pose);
         const time_now = self.time();
         self.renderer.watch.?.second = time_now;
-        try self.players[0].draw(self.renderer, self.options.eye, time_now);
+        try self.players[0].draw(self.renderer, ready, self.options.eye, time_now);
         self.lookForJumps(dt);
         try self.things.look(self.players[0].host.shared, self.renderer.watch.?, dt);
         self.measure(dt);
@@ -184,6 +188,8 @@ const Session = struct {
 
         self.timed_pictures += 1;
         self.gpu_ms += self.renderer.times.total;
+        self.cpu_ms += self.renderer.times.cpu;
+        self.age_ms += self.renderer.times.age;
         self.longest_gap_ms = @max(self.longest_gap_ms, dt * 1000);
     }
 
@@ -271,8 +277,9 @@ const Report = struct {
         try self.out.print("drawing: {s}, {d}x{d} drawn at {d}x{d}, ", .{
             std.mem.sliceTo(&renderer.gpu.name, 0), renderer.targets.width, renderer.targets.height, renderer.drawn[0], renderer.drawn[1],
         });
-        try self.out.print("GPU {d:.2} ms average, worst gap between pictures {d:.1} ms\n", .{
-            self.session.gpu_ms / atLeastOne(self.session.timed_pictures), self.session.longest_gap_ms,
+        const count = atLeastOne(self.session.timed_pictures);
+        try self.out.print("on average GPU {d:.2} ms, CPU {d:.2} ms and shown {d:.1} ms after the hands were read, worst gap between pictures {d:.1} ms\n", .{
+            self.session.gpu_ms / count, self.session.cpu_ms / count, self.session.age_ms / count, self.session.longest_gap_ms,
         });
     }
 

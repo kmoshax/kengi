@@ -16,6 +16,10 @@ pub const Turn = struct {
     acquired: c.VkSemaphore,
     clock: Clock,
     used: bool = false,
+    /// When it was known that this picture can be made, when that began, and when the GPU had it. In nanoseconds.
+    ready_at: i96 = 0,
+    began_at: i96 = 0,
+    given_at: i96 = 0,
 
     /// The picture, and then each shadow map.
     frames: vk.Buffer(shaders.Frame),

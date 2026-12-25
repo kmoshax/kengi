@@ -29,6 +29,7 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
     defer std.debug.print("{d} pictures in {d:.0} s\n", .{ renderer.count, seconds(last - began) });
 
     while (true) {
+        const ready = try renderer.wait();
         switch (hands.read()) {
             .play => {},
             .resized => if (renderer.window) |*shown| {
@@ -41,7 +42,13 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
         player.advance(hands.input, seconds(time - last));
         last = time;
         if (player.client.state == .refused or player.client.state == .lost) return error.NoConnection;
-        try player.draw(&renderer, null, seconds(time - began));
+
+        const nobody_looks = ready == null;
+        if (nobody_looks) {
+            try std.Io.sleep(io, .fromMilliseconds(10), .awake);
+            continue;
+        }
+        try player.draw(&renderer, ready.?, null, seconds(time - began));
         try title.count(&renderer, time);
     }
 }
