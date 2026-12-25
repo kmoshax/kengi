@@ -40,6 +40,8 @@ pub const Model = struct {
     reach: f32,
     /// The first has everything, and each other one fewer triangles than the one before it.
     levels: []const Level,
+    /// All that is left of the first one where only the arms are drawn.
+    arms: Level,
     /// The corners of the eyes of all levels.
     wet: []const Wet,
     /// The points that faces can move begin here.
@@ -72,6 +74,7 @@ pub const Model = struct {
             .scale = scale,
             .reach = reachOf(from, rest) * scale + most_moved,
             .levels = all.levels,
+            .arms = all.arms,
             .wet = all.wet,
             .first_soft = all.first_soft,
             .link_count = linkCount(from.springs),
