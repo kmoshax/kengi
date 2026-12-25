@@ -72,7 +72,7 @@ pub const TextureUse = struct {
     extensions: struct { KHR_texture_transform: TextureArea = .{} } = .{},
 };
 pub const TextureArea = struct { offset: [2]f32 = .{ 0, 0 }, scale: [2]f32 = .{ 1, 1 } };
-pub const Image = struct { bufferView: ?u32 = null, mimeType: []const u8 = "" };
+pub const Image = struct { bufferView: ?u32 = null };
 
 const BufferView = struct { buffer: u32 = 0, byteOffset: usize = 0, byteLength: usize, byteStride: ?usize = null };
 const Accessor = struct {

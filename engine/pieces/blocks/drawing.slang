@@ -1,7 +1,7 @@
 // A world of blocks. Its water is drawn by whoever knows the waves.
 import noise;
 import blocks.rays;
-import lit;
+import materials;
 import mirror;
 import world;
 
@@ -151,6 +151,21 @@ float openness(Face face, float2 on_side, float far) {
     return lerp(here, 0.9, smoothstep(60, 170, far));
 }
 
+/// The side of a block of something real.
+float4 scannedSide(LandPoint input, Face face, Material material, Cover cover, float2 from_low, float2 uv, float pixel_size) {
+    float3 flat_normal = sideNormal(sideOf(face));
+    float3 to_eye = frame.eye - input.world;
+    float far = length(to_eye);
+    to_eye /= far;
+
+    float2 size = cover.count * cover.unit;
+    Look look = materialAt(material, placeHere(input.world, flat_normal));
+    float3 worn = wornRound(flat_normal, face, cover, from_low, size - from_low, uv, pixel_size);
+    float3 normal = normalize(look.normal + worn - flat_normal);
+    float open = lerp(0.35, 1, openness(face, from_low / size, far)) * look.shade;
+    return float4(hazy(lit(input.world, flat_normal, normal, to_eye, look.surface, input.place.xy, open), -to_eye, far), 1);
+}
+
 [shader("fragment")]
 float4 landPixel(LandPoint input) : SV_Target {
     Face face = land.faces[input.which];
@@ -170,6 +185,7 @@ float4 landPixel(LandPoint input) : SV_Target {
     if (kind.glow > 0) return float4(hazy(lampColor(kind, frac(from_low / cover.unit), pixel_size), -to_eye, far), 1);
 
     Material material = { kind.color, kind.surface };
+    if (isScan(kind.surface)) return scannedSide(input, face, material, cover, from_low, uv, pixel_size);
     Surface surface = surfaceOf(material, uv, pixel_size);
     if (kind.surface == grass && axis != 1) showSoilBelowGrass(input.world.y, uv, pixel_size, surface);
 

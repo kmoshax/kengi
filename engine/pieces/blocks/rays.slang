@@ -1,6 +1,7 @@
 // A world of blocks, as rays see it.
 __exported import hit;
 __exported import blocks.layout;
+import scans;
 
 /// Only for a world that has blocks. Read it once, because every step through memory costs time.
 Land readLand() {
@@ -68,7 +69,7 @@ uint cellIn(Land land, Part part, int3 cell) {
 
 /// Water and glass let light through, lamps do not.
 bool stopsLight(Kind kind) {
-    return kind.surface < glass || kind.glow > 0;
+    return !isClear(kind.surface) || kind.glow > 0;
 }
 
 /// Goes up or down in one column, from one run to the next. `far` is where the ray comes in, `normal` the side it comes through.
@@ -79,7 +80,8 @@ bool traceColumn(Land land, Column column, float height, float speed, float far,
         if ((bits & 255) != 0) {
             Kind kind = land.kinds[bits & 255];
             if (stopsLight(kind)) {
-                hit = { far, normal, kind.color * 0.85, false };
+                Material material = { kind.color, kind.surface };
+                hit = { far, normal, plainColor(material), false };
                 return true;
             }
         }

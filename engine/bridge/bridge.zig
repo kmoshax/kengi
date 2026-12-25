@@ -26,6 +26,8 @@ pub const max_puffs = 512;
 pub const max_flashes = 16;
 /// So many stay on the walls. A new one takes the place of the oldest.
 pub const max_marks = 256;
+/// Scanned materials that one game can use.
+pub const max_scans = 64;
 
 pub const Camera = extern struct {
     position: [3]f32 = .{ 0, 2, 6 },
@@ -33,6 +35,14 @@ pub const Camera = extern struct {
     pitch: f32 = 0,
     /// Top to bottom, in radians.
     view: f32 = 1.2,
+};
+
+/// A scanned material that the game named. Its place in the list is its number.
+pub const Scan = extern struct {
+    /// Of its folder, with zeros after it.
+    name: [48]u8 = @splat(0),
+    /// How many metres its pictures show from left to right.
+    wide: f32 = 0,
 };
 
 pub const Command = enum(u32) {
@@ -118,6 +128,9 @@ pub const Shared = extern struct {
     /// How many were left since the match began.
     mark_count: u32,
     marks: [max_marks]gpu.Mark,
+    /// Written when a game program begins.
+    scan_count: u32,
+    scans: [max_scans]Scan,
     /// Boxes [0..level_count] never change.
     level_count: u32,
     /// A world from the server.
@@ -148,6 +161,10 @@ pub const Shared = extern struct {
 
     pub fn leftMarks(self: *const Shared) []const gpu.Mark {
         return self.marks[0..@min(self.mark_count, max_marks)];
+    }
+
+    pub fn namedScans(self: *const Shared) []const Scan {
+        return self.scans[0..@min(self.scan_count, max_scans)];
     }
 
     /// Before the game says what is in the next picture.

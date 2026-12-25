@@ -2,24 +2,11 @@
 import engine.*
 import math.*
 
-/// What every kind of block has to say. A game lists its kinds in an enum, and the first one is what is there when nothing is.
+/// What every kind of block has to say. A game lists its kinds in an enum, and the first one is what is there when nothing is. Whoever
+/// moves goes only through water.
 pub interface Block {
     /// A kind without one is not to be seen or touched.
     material: Material?
-}
-
-pub struct Material {
-    /// Before any light falls on it.
-    pub color: vec3
-    pub surface: Surface = .plaster
-    /// How much light it gives.
-    pub glow = 0.0
-}
-
-/// Eyes and light go through glass and water. Whoever moves goes only through water.
-pub enum Surface {
-    plaster, brick, concrete, planks, metal, gravel, soil, crate, door, barrel
-    fence, tiles, sand, rock, grass, bark, leaves, glass, water
 }
 
 /// The world that everybody plays in. It has a height of at most 256 blocks, and no end to the sides. `make` fills it column by

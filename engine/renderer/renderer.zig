@@ -14,7 +14,9 @@ const view = @import("view.zig");
 const Clock = @import("clock.zig").Clock;
 const Light = @import("light.zig").Light;
 const Resolution = @import("resolution.zig").Resolution;
+const Scans = @import("scans.zig").Scans;
 const Shadows = @import("shadows.zig").Shadows;
+const Shelf = @import("scans").Shelf;
 const Targets = targets.Targets;
 const Times = @import("clock.zig").Times;
 const Turn = @import("turn.zig").Turn;
@@ -79,6 +81,8 @@ pub const Settings = struct {
     /// The folder with compiled shaders.
     shaders: []const u8,
     pieces: Pieces,
+    /// The scanned materials that the game may name.
+    shelf: ?Shelf = null,
 };
 
 /// Smooth edges and sharp shadows cost most, so a GPU inside the CPU gets less of both.
@@ -117,6 +121,7 @@ pub const Renderer = struct {
     adapted: vk.Buffer(f32),
 
     pieces: Pieces,
+    scans: Scans,
     light: Light,
 
     resolution: Resolution = .{},
@@ -152,6 +157,7 @@ pub const Renderer = struct {
             .targets = images,
             .adapted = adapted,
             .pieces = settings.pieces,
+            .scans = .{ .shelf = settings.shelf },
             .light = try .init(&gpu),
             .bindings = bindings,
             .gpu = gpu,
@@ -163,6 +169,7 @@ pub const Renderer = struct {
         gpu.waitUntilIdle();
         if (self.window) |*window| window.free(gpu);
         inline for (piece_names) |name| @field(self.pieces, name).free(gpu);
+        self.scans.free(self.gpa);
         self.light.free(gpu);
         self.adapted.free(gpu);
         self.targets.free(gpu);
@@ -289,6 +296,7 @@ pub const Renderer = struct {
             .plan = &plan,
             .watch = self.watch,
         };
+        frame.scans = try self.scans.prepare(&shot);
         inline for (piece_names, 0..) |name, place| {
             const piece = &@field(self.pieces, name);
             if (piece.isUsed(shared)) frame.pieces[place] = try piece.prepare(&shot);
