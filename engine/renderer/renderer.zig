@@ -352,9 +352,7 @@ pub const Renderer = struct {
         vk.compute(commands, self.light.pipelines.get(.measure), groups(frame.updates, 16), 1);
         clock.finish(commands, .light);
 
-        pass.beginWorld(commands, &self.targets, self.drawn);
         self.drawWorld(&canvas, counts);
-        pass.end(commands, &.{ self.targets.hdr, self.targets.far });
         clock.finish(commands, .world);
 
         self.finishPicture(commands, turn);
@@ -382,7 +380,30 @@ pub const Renderer = struct {
         }
     }
 
+    /// What lets something shine through comes last. If it wants to read what is behind it, everything else has to be finished first.
     fn drawWorld(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
+        const images = &self.targets;
+        const is_cut = looksBehind(canvas.frame);
+        pass.beginWorld(canvas.commands, images, self.drawn, if (is_cut) .first else .whole);
+        self.drawSolid(canvas, counts);
+        if (is_cut) {
+            pass.end(canvas.commands, &.{ images.color, images.depth, images.behind, images.behind_far });
+            pass.beginWorld(canvas.commands, images, self.drawn, .second);
+        }
+        self.drawClear(canvas, counts);
+        pass.end(canvas.commands, &.{ images.hdr, images.far });
+    }
+
+    /// Whether a piece in the world reads what was drawn before it.
+    fn looksBehind(frame: *const shaders.Frame) bool {
+        inline for (piece_names, 0..) |name, place| {
+            const is_used = frame.pieces[place] != .nowhere;
+            if (is_used and @hasDecl(@FieldType(Pieces, name), "looks_behind")) return true;
+        }
+        return false;
+    }
+
+    fn drawSolid(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
         drawBoxes(canvas.commands, self.boxes.get(.solid), counts.boxes);
         self.drawPieces(canvas, .solid);
 
@@ -392,7 +413,9 @@ pub const Renderer = struct {
 
         vk.use(canvas.commands, self.background.get(.sky));
         device.CmdDraw(canvas.commands, 3, 1, 0, 0);
+    }
 
+    fn drawClear(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
         self.drawPieces(canvas, .clear);
 
         canvas.say(0, .{ 0, 0 });

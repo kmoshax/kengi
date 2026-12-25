@@ -226,13 +226,13 @@ pub const Push = extern struct {
 };
 
 /// Pictures the shaders read, by number.
-pub const Read = enum(u32) { hdr, shadow_map, depth, air_read, glow_read, glow_wide_read, glow_widest_read };
+pub const Read = enum(u32) { hdr, shadow_map, depth, air_read, glow_read, glow_wide_read, glow_widest_read, behind, behind_depth };
 
 /// Pictures the shaders write.
 pub const Written = enum(u32) { screen, air_written, glow_written, glow_wide_written, glow_widest_written };
 
 /// Places for each of the two. Every one is filled, because a shader may only declare places that hold something.
-pub const picture_places = 8;
+pub const picture_places = 9;
 
 /// The most pieces that the world can be made of.
 pub const piece_places = 8;

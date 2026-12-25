@@ -24,6 +24,9 @@ pub const Targets = struct {
     /// The same with one sample.
     hdr: vk.Image,
     far: vk.Image,
+    /// The same before anything was drawn that lets it shine through.
+    behind: vk.Image,
+    behind_far: vk.Image,
     /// Contact shading and sunlight in the air, at half size.
     air: vk.Image,
     /// What shines, each a quarter the size of the last.
@@ -40,6 +43,8 @@ pub const Targets = struct {
             .depth = try .init(gpu, with(full, .{ .usage = drawn_depth, .samples = samples, .format = depth_format })),
             .hdr = try .init(gpu, with(full, .{ .usage = drawn | read })),
             .far = try .init(gpu, with(full, .{ .usage = drawn_depth | read, .format = depth_format })),
+            .behind = try .init(gpu, with(full, .{ .usage = drawn | read })),
+            .behind_far = try .init(gpu, with(full, .{ .usage = drawn_depth | read, .format = depth_format })),
             .air = try .init(gpu, smaller(full, 2)),
             .glow = .{
                 try .init(gpu, smaller(full, 4)),
@@ -65,8 +70,8 @@ pub const Targets = struct {
         });
     }
 
-    fn all(self: *const Targets) [9]vk.Image {
-        return .{ self.color, self.depth, self.hdr, self.far, self.air, self.screen } ++ self.glow;
+    fn all(self: *const Targets) [11]vk.Image {
+        return .{ self.color, self.depth, self.hdr, self.far, self.behind, self.behind_far, self.air, self.screen } ++ self.glow;
     }
 
     pub fn free(self: *const Targets, gpu: *vk.Gpu) void {
@@ -88,6 +93,8 @@ pub const Targets = struct {
             .glow_read = self.glow[0],
             .glow_wide_read = self.glow[1],
             .glow_widest_read = self.glow[2],
+            .behind = self.behind,
+            .behind_depth = self.behind_far,
         }), .init(.{
             .screen = self.screen,
             .air_written = self.air,
