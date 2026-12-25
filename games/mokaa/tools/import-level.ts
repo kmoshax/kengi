@@ -8,13 +8,16 @@ import { Pack } from "../../../engine/scene/authoring/pack.ts";
 import type { Look } from "../../../engine/scene/authoring/shapes.ts";
 import { placed as placedIn, type Frame, type Thing } from "../../../engine/scene/authoring/thing.ts";
 import { add, cross, dot, scale, subtract, unit, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
+import { bankOf } from "./bank.ts";
 import { readBsp, type Brush, type Entity, type Model, type Prop, type Side, type Surface } from "./bsp.ts";
 import { trianglesOf, type Net, type Point } from "./cells.ts";
 import { addCrust } from "./crust.ts";
 import type { Colours } from "./colours.ts";
 import { flatten } from "./curve.ts";
+import { greeneryOf, GROWN, isPlant, UNITS } from "./greenery.ts";
 import { netsOf } from "./ground.ts";
-import { isWater, materialOf, type Material } from "./materials.ts";
+import { isLeafyWall, leafyWallsOf } from "./leafy-walls.ts";
+import { FRESH_SNOW, isWater, materialOf, type Material, type Scan } from "./materials.ts";
 import { Packs, plain } from "./packs.ts";
 import type { Paintings } from "./paint.ts";
 import { shapeOf, type Shape } from "./shape.ts";
@@ -45,6 +48,10 @@ const SLANTED = 0.2;
 
 const PANE: Material = { kind: "glass", tint: [1, 1, 1], fitted: false, stuff: "glass", hasPane: false };
 
+/** Below hedges and trees. */
+const EARTH = groundOf({ name: "leaves_forest_ground", wide: 2, stuff: "earth" }, [0.075, 0.07, 0.04]);
+const SNOW = groundOf(FRESH_SNOW, [0.75, 0.78, 0.82]);
+
 /** The light of the sun has at least this brightness on a map by day. */
 const DAY = 40;
 
@@ -70,12 +77,18 @@ const crates: Crate[] = [];
 
 importModels();
 importGrounds();
-await importProps(await Packs.open(game));
+const packs = await Packs.open(game);
+await importProps(packs);
+await importGreenery(packs);
 writeParts();
 importEntities();
 
 const size = await pack.write(output);
 report(output, size);
+
+function groundOf(kind: Scan, tint: Vector3): Material {
+  return { kind, tint, fitted: false, stuff: kind.stuff, hasPane: false };
+}
 
 function importModels(): void {
   /** What owns a part of the level that stands apart from the rest, like a barrel. Those parts are stored around zero. */
@@ -110,7 +123,7 @@ function importGrounds(): void {
 
 function isDrawn(shader: number): boolean {
   const { name, flags } = level.shaders[shader]!;
-  if (flags & (SKY | NOT_DRAWN) || /treeline|window\w*broken/.test(name)) return false;
+  if (flags & (SKY | NOT_DRAWN) || isLeafyWall(name) || /window\w*broken/.test(name)) return false;
   return isWater(name) || !colours[plain(name)]?.onlyShines;
 }
 
@@ -304,13 +317,24 @@ function importSun({ sundirection, suncolor }: Entity): void {
   pack.add("places", { position: [0, 0, 0], yaw: Math.atan2(-x, -z), pitch: Math.asin(y), name: "sun" });
 }
 
-/** What stands around: furniture, lamps, vehicles. Bushes and trees are left out, because ours are grown. */
+async function importGreenery(packs: Packs): Promise<void> {
+  const walls = leafyWallsOf(level);
+  for (const wall of walls) {
+    const { points, cells } = bankOf(wall, UNITS);
+    importTriangles(placed(points, [0, 0, 0]), trianglesOf(cells), wall.kind === "snowy wood" ? SNOW : EARTH);
+  }
+  for (const { kind, foot, yaw, high } of await greeneryOf(level, walls, packs)) {
+    pack.stand(pack.kind(kind), toMetres(foot), yaw, high / GROWN[kind]);
+  }
+}
+
+/** What stands around: furniture, lamps, vehicles. */
 async function importProps(packs: Packs): Promise<void> {
   const shapes = new Map<string, Shape | undefined>();
   const counts = new Map<string, number>();
   for (const prop of level.props) {
     const model = plain(prop.model);
-    if (/\/(tree|bush)_/.test(model)) continue;
+    if (isPlant(model)) continue;
 
     const count = counts.get(model) ?? 0;
     const thing = thingFor(model, count);
@@ -364,6 +388,7 @@ function report(path: string, size: number): void {
     `${pack.count("solids")} solid parts`,
     `${pack.count("places")} starting places`,
     `${pack.count("lamps")} lamps`,
+    `${pack.count("copies")} copies`,
     `${level.props.length} props, ${skippedProps.size} kinds without a shape`,
     `${skippedSurfaces} surfaces left out`,
     `${(size / 1e6).toFixed(1)} MB`,

@@ -1,0 +1,123 @@
+//! What the plants of a map look like. tools/greenery.ts says where they stand, and how high a grown one is.
+import engine.*
+import materials.*
+import math.*
+import plants.*
+
+enum Green(plant: Plant): Kind {
+    hazel(Plant(
+        height: 5m,
+        girth: 7cm,
+        stem: Stem(count: 9, lean: 0.4rad, reaches: 0.85, droop: 0.25rad, wander: 0.25),
+        crown: .even,
+        branches: [
+            Branch(count: 18, from: 0.05, angle: 1.1rad, length: 0.24, droop: 0.1rad),
+            Branch(count: 8, from: 0.1, angle: 0.9rad, length: 0.5, droop: 0.3rad),
+        ],
+        leaf: Leaf(form: .oval, color: rgb(0x36492b), length: 9cm, width: 8cm, apart: 4cm, together: 3, sheet: leafSet024, across: 3, down: 3),
+        bark: bark_brown_02,
+        sways: 0.5,
+    ))
+    hawthorn(Plant(
+        height: 4.5m,
+        girth: 9cm,
+        stem: Stem(count: 5, lean: 0.35rad, reaches: 0.8, droop: 0.1rad, wander: 0.5),
+        crown: .even,
+        branches: [
+            Branch(count: 22, from: 0.04, angle: 1.3rad, topAngle: 0.8rad, length: 0.3, wander: 0.5),
+            Branch(count: 11, from: 0.08, angle: 1.1rad, length: 0.42, wander: 0.5),
+        ],
+        leaf: Leaf(form: .lobed, color: rgb(0x31452a), length: 5cm, width: 4cm, apart: 3cm, together: 3, sheet: leafSet016, across: 3, down: 2),
+        bark: jolcham_oak_bark_01,
+        sways: 0.3,
+    ))
+    oak(Plant(
+        height: 15m,
+        girth: 75cm,
+        stem: Stem(reaches: 0.62, wander: 0.3),
+        crown: .dome,
+        branches: [
+            Branch(count: 24, from: 0.28, angle: 1.4rad, topAngle: 0.5rad, length: 0.44, droop: -0.25rad, wander: 0.55),
+            Branch(count: 14, from: 0.2, angle: 1.1rad, topAngle: 0.7rad, length: 0.42, wander: 0.6),
+            Branch(count: 9, from: 0.15, angle: 1rad, length: 0.5, droop: 0.2rad, wander: 0.5),
+        ],
+        leaf: Leaf(form: .lobed, color: rgb(0x2f3f28), length: 12cm, width: 7cm, apart: 7cm, together: 4, sheet: leafSet016, across: 3, down: 2),
+        bark: jolcham_oak_bark_01,
+        sways: 0.25,
+    ))
+    beech(Plant(
+        height: 18m,
+        girth: 55cm,
+        stem: Stem(reaches: 0.8, wander: 0.12),
+        branches: [
+            Branch(count: 34, from: 0.14, angle: 1.45rad, topAngle: 0.4rad, length: 0.36, droop: -0.2rad),
+            Branch(count: 16, from: 0.18, angle: 1rad, topAngle: 0.6rad, length: 0.42, droop: 0.3rad),
+            Branch(count: 9, from: 0.1, angle: 0.9rad, length: 0.55, droop: 0.5rad, inRows: true),
+        ],
+        leaf: Leaf(form: .oval, color: rgb(0x33442a), length: 9cm, width: 6cm, apart: 6cm, together: 3, inRows: true, sheet: leafSet014, across: 3, down: 2),
+        bark: japanese_sycamore.dyed((0.5, 0.52, 0.5)),
+        sways: 0.35,
+    ))
+    bush(Plant(
+        height: 1.6m,
+        girth: 3cm,
+        stem: Stem(count: 12, lean: 0.7rad, reaches: 0.85, wander: 0.35),
+        crown: .even,
+        branches: [
+            Branch(count: 10, from: 0.05, angle: 1rad, length: 0.35, wander: 0.4),
+            Branch(count: 6, from: 0.1, angle: 0.9rad, length: 0.5),
+        ],
+        leaf: Leaf(form: .oval, color: rgb(0x3a4b2c), length: 5cm, width: 3cm, apart: 3cm, together: 3, sheet: leafSet014, across: 3, down: 2),
+        bark: bark_brown_02,
+        sways: 0.4,
+    ))
+    spruce(Plant(
+        height: 14m,
+        girth: 34cm,
+        stem: Stem(reaches: 0.98, wander: 0.03),
+        crown: .cone,
+        branches: [
+            Branch(count: 80, from: 0.05, angle: 1.65rad, topAngle: 0.7rad, length: 0.24, droop: -0.35rad, wander: 0.1),
+            Branch(count: 22, from: 0.12, angle: 0.9rad, length: 0.34, droop: 0.4rad, wander: 0.15, inRows: true),
+        ],
+        leaf: Leaf(form: .needle, color: rgb(0x26382a), length: 6cm, width: 7mm, apart: 1.6cm, together: 3, from: 0.05, angle: 0.7rad, droop: 0.1rad),
+        bark: bark_brown_02,
+        sways: 0.25,
+    ))
+    /// The trunk of a pine in the middle of a wood, where only dead branches are left below the crown.
+    pole(Plant(
+        height: 16m,
+        girth: 36cm,
+        stem: Stem(reaches: 1, wander: 0.04),
+        crown: .flame,
+        branches: [
+            Branch(count: 34, from: 0.3, angle: 1.6rad, topAngle: 0.9rad, length: 0.13, wander: 0.3),
+            Branch(count: 9, from: 0.2, angle: 0.8rad, length: 0.4),
+        ],
+        leaf: Leaf(form: .needle, color: rgb(0x2b3c2b), length: 7cm, width: 7mm, apart: 3cm, together: 3, withers: 0.45, withered: rgb(0x5a4a38)),
+        bark: bark_brown_02,
+        sways: 0.2,
+    ))
+    palm(Plant(
+        height: 8m,
+        girth: 34cm,
+        stem: Stem(lean: 0.1rad, reaches: 0.95, wander: 0.08),
+        crown: .even,
+        branches: [Branch(count: 30, from: 0.975, angle: 2.1rad, topAngle: 0.25rad, length: 0.4, droop: 1.25rad, wander: 0.12)],
+        leaf: Leaf(form: .long, color: rgb(0x46602a), length: 45cm, width: 3.5cm, apart: 3.5cm, inRows: true, from: 0.14, angle: 0.95rad, droop: 0.35rad, limp: 0.35, withers: 0.22),
+        bark: palm_tree_bark,
+        sways: 0.4,
+    ))
+    yucca(Plant(
+        height: 4.8m,
+        girth: 28cm,
+        stem: Stem(count: 3, lean: 0.25rad, reaches: 0.85, wander: 0.2),
+        crown: .even,
+        branches: [Branch(count: 5, from: 0.55, angle: 0.7rad, topAngle: 0.1rad, length: 0.22, wander: 0.15)],
+        leaf: Leaf(form: .long, color: rgb(0x4b5d3a), length: 55cm, width: 3.5cm, apart: 1.2cm, together: 2, from: 0.55, angle: 1.1rad, droop: 0.2rad, limp: 0.15, withers: 0.2),
+        bark: palm_tree_bark,
+        sways: 0.15,
+    ))
+}
+
+const greenery = plantsOnMap(Green.all)
