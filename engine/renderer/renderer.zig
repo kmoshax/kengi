@@ -37,6 +37,7 @@ const device = vk.device;
 /// What the world is made of. The app fills in what a piece needs from it.
 pub const Pieces = @import("pieces").Pieces;
 pub const Part = @import("clock.zig").Part;
+pub const viewFrom = view.look;
 
 const piece_names = std.meta.fieldNames(Pieces);
 

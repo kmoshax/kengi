@@ -8,3 +8,4 @@ local/
 local.json
 games/*/characters
 games/*/materials
+games/*/sounds
