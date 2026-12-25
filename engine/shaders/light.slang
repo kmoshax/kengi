@@ -78,7 +78,10 @@ float3 lamplight(float3 position, float3 normal) {
         float far = sqrt(far_squared);
         to_lamp /= far;
         if (dot(normal, to_lamp) <= 0) continue;
-        if (!isFree(position + normal * 0.02, to_lamp, far - frame.lamp_radius)) continue;
+        // For each lamp and each pixel, long rays are too much for a weak GPU. There lamps shine through some walls.
+        Ray ray = { position + normal * 0.02, to_lamp };
+        ray.only_quick = !is_strong;
+        if (!isFree(ray, far - frame.lamp_radius)) continue;
 
         far *= far;
         sum += float3(1.0, 0.72, 0.42) * 6 * saturate(dot(normal, to_lamp)) * edge * edge / (far + 0.3);
@@ -92,13 +95,14 @@ float sunlit(float3 position, float3 normal, float2 pixel) {
     float2 uv = in_shadow_map.xy * 0.5 + 0.5;
     if (any(uv < 0) || any(uv > 1)) {
         // Far away there is no shadow map.
-        return isFree(position + normal * 0.05, frame.sun_direction, 200) ? 1 : 0;
+        Ray ray = { position + normal * 0.05, frame.sun_direction };
+        return isFree(ray, 200) ? 1 : 0;
     }
 
     // Samples in a disc, turned differently at each pixel to hide the pattern (interleaved gradient noise).
     float first_angle = 6.283 * frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
     float light = 0;
-    int sample_count = frame.strong != 0 ? 16 : 6;
+    int sample_count = is_strong ? 16 : 6;
     for (int i = 0; i < sample_count; i++) {
         float radius = sqrt((i + 0.5) / sample_count) * 2.2;
         float angle = first_angle + i * 2.39996;

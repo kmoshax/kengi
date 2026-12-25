@@ -18,9 +18,9 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
 
         /// Nothing before the first `refresh`.
         all: All = .initFill(null),
-        /// When the shaders in use were compiled, and for which pieces they were made.
+        /// When the shaders in use were compiled, and what was put into them.
         compiled: i96 = 0,
-        uses: Uses = undefined,
+        constants: Constants = undefined,
 
         pub fn free(self: Self, gpu: *const vk.Gpu) void {
             freeAll(self.all, gpu);
@@ -39,7 +39,7 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
             const about = std.Io.Dir.cwd().statFile(workshop.io, path, .{}) catch |reason| return if (is_first) reason else {};
 
             const compiled = about.mtime.nanoseconds;
-            const is_current = compiled == self.compiled and std.mem.eql(u32, &workshop.uses, &self.uses);
+            const is_current = compiled == self.compiled and std.meta.eql(workshop.constants, self.constants);
             if (is_current) return;
 
             const code = try std.Io.Dir.cwd().readFileAllocOptions(workshop.io, path, workshop.gpa, .unlimited, .@"4", null);
@@ -47,7 +47,7 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
             if (!isComplete(code)) return if (is_first) error.NoShaders else {};
 
             self.compiled = compiled;
-            self.uses = workshop.uses;
+            self.constants = workshop.constants;
             const new = make(workshop, code) catch |reason| {
                 if (is_first) return reason;
                 std.log.err("the new shaders in {s} do not work ({t}), keeping the old ones", .{ file, reason });
@@ -79,8 +79,24 @@ fn isComplete(code: []const u8) bool {
     return code.len >= 20 and code.len % 4 == 0 and std.mem.readInt(u32, code[0..4], .little) == spirv;
 }
 
-/// For each piece whether it is in the world, by its place in the list.
-const Uses = [shaders.piece_places]u32;
+/// What stays the same while a pipeline is in use. The driver leaves out all code that this makes needless, so a game pays only
+/// for the pieces that it uses.
+pub const Constants = extern struct {
+    /// Whether the GPU has plenty of speed.
+    is_strong: u32,
+    /// Whether each piece is in the world, by its place in the list.
+    uses: [shaders.piece_places]u32 = @splat(0),
+
+    const entries = made: {
+        var all: [@sizeOf(Constants) / @sizeOf(u32)]c.VkSpecializationMapEntry = undefined;
+        for (&all, 0..) |*entry, number| entry.* = .{ .constantID = number, .offset = number * @sizeOf(u32), .size = @sizeOf(u32) };
+        break :made all;
+    };
+
+    fn describe(self: *const Constants) c.VkSpecializationInfo {
+        return .{ .mapEntryCount = entries.len, .pMapEntries = &entries, .dataSize = @sizeOf(Constants), .pData = self };
+    }
+};
 
 pub const Computing = struct { shader: [*:0]const u8 };
 
@@ -105,7 +121,7 @@ pub const Workshop = struct {
     gpu: *vk.Gpu,
     layout: c.VkPipelineLayout,
     samples: u32,
-    uses: Uses = @splat(0),
+    constants: Constants,
 
     fn load(self: *const Workshop, code: []align(4) const u8) !c.VkShaderModule {
         var module: c.VkShaderModule = null;
@@ -130,7 +146,7 @@ pub const Workshop = struct {
     }
 
     fn computing(self: *const Workshop, module: c.VkShaderModule, wanted: Computing) !c.VkPipeline {
-        const constants = Constants.of(&self.uses);
+        const constants = self.constants.describe();
         var pipeline: c.VkPipeline = null;
         try vk.check(device.CreateComputePipelines(self.gpu.device, null, 1, &.{
             .sType = c.VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
@@ -141,7 +157,7 @@ pub const Workshop = struct {
     }
 
     fn drawing(self: *const Workshop, module: c.VkShaderModule, wanted: Drawing) !c.VkPipeline {
-        const constants = Constants.of(&self.uses);
+        const constants = self.constants.describe();
         const stages = [_]c.VkPipelineShaderStageCreateInfo{
             stage(module, wanted.vertex, c.VK_SHADER_STAGE_VERTEX_BIT, &constants),
             stage(module, wanted.pixel orelse wanted.vertex, c.VK_SHADER_STAGE_FRAGMENT_BIT, &constants),
@@ -199,19 +215,6 @@ pub const Workshop = struct {
             .layout = self.layout,
         }, null, &pipeline));
         return pipeline;
-    }
-};
-
-/// Numbers that are set while a pipeline is made. The driver then leaves out the code of every piece that is not used.
-const Constants = struct {
-    const places: [shaders.piece_places]c.VkSpecializationMapEntry = made: {
-        var all: [shaders.piece_places]c.VkSpecializationMapEntry = undefined;
-        for (&all, 0..) |*entry, place| entry.* = .{ .constantID = place, .offset = place * @sizeOf(u32), .size = @sizeOf(u32) };
-        break :made all;
-    };
-
-    fn of(uses: *const Uses) c.VkSpecializationInfo {
-        return .{ .mapEntryCount = places.len, .pMapEntries = &places, .dataSize = @sizeOf(Uses), .pData = uses };
     }
 };
 

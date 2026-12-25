@@ -26,14 +26,14 @@ float3 boxColor(Box box) {
 }
 
 /// The nearest box along a ray. Few enough boxes to simply try all of them, on any GPU.
-void traceBoxes(float3 from, float3 direction, uint box_count, inout Hit hit) {
+void traceBoxes(Ray ray, uint box_count, inout Hit hit) {
     float nearest = hit.far;
     float3 normal = 0;
     uint which = box_count;
     for (uint i = 0; i < box_count; i++) {
         Box box = frame.boxes[i];
-        float3 start = from - box.center;
-        float3 way = direction;
+        float3 start = ray.from - box.center;
+        float3 way = ray.direction;
         bool turned = box.yaw != 0 || box.pitch != 0;
         if (turned) {
             start = fromWorldToBox(box, start);

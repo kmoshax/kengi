@@ -7,8 +7,9 @@ import world;
 /// The nearest thing along a ray: one of the first `box_count` boxes, or the world.
 Hit trace(float3 from, float3 direction, float reach, uint box_count) {
     Hit hit = nothingWithin(reach);
-    traceBoxes(from, direction, box_count, hit);
-    traceWorld(from, direction, hit);
+    Ray ray = { from, direction };
+    traceBoxes(ray, box_count, hit);
+    traceWorld(ray, hit);
     return hit;
 }
 
@@ -51,7 +52,7 @@ void updateProbes(uint3 id : SV_DispatchThreadID) {
     float3 from = frame.corner + cell * frame.spacing;
 
     // On a weak GPU one long row of rays holds up the whole picture, so it takes fewer and needs more time to settle.
-    uint ray_count = frame.strong != 0 ? 48u : 24u;
+    uint ray_count = is_strong ? 48u : 24u;
     // The same even spread of directions, turned a different way every time.
     float first_angle = 6.283 * hash(float3(which % 977, frame.tick % 1009, 1));
     float first_height = hash(float3(which % 983, frame.tick % 1013, 2));

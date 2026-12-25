@@ -243,7 +243,7 @@ float3 withAir(float3 color, float2 uv) {
 }
 
 float3 withGlow(float3 color, float2 uv) {
-    float3 wide = frame.strong != 0 ? enlarged(glow_read + 1, uv) : textures[glow_read + 1].SampleLevel(smooth, uv, 0).rgb;
+    float3 wide = is_strong ? enlarged(glow_read + 1, uv) : textures[glow_read + 1].SampleLevel(smooth, uv, 0).rgb;
     float3 glowing = textures[glow_read].SampleLevel(smooth, uv, 0).rgb * 0.45 + wide * 0.33 + enlarged(glow_read + 2, uv) * 0.22;
     return lerp(color, glowing, 0.055);
 }
@@ -291,7 +291,7 @@ void finish(uint3 id : SV_DispatchThreadID) {
     float2 used = usedPart();
     float3 color = textures[hdr].SampleLevel(smooth, min(uv * used, used - 0.5 / size), 0).rgb;
     if (frame.drawn.y < height) color = sharpened(color, uv, used, size);
-    if (frame.strong != 0) color = withAir(color, uv);
+    if (is_strong) color = withAir(color, uv);
     color = withGlow(color, uv);
 
     // Darker toward the corners, as through a lens.

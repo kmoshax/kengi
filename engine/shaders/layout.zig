@@ -153,12 +153,9 @@ pub const Frame = extern struct {
     pieces: [piece_places]At(u32) = @splat(.nowhere),
 
     panels: At(Panel) = .nowhere,
-    /// 1 on a GPU with plenty of speed.
-    strong: u32 = 0,
     /// No panel is higher.
     panel_top: f32 = -1,
     panel_count: u32 = 0,
-    unused0: [3]u32 = @splat(0),
     /// The first probe in each direction.
     window: [3]i32 = @splat(0),
     haze: f32,

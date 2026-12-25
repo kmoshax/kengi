@@ -175,9 +175,10 @@ pub const Renderer = struct {
             .gpu = &self.gpu,
             .layout = self.bindings.layout,
             .samples = self.quality.samples,
+            .constants = .{ .is_strong = @intFromBool(self.gpu.strong) },
         };
         inline for (piece_names, 0..) |name, place| {
-            workshop.uses[place] = @intFromBool(@field(self.pieces, name).isUsed(shared));
+            workshop.constants.uses[place] = @intFromBool(@field(self.pieces, name).isUsed(shared));
         }
 
         try self.light.pipelines.refresh(&workshop);
@@ -252,7 +253,6 @@ pub const Renderer = struct {
         const shape = @as(f32, @floatFromInt(self.targets.width)) / @as(f32, @floatFromInt(self.targets.height));
         var frame = view.look(camera, shape, shared.sky, self.quality.shadow_size, time);
         self.drawn = self.resolution.of(self.targets.width, self.targets.height);
-        frame.strong = @intFromBool(strong);
         frame.ground = shared.ground;
         frame.tick = @truncate(self.count);
         frame.drawn = self.drawn;

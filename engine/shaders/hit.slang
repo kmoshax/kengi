@@ -1,5 +1,14 @@
-// What a ray finds.
+// A ray, and what it finds.
 __exported import frame;
+
+struct Ray {
+    float3 from;
+    float3 direction;
+    /// Whatever stops it will do, so it need not be the nearest.
+    bool any = false;
+    /// Leaves out what takes long to ask.
+    bool only_quick = false;
+};
 
 /// Whoever finds something nearer writes all of it.
 struct Hit {

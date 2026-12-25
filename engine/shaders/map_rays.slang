@@ -18,10 +18,12 @@ float distanceToNode(Node node, float3 from, float3 inverse, float far) {
 }
 
 /// The nearest triangle of the map, if it is nearer than what was hit before.
-void traceMap(float3 from, float3 direction, inout Hit hit) {
+void traceMap(Ray ray, inout Hit hit) {
     static const int most_waiting = 24;
     static const uint no_material = 0xffffffffu;
 
+    float3 from = ray.from;
+    float3 direction = ray.direction;
     float3 inverse = 1 / select(abs(direction) < 1e-7, 1e-7, direction);
     uint waiting[most_waiting] = {};
     int waiting_count = 0;
@@ -67,7 +69,8 @@ void traceMap(float3 from, float3 direction, inout Hit hit) {
             }
         }
 
-        if (waiting_count == 0) break;
+        bool is_enough = ray.any && material != no_material;
+        if (is_enough || waiting_count == 0) break;
         current = waiting[--waiting_count];
     }
     if (material == no_material) return;

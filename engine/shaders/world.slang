@@ -5,14 +5,15 @@ import map_rays;
 import pieces;
 
 /// The nearest thing along a ray, if it is nearer than what was hit before.
-void traceWorld(float3 from, float3 direction, inout Hit hit) {
-    if (frame.nodes != nullptr) traceMap(from, direction, hit);
-    tracePieces(from, direction, hit);
+void traceWorld(Ray ray, inout Hit hit) {
+    if (frame.nodes != nullptr && !ray.only_quick) traceMap(ray, hit);
+    tracePieces(ray, hit);
 }
 
-/// Whether light goes so far without being stopped.
-bool isFree(float3 from, float3 direction, float reach) {
+/// Whether a ray goes so far without being stopped.
+bool isFree(Ray ray, float reach) {
+    ray.any = true;
     Hit hit = nothingWithin(reach);
-    traceWorld(from, direction, hit);
+    traceWorld(ray, hit);
     return hit.far >= reach;
 }

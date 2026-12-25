@@ -17,11 +17,11 @@ float3 landCorner() {
 }
 
 /// Goes from block to block until one stops the light. Water and glass let it through, lamps do not.
-void traceBlocks(float3 from, float3 direction, inout Hit hit) {
+void traceBlocks(Ray ray, inout Hit hit) {
     static const int most_steps = 400;
 
-    direction = select(abs(direction) < 1e-6, 1e-6, direction);
-    float3 start = from - landCorner();
+    float3 direction = select(abs(ray.direction) < 1e-6, 1e-6, ray.direction);
+    float3 start = ray.from - landCorner();
     float3 inverse = 1 / direction;
 
     // Start where the ray enters the world.

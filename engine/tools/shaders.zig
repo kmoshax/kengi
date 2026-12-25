@@ -34,13 +34,13 @@ fn questions() []const u8 {
     for (namesIn(pieces), 0..) |name, place| {
         const Name = .{std.ascii.toUpper(name[0])} ++ name[1..];
         imports = imports ++ print("import {s}.rays;\n", .{name});
-        constants = constants ++ print("[vk::constant_id({d})] const bool uses_{s} = false;\n", .{ place, name });
-        calls = calls ++ print("    if (uses_{s}) trace{s}(from, direction, hit);\n", .{ name, Name });
+        constants = constants ++ print("[vk::constant_id({d})] const bool uses_{s} = false;\n", .{ place + 1, name });
+        calls = calls ++ print("    if (uses_{s}) trace{s}(ray, hit);\n", .{ name, Name });
     }
 
     return "// Made from the list of pieces in build.zig.\n__exported import hit;\n" ++ imports ++
-        "\n// Set while a pipeline is made, so that a game pays only for what it uses.\n" ++ constants ++
-        "\nvoid tracePieces(float3 from, float3 direction, inout Hit hit) {\n" ++ calls ++ "}\n";
+        "\n// Set while a pipeline is made, from `Constants.uses` in drawing/pipelines.zig.\n" ++ constants ++
+        "\nvoid tracePieces(Ray ray, inout Hit hit) {\n" ++ calls ++ "}\n";
 }
 
 fn namesIn(comptime Namespace: type) []const []const u8 {
