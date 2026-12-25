@@ -47,6 +47,8 @@ pub const Surface = enum(u32) {
     leaves = 16,
     glass = 17,
     water = 18,
+    /// Metal that somebody looks after, so it never rusts.
+    steel = 19,
     _,
 
     pub fn hasHoles(self: Surface) bool {
