@@ -3,6 +3,7 @@ const std = @import("std");
 const tree = @import("../tree.zig");
 const calls = @import("calls.zig");
 const changes = @import("changes.zig");
+const close = @import("close.zig");
 const code = @import("code.zig");
 const constants = @import("constants.zig");
 const functions = @import("functions.zig");
@@ -165,7 +166,7 @@ pub fn readSignature(checker: *Checker, function: *Function, written: *const tre
     for (written.receives) |field| if (field.value == null) {
         if (field.type) |type_| return checker.fail(function.scope, type_.span, "{s} says already which type this is", .{kind});
         if (!receivesNamed(promise, field.name.text)) {
-            return checker.fail(function.scope, field.name.span, "{s} gives no {s} to {s}", .{ kind, field.name.text, promise.name });
+            return checker.fail(function.scope, field.name.span, "{s} gives no {s} to {s}{f}", .{ kind, field.name.text, promise.name, close.among(field.name.text, promise.receives) });
         }
     };
 
@@ -255,13 +256,15 @@ fn message(body: *Body, to: *const Expr, name: tree.Name, given: []const tree.Ar
     switch (to.type.is) {
         .thing => |thing| {
             try ready(body.checker, thing);
-            const handler = thing.handler(name.text) orelse return body.fail(name.span, "{f} has no on {s}", .{ to.type, name.text });
+            const handler = thing.handler(name.text) orelse
+                return body.fail(name.span, "{f} has no on {s}{f}", .{ to.type, name.text, close.among(name.text, thing.handlers) });
             const filled = try calls.fields(body, handler.receives, given, span);
             return .{ .to = to, .handler = .{ .own = handler }, .values = filled.values };
         },
         .kind => |kind| {
             try kinds.ready(body.checker, kind);
-            const index = kind.promiseIndex(name.text) orelse return body.fail(name.span, "{f} has no on {s}", .{ to.type, name.text });
+            const index = kind.promiseIndex(name.text) orelse
+                return body.fail(name.span, "{f} has no on {s}{f}", .{ to.type, name.text, close.among(name.text, kind.promises) });
             const filled = try calls.fields(body, kind.promises[index].receives, given, span);
             return .{ .to = to, .handler = .{ .promise = index }, .values = filled.values };
         },

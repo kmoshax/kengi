@@ -960,3 +960,46 @@ fn k(at: int) => ad + 1
 -- 23:30 [Lamp] has no cout, but there is count
 -- 24:26 Lamp has no price
 -- 25:18 there is no ad here
+
+== a name of a thing that is nearly right
+kind actor(most: int = 8) {
+    on start
+    on tick(time: float)
+}
+
+struct Walker {
+    pub speed = 3
+    pub fn walk() -> int => speed
+}
+
+actor Player {
+    using body = Walker()
+    on hurt(damage: int) {}
+    on heal { wlak() }
+    state alive { health = 1 }
+    state dead {}
+}
+
+actor Other {
+    on tick(tiem) {}
+}
+
+actr Wrong {}
+
+fn a(player: Player) { send player.hrut(3) }
+fn b(any: Actor) { send any.strat() }
+fn c(player: Player) => player.alvie
+fn d(player: Player) => player.sped
+fn e() => Player.mots
+fn f(player: Plyer) {}
+fn g(using walker: Walker) => seped
+-- 14:15 there is no wlak here, but there is walk
+-- 20:13 actor gives no tiem to tick, but there is time
+-- 23:1 there is no kind called actr here, but there is actor
+-- 25:36 Player has no on hrut, but there is hurt
+-- 26:29 Actor has no on strat, but there is start
+-- 27:32 Player has no alvie, but there is alive
+-- 28:32 Player has no sped, but there is speed
+-- 29:11 Player has no mots, but there is most
+-- 30:14 there is no type called Plyer, but there is Player
+-- 31:31 there is no seped here, but there is speed

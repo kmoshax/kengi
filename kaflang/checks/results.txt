@@ -826,3 +826,77 @@ fn main() {
     print("a,b".split(sign))
 }
 -- program.kf:3: a text is split at something
+
+== things that wait for each other
+kind actor {
+    on go
+}
+
+actor Left {
+    right: Right?
+
+    on go {
+        print(wait right?.ask(self))
+    }
+    on ask -> int {
+        return 1
+    }
+}
+
+actor Right {
+    on ask(from: Left) -> int {
+        return wait from.ask()
+    }
+}
+
+fn main() {
+    let left = Left(Right())
+    left.remove()
+    print(Left.all)
+    let other = Left(Right.all[0])
+    send other.go()
+}
+-- []
+-- program.kf:18: two that wait for each other would wait forever
+--     called from program.kf:9
+--     called from program.kf:26
+
+== reading a thing that is gone
+kind actor {
+    on go
+}
+
+actor One {
+    value = 3
+}
+
+fn main() {
+    let one = One()
+    one.remove()
+    print(one.value)
+}
+-- program.kf:12: this One is gone
+
+== something that crashes after it was sent
+kind actor {
+    on hit(place: int)
+}
+
+actor Row {
+    items = [1, 2]
+
+    state open {
+        on hit(place) {
+            print(items[place])
+        }
+    }
+}
+
+fn main() {
+    let row = Row()
+    send row.hit(1)
+    send row.hit(2)
+}
+-- 2
+-- program.kf:10: there is no place 2 in a list of 2
+--     called from program.kf:17

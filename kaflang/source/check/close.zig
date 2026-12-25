@@ -40,13 +40,18 @@ pub const Close = struct {
     fn lookAtItems(self: *Close, module: *const Module, only: enum { all, public, types, public_types }) void {
         for (module.files) |file| for (file.tree.items) |item| {
             const is_type = switch (item.is) {
-                .structure, .interface, .enumeration => true,
+                .structure, .interface, .enumeration, .thing => true,
                 else => false,
             };
             const must_be_type = only == .types or only == .public_types;
             const must_be_public = only == .public or only == .public_types;
             if ((is_type or !must_be_type) and (item.public or !must_be_public)) self.look(item.name().text);
         };
+    }
+
+    fn lookAtWords(self: *Close, module: *const Module, only: enum { all, public }) void {
+        var words = module.words.iterator();
+        while (words.next()) |word| if (only == .all or word.value_ptr.item.public) self.look(word.key_ptr.*);
     }
 };
 
@@ -68,6 +73,7 @@ pub fn toValue(body: *Body, wrong: []const u8) Close {
     var close: Close = .{ .wrong = wrong };
     for (body.locals.items) |local| close.look(local.name);
     if (body.function) |function| if (function.self) |self| lookInside(body.checker, &close, self.type);
+    for (body.used.items) |local| lookInside(body.checker, &close, local.type);
 
     const scope = body.scope;
     for (scope.given) |given| close.look(given.name);
@@ -93,9 +99,34 @@ pub fn toType(checker: *const Checker, scope: Scope, wrong: []const u8) Close {
     return close;
 }
 
+/// The word that a library adds, such as `actor`.
+pub fn toKind(scope: Scope, wrong: []const u8) Close {
+    var close: Close = .{ .wrong = wrong };
+    close.lookAtWords(scope.module, .all);
+    for (scope.file.imported.items) |module| close.lookAtWords(module, .public);
+    return close;
+}
+
+/// `Player.all` and `Player.max`
+pub fn toSetting(wrong: []const u8, type_: *const Type) Close {
+    var close: Close = .{ .wrong = wrong };
+    close.look("all");
+    if (type_.is == .thing) for (type_.is.thing.kind.settings) |setting| close.look(setting.name);
+    return close;
+}
+
 fn lookInside(checker: *Checker, close: *Close, type_: *const Type) void {
     switch (type_.is) {
-        .structure => |structure| close.lookAtMembers(structure.declared.members),
+        .structure => |structure| {
+            close.lookAtMembers(structure.declared.members);
+            lookInUsed(checker, close, structure.fields);
+        },
+        .thing => |thing| {
+            close.lookAtMembers(thing.declared.members);
+            if (thing.states()) |states| for (states.cases) |state| close.look(state.name);
+            lookInUsed(checker, close, thing.fields.fields);
+        },
+        .kind => {},
         .enumeration => |enumeration| {
             for (enumeration.has) |field| close.look(field.name);
             close.lookAtMembers(enumeration.declared.members);
@@ -106,6 +137,10 @@ fn lookInside(checker: *Checker, close: *Close, type_: *const Type) void {
             close.lookAtMembers(structure.declared.members);
         },
     }
+}
+
+fn lookInUsed(checker: *Checker, close: *Close, fields: []const program.Field) void {
+    for (fields) |field| if (field.using) lookInside(checker, close, field.type);
 }
 
 /// How many letters are wrong, missing, too many, or in the place of their neighbour. Nothing when there are more

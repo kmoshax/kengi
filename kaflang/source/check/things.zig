@@ -2,6 +2,7 @@
 const std = @import("std");
 const tree = @import("../tree.zig");
 const calls = @import("calls.zig");
+const close = @import("close.zig");
 const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
 const handlers = @import("handlers.zig");
@@ -227,5 +228,5 @@ pub fn ofType(body: *Body, type_: *const Type, name: []const u8, span: Span) Err
             if (std.mem.eql(u8, setting.name, name)) return value;
         }
     }
-    return body.fail(span, "{f} has no {s}", .{ type_, name });
+    return body.fail(span, "{f} has no {s}{f}", .{ type_, name, close.toSetting(name, type_) });
 }

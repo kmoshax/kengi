@@ -1,6 +1,7 @@
 //! What a library says about the things that are made with its word.
 const std = @import("std");
 const tree = @import("../tree.zig");
+const close = @import("close.zig");
 const declarations = @import("declarations.zig");
 const names = @import("names.zig");
 const program = @import("program.zig");
@@ -32,7 +33,7 @@ pub fn typeOf(checker: *Checker, declared: Module.Declared) Error!*const Type {
 /// The kind that a word in front of a name stands for.
 pub fn called(checker: *Checker, scope: Scope, word: tree.Name) Error!*Kind {
     const declared = try find(checker, scope, word) orelse
-        return checker.fail(scope, word.span, "there is no kind called {s} here", .{word.text});
+        return checker.fail(scope, word.span, "there is no kind called {s} here{f}", .{ word.text, close.toKind(scope, word.text) });
     const kind = (try typeOf(checker, declared)).is.kind;
     try ready(checker, kind);
     return kind;
