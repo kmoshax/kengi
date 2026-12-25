@@ -8,34 +8,44 @@ const Hands = @import("hands.zig").Hands;
 const Hearing = @import("hearing.zig").Hearing;
 const Options = @import("options.zig").Options;
 const Player = @import("player.zig").Player;
+const Beginning = @import("start.zig").Beginning;
+const Files = @import("files.zig").Files;
+const Match = @import("match.zig").Match;
+const Start = @import("start.zig").Start;
 const startRenderer = @import("picture.zig").startRenderer;
 const seconds = @import("time.zig").seconds;
 
-pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
+/// `files` have not been read yet. Without a `match` it runs on another computer.
+pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files, match: ?*Match, began: i96) !void {
     if (!c.SDL_Init(c.SDL_INIT_VIDEO)) return error.NoWindow;
     defer c.SDL_Quit();
-    const window = try openWindow(options);
+    const window = try openWindow(options.*);
     defer c.SDL_DestroyWindow(window);
 
-    var renderer = try startRenderer(gpa, io, options, window);
+    var renderer = try startRenderer(gpa, io, options.*, window);
     defer renderer.deinit();
     var player: Player = undefined;
-    try player.start(gpa, .{ .io = io }, options);
-    defer player.end();
-    try renderer.waitForPipelines(player.host.shared);
-
     const hearing = try gpa.create(Hearing);
     defer gpa.destroy(hearing);
-    try hearing.start(gpa, .{ .io = io }, player.host.shared, options.sounds);
-    defer hearing.end();
-    try hearing.workBeside();
-    const speakers: ?Speakers = .open(hearing);
+    var start: Start = .{
+        .gpa = gpa,
+        .clock = .{ .io = io },
+        .options = options,
+        .files = files,
+        .renderer = &renderer,
+        .player = &player,
+        .hearing = hearing,
+        .match = match,
+    };
+    try start.begin();
+    defer start.end();
+    var speakers: ?Speakers = null;
     defer if (speakers) |opened| opened.close();
 
     var hands: Hands = .{ .window = window };
     hands.hold(true);
     var title: Title = .{ .window = window };
-    const began = net.realNow(io);
+    var beginning: Beginning = .{ .began = began };
     var last = began;
     defer std.debug.print("{d} pictures in {d:.0} s\n", .{ renderer.count, seconds(last - began) });
 
@@ -50,18 +60,38 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
         }
 
         const time = net.realNow(io);
-        player.advance(hands.input, seconds(time - last));
-        hands.view = player.host.shared.camera.view;
+        const dt = seconds(time - last);
         last = time;
-        if (player.client.state == .refused or player.client.state == .lost) return error.NoConnection;
-        hearing.show(player.host.shared.camera);
+        if (start.step != .done) {
+            try start.goOn();
+            if (start.step == .done) {
+                try hearing.workBeside();
+                if (speakers == null) speakers = .open(hearing);
+                try beginning.tell();
+                beginning = .{ .began = time };
+            }
+        }
+
+        if (player.nextLevel()) |level| {
+            hearing.rest();
+            try start.follow(level);
+        }
+
+        const plays = start.step == .done;
+        if (start.hasGame()) player.advance(if (plays) hands.input else .{}, dt);
+        if (player.hasLost()) return error.NoConnection;
+        if (plays) {
+            hands.view = player.host.shared.camera.view;
+            hearing.show(player.host.shared.camera);
+        }
 
         const nobody_looks = ready == null;
         if (nobody_looks) {
             try std.Io.sleep(io, .fromMilliseconds(10), .awake);
             continue;
         }
-        try player.draw(&renderer, ready.?, null, seconds(time - began));
+        if (start.hasGame()) try player.draw(&renderer, ready.?, null, seconds(time - began)) else try renderer.drawNothing(ready.?);
+        if (!plays) beginning.sawPicture(net.realNow(io), !start.hasSomethingToShow());
         try title.count(&renderer, time);
     }
 }

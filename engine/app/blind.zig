@@ -31,6 +31,7 @@ pub const Blind = struct {
             .things = shared.movingThings(),
             .watch = watch,
         });
+        self.company.tellWhoLies(&shared.pieces.people);
         self.last = time;
     }
 };

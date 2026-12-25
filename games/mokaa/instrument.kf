@@ -26,17 +26,18 @@ struct Instrument {
     shown = Spring()
     clip = Clip()
 
-    fn draw(pane: Pane, _ player: Player, _ dt: s) {
+    fn draw(pane: Pane, _ player: Player, landed: float, _ dt: s) {
         let life = max(0, player.alive?.health ?? 0) * 0.01
         let heat = exp(-(player.blow?.age ?? 9s) / 0.55s)
         turnNeedle(to: -player.look.yaw, dt)
         clip.count(player.inHand, dt)
         lasting.follow(life, half: heat > 0.35 ? 9s : 0.16s, dt: dt)
         shown.follow(player.alive == null ? 0 : 1, half: 0.14s, dt: dt)
-        if shown.value < 0.004 { return }
+        let isHere = landed < 1 || shown.value > 0.004
+        if !isHere { return }
 
-        let sheet = pane.moved(by: (0, -(1 - shown.value) * 0.1)).faded(to: shown.value)
-        let compass = sheet.moved(by: (0, -0.408)).scaled(by: 0.8).moved(by: (0, -bend))
+        let sheet = pane.moved(by: (0, -(1 - shown.value * landed) * 0.1)).faded(to: shown.value * landed)
+        let compass = placeOfCompass(landed < 1 ? pane : sheet, landed)
         // Whoever looks along the barrel needs only the way.
         let rest = sheet.faded(to: 1 - player.raised * 0.4)
         if let blow = player.blow { heatUp(compass, from: -blow.what, player.look, heat) }
@@ -49,6 +50,25 @@ struct Instrument {
         let figures = sheet.faded(to: 1 - player.raised * 0.15)
         drawNumber(placeOfBar(figures, -1).turned(by: figuresAt), round(life * 100), at: (0, bend), size: 0.023)
         drawNumber(placeOfBar(figures, 1).turned(by: -figuresAt), player.inHand.rounds, at: (0, bend), size: 0.023)
+        drawGrenades(placeOfBar(figures, 1).turned(by: -figuresAt), player)
+    }
+
+    /// Those that are left stand over the number of the rounds.
+    fn drawGrenades(_ pane: Pane, _ player: Player) {
+        let picture = player.team == .allies ? pictures.pineapple : pictures.stickGrenade
+        let high = player.team == .allies ? 0.027 : 0.044
+        for i in 0..<player.throwing.left { stand(pane, picture, at: ((i - 0.5) * 0.021, bend + 0.019), high, strength: 1) }
+    }
+
+    /// While the level is loaded it lies larger in the middle, and turns until all is there.
+    fn drawOpening(pane: Pane, _ part: float) {
+        needle.jump(to: 1.2 - part * 2.6)
+        isSet = true
+        drawCompass(placeOfCompass(pane, 0))
+    }
+
+    fn placeOfCompass(_ pane: Pane, _ landed: float) -> Pane {
+        return pane.moved(by: (0, mix(-0.1, to: -0.408, landed))).scaled(by: mix(1.5, to: 0.8, landed)).moved(by: (0, -bend))
     }
 
     /// The left one with -1 and the right one with 1. It has 0 where the middle is around which the bar is bent.

@@ -110,6 +110,7 @@ pub const Crowd = struct {
             .things = shot.shared.movingThings(),
             .watch = shot.watch,
         });
+        self.company.tellWhoLies(&shot.shared.pieces.people);
         self.soft_left = most_soft_points;
         for (looks) |look| {
             const body = self.company.bodyOf(look) orelse continue;

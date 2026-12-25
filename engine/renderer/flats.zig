@@ -1,4 +1,5 @@
-//! Flat things over the finished picture. The letters of all fonts and the pictures of the game lie on the GPU from the beginning.
+//! Flat things over the finished picture. The letters of all fonts lie on the GPU from the beginning, and the pictures of the game come
+//! one after the other.
 const std = @import("std");
 const bridge = @import("bridge");
 const drawing = @import("drawing");
@@ -16,33 +17,48 @@ const Pipelines = drawing.Pipelines("flat", .{
 
 /// Where a picture has a relief, the light of the world falls on it. Red and green say where the surface looks, from left to right and from bottom
 /// to top, and blue how rough it is. The fourth number is 0.5 for paint, less for metal and more for what shines by itself.
-pub const Shown = struct { color: images.Picture, relief: ?images.Picture };
+pub const Shown = struct {
+    color: drawing.Picture,
+    relief: ?drawing.Picture,
+
+    /// Works out every smaller copy, which takes a while. It needs no GPU, so any thread can do it.
+    pub fn init(gpa: std.mem.Allocator, color: images.Picture, relief: ?images.Picture) !Shown {
+        return .{
+            .color = try withSmaller(gpa, color, .colors),
+            .relief = if (relief) |known| try withSmaller(gpa, known, .numbers) else null,
+        };
+    }
+
+    pub fn free(self: Shown, gpa: std.mem.Allocator) void {
+        gpa.free(pixelsOf(self.color));
+        if (self.relief) |relief| gpa.free(pixelsOf(relief));
+    }
+};
 
 pub const Flats = struct {
     pipelines: Pipelines = .{},
     letters: Letters,
-    /// Where the shaders find each picture of the game.
+    /// Where the shaders find each picture of the game, and nothing for those that are not there yet.
     picture_numbers: [bridge.max_pictures]u32 = @splat(0),
     relief_numbers: [bridge.max_pictures]u32 = @splat(0),
 
-    pub fn init(
-        gpa: std.mem.Allocator,
-        gpu: *vk.Gpu,
-        bindings: *drawing.Bindings,
-        fonts: []const outlines.Font,
-        pictures: []const Shown,
-    ) !Flats {
-        var self: Flats = .{ .letters = try .init(gpa, gpu, fonts) };
-        for (pictures, 0..) |picture, i| {
-            self.picture_numbers[i] = try hang(gpa, gpu, bindings, picture.color, .colors);
-            if (picture.relief) |relief| self.relief_numbers[i] = try hang(gpa, gpu, bindings, relief, .numbers);
-        }
-        return self;
+    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, fonts: []const outlines.Font) !Flats {
+        return .{ .letters = try .init(gpa, gpu, fonts) };
+    }
+
+    /// From the next picture on the game can show this one.
+    pub fn hang(self: *Flats, gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *drawing.Bindings, number: usize, shown: Shown) !void {
+        if (shown.relief) |relief| self.relief_numbers[number] = try bindings.add(gpa, try relief.upload(gpu));
+        self.picture_numbers[number] = try bindings.add(gpa, try shown.color.upload(gpu));
     }
 
     pub fn free(self: *const Flats, gpu: *vk.Gpu) void {
         self.pipelines.free(gpu);
         self.letters.free(gpu);
+    }
+
+    pub fn areMade(self: *const Flats) bool {
+        return self.pipelines.all != null;
     }
 
     /// Takes what the game has said for this picture.
@@ -56,6 +72,8 @@ pub const Flats = struct {
             if (said.shape != .picture and said.shape != .band) continue;
             flat.number = self.picture_numbers[said.number];
             flat.relief = self.relief_numbers[said.number];
+            const is_there = flat.number != 0;
+            if (!is_there) flat.low_color, flat.high_color = .{ 0, 0 };
         }
         frame.flat_lamps = try copied(shaders.FlatLamp, room, overlay.lamps[0..overlay.lamp_count]);
         frame.flat_lamp_count = overlay.lamp_count;
@@ -66,11 +84,14 @@ pub const Flats = struct {
         };
     }
 
-    pub fn draw(self: *const Flats, commands: c.VkCommandBuffer, screen: vk.Image, count: u32) void {
-        if (count == 0) return;
-        pass.beginFlats(commands, screen);
-        vk.use(commands, self.pipelines.get(.all));
-        vk.device.CmdDraw(commands, 6, count, 0, 0);
+    /// Over what is in the picture, or over nothing.
+    pub fn draw(self: *const Flats, commands: c.VkCommandBuffer, screen: vk.Image, count: u32, over: pass.Over) void {
+        if (count == 0 and over == .picture) return;
+        pass.beginFlats(commands, screen, over);
+        if (count > 0) {
+            vk.use(commands, self.pipelines.get(.all));
+            vk.device.CmdDraw(commands, 6, count, 0, 0);
+        }
         pass.end(commands, &.{screen});
     }
 };
@@ -81,19 +102,19 @@ fn copied(comptime Item: type, room: *drawing.Room, items: []const Item) !shader
     return places.address;
 }
 
-/// Gives the number at which the shaders find it, with every smaller copy.
-fn hang(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *drawing.Bindings, picture: images.Picture, holds: images.Texture.Holds) !u32 {
+fn pixelsOf(picture: drawing.Picture) []const [4]f16 {
+    return @alignCast(std.mem.bytesAsSlice([4]f16, picture.bytes));
+}
+
+fn withSmaller(gpa: std.mem.Allocator, picture: images.Picture, holds: images.Texture.Holds) !drawing.Picture {
     const levels = std.math.log2_int(u32, @max(picture.width, picture.height)) + 1;
-    const pixels = try images.exact.levelsOf(gpa, picture, levels, holds);
-    defer gpa.free(pixels);
-    const whole: drawing.Picture = .{
+    return .{
         .width = picture.width,
         .height = picture.height,
         .levels = levels,
         .format = .four_numbers,
-        .bytes = std.mem.sliceAsBytes(pixels),
+        .bytes = std.mem.sliceAsBytes(try images.exact.levelsOf(gpa, picture, levels, holds)),
     };
-    return bindings.add(gpa, try whole.upload(gpu));
 }
 
 /// Every letter of every font, one font after the other.

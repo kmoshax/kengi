@@ -8,27 +8,34 @@ const filesIn = @import("beside.zig").filesIn;
 pub const Album = struct {
     /// The game counts them in the same order.
     files: []const bridge.File = &.{},
-    pictures: []const draw.Shown = &.{},
+    reliefs: []const ?[]const u8 = &.{},
 
     /// The relief of `dial.png` is `dial-relief.png` beside it.
     const relief_ending = "-relief.png";
 
-    pub fn read(arena: std.mem.Allocator, io: std.Io, path: []const u8) !Album {
+    /// Only finds out what there is.
+    pub fn list(arena: std.mem.Allocator, io: std.Io, path: []const u8) !Album {
         const all = try filesIn(arena, io, path, ".png", bridge.max_pictures * 2);
         var files: std.ArrayList(bridge.File) = .empty;
-        var pictures: std.ArrayList(draw.Shown) = .empty;
+        var reliefs: std.ArrayList(?[]const u8) = .empty;
         for (all) |file| {
             if (std.mem.endsWith(u8, file.whole(), relief_ending)) continue;
             if (files.items.len == bridge.max_pictures) return error.TooManyPictures;
 
-            const relief = try std.mem.concat(arena, u8, &.{ file.whole()[0 .. file.whole().len - ".png".len], relief_ending });
+            const relief = try std.fmt.allocPrint(arena, "{s}{s}", .{ file.whole()[0 .. file.whole().len - ".png".len], relief_ending });
             try files.append(arena, file);
-            try pictures.append(arena, .{
-                .color = try open(arena, io, file.whole()),
-                .relief = if (has(all, relief)) try open(arena, io, relief) else null,
-            });
+            try reliefs.append(arena, if (has(all, relief)) relief else null);
         }
-        return .{ .files = files.items, .pictures = pictures.items };
+        return .{ .files = files.items, .reliefs = reliefs.items };
+    }
+
+    /// Ready to be shown. Whoever asked frees it.
+    pub fn read(self: Album, gpa: std.mem.Allocator, io: std.Io, number: usize) !draw.Shown {
+        var scratch: std.heap.ArenaAllocator = .init(gpa);
+        defer scratch.deinit();
+        const arena = scratch.allocator();
+        const relief = if (self.reliefs[number]) |path| try open(arena, io, path) else null;
+        return .init(gpa, try open(arena, io, self.files[number].whole()), relief);
     }
 
     fn has(files: []const bridge.File, path: []const u8) bool {

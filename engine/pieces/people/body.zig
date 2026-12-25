@@ -176,6 +176,11 @@ pub const Body = struct {
         return self.toWorld(head.p + rotation.turn(head.q, self.model.sees_from));
     }
 
+    /// Of the hips, in the world.
+    pub fn middle(self: *const Body) V3 {
+        return self.toWorld(self.places[self.model.node(.hips).?].p);
+    }
+
     pub const Ball = struct { middle: V3, radius: f32 };
 
     /// All of it is inside.

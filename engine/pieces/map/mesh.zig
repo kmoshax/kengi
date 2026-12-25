@@ -38,9 +38,9 @@ pub const Mesh = struct {
     sights: vk.Buffer(u32),
     lamps: []const shaders.Lamp,
 
-    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map, scans: []const shaders.Scan) !Mesh {
+    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, file: scene.Map, scans_before: usize, scans: []const shaders.Scan) !Mesh {
         const level = 1;
-        const materials = try materialsOf(gpa, file);
+        const materials = try materialsOf(gpa, file, scans_before);
         defer gpa.free(materials);
         const ways = try gpa.alloc(Way, materials.len);
         defer gpa.free(ways);
@@ -83,11 +83,11 @@ pub const Mesh = struct {
     }
 
     /// The renderer lists the scans of the world after all that a game could name.
-    fn materialsOf(gpa: std.mem.Allocator, file: scene.Map) ![]shaders.Material {
+    fn materialsOf(gpa: std.mem.Allocator, file: scene.Map, scans_before: usize) ![]shaders.Material {
         const materials = try gpa.dupe(shaders.Material, file.list(.material));
         for (materials) |*material| {
             const kind = @backingInt(material.kind);
-            if (kind >= shaders.first_scan) material.kind = @fromBackingInt(kind + max_scans);
+            if (kind >= shaders.first_scan) material.kind = @fromBackingInt(@intCast(kind + max_scans + scans_before));
         }
         return materials;
     }

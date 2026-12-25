@@ -60,6 +60,11 @@ pub fn worldOf(at: At) *World {
     return if (std.meta.eql(at, current.who)) current.own else current.others;
 }
 
+/// Only the server decides that.
+pub fn goToNextLevel() void {
+    if (!current.is_guess) shared.leaves_level = 1;
+}
+
 pub fn isGuess() bool {
     return current.is_guess;
 }

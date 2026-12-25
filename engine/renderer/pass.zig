@@ -45,14 +45,17 @@ fn attached(image: vk.Image, begins: c.VkAttachmentLoadOp, ends: c.VkAttachmentS
     };
 }
 
-/// Over the finished picture, all of it.
-pub fn beginFlats(commands: c.VkCommandBuffer, screen: vk.Image) void {
+pub const Over = enum { picture, black };
+
+/// All of the finished picture.
+pub fn beginFlats(commands: c.VkCommandBuffer, screen: vk.Image, over: Over) void {
     const color = c.VkRenderingAttachmentInfo{
         .sType = c.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .imageView = screen.drawn_view,
         .imageLayout = vk.general,
-        .loadOp = c.VK_ATTACHMENT_LOAD_OP_LOAD,
+        .loadOp = if (over == .black) c.VK_ATTACHMENT_LOAD_OP_CLEAR else c.VK_ATTACHMENT_LOAD_OP_LOAD,
         .storeOp = c.VK_ATTACHMENT_STORE_OP_STORE,
+        .clearValue = .{ .color = .{ .float32 = .{ 0, 0, 0, 1 } } },
     };
     begin(commands, .{ .extent = .{ .width = screen.width, .height = screen.height } }, &.{color}, null);
 }

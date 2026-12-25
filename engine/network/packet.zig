@@ -14,7 +14,7 @@ pub const room = size - 44;
 pub const difference = @import("difference").difference;
 pub const apply = @import("difference").apply;
 
-pub const Kind = enum(u8) { hello, welcome, refused, input, snapshot, bye, changes };
+pub const Kind = enum(u8) { hello, welcome, refused, input, snapshot, bye, changes, moved };
 
 pub const Writer = struct {
     buffer: [most]u8 = undefined,

@@ -69,10 +69,12 @@ pub const Sheet = struct {
         self.taken += 1;
     }
 
+    /// Only the rows that have pictures.
     pub fn save(self: *const Sheet, io: std.Io, path: []const u8) !void {
-        const width = self.width * self.film.columns();
-        const height: u32 = @intCast(self.pixels.len / 4 / width);
-        try png.write(self.gpa, io, path, self.pixels, width, height);
+        const columns = self.film.columns();
+        const width = self.width * columns;
+        const height = (self.taken + columns - 1) / columns * self.height;
+        try png.write(self.gpa, io, path, self.pixels[0 .. @as(usize, width) * height * 4], width, height);
     }
 };
 

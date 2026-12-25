@@ -1,6 +1,8 @@
 const std = @import("std");
 const net = @import("network");
+const scene = @import("scene");
 const Host = @import("host").Host;
+const level = @import("level.zig");
 const Options = @import("options.zig").Options;
 
 /// Nanoseconds from one tick to the next.
@@ -21,15 +23,22 @@ pub const Match = struct {
     slowest_tick: i96 = 0,
     all_ticks: i96 = 0,
 
+    options: Options,
+    /// Holds the map of the level that is played.
+    level: std.heap.ArenaAllocator,
+
     /// It must stay where it is until `end`.
     pub fn start(self: *Match, gpa: std.mem.Allocator, clock: net.Clock, options: Options) !void {
         self.* = .{
-            .host = try .init(gpa, clock.io, options.game, options.world),
+            .host = try .init(gpa, clock.io, options.game),
             .server = undefined,
             .clock = clock,
             .next = undefined,
+            .options = options,
+            .level = .init(gpa),
         };
         errdefer self.host.deinit();
+        try level.enter(&self.host, options.map, options.world);
         options.describe(&self.host.shared.pieces);
 
         self.server = try .init(gpa, &self.host, clock, options.port);
@@ -44,6 +53,7 @@ pub const Match = struct {
         if (self.thread) |thread| thread.join();
         self.server.deinit();
         self.host.deinit();
+        self.level.deinit();
     }
 
     /// From now on it plays on a thread of its own, so that drawing never slows it down.
@@ -74,7 +84,26 @@ pub const Match = struct {
         self.next += step;
         self.host.refresh();
         self.server.tick();
+        if (self.host.shared.leaves_level != 0) self.goToNextLevel() catch |reason| {
+            std.log.err("cannot go to the next level: {t}", .{reason});
+            self.server.beginAgain();
+        };
         self.measure(net.realNow(self.clock.io) - began);
+    }
+
+    /// The same one again when there is no other.
+    pub fn goToNextLevel(self: *Match) !void {
+        const io = self.clock.io;
+        var arena: std.heap.ArenaAllocator = .init(self.level.child_allocator);
+        errdefer arena.deinit();
+        const path = try level.after(arena.allocator(), io, self.options.map);
+        const world = if (path.len > 0) try scene.readMap(arena.allocator(), io, path) else null;
+        try level.enter(&self.host, path, world);
+
+        self.options.map = path;
+        self.level.deinit();
+        self.level = arena;
+        self.server.beginAgain();
     }
 
     fn measure(self: *Match, spent: i96) void {

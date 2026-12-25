@@ -17,12 +17,25 @@ pub fn pixel() f64 {
     return 1 / @max(1, engine.shared.*.picture_size[1]);
 }
 
+pub fn loaded() f64 {
+    return engine.shared.*.loaded;
+}
+
+pub fn level() core.Text {
+    return .part(engine.shared.*.level.name());
+}
+
 pub fn lens(exposure: f64, blur: f64, color: f64, edges: f64) void {
     const all = &(engine.canvas() orelse return).shared.lens;
     all.exposure *= @floatCast(@max(0, exposure));
     all.blur = @max(all.blur, @as(f32, @floatCast(std.math.clamp(blur, 0, 1))));
     all.color *= @floatCast(std.math.clamp(color, 0, 1));
     all.edges = @max(all.edges, @as(f32, @floatCast(edges)));
+}
+
+pub fn lightOnReliefs(share: f64) void {
+    const all = &(engine.canvas() orelse return).shared.lens;
+    all.on_reliefs *= @floatCast(std.math.clamp(share, 0, 1));
 }
 
 /// Nothing when no picture is being made, when it is full, or when nobody could see it.

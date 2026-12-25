@@ -13,6 +13,7 @@ pub const Thing = things.Thing;
 pub const Any = things.Any;
 
 pub const clock = work.clock;
+pub const goToNextLevel = work.goToNextLevel;
 pub const isDown = @import("native/keys.zig").isDown;
 
 pub const slide = walls.slide;

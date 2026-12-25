@@ -26,6 +26,8 @@ const Loaded = struct {
     /// Of its pictures on the GPU, which follow each other, and how many there are.
     first: ?u32 = null,
     count: u32 = 0,
+    /// Its pictures have not been brought to the GPU yet.
+    is_waiting: bool = true,
     /// How often its pictures are halved, so that all have room.
     halvings: u32 = 0,
 
@@ -75,6 +77,9 @@ fn dyeFor(average: V3, scan: bridge.Scan) V3 {
     return @as(V3, @splat(1)) / @max(average, @as(V3, @splat(darkest)));
 }
 
+/// Pictures on the GPU that follow each other.
+const Places = struct { first: u32, count: u32 };
+
 pub const Scans = struct {
     /// Nothing when the game has no scanned materials.
     shelf: ?Shelf,
@@ -89,6 +94,8 @@ pub const Scans = struct {
     is_outdated: bool = true,
 
     loaded: std.ArrayList(Loaded) = .empty,
+    /// Where pictures of the world before are, until new ones take their place.
+    left: std.ArrayList(Places) = .empty,
     /// Makes one again while the match goes on.
     remaking: ?*Remaking = null,
 
@@ -98,19 +105,70 @@ pub const Scans = struct {
         self.table.deinit(gpa);
         self.named.deinit(gpa);
         self.loaded.deinit(gpa);
+        self.left.deinit(gpa);
+    }
+
+    /// Another world. Whatever it does not need gives its places to others.
+    pub fn change(self: *Scans, gpa: std.mem.Allocator, shelf: ?Shelf, of_world: []const bridge.Scan) !void {
+        self.shelf = shelf;
+        self.of_world = of_world;
+        self.is_outdated = true;
+        self.under.clearRetainingCapacity();
+        if (self.remaking) |remaking| remaking.end(gpa);
+        self.remaking = null;
+        for (self.loaded.items) |known| {
+            if (known.first) |first| try self.left.append(gpa, .{ .first = first, .count = known.count });
+        }
+        self.loaded.clearRetainingCapacity();
     }
 
     pub fn prepare(self: *Scans, shot: *const drawing.Shot) !shaders.At(shaders.Scan) {
         const named = shot.shared.namedScans();
-        if (named.len + self.of_world.len == 0) return .nowhere;
+        if (named.len + self.of_world.len == 0) {
+            self.is_outdated = false;
+            return .nowhere;
+        }
         const shelf = self.shelf orelse return error.NoFolderOfMaterials;
 
         try self.follow(shot, shelf);
+        if (self.nextToShow()) |which| try self.showNew(shot, shelf, which);
         if (!self.isCurrent(named)) try self.remember(shot, shelf, named);
 
         const list = shot.room.take(shaders.Scan, self.table.items.len) orelse return error.NoRoom;
         @memcpy(list.items, self.table.items);
         return list.address;
+    }
+
+    /// Whether all that were named when the last picture was made are on the GPU.
+    pub fn areShown(self: *const Scans) bool {
+        return !self.is_outdated and self.nextToShow() == null;
+    }
+
+    /// How many of them, from 0 to 1.
+    pub fn share(self: *const Scans) f32 {
+        if (self.areShown()) return 1;
+        const next: f32 = @floatFromInt(self.nextToShow() orelse 0);
+        return next / @as(f32, @floatFromInt(@max(1, self.loaded.items.len)));
+    }
+
+    fn nextToShow(self: *const Scans) ?usize {
+        for (self.loaded.items, 0..) |known, which| if (known.is_waiting) return which;
+        return null;
+    }
+
+    /// Only one for each picture, because they take longer than a picture may.
+    fn showNew(self: *Scans, shot: *const drawing.Shot, shelf: Shelf, which: usize) !void {
+        const known = &self.loaded.items[which];
+        known.is_waiting = false;
+        for (self.left.items, 0..) |places, number| {
+            if (places.count < known.head.part_count) continue;
+            known.first = places.first;
+            known.count = places.count;
+            _ = self.left.swapRemove(number);
+            break;
+        }
+        try self.show(shot, shelf, which);
+        self.is_outdated = true;
     }
 
     fn isCurrent(self: *const Scans, named: []const bridge.Scan) bool {
@@ -135,7 +193,6 @@ pub const Scans = struct {
             }
         }
         self.fit(known_before, if (shot.gpu.strong) room_when_strong else room_when_weak);
-        for (known_before..self.loaded.items.len) |new| try self.show(shot, shelf, new);
 
         try self.table.resize(shot.gpa, bridge.max_scans + self.of_world.len + self.under.items.len);
         @memset(self.table.items, std.mem.zeroes(shaders.Scan));

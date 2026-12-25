@@ -17,11 +17,10 @@ pub const Shelf = struct {
     materials: vk.Buffer(shaders.Material),
     arena: std.heap.ArenaAllocator,
 
-    /// `scans_before` are in the list of all scans before those that these files name.
-    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, files: []const scene.Map, scans_before: usize) !Shelf {
+    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, files: []const scene.Map) !Shelf {
         var scratch: std.heap.ArenaAllocator = .init(gpa);
         defer scratch.deinit();
-        var all: Everything = .{ .arena = scratch.allocator(), .scans = scans_before };
+        var all: Everything = .{ .arena = scratch.allocator(), .scans = 0 };
 
         var arena: std.heap.ArenaAllocator = .init(gpa);
         errdefer arena.deinit();
@@ -49,7 +48,7 @@ const Everything = struct {
     vertices: std.ArrayList(shaders.Vertex) = .empty,
     indices: std.ArrayList(u32) = .empty,
     materials: std.ArrayList(shaders.Material) = .empty,
-    /// How many scans the map and the files so far have named.
+    /// How many scans the files so far have named.
     scans: usize,
 
     fn add(self: *Everything, gpa: std.mem.Allocator, file: scene.Map) ![]const Portion {

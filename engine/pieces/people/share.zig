@@ -8,6 +8,9 @@ pub const Share = extern struct {
     /// Whoever is in this picture.
     body_count: u32,
     bodies: [max_bodies]DrawBody,
+    /// Whoever was limp in the last picture. The engine says where physics has brought them.
+    fallen_count: u32,
+    fallen: [max_bodies]Fallen,
 
     /// Before the game says who is in the next picture.
     pub fn clear(self: *Share) void {
@@ -17,7 +20,15 @@ pub const Share = extern struct {
     pub fn shown(self: *const Share) []const DrawBody {
         return self.bodies[0..@min(self.body_count, max_bodies)];
     }
+
+    /// Where somebody lies, by the key with which they were drawn.
+    pub fn hipsOf(self: *const Share, key: u32) ?[3]f32 {
+        for (self.fallen[0..@min(self.fallen_count, max_bodies)]) |one| if (one.key == key) return one.hips;
+        return null;
+    }
 };
+
+pub const Fallen = extern struct { key: u32, hips: [3]f32 };
 
 /// Where a hand closes around something, in metres to the right, up and ahead of where that begins.
 pub const Grip = extern struct {

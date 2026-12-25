@@ -16,10 +16,18 @@ pub native halfWidth: float
 /// How high one pixel is.
 pub native pixel: float
 
+/// How much of the match is there, from 0 to 1. Until it is 1 parts of the world may be missing, so whatever is drawn here should hide it.
+pub native loaded: float
+/// The file name of the level, without its ending. Empty when the game has none.
+pub native level: string
+
 /// What happens to the whole picture, but not to what lies over it. `exposure` is how much light there is: 0 is black, and much more than
 /// 1 is a flash. `blur` goes from 0 to 1. `color` is 0 for gray, and `edges` is how much darker the corners are. Said more than once, all of
 /// it counts.
 pub native fn lens(exposure: float = 1, blur: float = 0, color: float = 1, edges: float = 1)
+
+/// How much of the light of the world falls on pictures with a relief. Without it only the lamps of the game shine on them.
+pub native fn lightOnReliefs(_ share: float)
 
 /// A place to draw on, as a sheet of glass over the picture. It can be moved, turned, made larger and fainter, and what is drawn on it
 /// goes along.
@@ -253,3 +261,22 @@ native fn putPicture(_ flat: Flat, _ name: string)
 native fn putBand(_ flat: Flat, _ name: string, open: rad, turned: rad, seen: rad)
 native fn putLamp(at: vec2, reach: float, _ color: vec3)
 native fn putText(_ flat: Flat, _ text: string, font: Font, side: Side, apart: float)
+
+/// For games that show nothing of their own while they are loaded: a thin line that fills on black, which then opens.
+pub struct Loading {
+    part = Spring()
+    open: s = 0
+
+    pub fn draw(_ dt: s) {
+        part.follow(loaded, half: 0.12s, dt: dt)
+        open = loaded < 1 ? 0s : open + dt
+        let dark = 1 - clamp(open / 0.6s, 0, 1)
+        if dark == 0 { return }
+
+        let pane = Pane().faded(to: dark)
+        pane.box(0, size: (halfWidth * 2, 1), 0)
+        let done = clamp(part.value, 0, 1)
+        pane.box(0, size: (0.3, 0.0012), 1, strength: 0.16)
+        pane.box((0.15 * (done - 1), 0), size: (0.3 * done, 0.0016), 1, strength: 0.9)
+    }
+}

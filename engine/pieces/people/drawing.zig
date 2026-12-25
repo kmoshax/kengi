@@ -28,14 +28,16 @@ const Pipelines = drawing.Pipelines("people", .{
 pub const Piece = struct {
     /// Whoever can be shown. They must live as long as this does.
     models: []const Model = &.{},
-    /// So many scans of maps and shapes come before those that people name.
+    /// Its files are still being read. What it is drawn with can already be made ready.
+    is_expected: bool = false,
+    /// So many scans of shapes come before those that people name.
     scans_before: usize = 0,
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     crowd: ?Crowd = null,
 
     pub fn isUsed(self: *const Piece, _: *const Shared) bool {
-        return self.models.len > 0;
+        return self.is_expected or self.models.len > 0;
     }
 
     pub fn refresh(self: *Piece, workshop: *const drawing.Workshop) !void {

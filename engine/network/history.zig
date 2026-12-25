@@ -19,6 +19,10 @@ pub const History = struct {
         self.* = .{ .bytes = self.bytes, .size = shared.kept_len, .layout = shared.layout };
     }
 
+    pub fn forget(self: *History) void {
+        self.ticks = @splat(0);
+    }
+
     pub fn place(self: *History, tick: u32) []u8 {
         self.ticks[slotOf(tick)] = tick;
         return self.bytesOf(tick);

@@ -59,6 +59,19 @@ pub const Server = struct {
         return used;
     }
 
+    /// A new match has to begin, in the level that the host has now. Bots go along, and people come again as soon as they have it.
+    pub fn beginAgain(self: *Server) void {
+        const shared = self.host.shared;
+        self.tick_count = 0;
+        shared.tick, shared.clock, shared.leaves_level = .{ 0, 0, 0 };
+        self.host.call(.start);
+        for (&self.players, 0..) |*player, slot| {
+            const is_bot = player.used and player.bot;
+            player.* = .{ .used = is_bot, .bot = is_bot };
+            if (is_bot) self.callFor(slot, .join);
+        }
+    }
+
     /// They take the last places, so that people get the first ones.
     pub fn addBots(self: *Server, wanted: u32) void {
         for (0..@min(wanted, self.players.len)) |i| {
@@ -127,15 +140,18 @@ pub const Server = struct {
         switch (kind) {
             .hello => {
                 // As long as our answer, so nobody can use us to flood someone else.
-                if (data.len < 64) return error.BadPacket;
-                try self.welcome(from, try reader.take(u64));
+                if (data.len < net.hello_size) return error.BadPacket;
+                const version = try reader.take(u64);
+                if (!try self.isHere(&reader)) return self.tellLevel(from);
+                try self.welcome(from, version);
             },
             .input => {
-                const slot = try self.sender(&reader, from);
+                // Whoever is unknown was here before the match began again.
+                const slot = self.sender(&reader, from) catch return self.tellLevel(from);
                 try self.players[slot].read(&reader, self.host.shared.ledger.change_count);
             },
             .bye => self.remove(try self.sender(&reader, from)),
-            .welcome, .refused, .snapshot, .changes => return error.BadPacket,
+            .welcome, .refused, .snapshot, .changes, .moved => return error.BadPacket,
         }
     }
 
@@ -155,6 +171,20 @@ pub const Server = struct {
         writer.put(u32, player.token);
         writer.put(u32, self.tick_count);
         self.wire.send(from, writer.done());
+    }
+
+    /// Whether somebody has the level that is played.
+    fn isHere(self: *const Server, reader: *Reader) !bool {
+        const length = try reader.take(u8);
+        const name = reader.rest();
+        if (length > name.len) return error.BadPacket;
+        return std.mem.eql(u8, name[0..length], self.host.shared.level.name());
+    }
+
+    fn tellLevel(self: *Server, to: Address) void {
+        var writer: Writer = .start(.moved);
+        writer.bytes(self.host.shared.level.name());
+        self.wire.send(to, writer.done());
     }
 
     fn refuse(self: *Server, to: Address, why: []const u8) void {

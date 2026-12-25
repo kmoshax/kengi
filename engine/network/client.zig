@@ -19,7 +19,9 @@ pub const Client = struct {
     host: *Host,
     wire: Wire,
     server: Address,
-    state: enum { joining, playing, refused, lost } = .joining,
+    state: enum { joining, playing, moved, refused, lost } = .joining,
+    /// Where the match goes on, once it has moved.
+    level: bridge.File = .{},
     slot: u8 = 0,
     token: u32 = 0,
     heard: i96,
@@ -69,6 +71,24 @@ pub const Client = struct {
         self.gpa.free(self.early);
     }
 
+    /// Asks the server for a place again. The host has the level by now, and nothing of the old match counts any more.
+    pub fn beginAgain(self: *Client) void {
+        self.host.call(.start);
+        @memset(self.early, .{ .number = null, .change = undefined });
+        self.received.forget();
+        self.* = .{
+            .gpa = self.gpa,
+            .host = self.host,
+            .wire = self.wire,
+            .server = self.server,
+            .early = self.early,
+            .received = self.received,
+            .assembly = .{ .bytes = self.assembly.bytes },
+            .prediction_error = .{ .measures = self.prediction_error.measures },
+            .heard = self.wire.clock.now(),
+        };
+    }
+
     fn sayGoodbye(self: *Client) void {
         self.wire.delay = 0;
         self.wire.loss = 0;
@@ -98,10 +118,13 @@ pub const Client = struct {
     }
 
     fn askToJoin(self: *Client) void {
-        const padding: [64]u8 = @splat(0);
+        const level = self.host.shared.level.name();
+        const padding: [net.hello_size]u8 = @splat(0);
         var writer: Writer = .start(.hello);
         writer.put(u64, net.versionOf(self.host.shared));
-        writer.bytes(&padding);
+        writer.put(u8, @intCast(level.len));
+        writer.bytes(level);
+        writer.bytes(padding[0..padding.len -| writer.len]);
         self.wire.send(self.server, writer.done());
     }
 
@@ -122,6 +145,13 @@ pub const Client = struct {
             },
             .snapshot => if (self.state == .playing) try self.takeSnapshot(&reader),
             .changes => if (self.state == .playing) try self.takeChanges(&reader),
+            .moved => {
+                const level: bridge.File = try .of(reader.rest());
+                const is_late = self.state == .joining and std.mem.eql(u8, level.name(), self.host.shared.level.name());
+                if (is_late) return;
+                self.level = level;
+                self.state = .moved;
+            },
             .hello, .input, .bye => return error.BadPacket,
         }
     }

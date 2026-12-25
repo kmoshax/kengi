@@ -156,6 +156,8 @@ pub const Lens = extern struct {
     color: f32 = 1,
     /// How much darker the corners are than the middle.
     edges: f32 = 1,
+    /// How much of the light of the world falls on flat pictures with a relief.
+    on_reliefs: f32 = 1,
 };
 
 /// What a flat thing is: a box or an arc, a letter of a font, an outline that the game has drawn itself, or a picture.

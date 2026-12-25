@@ -37,6 +37,8 @@ pub const help =
     \\                                     and presses the others once a second, such as left_mouse
     \\  --turning <speed>                  every --eye and whoever stands turns left and right, so many radians a second
     \\  --film <n>x<seconds>               put that many pictures, so far apart, on one sheet
+    \\  --opening <file>                   for check, a sheet of what is on the screen from the first moment until the world is there
+    \\  --change <seconds>                 for check, the match goes on in the next level after so long
     \\  --blind                            for check, draw nothing: movement, the network and sound need no graphics card
     \\  --heard <file>                     a .wav file with what the first player heard, for check
     \\  --problems <folder>                where check puts a picture of everything that looks wrong
@@ -46,7 +48,7 @@ pub const help =
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "turning", "clock", "fly", "picture", "heard", "problems", "pose", "turns" };
+const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "turning", "clock", "fly", "picture", "heard", "problems", "pose", "turns", "opening", "change" };
 
 pub const Options = struct {
     mode: Mode,
@@ -102,6 +104,9 @@ pub const Options = struct {
     stand: ?Input = null,
     pose: []const u8 = "",
     turns: []const u8 = "",
+    opening: []const u8 = "",
+    /// 0 is never.
+    change: f32 = 0,
 
     const max_eyes = 32;
 
@@ -131,7 +136,7 @@ pub const Options = struct {
             try options.set(argument[2..], arguments[next]);
             next += 1;
         }
-        const wants_pictures = options.picture.len > 0 or options.film != null;
+        const wants_pictures = options.picture.len > 0 or options.film != null or options.opening.len > 0;
         if (options.blind and wants_pictures) return error.UnknownOption;
         return options;
     }

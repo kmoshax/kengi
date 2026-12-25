@@ -59,6 +59,7 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
             try self.takeFinished(workshop);
             if (self.making == null) try self.begin(workshop);
 
+            workshop.progress.all += 1;
             if (self.making != null) workshop.progress.making += 1;
             if (self.all == null) workshop.progress.missing += 1;
         }
@@ -211,7 +212,15 @@ pub const Drawing = struct {
 };
 
 /// How many files of shaders are being made into pipelines, and for how many of them there are no old ones to draw with.
-pub const Progress = struct { making: u32 = 0, missing: u32 = 0 };
+pub const Progress = struct {
+    all: u32 = 0,
+    making: u32 = 0,
+    missing: u32 = 0,
+
+    pub fn share(self: Progress) f32 {
+        return 1 - @as(f32, @floatFromInt(self.making)) / @as(f32, @floatFromInt(@max(1, self.all)));
+    }
+};
 
 /// What it takes to make pipelines.
 pub const Workshop = struct {

@@ -1,0 +1,8 @@
+import screen.*
+
+/// Before anybody plays.
+overlay Curtain {
+    loading = Loading()
+
+    on view(dt) { loading.draw(dt) }
+}

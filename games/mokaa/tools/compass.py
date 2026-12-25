@@ -335,6 +335,66 @@ def cartridge(name, rim, base, neck, shoulder, length, bullet, whole, tip, high=
     keep(f"{out}/{name}-relief.png", np.dstack([normal[..., :2] * 0.5 + 0.5, rough, np.zeros(shape)]))
 
 
+# A grenade from the side, turned on a lathe and `whole` millimetres high, with a flat piece of steel along its right side if it has one.
+# `radius` and `color` say how it is at each height, and `cut` how deep it is cut at every place.
+def grenade(name, whole, wide, radius, color, cut=None, lever=None, high=256):
+    scale = high / (whole * 1.02)
+    shape = (high, round(wide * scale))
+    y = (np.arange(high)[:, None] + 0.5) / scale
+    x = ((np.arange(shape[1]) + 0.5)[None, :] - shape[1] / 2) / scale
+    half = radius(y)
+    around = np.clip(x / np.maximum(half, 1e-3), -1, 1)
+    height = np.broadcast_to(np.sqrt(1 - around**2) * half, shape)
+    height = height - (cut(np.arcsin(around), y) if cut else 0)
+    cover = np.clip((half - np.abs(x)) * scale + 0.5, 0, 1) * (y < whole) * np.ones(shape)
+    dark = 0.35 * smooth(0.0, 1.2, cut(np.arcsin(around), y)) if cut else 0
+    shade = color(y) * ((0.7 + 0.5 * noise(shape, (26, 30))) * (1 - dark))[..., None]
+
+    if lever:
+        far = lever(x, y)
+        steel = np.clip(far * scale + 0.5, 0, 1)
+        height = np.where(far > 0, half + 2 * np.sqrt(np.clip(far, 0, 1)), height)
+        shade += (np.asarray((0.42, 0.40, 0.36)) - shade) * steel[..., None]
+        cover = np.maximum(cover, steel)
+
+    rise, right = np.gradient(height, 1 / scale)
+    normal = np.stack([-np.clip(right, -3, 3), 0.15 - np.clip(rise, -1.5, 1.5), np.ones(shape)], axis=-1)
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    shown = 1.055 * np.clip(shade, 0.0031, 1) ** (1 / 2.4) - 0.055
+    keep(f"{out}/{name}.png", np.dstack([shown, cover]))
+    keep(f"{out}/{name}-relief.png", np.dstack([normal[..., :2] * 0.5 + 0.5, 0.42 + 0.2 * noise(shape, (18, 24)), np.full(shape, 0.3)]))
+
+
+# Iron cut into squares, and a lever that ends beside it.
+def pineapple(name):
+    def radius(y):
+        body = 29 * np.clip(1 - np.abs(np.clip(y / 76, 0, 1) * 2 - 1) ** 2.6, 0, 1) ** 0.5
+        return np.where(y < 74, body, np.where(y < 86, 11.5, np.where(y < 98, 9, 0)))
+
+    def cut(angle, y):
+        rows = np.abs((y - 9) / 58 * 5 % 1 - 0.5)
+        columns = np.abs(angle / (math.pi / 4) % 1 - 0.5)
+        inside = smooth(5, 9, y) * smooth(71, 67, y)
+        return 3.2 * np.maximum(smooth(0.36, 0.46, rows), smooth(0.36, 0.46, columns)) * inside
+
+    def lever(x, y):
+        head = np.minimum(np.minimum(x + 4, 24 - x), np.minimum(y - 92, 97 - y))
+        middle = 21.5 + 11 * smooth(92, 68, y)
+        return np.maximum(head, np.minimum(2.6 - np.abs(x - middle), np.minimum(y - 14, 97 - y)))
+
+    olive = np.asarray((0.20, 0.21, 0.10))
+    grenade(name, 98, 74, radius, lambda y: np.broadcast_to(olive, (*y.shape, 3)), cut, lever)
+
+
+# A can of steel on a handle of wood.
+def stick(name):
+    places = [0, 2, 20, 21, 90, 150, 220, 226, 236, 237, 243, 244, 306, 307, 312, 315]
+    sizes = [12, 14.8, 14.8, 14.2, 12.4, 11.5, 12.5, 13, 18, 31, 33, 31.5, 31.5, 33, 33, 30]
+    grey, wood, steel = np.asarray((0.16, 0.18, 0.15)), np.asarray((0.46, 0.28, 0.13)), np.asarray((0.34, 0.33, 0.30))
+    color = lambda y: np.where(y[..., None] > 222, grey, np.where(y[..., None] > 20, wood, steel))
+    grenade(name, 315, 70, lambda y: np.interp(y, places, sizes), color)
+
+
 # The edge of one stroke as rounds of points. A closed stroke has two, and the inner one goes the other way.
 def edge_of(line, half):
     line = [np.asarray(point) for i, point in enumerate(line) if i == 0 or math.dist(point, line[i - 1]) > 1e-6]
@@ -385,4 +445,6 @@ cartridge("rifle-round", 12.0, 11.9, 8.6, (49.5, 53.5), 63.3, 7.8, 84.8, 1.7)
 cartridge("pistol-round", 9.96, 9.9, 9.65, (12, 14), 19.15, 9.0, 29.7, 2.0)
 rim("rim", 160, 6144)
 rail("rail", 32, 1024)
+pineapple("pineapple")
+stick("stick-grenade")
 write_numerals(numerals)

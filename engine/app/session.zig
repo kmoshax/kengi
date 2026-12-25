@@ -8,10 +8,12 @@ const png = @import("images").png;
 const Input = @import("input").Input;
 const Watch = @import("watch").Watch;
 const water = @import("water");
+const Beginning = @import("start.zig").Beginning;
 const Blind = @import("blind.zig").Blind;
 const Camera = @import("bridge").Camera;
 const Card = @import("card.zig").Card;
 const Evidence = @import("evidence.zig").Evidence;
+const Files = @import("files.zig").Files;
 const Hearing = @import("hearing.zig").Hearing;
 const Sheet = @import("film.zig").Sheet;
 const Look = @import("looks.zig").Look;
@@ -20,6 +22,7 @@ const Match = @import("match.zig").Match;
 const Options = @import("options.zig").Options;
 const Player = @import("player.zig").Player;
 const Recorder = @import("recorder.zig").Recorder;
+const Start = @import("start.zig").Start;
 const Things = @import("things.zig").Things;
 const startRenderer = @import("picture.zig").startRenderer;
 const lineUp = @import("poses.zig").lineUp;
@@ -36,10 +39,14 @@ const measured = 40;
 /// Pictures that others have begun may still be drawn while the first of ours are measured.
 const left_by_others = 8;
 
+/// No part of the start takes so many seconds, even on a busy computer.
+const longest_step = 180;
+
 pub const Session = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
-    options: Options,
+    options: *Options,
+    /// When the match began, and what time it is there.
     began: i96,
     now: i96,
 
@@ -51,6 +58,11 @@ pub const Session = struct {
     recorder: Recorder,
     card: ?Card,
 
+    opening: Start = undefined,
+    beginning: Beginning,
+    has_changed: bool = false,
+    /// Seconds of pictures before the match began.
+    opened_in: f32 = 0,
     watch: Watch = .{},
     evidence: Evidence,
     things: Things,
@@ -65,52 +77,126 @@ pub const Session = struct {
     /// When the present look began.
     look_began: f32 = 0,
 
-    /// It must stay where it is until `end`.
-    pub fn start(self: *Session, gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
-        const now = net.realNow(io);
+    /// It must stay where it is until `end`. `files` have not been read yet.
+    pub fn start(self: *Session, gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files, began: i96) !void {
         self.* = .{
             .gpa = gpa,
             .io = io,
             .options = options,
-            .began = now,
-            .now = now,
+            .began = began,
+            .now = began,
             .match = undefined,
             .players = undefined,
             .renderer = null,
             .blind = null,
             .recorder = undefined,
             .card = null,
+            .beginning = .{ .began = began },
             .evidence = .{ .gpa = gpa },
             .things = .{ .gpa = gpa },
         };
-        const clock: net.Clock = .{ .io = io, .played = &self.now };
-
-        try self.match.start(gpa, clock, options);
-        errdefer self.match.end();
-        for (&self.players) |*player| {
-            try player.start(gpa, clock, options);
-            player.client.prediction_error.measures = true;
-        }
-        errdefer for (&self.players) |*player| player.end();
-
         const hearing = try gpa.create(Hearing);
         errdefer gpa.destroy(hearing);
-        try hearing.start(gpa, clock, self.players[0].host.shared, options.sounds);
-        errdefer hearing.end();
         self.recorder = .{ .gpa = gpa, .hearing = hearing };
 
-        if (options.blind) {
-            self.blind = try .init(gpa, options.models);
-            return;
-        }
-        self.renderer = try startRenderer(gpa, io, options, null);
+        if (options.blind) try self.startBlind(files) else try self.startSeeing(files);
+        self.began = self.now;
+        for (&self.players) |*player| player.client.prediction_error.measures = true;
+    }
+
+    fn clock(self: *Session) net.Clock {
+        return .{ .io = self.io, .played = &self.now };
+    }
+
+    fn startBlind(self: *Session, files: *Files) !void {
+        const options = self.options;
+        try files.read();
+        try self.match.start(self.gpa, self.clock(), options.*);
+        errdefer self.match.end();
+        try self.players[0].start(self.gpa, self.clock(), options.*);
+        errdefer self.players[0].end();
+        try self.players[1].start(self.gpa, self.clock(), options.*);
+        errdefer self.players[1].end();
+        try self.recorder.hearing.start(self.gpa, self.clock(), self.players[0].host.shared, options.sounds);
+        errdefer self.recorder.hearing.end();
+        self.blind = try .init(self.gpa, options.models);
+    }
+
+    /// The first player starts as everybody does who plays in a window.
+    fn startSeeing(self: *Session, files: *Files) !void {
+        const options = self.options;
+        self.renderer = try startRenderer(self.gpa, self.io, options.*, null);
         const renderer = &self.renderer.?;
         errdefer renderer.deinit();
         // Measurements on a strong GPU are compared with each other. A weak one is checked the way it will be played on.
         renderer.resolution.steady = renderer.gpu.strong;
+        self.card = try .open(self.io, options.turns, std.mem.sliceTo(&renderer.gpu.name, 0));
+        errdefer self.card.?.close();
+
+        self.opening = .{
+            .gpa = self.gpa,
+            .clock = self.clock(),
+            .options = options,
+            .files = files,
+            .renderer = renderer,
+            .player = &self.players[0],
+            .hearing = self.recorder.hearing,
+            .match = &self.match,
+        };
+        try self.opening.begin();
+        errdefer self.opening.end();
+        try self.watchOpening(self.options.opening);
+
+        try self.players[1].start(self.gpa, self.clock(), options.*);
         renderer.watch = &self.watch;
-        try renderer.waitForPipelines(self.players[0].host.shared);
-        self.card = try .open(io, options.turns, std.mem.sliceTo(&renderer.gpu.name, 0));
+    }
+
+    /// The match has no time of its own yet, but the pictures do, because people have to wait for them.
+    fn watchOpening(self: *Session, path: []const u8) !void {
+        const opening = &self.opening;
+        const renderer = &self.renderer.?;
+        const player = &self.players[0];
+        var sheet: Sheet = try .init(self.gpa, .{ .count = 30, .gap = 0.4 }, renderer.targets.width, renderer.targets.height);
+        defer sheet.free();
+
+        var last = self.beginning.began;
+        var present = opening.step;
+        var step_began = last;
+        while (opening.step != .done) {
+            if (opening.step != present) present, step_began = .{ opening.step, last };
+            if (seconds(last - step_began) > longest_step) return opening.tellWhatIsMissing();
+
+            // More pictures than a screen shows would only keep the computer from loading.
+            const early = last + step_time - net.realNow(self.io);
+            if (early > 0 and opening.step != .joining) try std.Io.sleep(self.io, .fromNanoseconds(early), .awake);
+
+            const ready = (try renderer.wait()).?;
+            const now = net.realNow(self.io);
+            try opening.goOn();
+            if (opening.step == .joining) {
+                self.now += step_time;
+                self.match.catchUp();
+            }
+            // How often the players send what they press must not depend on how busy the computer is.
+            const passed = if (opening.step == .joining) dt else seconds(now - last);
+            self.opened_in += passed;
+            if (opening.hasGame()) {
+                player.advance(.{}, passed);
+                try player.draw(renderer, ready, null, self.opened_in);
+            } else try renderer.drawNothing(ready);
+            last = now;
+            self.beginning.sawPicture(net.realNow(self.io), !opening.hasSomethingToShow());
+
+            const wants = path.len > 0 and sheet.wants(seconds(now - self.beginning.began));
+            if (wants) try self.addTo(&sheet);
+        }
+        if (path.len > 0) try sheet.save(self.io, path);
+    }
+
+    fn addTo(self: *Session, sheet: *Sheet) !void {
+        const pixels = try self.renderer.?.picture(self.gpa);
+        defer self.gpa.free(pixels);
+        sheet.add(pixels);
     }
 
     pub fn end(self: *Session) void {
@@ -127,7 +213,7 @@ pub const Session = struct {
     }
 
     pub fn play(self: *Session) !void {
-        var looks: Looks = .of(&self.options);
+        var looks: Looks = .of(self.options);
         const first = looks.next().?;
         while (self.time() < self.options.seconds) try self.step(first);
         if (self.renderer == null) return;
@@ -152,9 +238,7 @@ pub const Session = struct {
         while (!sheet.isFull()) {
             try self.step(look);
             if (!sheet.wants(self.time() - first)) continue;
-            const pixels = try renderer.picture(self.gpa);
-            defer self.gpa.free(pixels);
-            sheet.add(pixels);
+            try self.addTo(&sheet);
         }
         try sheet.save(self.io, self.options.picture);
     }
@@ -164,7 +248,37 @@ pub const Session = struct {
         return seconds(self.now - self.began);
     }
 
+    /// Does as if the game had said that the match is over.
+    fn endMatch(self: *Session) void {
+        self.has_changed = true;
+        self.match.host.shared.leaves_level = 1;
+    }
+
+    /// Both players follow, and the match waits for them.
+    fn followLevel(self: *Session) !void {
+        const renderer = if (self.renderer) |*renderer| renderer else return error.NoPictures;
+        renderer.watch = null;
+        while (self.players[0].nextLevel() == null or self.players[1].nextLevel() == null) {
+            self.now += step_time;
+            self.match.catchUp();
+            for (&self.players) |*player| player.advance(.{}, dt);
+        }
+
+        self.beginning = .{ .began = net.realNow(self.io) };
+        try self.opening.follow(self.players[0].nextLevel().?);
+        try self.watchOpening(self.options.opening);
+        self.players[1].leave();
+        try self.players[1].enter(self.options.*);
+        self.players[1].join();
+        self.eye = null;
+        self.things.forget();
+        renderer.watch = &self.watch;
+    }
+
     fn step(self: *Session, look: Look) !void {
+        const has_to_change = self.options.change > 0 and self.time() > self.options.change and !self.has_changed;
+        if (has_to_change) self.endMatch();
+        if (self.players[0].nextLevel() != null) try self.followLevel();
         if (self.card) |card| try card.share();
         defer if (self.card) |card| card.leave();
         try self.playOn(look);
@@ -180,7 +294,7 @@ pub const Session = struct {
         if (look.pose.len > 0) if (look.eye) |eye| lineUp(shared, eye, look.pose);
         self.watch.second = self.time();
         const eye = self.placeOfEye(look);
-        if (self.renderer) |*renderer| try self.players[0].draw(renderer, ready.?, eye, self.time());
+        if (self.renderer) |*renderer| try self.players[0].draw(renderer, ready.?, eye, self.opened_in + self.time());
         if (self.blind) |*blind| try blind.look(eye orelse shared.camera, shared, &self.watch, self.time());
         self.recorder.hearing.show(eye orelse shared.camera);
         try self.recorder.listenUntil(self.time());
@@ -191,7 +305,7 @@ pub const Session = struct {
         const renderer = if (self.renderer) |*known| known else return;
         // A film shows whatever was drawn last, and that must not be a problem from close by.
         const wants_evidence = self.options.problems.len > 0 and self.options.film == null;
-        if (wants_evidence and self.evidence.isNeeded(&self.watch)) try self.evidence.collect(&self.watch, renderer, shared, self.time());
+        if (wants_evidence and self.evidence.isNeeded(&self.watch)) try self.evidence.collect(&self.watch, renderer, shared, self.opened_in + self.time());
     }
 
     /// Nothing when it looks through the eyes of the player.

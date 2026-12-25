@@ -24,8 +24,8 @@ const Pipelines = drawing.Pipelines("shapes", .{
 pub const Piece = struct {
     /// Whatever a game can show. They must live as long as this does.
     files: []const scene.Map = &.{},
-    /// Those of the world that come before the ones that these files name.
-    scans_before: usize = 0,
+    /// Its files are still being read. What it is drawn with can already be made ready.
+    is_expected: bool = false,
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     shelf: ?Shelf = null,
@@ -36,7 +36,7 @@ pub const Piece = struct {
     gpa: std.mem.Allocator = undefined,
 
     pub fn isUsed(self: *const Piece, _: *const Shared) bool {
-        return self.files.len > 0;
+        return self.is_expected or self.files.len > 0;
     }
 
     pub fn refresh(self: *Piece, workshop: *const drawing.Workshop) !void {
@@ -52,7 +52,7 @@ pub const Piece = struct {
 
     pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
         if (self.shelf == null) {
-            self.shelf = try .init(shot.gpa, shot.gpu, self.files, self.scans_before);
+            self.shelf = try .init(shot.gpa, shot.gpu, self.files);
             self.gpa = shot.gpa;
         }
         const shown = shot.shared.pieces.shapes.list();

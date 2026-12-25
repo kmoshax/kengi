@@ -1,54 +1,106 @@
 const std = @import("std");
 const net = @import("network");
+const level = @import("level.zig");
 const Camera = @import("bridge").Camera;
 const Host = @import("host").Host;
 const Input = @import("input").Input;
 const Ready = @import("renderer").Ready;
 const Renderer = @import("renderer").Renderer;
 const Options = @import("options.zig").Options;
-const prepareScans = @import("scans.zig").prepareScans;
 
 /// Someone who plays, here or on another computer: its own copy of the game, and its connection.
 pub const Player = struct {
+    gpa: std.mem.Allocator,
+    clock: net.Clock,
     host: Host,
-    client: net.Client,
+    client: net.Client = undefined,
+    /// `open` runs the game, `enter` puts it into the level, and `join` lets it play with others. When the match goes on in another level,
+    /// it has to `leave` this one, and then enters and joins again.
+    state: enum { nowhere, open, left, inside, joined } = .nowhere,
     /// Ticks of time that has passed and was not played yet, less than one.
     ahead: f32 = 0,
     /// Of the picture that is drawn, in pixels.
     size: [2]f32,
 
-    /// It must stay where it is until `end`.
+    /// All of it, when nobody looks meanwhile.
     pub fn start(self: *Player, gpa: std.mem.Allocator, clock: net.Clock, options: Options) !void {
+        try self.open(gpa, clock, options);
+        errdefer self.end();
+        try self.enter(options);
+        self.join();
+        self.host.shared.loaded = 1;
+    }
+
+    /// It must stay where it is until `end`. From now on the game can say what is over the picture.
+    pub fn open(self: *Player, gpa: std.mem.Allocator, clock: net.Clock, options: Options) !void {
         self.* = .{
-            .host = try .init(gpa, clock.io, options.game, options.world),
-            .client = undefined,
+            .gpa = gpa,
+            .clock = clock,
+            .host = try .init(gpa, clock.io, options.game),
             .size = .{ @floatFromInt(options.width), @floatFromInt(options.height) },
         };
-        errdefer self.host.deinit();
-        options.describe(&self.host.shared.pieces);
-        options.lettering.tell(self.host.shared);
-        options.album.tell(self.host.shared);
-        if (!options.blind) try prepareScans(gpa, clock.io, options, self.host.shared);
+        const shared = self.host.shared;
+        options.describe(&shared.pieces);
+        options.lettering.tell(shared);
+        options.album.tell(shared);
+        if (options.map.len > 0) shared.level = try .of(options.map);
+        self.state = .open;
+    }
 
-        self.client = try .init(gpa, &self.host, clock, try .parse(options.address, options.port));
-        options.makeWorse(&self.client.wire);
+    pub fn enter(self: *Player, options: Options) !void {
+        try level.enter(&self.host, options.map, options.world);
+        if (self.state == .left) {
+            self.client.beginAgain();
+        } else {
+            self.client = try .init(self.gpa, &self.host, self.clock, try .parse(options.address, options.port));
+            options.makeWorse(&self.client.wire);
+        }
+        self.state = .inside;
+    }
+
+    pub fn leave(self: *Player) void {
+        self.state = .left;
+    }
+
+    pub fn join(self: *Player) void {
+        self.state = .joined;
     }
 
     pub fn end(self: *Player) void {
-        self.client.deinit();
+        if (self.state == .nowhere) return;
+        if (self.state != .open) self.client.deinit();
         self.host.deinit();
+        self.state = .nowhere;
+    }
+
+    /// The name of the level where the match goes on, if it has left this one.
+    pub fn nextLevel(self: *const Player) ?[]const u8 {
+        return if (self.state == .joined and self.client.state == .moved) self.client.level.whole() else null;
+    }
+
+    /// Whether the world of the server has come.
+    pub fn sees(self: *const Player) bool {
+        return self.state == .joined and self.client.state == .playing and self.client.newest > 0;
+    }
+
+    pub fn hasLost(self: *const Player) bool {
+        return self.state == .joined and (self.client.state == .refused or self.client.state == .lost);
     }
 
     /// Everything between two pictures. `dt` is real time in seconds.
     pub fn advance(self: *Player, input: Input, dt: f32) void {
         self.host.refresh();
+        if (self.state == .joined) self.play(input, dt);
+        self.host.shared.picture_dt = dt;
+        self.host.shared.picture_size = self.size;
+        self.host.call(.view);
+    }
+
+    fn play(self: *Player, input: Input, dt: f32) void {
         self.client.receive();
         self.ahead += @min(dt, 0.25) * net.rate * self.client.pace();
         while (self.ahead >= 1) : (self.ahead -= 1) self.client.tick(input);
         self.client.show(dt, self.ahead);
-        self.host.shared.picture_dt = dt;
-        self.host.shared.picture_size = self.size;
-        self.host.call(.view);
     }
 
     pub fn draw(self: *Player, renderer: *Renderer, ready: Ready, eye: ?Camera, time: f32) !void {
