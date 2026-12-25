@@ -95,9 +95,11 @@ pub const Command = struct {
         const library = try self.pathOf(&.{ self.home, "library" });
         const libraries = try std.mem.concat(self.arena, []const u8, &.{ &.{library}, self.libraries });
         var modules: Modules = .{ .arena = self.arena, .io = self.io, .mistakes = &mistakes, .libraries = libraries };
-        const core = try modules.load("core", try self.pathOf(&.{ library, "core" }));
+        const core_folder = try self.pathOf(&.{ library, "core" });
+        const core = try modules.load("core", core_folder);
         const main = switch (written) {
-            .path => |path| try modules.load("main", path),
+            // Read once more, its types would be others than those that texts and lists have.
+            .path => |path| if (try self.isSame(path, core_folder)) core else try modules.load("main", path),
             .source => |source| try modules.of("main", &.{source}),
         };
 
@@ -108,6 +110,11 @@ pub const Command = struct {
 
         for (mistakes.list.items) |mistake| try self.out.print("{f}", .{mistake});
         return if (mistakes.list.items.len == 0) &checker.program else null;
+    }
+
+    fn isSame(self: Command, path: []const u8, other: []const u8) !bool {
+        const real = current().realPathFileAlloc(self.io, path, self.arena) catch return false;
+        return std.mem.eql(u8, real, try current().realPathFileAlloc(self.io, other, self.arena));
     }
 
     fn hasMain(self: Command, program: *const Program) !bool {

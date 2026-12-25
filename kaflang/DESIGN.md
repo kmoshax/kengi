@@ -135,5 +135,5 @@ So far it only waits for other things.
 
 ## Order of work
 1. The core of the language, with a compiler in Zig.
-2. An editor extension with colours, and the formatter.
+2. An editor extension with colours, and the formatter. The one for VS Code is in `editor/`.
 3. The compiler written in kaflang itself.

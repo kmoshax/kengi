@@ -10,6 +10,7 @@ const Source = @import("../source.zig").Source;
 const Mistakes = @import("../source.zig").Mistakes;
 const Checker = @import("../check/checker.zig").Checker;
 const Command = @import("../command.zig").Command;
+const Tag = @import("../read/tokens.zig").Token.Tag;
 const Modules = @import("../check/modules.zig").Modules;
 
 const folder = "checks/";
@@ -32,6 +33,7 @@ pub const Checks = struct {
         try self.checkResults();
         try self.checkLibraries();
         try self.checkExamples();
+        try self.checkColours();
         for (libraries ++ .{"examples"}) |path| try self.checkLook(path);
         try self.out.print("{d} are as they should be, {d} are not\n", .{ self.good, self.wrong });
     }
@@ -68,6 +70,19 @@ pub const Checks = struct {
             try saidWhileChecking(self, &source, &mistakes);
             try self.compare(path, "-- nothing was said", try listed(self.arena, &mistakes));
         }
+    }
+
+    /// Editors have colours for every word of the language.
+    fn checkColours(self: *Checks) !void {
+        const colours = try std.Io.Dir.cwd().readFileAlloc(self.io, "editor/colours.json", self.arena, .unlimited);
+        var written = std.mem.tokenizeAny(u8, colours, "|()\\\" ");
+        var known: std.StringHashMapUnmanaged(void) = .empty;
+        while (written.next()) |word| try known.put(self.arena, word, {});
+
+        for (std.enums.values(Tag)) |tag| if (tag.isWord()) {
+            const name = @tagName(tag);
+            try self.compare(name, "in editor/colours.json", if (known.contains(name)) "in editor/colours.json" else "missing there");
+        };
     }
 
     /// Our own files look the way that `kaf format` writes them.
