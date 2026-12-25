@@ -66,10 +66,16 @@ fn puff(new: gpu.Puff) void {
     shared.puff_count += 1;
 }
 
-pub fn light(at: Vec3, reach: f64, color: Vec3) void {
+pub fn light(at: Vec3, width: f64, reach: f64, color: Vec3) void {
     const shared = (canvas() orelse return).shared;
     if (shared.flash_count == shared.flashes.len) return;
-    shared.flashes[shared.flash_count] = .{ .position = near(at), .reach = @floatCast(reach), .color = near(color), .radius = 0.05 };
+    shared.flashes[shared.flash_count] = .{
+        .position = near(at),
+        .reach = @floatCast(reach),
+        .color = near(color),
+        .radius = 0.05,
+        .width = @floatCast(width),
+    };
     shared.flash_count += 1;
 }
 

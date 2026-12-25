@@ -50,7 +50,7 @@ fn drawShot(_ shot: Shot, age: s, from: vec3<m>) {
 /// A flame ahead, a few torn ones to the sides, and the light that they throw.
 fn drawFire(from: vec3<m>, ahead: vec3, strength: float, _ seed: int) {
     let size = 0.75 + chance(seed) * 0.5
-    light(from + ahead * 0.15m, reach: 9m, (11, 6, 2.4) * strength * size)
+    light(from, width: 0.5m, reach: 9m, (4.5, 2.5, 1) * strength * size)
     glow(from, to: from, width: 0.9m, burning * 0.02 * strength)
     flame(from, to: from + ahead * 0.45m * size, width: 0.26m, burning * strength)
 

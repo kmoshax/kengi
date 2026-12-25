@@ -262,6 +262,9 @@ pub const Lamp = extern struct {
     /// Where it shines to, and the cosine of how far to the side. With -1 it shines everywhere.
     ahead: [3]f32 = .{ 0, -1, 0 },
     narrow: f32 = -1,
+    /// Nearer than this its light hardly grows any more, because it does not come from a single point.
+    width: f32 = 0.22,
+    unused: u32 = 0,
 };
 
 /// A lamp remembers so many directions along each side of a square.
