@@ -1,11 +1,12 @@
 //! What `kaf` does with a program: understands it, writes it as Zig, and lets Zig make it.
 const std = @import("std");
 const Checker = @import("check/checker.zig").Checker;
+const Making = @import("making.zig").Making;
 const Mistakes = @import("source.zig").Mistakes;
-const Module = @import("check/modules.zig").Module;
 const Modules = @import("check/modules.zig").Modules;
 const Program = @import("check/program.zig").Program;
 const Source = @import("source.zig").Source;
+const Speed = @import("making.zig").Speed;
 const zig = @import("write/zig.zig");
 
 const current = std.Io.Dir.cwd;
@@ -24,9 +25,6 @@ pub const Command = struct {
 
     /// Where the Zig file and the finished program go, and what they are called.
     const Place = struct { folder: []const u8, name: []const u8 };
-
-    /// `safe` takes longer to make and runs faster. Both stop at what is broken.
-    const Speed = enum { debug, safe };
 
     pub fn check(self: Command, paths: []const [:0]const u8) !u8 {
         var is_good = true;
@@ -96,39 +94,16 @@ pub const Command = struct {
             return null;
         }
 
-        const finished = try self.pathOf(&.{ place.folder, place.name });
-        const source = try std.mem.concat(self.arena, u8, &.{ finished, ".zig" });
         var text: std.Io.Writer.Allocating = .init(self.arena);
         try zig.write(self.arena, program, &text.writer);
         try current().createDirPath(self.io, place.folder);
-        try current().writeFile(self.io, .{ .sub_path = source, .data = text.written() });
 
-        const is_made = try self.compile(program, source, finished, speed);
-        return if (is_made) finished else null;
-    }
-
-    fn compile(self: Command, program: *const Program, source: []const u8, finished: []const u8, speed: Speed) !bool {
-        var words: std.ArrayList([]const u8) = .empty;
+        const finished = try self.pathOf(&.{ place.folder, place.name });
         const libraries = try zig.libraries(self.arena, program);
-        const mode = try std.fmt.allocPrint(self.arena, "-O{t}", .{speed});
-        const target = try std.fmt.allocPrint(self.arena, "-femit-bin={s}", .{finished});
-        try words.appendSlice(self.arena, &.{ "zig", "build-exe", mode, target });
-        for (libraries) |module| try words.appendSlice(self.arena, &.{ "--dep", module.name });
-        try words.append(self.arena, try std.fmt.allocPrint(self.arena, "-Mmain={s}", .{source}));
-        for (libraries) |module| try self.addLibrary(&words, module);
-
-        const result = try std.process.run(self.arena, self.io, .{ .argv = words.items });
-        if (result.term == .exited and result.term.exited == 0) return true;
-        try self.out.print("This is a mistake in kaf itself, not in your program:\n{s}\n", .{result.stderr});
-        return false;
-    }
-
-    /// Its Zig file has the name of its folder, and may use the core library.
-    fn addLibrary(self: Command, words: *std.ArrayList([]const u8), module: *const Module) !void {
-        const is_core = std.mem.eql(u8, module.name, "core");
-        if (!is_core) try words.appendSlice(self.arena, &.{ "--dep", "core" });
-        const file = try std.fmt.allocPrint(self.arena, "-M{s}={s}/{s}.zig", .{ module.name, module.path, module.name });
-        try words.append(self.arena, file);
+        const making: Making = .{ .arena = self.arena, .io = self.io, .finished = finished, .libraries = libraries, .speed = speed };
+        const wrong = try making.make(text.written()) orelse return finished;
+        try self.out.print("This is a mistake in kaf itself, not in your program:\n{s}\n", .{wrong});
+        return null;
     }
 
     /// In `.made/`, next to what it is made from.
