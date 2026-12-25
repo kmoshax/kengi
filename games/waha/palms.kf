@@ -32,7 +32,7 @@ struct Palm {
     fn grow(rocks: Column<Land>) {
         let aside = round(abs(rocks.x - x))
         let along = round(abs(rocks.z - z))
-        if aside + along == 0 { rocks.fill(ground ..< top, .trunk) }
+        if aside + along == 0 { rocks.fill(ground..<top, .trunk) }
 
         // Four long leaves and four short ones between them. They bend down at their ends.
         let isLong = min(aside, along) == 0

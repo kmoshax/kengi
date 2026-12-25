@@ -14,7 +14,7 @@ fn buildTemple(rocks: Column<Land>) {
     let isTiled = aside < 2 || (aside + abs(along)) % 6 == 0
     rocks.fill(templeFloor - 4 ..< templeFloor, .limestone)
     if isTiled { rocks.put(.tiles, at: templeFloor - 1) }
-    rocks.fill(templeFloor ..< 63, .air)
+    rocks.fill(templeFloor..<63, .air)
 
     let decay = noise((rocks.x * 0.22, 77, rocks.z * 0.22))
     let isColumn = (aside == 5 || aside == 9) && along % 4 == 0 && abs(along) < 13

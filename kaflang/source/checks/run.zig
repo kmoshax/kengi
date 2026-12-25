@@ -2,6 +2,7 @@
 //! to be read before it is kept.
 const std = @import("std");
 const file = @import("../read/file.zig");
+const format = @import("../format/format.zig").format;
 const Reader = @import("../read/reader.zig").Reader;
 const expressions = @import("../read/expressions.zig");
 const show = @import("show.zig");
@@ -31,6 +32,7 @@ pub const Checks = struct {
         try self.checkResults();
         try self.checkLibraries();
         try self.checkExamples();
+        for (libraries ++ .{"examples"}) |path| try self.checkLook(path);
         try self.out.print("{d} are as they should be, {d} are not\n", .{ self.good, self.wrong });
     }
 
@@ -59,12 +61,44 @@ pub const Checks = struct {
         defer around.close(self.io);
         var each = around.iterate();
         while (try each.next(self.io)) |entry| {
+            if (!std.mem.endsWith(u8, entry.name, ".kf")) continue;
             const path = try std.fs.path.join(self.arena, &.{ "examples", entry.name });
             const source: Source = .{ .path = path, .text = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.arena, .unlimited) };
             var mistakes: Mistakes = .{ .arena = self.arena };
             try saidWhileChecking(self, &source, &mistakes);
             try self.compare(path, "-- nothing was said", try listed(self.arena, &mistakes));
         }
+    }
+
+    /// Our own files look the way that `kaf format` writes them.
+    fn checkLook(self: *Checks, path: []const u8) !void {
+        var around = try std.Io.Dir.cwd().openDir(self.io, path, .{ .iterate = true });
+        defer around.close(self.io);
+        var walker = try around.walk(self.arena);
+        while (try walker.next(self.io)) |entry| {
+            if (!std.mem.endsWith(u8, entry.basename, ".kf")) continue;
+            const text = try entry.dir.readFileAlloc(self.io, entry.basename, self.arena, .unlimited);
+            try self.compare(entry.path, text, try self.formatted(text) orelse continue);
+        }
+    }
+
+    /// Whatever a program looks like, only spaces and commas change, and nothing is left to do the second time.
+    fn checkFormat(self: *Checks, name: []const u8, text: []const u8) !void {
+        const once = try self.formatted(text) orelse return;
+        const twice = try self.formatted(once) orelse "nothing that can be read";
+        try self.compare(name, once, twice);
+        try self.compare(name, try self.withoutSpaces(text), try self.withoutSpaces(once));
+    }
+
+    fn formatted(self: *Checks, text: []const u8) !?[]const u8 {
+        var mistakes: Mistakes = .{ .arena = self.arena };
+        return format(self.arena, &.{ .path = "", .text = text }, &mistakes);
+    }
+
+    fn withoutSpaces(self: *Checks, text: []const u8) ![]const u8 {
+        var kept: std.ArrayList(u8) = .empty;
+        for (text) |byte| if (std.mem.indexOfScalar(u8, " \n,", byte) == null) try kept.append(self.arena, byte);
+        return kept.items;
     }
 
     fn load(self: *Checks, comptime name: []const u8) ![]const u8 {
@@ -111,6 +145,7 @@ pub const Checks = struct {
 
         for (waiting.items) |*each| {
             const part = each.part;
+            try self.checkFormat(part.name, part.code);
             const got = try each.result.await(self.io);
             try new.writer.print("\n== {s}\n{s}\n{s}\n", .{ part.name, part.code, got });
             if (!self.write) try self.compare(part.name, part.wanted, got);
@@ -142,6 +177,7 @@ pub const Checks = struct {
 
         while (parts.next()) |text| {
             const part: Part = .of(text);
+            try self.checkFormat(part.name, part.code);
             const source: Source = .{ .path = "", .text = part.code };
             var mistakes: Mistakes = .{ .arena = self.arena };
             try saidAbout(self, &source, &mistakes);

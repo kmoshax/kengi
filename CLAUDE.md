@@ -26,6 +26,6 @@ cd kaflang && zig build check
 - Fix the cause, never around it, even when that breaks things on the way.
 - Code is understood at first sight: whole names, blank lines between thoughts, one job per function. A comment says only what code cannot.
 - No unit tests. Make mistakes impossible to compile, or have `check` catch them.
-- Zig is formatted by `zig fmt`, TypeScript by prettier with a width of 140 and no parentheses around a single argument.
+- kaflang is formatted by `kaf format`, Zig by `zig fmt`, TypeScript by prettier with a width of 140 and no parentheses around a single argument.
 - Files from the original game never enter this folder, except in `local/`.
 - Keep it small: no feature before a game needs it.

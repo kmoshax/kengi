@@ -12,8 +12,8 @@ functions inside functions, and `wait` for something slow. So far it only waits 
 - `let` cannot change and `var` can. Types are written `name: Type`, and left out where the value shows them.
 - Symbols where programmers expect them: `->` returns, `=>` is a short body, `.done` when the type is known, `a ? b : c`.
 - Types begin with a capital letter and nothing else does. So `Ring<u8, 64>()` is never mistaken for a comparison.
-- One way to write each thing, and a formatter that everybody uses. A body of one short statement may stay on its line:
-  `if hidden { return }`.
+- One way to write each thing, and a formatter that everybody uses: `kaf format`. It decides about spaces, indentation and the comma after
+  the last one. Where a line ends is up to whoever writes it, so a body of one short statement may stay on its line: `if hidden { return }`.
 - A call that stands alone may have contents: `group { ... }`, `group("tools") { ... }`. Only there, so `if ready {` is never in doubt.
 - 26 words are reserved. Nine more (`match`, `state`, `on`, `send`, `using`, `unit`, `kind`, `interface`, `native`) mean something only
   where they begin something, so a field may still be called `state`.

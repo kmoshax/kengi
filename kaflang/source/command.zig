@@ -2,6 +2,7 @@
 const std = @import("std");
 const lines = @import("write/lines.zig");
 const Checker = @import("check/checker.zig").Checker;
+const Files = @import("format/files.zig").Files;
 const Making = @import("making.zig").Making;
 const Mistakes = @import("source.zig").Mistakes;
 const Modules = @import("check/modules.zig").Modules;
@@ -21,7 +22,7 @@ pub const Command = struct {
     /// Folders with more libraries than those of kaflang.
     libraries: []const []const u8 = &.{},
 
-    pub const Name = enum { run, build, check, write, self };
+    pub const Name = enum { run, build, check, format, write, self };
 
     /// A file or a folder, or text that is in no file.
     const Written = union(enum) { path: []const u8, source: *const Source };
@@ -36,6 +37,12 @@ pub const Command = struct {
         }
         if (is_good) try self.out.print("ok\n", .{});
         return if (is_good) 0 else 1;
+    }
+
+    pub fn format(self: Command, paths: []const [:0]const u8) !u8 {
+        var files: Files = .{ .arena = self.arena, .io = self.io, .out = self.out, .mistakes = .{ .arena = self.arena } };
+        for (paths) |path| try files.formatAll(path);
+        return if (files.mistakes.list.items.len == 0) 0 else 1;
     }
 
     pub fn run(self: Command, path: []const u8, arguments: []const [:0]const u8) !u8 {

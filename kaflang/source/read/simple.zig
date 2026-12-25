@@ -64,7 +64,7 @@ pub fn givenTypes(reader: *Reader, name: tree.Name) Error![]const tree.Type.Of {
 /// The unit that touches the end of a bracket: `(1, 2)m/s`.
 fn unit(reader: *Reader) Error![]const u8 {
     if (!reader.at(.name) or !reader.touches()) return "";
-    const from = reader.take().span.from;
+    const from = reader.takeAs(.unit).span.from;
     while (goesOnWithUnit(reader)) {
         _ = reader.take();
         _ = reader.take();

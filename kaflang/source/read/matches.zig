@@ -28,7 +28,7 @@ fn atQuestions(reader: *const Reader) bool {
 pub fn match(reader: *Reader) Error!*const tree.Expr {
     const from = reader.now().span.from;
     const has_questions = atQuestions(reader);
-    _ = reader.take();
+    _ = reader.takeAs(.word);
     const of = if (has_questions) null else try expressions.head(reader);
     const arms = try reader.block(Arm, if (has_questions) questionArm else casesArm);
     if (arms.len == 0) return reader.refuse(from, "this match has no answers");

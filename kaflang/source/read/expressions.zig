@@ -18,9 +18,10 @@ pub fn expression(reader: *Reader) Error!*const Expr {
     const first = try rest(reader, try operation(reader));
     if (!reader.follows(.@"?")) return first;
 
-    _ = reader.take();
+    _ = reader.takeAs(.between);
     const yes = try expression(reader);
-    try reader.need(.@":");
+    if (!reader.at(.@":")) return reader.fail("wanted :");
+    _ = reader.takeAs(.between);
     return node(reader, from, .{ .choice = .{ .condition = first, .yes = yes, .no = try expression(reader) } });
 }
 
@@ -126,9 +127,12 @@ fn operationOf(reader: *Reader, level: usize) Error!*const Expr {
         if (count > 1 and level == comparing) return reader.fail("two comparisons in a row. Join them with &&");
         if (count > 1 and level == ranging) return reader.fail("a range has one beginning and one end");
 
-        _ = reader.take();
-        if (operator == .@">>") _ = reader.take();
+        const sign = reader.position;
+        _ = reader.takeAs(.between);
+        if (operator == .@">>") _ = reader.takeAs(.between);
         const right = try operationOf(reader, level + 1);
+        // `0..<10`, but `top - 3 ..< top`.
+        if (level == ranging and left.is != .two and right.is != .two) reader.tokens[sign].role = .usual;
         left = try node(reader, from, .{ .two = .{ .operator = operator, .left = left, .right = right } });
     }
 

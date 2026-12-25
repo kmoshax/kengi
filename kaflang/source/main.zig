@@ -9,6 +9,7 @@ const help =
     \\kaf run <file or folder> ...     run it, with what comes after
     \\kaf build <file or folder>       make a fast program of it
     \\kaf check <file or folder>...    say what is wrong
+    \\kaf format <file or folder>...   write it the way all files of kaflang look
     \\kaf write --to <file.zig> <file or folder>
     \\                                 only the Zig file. With --watch, again after every change
     \\kaf self                         check the language itself, from the folder of kaflang
@@ -50,6 +51,7 @@ fn obey(from: Command, name: Command.Name, words: []const [:0]const u8) !?u8 {
     return switch (name) {
         .self => unreachable,
         .check => try command.check(options.rest),
+        .format => try command.format(options.rest),
         .run => try command.run(path, options.rest[1..]),
         .build => try command.build(path),
         .write => {

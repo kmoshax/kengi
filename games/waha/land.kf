@@ -28,9 +28,9 @@ const lake = 20
 
 fn makeColumn(rocks: Column<Land>) {
     let top = floor(heightOf(rocks.x, rocks.z))
-    rocks.fill(0 ..< top, .sandstone)
+    rocks.fill(0..<top, .sandstone)
     cover(rocks, top)
-    rocks.fill(top ..< sea, .water)
+    rocks.fill(top..<sea, .water)
 
     if top > sea + 5 { digCaves(rocks, top) }
     buildTemple(rocks)

@@ -9,6 +9,21 @@ pub const Token = struct {
     span: Span,
     /// Nothing stands before it on its line.
     first: bool,
+    /// Only known when it was read.
+    role: Role = .usual,
+
+    /// What the same sign or word can mean in different places.
+    pub const Role = enum {
+        usual,
+        /// `-` in `a - b`, and not in `-a`. `<` in `a < b`, and not in `Ring<int>`.
+        between,
+        /// `match` where it asks, and is no name.
+        word,
+        /// `*` in `fn *(times: float)`.
+        name,
+        /// `m` in `(1, 2)m`.
+        unit,
+    };
 
     pub const Tag = enum {
         name,
@@ -114,7 +129,7 @@ const words = blk: {
 const signs = std.meta.fieldNames(Token.Tag)[@backingInt(Token.Tag.@"..<")..];
 
 /// The last token is always `end`.
-pub fn cut(arena: std.mem.Allocator, source: *const Source, within: Span, mistakes: *Mistakes) Mistakes.Error![]const Token {
+pub fn cut(arena: std.mem.Allocator, source: *const Source, within: Span, mistakes: *Mistakes) Mistakes.Error![]Token {
     var list: std.ArrayList(Token) = .empty;
     var cutter: Cutter = .{ .source = source, .text = source.text[0..within.to], .at = within.from, .mistakes = mistakes };
     while (true) {

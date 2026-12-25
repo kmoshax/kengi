@@ -9,15 +9,18 @@ const Mistakes = @import("../source.zig").Mistakes;
 
 /// Whatever is wrong is added to `mistakes`. One mistake does not hide those in the declarations after it.
 pub fn read(arena: std.mem.Allocator, source: *const Source, mistakes: *Mistakes) error{OutOfMemory}!tree.File {
-    var reader = Reader.init(arena, source, .{ .from = 0, .to = @intCast(source.text.len) }, mistakes) catch |failure| switch (failure) {
+    var reader = Reader.ofAll(arena, source, mistakes) catch |failure| switch (failure) {
         error.Mistake => return .{ .imports = &.{}, .items = &.{} },
         error.OutOfMemory => return error.OutOfMemory,
     };
+    return readWith(&reader);
+}
 
+pub fn readWith(reader: *Reader) error{OutOfMemory}!tree.File {
     var imports: std.ArrayList(tree.Import) = .empty;
     var declarations: std.ArrayList(tree.Item) = .empty;
     while (!reader.at(.end)) {
-        readOne(&reader, &imports, &declarations) catch |failure| switch (failure) {
+        readOne(reader, &imports, &declarations) catch |failure| switch (failure) {
             error.Mistake => reader.skipToNextItem(),
             error.OutOfMemory => return error.OutOfMemory,
         };

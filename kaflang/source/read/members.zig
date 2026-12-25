@@ -178,6 +178,6 @@ fn functionName(reader: *Reader) Error!tree.Name {
     const is_sign = reader.atAny(&.{ .@"+", .@"-", .@"*", .@"/", .@"<" });
     if (!is_sign) return reader.smallName();
 
-    const sign = reader.take();
+    const sign = reader.takeAs(.name);
     return .{ .text = reader.textOf(sign), .span = sign.span };
 }

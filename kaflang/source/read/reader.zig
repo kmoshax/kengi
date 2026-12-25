@@ -14,7 +14,7 @@ pub const Reader = struct {
     arena: std.mem.Allocator,
     source: *const Source,
     mistakes: *Mistakes,
-    tokens: []const Token,
+    tokens: []Token,
     position: usize = 0,
     /// How many `(` and `[` are open. Lines do not end inside them.
     open_brackets: u32 = 0,
@@ -30,6 +30,10 @@ pub const Reader = struct {
             .mistakes = mistakes,
             .tokens = try tokens.cut(arena, source, within, mistakes),
         };
+    }
+
+    pub fn ofAll(arena: std.mem.Allocator, source: *const Source, mistakes: *Mistakes) Error!Reader {
+        return .init(arena, source, .{ .from = 0, .to = @intCast(source.text.len) }, mistakes);
     }
 
     pub fn now(self: *const Reader) Token {
@@ -86,6 +90,12 @@ pub const Reader = struct {
         const token = self.now();
         if (token.tag != .end) self.position += 1;
         return token;
+    }
+
+    /// The same, for what can mean several things.
+    pub fn takeAs(self: *Reader, role: Token.Role) Token {
+        self.tokens[self.position].role = role;
+        return self.take();
     }
 
     pub fn eat(self: *Reader, tag: Tag) bool {
