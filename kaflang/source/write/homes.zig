@@ -146,9 +146,16 @@ pub fn nameWithin(w: *Writer, place: *const Expr, while_: ?*const Expr) Error!vo
         .entry => |entry| {
             try nameWithin(w, entry.of, while_);
             try nameKey(w, entry.key, while_);
+            if (entry.default) |default| try nameDefault(w, default, while_);
         },
         else => {},
     }
+}
+
+/// Something may be stored there twice in a row, and it is only worked out once.
+fn nameDefault(w: *Writer, default: *const Expr, while_: ?*const Expr) Error!void {
+    const is_written_down = borrowing.isStill(default) and borrowing.ownerOf(w, default) == .nobody;
+    if (!is_written_down) try name(w, .{ .value = default, .how = .kept }, while_);
 }
 
 fn nameKey(w: *Writer, key: *const Expr, while_: ?*const Expr) Error!void {

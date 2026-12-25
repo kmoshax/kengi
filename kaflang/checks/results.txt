@@ -1523,3 +1523,33 @@ guest Child {
 }
 -- 2 hears one 1
 -- 2 hears two 1
+
+== what may be missing in a map is worked out once, and in its place
+fn said(word: string) -> string {
+    print("said {word}")
+    return word + "!"
+}
+fn number(it: int) -> int {
+    print("number {it}")
+    return it
+}
+fn main() {
+    var counts: [string: int] = [:]
+    counts[said("a"), default: number(5)] += number(1)
+    counts[said("a"), default: number(6)] += number(2)
+    print(counts)
+    var words: [string: [string]] = [:]
+    words[said("b"), default: [said("c")]].append(said("d"))
+    print(words)
+}
+-- said a
+-- number 5
+-- number 1
+-- said a
+-- number 6
+-- number 2
+-- ["a!": 8]
+-- said b
+-- said c
+-- said d
+-- ["b!": ["c!", "d!"]]
