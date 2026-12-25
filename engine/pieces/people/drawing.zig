@@ -1,4 +1,5 @@
 //! How people are drawn. drawing.zig in `drawing` says what the renderer asks.
+const std = @import("std");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
 const drawing = @import("drawing");
@@ -6,7 +7,7 @@ const Model = @import("people").Model;
 const Crowd = @import("crowd.zig").Crowd;
 const Drawing = drawing.Drawing;
 const Shared = @import("bridge").Shared;
-const Tissue = @import("people").layout.Toon.Tissue;
+const Way = @import("doll.zig").Way;
 
 const Pipelines = drawing.Pipelines("people", .{
     .shadow = Drawing{ .vertex = "dollShadowVertex", .picks_sides = true, .shadow = true },
@@ -56,32 +57,21 @@ pub const Piece = struct {
 
     pub fn draw(self: *const Piece, canvas: *const drawing.Canvas, stage: drawing.Stage) void {
         const crowd = if (self.crowd) |*crowd| crowd else return;
-        switch (stage) {
-            .shadow => {
-                vk.use(canvas.commands, self.pipelines.get(.shadow));
-                crowd.draw(canvas, .shadow);
-            },
-            .solid => {
-                vk.use(canvas.commands, self.pipelines.get(.solid));
-                crowd.draw(canvas, .solid);
-                inline for (.{ .cloth, .skin, .gums, .teeth, .eye }) |tissue| self.drawTissue(crowd, canvas, tissue);
-                vk.use(canvas.commands, self.pipelines.get(.line));
-                crowd.draw(canvas, .line);
-            },
-            .clear => {
-                vk.use(canvas.commands, self.pipelines.get(.wet));
-                crowd.drawWet(canvas);
-                vk.use(canvas.commands, self.pipelines.get(.clear));
-                crowd.draw(canvas, .clear);
-                // From the inside out, because each one lies over the one before it.
-                inline for (.{ .lids, .tears, .hair }) |tissue| self.drawTissue(crowd, canvas, tissue);
-            },
+        vk.device.CmdBindIndexBuffer(canvas.commands, crowd.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
+        if (stage == .shadow) {
+            vk.use(canvas.commands, self.pipelines.get(.shadow));
+            return crowd.drawShadows(canvas);
+        }
+        for (std.enums.values(Way)) |way| {
+            if (way.isClear() != (stage == .clear)) continue;
+            vk.use(canvas.commands, self.pipelineOf(way));
+            crowd.draw(canvas, way);
         }
     }
 
-    fn drawTissue(self: *const Piece, crowd: *const Crowd, canvas: *const drawing.Canvas, comptime tissue: Tissue) void {
-        if (!crowd.shows(tissue)) return;
-        vk.use(canvas.commands, self.pipelines.get(@field(Pipelines.Way, @tagName(tissue))));
-        crowd.drawTissue(canvas, tissue);
+    fn pipelineOf(self: *const Piece, way: Way) vk.c.VkPipeline {
+        return switch (way) {
+            inline else => |one| self.pipelines.get(@field(Pipelines.Way, @tagName(one))),
+        };
     }
 };

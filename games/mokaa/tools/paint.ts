@@ -217,13 +217,18 @@ async function paintPanes(
   if (script?.clear === "mirror" && hasGlass) {
     const calm = $`magick ${picture} -alpha extract -statistic Median 3x3 -filter Mitchell -resize ${size} -depth 8 png:-`;
     await $`magick - -negate -level 8%,24% -depth 8 ${glass} < ${Buffer.from(await calm.arrayBuffer())}`;
-  } else if (script?.clear && script.clear !== "mirror") {
+  } else if (script?.clear && script.clear !== "mirror" && (await hasHoles(picture))) {
     await $`magick ${picture} -alpha extract -filter Mitchell -resize ${size} -level 35%,65% -depth 8 ${join(folder, "cover.png")}`;
   } else if (hasGlass) {
     const panes = panesOf(await greyOf(join(folder, "color.png")));
     if (panes) await $`magick -size ${panes.width}x${panes.height} -depth 8 gray:- ${glass} < ${Buffer.from(panes.values)}`;
   }
   return false;
+}
+
+/** Many scripts allow holes where the picture has none. */
+async function hasHoles(picture: string): Promise<boolean> {
+  return Number(await $`magick ${picture} -alpha extract -format ${"%[fx:minima]"} info:`.text()) < 0.5;
 }
 
 /** Keeps only the large patches of a coarse picture, because the scan beneath it says everything small better. */

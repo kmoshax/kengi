@@ -14,11 +14,12 @@ struct ClothPoint {
     float3 own : OWN;
     /// How much of the sky a fold or a pocket leaves.
     float open : OPEN;
+    nointerpolation uint whose : WHOSE;
 };
 
 ClothPoint clothPoint(uint which) {
     Posed point = posed(which, own_joint);
-    return { toScreen(point.world), point.world, point.normal, point.from.uv, point.from.position, fromBytes(point.from.open).w };
+    return { toScreen(point.world), point.world, point.normal, point.from.uv, point.from.position, fromBytes(point.from.open).w, whose };
 }
 
 Material stuffOf(Toon toon) {

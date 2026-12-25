@@ -9,8 +9,10 @@ const layout = @import("shapes").layout;
 const Shown = @import("shapes").Shown;
 const Shared = @import("bridge").Shared;
 const Memory = @import("memory.zig").Memory;
+const Portion = @import("shelf.zig").Portion;
 const Shelf = @import("shelf.zig").Shelf;
 const Drawing = drawing.Drawing;
+const V3 = math.V3;
 
 const Pipelines = drawing.Pipelines("shapes", .{
     .shadow = Drawing{ .vertex = "shapeShadowVertex", .shadow = true },
@@ -26,8 +28,7 @@ pub const Piece = struct {
     /// Nothing before the first picture.
     shelf: ?Shelf = null,
     memory: Memory = .{},
-    /// How often each one is in this picture. The same shapes follow each other.
-    counts: std.ArrayList(u32) = .empty,
+    things: drawing.Things.Range = .{},
     gpa: std.mem.Allocator = undefined,
 
     pub fn isUsed(self: *const Piece, _: *const Shared) bool {
@@ -43,37 +44,37 @@ pub const Piece = struct {
         const shelf = if (self.shelf) |*shelf| shelf else return;
         shelf.free(gpu);
         self.memory.free(self.gpa);
-        self.counts.deinit(self.gpa);
     }
 
     pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
         if (self.shelf == null) {
             self.shelf = try .init(shot.gpa, shot.gpu, self.files, self.scans_before);
             self.gpa = shot.gpa;
-            try self.counts.resize(self.gpa, self.files.len);
         }
         const shown = shot.shared.pieces.shapes.list();
         const placed = shot.room.take(layout.Placed, shown.len) orelse return error.NoRoom;
-        try self.sort(shown, placed.items);
+        self.memory.beginPicture();
+        const first = shot.things.count();
+        for (shown, placed.items, 0..) |one, *place, number| {
+            place.* = try self.memory.follow(self.gpa, one, poseOf(one));
+            try addThings(shot.things, self.shelf.?.shapes[one.shape], place.now, @intCast(number));
+        }
+        self.things = shot.things.since(first);
 
         const here = shot.room.take(layout.Shapes, 1) orelse return error.NoRoom;
         here.items[0] = .{ .vertices = self.shelf.?.vertices.address, .materials = self.shelf.?.materials.address, .placed = placed.address };
         return here.address.as(u32);
     }
 
-    /// Those with the same shape follow each other, so that they are drawn at once.
-    fn sort(self: *Piece, shown: []const Shown, placed: []layout.Placed) !void {
-        self.memory.beginPicture();
-        var filled: usize = 0;
-        for (self.counts.items, 0..) |*count, shape| {
-            const first = filled;
-            for (shown) |one| {
-                if (one.shape != shape) continue;
-                placed[filled] = try self.memory.follow(self.gpa, one, poseOf(one));
-                filled += 1;
-            }
-            count.* = @intCast(filled - first);
-        }
+    fn addThings(things: *drawing.Things, portions: []const Portion, pose: layout.Pose, number: u32) !void {
+        for (portions) |portion| _ = try things.add(&.{.{
+            .middle = @as(V3, pose.at) + math.rotation.turn(pose.turned, portion.ball.middle),
+            .radius = portion.ball.radius,
+            .coarsest = 2 * portion.ball.radius,
+            .first = portion.first,
+            .count = portion.count,
+            .number = number << layout.material_bits | portion.material,
+        }});
     }
 
     pub fn compute(_: *Piece, _: *const drawing.Canvas) void {}
@@ -83,16 +84,7 @@ pub const Piece = struct {
         if (stage == .clear) return;
         vk.use(canvas.commands, self.pipelines.get(if (stage == .shadow) .shadow else .solid));
         vk.device.CmdBindIndexBuffer(canvas.commands, shelf.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
-
-        var first: u32 = 0;
-        for (shelf.shapes, self.counts.items) |parts, count| {
-            defer first += count;
-            if (count == 0) continue;
-            for (parts) |part| {
-                canvas.say(0, .{ part.material, 0 });
-                vk.device.CmdDrawIndexed(canvas.commands, part.count, count, part.first, 0, first);
-            }
-        }
+        canvas.draw(self.things);
     }
 };
 

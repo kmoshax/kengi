@@ -28,7 +28,7 @@ pub const Player = struct {
         options.describe(&self.host.shared.pieces);
         options.lettering.tell(self.host.shared);
         options.album.tell(self.host.shared);
-        try prepareScans(gpa, clock.io, options, self.host.shared);
+        if (!options.blind) try prepareScans(gpa, clock.io, options, self.host.shared);
 
         self.client = try .init(gpa, &self.host, clock, try .parse(options.address, options.port));
         options.makeWorse(&self.client.wire);

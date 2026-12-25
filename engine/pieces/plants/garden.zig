@@ -119,7 +119,7 @@ pub const Garden = struct {
 
 /// Room for what the GPU chooses.
 pub const Choice = struct {
-    draws: vk.Buffer(layout.Draw),
+    draws: vk.Buffer(shaders.Draw),
     tiles: vk.Buffer(u32),
     trees: vk.Buffer(layout.Tree),
     bunches: vk.Buffer(u32),

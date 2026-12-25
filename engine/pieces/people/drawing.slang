@@ -19,21 +19,24 @@ struct DollPoint {
     float3 world : WORLD;
     float3 normal : NORMAL;
     float2 uv : UV;
+    nointerpolation uint whose : WHOSE;
 };
 
 DollPoint dollPoint(uint which) {
     Posed point = posed(which, own_joint);
-    DollPoint output = { toScreen(point.world), point.world, point.normal, point.from.uv };
+    DollPoint output = { toScreen(point.world), point.world, point.normal, point.from.uv, whose };
     return output;
 }
 
 [shader("vertex")]
-DollPoint dollVertex(uint vertex : SV_VertexID) {
+DollPoint dollVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID) {
+    find(instance);
     return dollPoint(vertex);
 }
 
 [shader("vertex")]
-float4 dollShadowVertex(uint vertex : SV_VertexID) : SV_Position {
+float4 dollShadowVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID) : SV_Position {
+    find(instance);
     return inShadowMap(posed(vertex, own_joint).world);
 }
 
@@ -44,8 +47,9 @@ float4 sampled(int map, float2 uv, float4 without) {
 
 /// The body again, a little thicker. Only its back sides are seen, as a line around the character.
 [shader("vertex")]
-DollPoint dollLineVertex(uint vertex : SV_VertexID) {
+DollPoint dollLineVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID) {
     static const uint same_width_on_screen = 2;
+    find(instance);
 
     Toon toon = cast.toons[toon_index];
     DollPoint output = dollPoint(vertex);
@@ -162,16 +166,25 @@ float4 toonColor(DollPoint input, bool front) {
 
 [shader("fragment")]
 float4 dollPixel(DollPoint input, bool front : SV_IsFrontFace) : SV_Target {
+    find(input.whose);
     return float4(toonColor(input, front).rgb, 1);
+}
+
+/// What is clear is drawn in the order of its file, so it finds out here whether its back is seen.
+void leaveOutBack(bool front) {
+    if (!front && both_sides(cast.toons[toon_index]) == 0) discard;
 }
 
 [shader("fragment")]
 float4 dollClearPixel(DollPoint input, bool front : SV_IsFrontFace) : SV_Target {
+    find(input.whose);
+    leaveOutBack(front);
     return toonColor(input, front);
 }
 
 [shader("fragment")]
 float4 dollLinePixel(DollPoint input) : SV_Target {
+    find(input.whose);
     Toon toon = cast.toons[toon_index];
     if (see(toon) == cut_out && toon.base.a * sampled(toon.base_map, animated(toon, input.uv), float4(1)).a < toon.cutoff) discard;
 
@@ -188,11 +201,13 @@ struct WetPoint {
     float2 uv : UV;
     float2 on_eye : ON_EYE;
     nointerpolation uint material : MATERIAL;
+    nointerpolation uint whose : WHOSE;
 };
 
 /// The eye again, a hair in front of itself, and round.
 [shader("vertex")]
-WetPoint wetVertex(uint corner : SV_VertexID) {
+WetPoint wetVertex(uint corner : SV_VertexID, uint instance : SV_VulkanInstanceID) {
+    find(instance);
     Wet wet = cast.wet[corner];
     Posed eye = posed(wet.point, wet.first_joint);
 
@@ -203,12 +218,14 @@ WetPoint wetVertex(uint corner : SV_VertexID) {
     output.uv = eye.from.uv;
     output.on_eye = wet.place;
     output.material = wet.material;
+    output.whose = whose;
     return output;
 }
 
 /// What an eye mirrors and gathers. It is laid over the eye that is drawn already.
 [shader("fragment")]
 float4 wetPixel(WetPoint input) : SV_Target {
+    find(input.whose);
     Toon toon = cast.toons[input.material];
     float4 base = toon.base * sampled(toon.base_map, animated(toon, input.uv), float4(1));
     if (see(toon) == cut_out && base.a < toon.cutoff) discard;
@@ -235,61 +252,76 @@ float4 wetPixel(WetPoint input) : SV_Target {
 }
 
 [shader("vertex")]
-ClothPoint clothVertex(uint vertex : SV_VertexID) {
+ClothPoint clothVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID) {
+    find(instance);
     return clothPoint(vertex);
 }
 
 [shader("fragment")]
 float4 clothPixel(ClothPoint input, bool front : SV_IsFrontFace) : SV_Target {
+    find(input.whose);
     return clothSeen(input, front);
 }
 
 [shader("vertex")]
-FleshPoint fleshVertex(uint vertex : SV_VertexID) {
+FleshPoint fleshVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID) {
+    find(instance);
     return fleshPoint(vertex);
 }
 
 [shader("fragment")]
 float4 skinPixel(FleshPoint input) : SV_Target {
+    find(input.whose);
     return skinSeen(input);
 }
 
 [shader("fragment")]
 float4 gumsPixel(FleshPoint input) : SV_Target {
+    find(input.whose);
     return gumsSeen(input);
 }
 
 [shader("fragment")]
 float4 teethPixel(FleshPoint input) : SV_Target {
+    find(input.whose);
     return teethSeen(input);
 }
 
 [shader("fragment")]
-float4 lidsPixel(FleshPoint input) : SV_Target {
+float4 lidsPixel(FleshPoint input, bool front : SV_IsFrontFace) : SV_Target {
+    find(input.whose);
+    leaveOutBack(front);
     return lidShadeSeen(input);
 }
 
 [shader("fragment")]
-float4 tearsPixel(FleshPoint input) : SV_Target {
+float4 tearsPixel(FleshPoint input, bool front : SV_IsFrontFace) : SV_Target {
+    find(input.whose);
+    leaveOutBack(front);
     return tearsSeen(input);
 }
 
 [shader("vertex")]
-EyePoint eyeVertex(uint vertex : SV_VertexID) {
+EyePoint eyeVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID) {
+    find(instance);
     return eyePoint(vertex);
 }
 
 [shader("fragment")]
 float4 eyePixel(EyePoint input) : SV_Target {
+    find(input.whose);
     return eyeSeen(input);
 }
 
 [shader("vertex")]
-HairPoint hairVertex(uint vertex : SV_VertexID) {
+HairPoint hairVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID) {
+    find(instance);
     return hairPoint(vertex);
 }
 
 [shader("fragment")]
-float4 hairPixel(HairPoint input) : SV_Target {
+float4 hairPixel(HairPoint input, bool front : SV_IsFrontFace) : SV_Target {
+    find(input.whose);
+    leaveOutBack(front);
     return hairSeen(input);
 }

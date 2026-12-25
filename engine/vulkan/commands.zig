@@ -50,9 +50,14 @@ pub fn use(commands: c.VkCommandBuffer, pipeline: c.VkPipeline) void {
 
 /// Runs a compute shader in so many groups. What it writes can be used by whatever comes next.
 pub fn compute(commands: c.VkCommandBuffer, pipeline: c.VkPipeline, wide: u32, high: u32) void {
+    computeBeside(commands, pipeline, wide, high);
+    finishWritingBuffers(commands);
+}
+
+/// The same, but it may run at the same time as whatever is computed next. `finishWritingBuffers` has to follow.
+pub fn computeBeside(commands: c.VkCommandBuffer, pipeline: c.VkPipeline, wide: u32, high: u32) void {
     device.CmdBindPipeline(commands, c.VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     device.CmdDispatch(commands, wide, high, 1);
-    finishWritingBuffers(commands);
 }
 
 /// The same with as many groups as another compute shader has written into the first three numbers of a buffer.
@@ -62,7 +67,8 @@ pub fn computeCounted(commands: c.VkCommandBuffer, pipeline: c.VkPipeline, count
     finishWritingBuffers(commands);
 }
 
-fn finishWritingBuffers(commands: c.VkCommandBuffer) void {
+/// What was computed before can be used from now on.
+pub fn finishWritingBuffers(commands: c.VkCommandBuffer) void {
     const written = c.VkMemoryBarrier2{
         .sType = c.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
         .srcStageMask = c.VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,

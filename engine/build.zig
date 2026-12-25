@@ -10,7 +10,7 @@ const packages = .{
     .meshes = .{ "meshes/meshes.zig", .{.math} },
     .watch = .{ "watch/watch.zig", .{.math} },
     .input = .{ "input/input.zig", .{} },
-    .sound = .{ "sound/sound.zig", .{.math} },
+    .sound = .{ "sound/sound.zig", .{ .math, .physics } },
     .shaders = .{ "shaders/layout.zig", .{} },
     .images = .{ "images/images.zig", .{} },
     .outlines = .{ "outlines/outlines.zig", .{.shaders} },
@@ -198,7 +198,7 @@ fn quickPart(settings: Maker) *std.Build.Step.Compile {
 
 /// The core's own shaders. Each file is compiled by itself, so a mistake in one holds up no other, and only what changed is
 /// made again.
-const shader_files = [_][]const u8{ "atmosphere", "lamps", "probes", "boxes", "marks", "puffs", "background", "finish", "flat" };
+const shader_files = [_][]const u8{ "atmosphere", "things", "lamps", "probes", "boxes", "marks", "puffs", "background", "finish", "flat" };
 
 fn buildShaders(b: *std.Build) void {
     const step = b.step("shaders", "Compile the shaders");

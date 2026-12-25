@@ -1,8 +1,8 @@
 import engine.*
 import math.*
+import shapes
 
 const burning: vec3 = (16, 6.5, 1.5)
-const brass = rgb(0xb5893c)
 
 /// One bullet: who sent it from where, and where it ended.
 struct Shot {
@@ -70,15 +70,44 @@ fn drawSmoke(from: vec3<m>, age: s) {
     smoke(from + up * age * 0.3m/s, width: 0.1m + age * 0.7m/s, rgb(0xb8b4ac), thickness: left * left * 0.16)
 }
 
-/// It flies to the right and up out of the gun, and turns.
+/// An empty shell flies to the right and up out of the gun, falls, bounces and lies there for a while.
 fn drawShell(_ shot: Shot, age: s) {
-    if age < 0s || age > 0.7s { return }
+    if age < 0s || age > 6s { return }
 
     let aside = shot.way.cross(up).direction
     let begin = shot.from + shot.way * 0.42m + aside * 0.16m - up * 0.13m
-    let speed = (aside * (2.6 + chance(shot.seed) * 1.2) + up * (1.3 + chance(shot.seed + 1) * 0.8) - shot.way * 0.5) * 1m/s
-    let turned = Look(yaw: age * 23rad/s, pitch: age * 31rad/s)
-    box(at: flown(begin, speed, age), size: (0.009, 0.009, 0.034)m, brass, turned)
+    let way = (aside - shot.way * (chance(shot.seed + 2) * 0.5)).direction
+    let speed = 2.2m/s + chance(shot.seed) * 1.2m/s
+
+    let room = distanceToWall(begin, way, reach: 3m) - 0.01m
+    let above = distanceToWall(begin + way * min(room, speed * 0.5s), -up, reach: 4m) - 0.006m
+    let far, high, isLying = tossed(age, rise: 1.3m/s + chance(shot.seed + 1) * 0.8m/s, speed, above)
+
+    let turned = Look(yaw: far / 1m * 9rad + chance(shot.seed + 3) * 6rad, pitch: isLying ? 0rad : age * 31rad/s)
+    let shape = shot.gun.isSmall ? shapes.shortshell : shapes.longshell
+    shape.draw(at: begin + way * min(far, room) + up * (high - above), facing: turned)
+}
+
+/// How far something has come that was thrown from `above` the ground, how high it is now, and whether it lies still.
+fn tossed(_ age: s, rise: m/s, speed: m/s, above: m) -> (m, m, bool) {
+    let pull = 9.8m/s/s
+    var time = age
+    var far = 0m
+    var high = above
+    var upwards = rise
+    var onwards = speed
+
+    for bounce in 0..<3 {
+        let landing = upwards + sqrt(upwards * upwards + 2 * pull * high)
+        if time < landing / pull { return (far + onwards * time, high + upwards * time - pull * time * time / 2, false) }
+
+        far += onwards * (landing / pull)
+        time -= landing / pull
+        upwards = (landing - upwards) * 0.32
+        onwards *= 0.45
+        high = 0m
+    }
+    return (far, 0m, true)
 }
 
 /// Where something is that was thrown and falls.
