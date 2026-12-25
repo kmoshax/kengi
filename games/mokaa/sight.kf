@@ -2,10 +2,6 @@ import engine.*
 import math.*
 import screen.*
 
-const chalk = rgb(0xf4efe2)
-const soot = rgb(0x0d0c0a)
-const alarm = rgb(0xb3261a)
-
 /// How large something is in the picture that is seen under an angle of 1, near the middle. The camera sees 1.2 from top to bottom.
 const perAngle = 0.731 / 1rad
 
@@ -47,11 +43,11 @@ struct Sight {
         }
     }
 
-    /// Somebody was hit, and no wall. A head gets larger and red lines.
+    /// Somebody was hit, and no wall. A head gets larger and red lines. They stay until `hitMark` has been heard.
     fn drawHit(_ whole: Pane, _ age: s, isHead: bool) {
         let pane = whole.scaled(by: isHead ? 1.35 : 1)
         let color = isHead ? rgb(0xe8402a) : chalk
-        let left = 1 - ramp(age, from: 0.08s, to: 0.22s)
+        let left = 1 - ramp(age, from: 0.13s, to: 0.28s)
         for i in 0..<4 {
             let arm = pane.turned(by: 45deg + i * 90deg).faded(to: left)
             arm.box((0.019, 0), size: (0.014, 0.0045), soot, strength: 0.35, soft: 0.002)

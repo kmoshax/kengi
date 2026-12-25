@@ -1,18 +1,15 @@
-// From light to the colours of the screen: air, glow, brightness, and film colours.
+// From light to the colours of the screen: glow, brightness, and film colours.
 import film;
-import frame;
 import noise;
-import shadows;
+import picture;
 import spline;
 
 /// Which of the pictures of what shines is made.
 static uint glow_level = thing;
 
-/// How much of the large picture is used, in each direction.
-float2 usedPart() {
-    uint width, height;
-    textures[hdr].GetDimensions(width, height);
-    return float2(frame.drawn) / float2(width, height);
+/// All light that comes to a place in the picture.
+float3 lightThrough(float2 uv) {
+    return fromMild(textures[gathered_read + gathered_now].SampleLevel(smooth, uv, 0).rgb);
 }
 
 float3 readBetweenPixels(int which, float2 position, float2 size) {
@@ -48,8 +45,7 @@ void adapt() {
     for (int i = 0; i < sample_count; i++) {
         // Steps of the golden ratio spread evenly. The middle of the picture matters most.
         float2 uv = float2((i + 0.5) / sample_count, frac(i * 0.61803399)) * 0.8 + 0.1;
-        uv *= usedPart();
-        float3 color = textures[hdr].SampleLevel(smooth, uv, 0).rgb;
+        float3 color = lightThrough(uv);
         sum += log2(clamp(brightness(color), 0.002, 8));
     }
 
@@ -70,23 +66,19 @@ void glow(uint3 id : SV_DispatchThreadID) {
     images[glow_written + level].GetDimensions(width, height);
     if (id.x >= width || id.y >= height) return;
 
-    int from = level == 0 ? hdr : glow_read + level - 1;
+    int from = level == 0 ? gathered_read + gathered_now : glow_read + level - 1;
     uint from_width, from_height;
     textures[from].GetDimensions(from_width, from_height);
     float2 from_pixel = 1 / float2(from_width, from_height);
     float2 uv = (id.xy + 0.5) * 4 * from_pixel;
-    float2 end = 1;
-    if (level == 0) {
-        uv *= usedPart();
-        end = (float2(frame.drawn) - 0.5) * from_pixel;
-    }
 
     float3 sum = 0;
     float total = 0;
     for (int y = -2; y <= 2; y++) {
         for (int x = -2; x <= 2; x++) {
             float2 offset = float2(x, y) * 1.6;
-            float3 color = textures[from].SampleLevel(smooth, min(uv + offset * from_pixel, end), 0).rgb;
+            float3 color = textures[from].SampleLevel(smooth, uv + offset * from_pixel, 0).rgb;
+            if (level == 0) color = fromMild(color);
             // One very bright dot must not flicker over half the picture.
             float weight = exp(-dot(offset, offset) * 0.16) / (level == 0 ? 1 + dot(color, float3(0.2, 0.7, 0.1)) * 0.25 : 1);
             sum += min(color, 60) * weight;
@@ -96,166 +88,22 @@ void glow(uint3 id : SV_DispatchThreadID) {
     images[glow_written + level][id.xy] = float4(sum / total, 1);
 }
 
-/// How far away a pixel is along the view. Beyond the part that was drawn there is nothing near.
-float distanceAt(int2 pixel) {
-    // Where the view begins, as in renderer/view.zig.
-    static const float near = 0.05;
-    bool is_drawn = all(pixel >= 0) && all(pixel < int2(frame.drawn));
-    return near / max(is_drawn ? textures[depth].Load(int3(pixel, 0)).r : 0, 1e-6);
-}
-
-/// The way from the eye through a place in the picture, 1 long along the view.
-float3 wayThrough(float2 uv) {
-    float2 on_screen = uv * 2 - 1;
-    return frame.forward + frame.right * on_screen.x * frame.tan_x - frame.up * on_screen.y * frame.tan_y;
-}
-
-/// Which way the surface looks, from the neighbours that are most likely on the same one.
-float3 normalAt(int2 pixel, float2 pixel_size, float3 position, float far) {
-    float left = distanceAt(pixel - int2(1, 0));
-    float right = distanceAt(pixel + int2(1, 0));
-    float up = distanceAt(pixel - int2(0, 1));
-    float down = distanceAt(pixel + int2(0, 1));
-
-    float3 across = abs(left - far) < abs(right - far)
-        ? position - wayThrough((pixel + float2(-0.5, 0.5)) * pixel_size) * left
-        : wayThrough((pixel + float2(1.5, 0.5)) * pixel_size) * right - position;
-    float3 downward = abs(up - far) < abs(down - far)
-        ? position - wayThrough((pixel + float2(0.5, -0.5)) * pixel_size) * up
-        : wayThrough((pixel + float2(0.5, 1.5)) * pixel_size) * down - position;
-    float3 normal = normalize(cross(downward, across));
-    return dot(normal, position) > 0 ? -normal : normal;
-}
-
-/// How open a place is to its surroundings, from 0 to 1, for light that comes from everywhere. Along a few lines through the pixel it
-/// finds how high things rise on both sides, and what is left between those two horizons is counted exactly (Jimenez and others,
-/// "Practical Real-Time Strategies for Accurate Indirect Occlusion", 2016). `turn` is a different number for each pixel.
-float openToSurroundings(int2 pixel, float2 pixel_size, float3 position, float3 normal, float far, float turn) {
-    static const float reach = 0.8;
-    static const int line_count = 2;
-    static const int step_count = 4;
-    static const float half_turn = 3.14159265;
-
-    int2 size = int2(frame.drawn);
-    float3 to_eye = normalize(-position);
-    float radius = min(reach / (far * frame.tan_y) * 0.5 * size.y, 256);
-    float sum = 0;
-    for (int i = 0; i < line_count; i++) {
-        float angle = half_turn * (i + turn) / line_count;
-        float2 on_screen = float2(cos(angle), sin(angle));
-        float3 along = frame.right * on_screen.x - frame.up * on_screen.y;
-
-        // The normal as it is in the plane of this line and the eye.
-        float3 across = normalize(cross(along, to_eye));
-        float3 in_plane = normal - across * dot(normal, across);
-        float share = length(in_plane);
-        float tilt = acos(clamp(dot(in_plane, to_eye) / max(share, 1e-4), -1, 1));
-        if (dot(in_plane, along - to_eye * dot(along, to_eye)) < 0) tilt = -tilt;
-
-        // The cosines of the horizons. No light from behind the surface counts, however open it is there.
-        float2 lowest = float2(cos(tilt + half_turn / 2), cos(tilt - half_turn / 2));
-        float2 horizon = lowest;
-        for (int step = 0; step < step_count; step++) {
-            float part = (step + frac(turn * 7.31 + step * 0.618)) / step_count;
-            float2 offset = on_screen * (part * part * radius + 1.5);
-            for (int side = 0; side < 2; side++) {
-                int2 there = clamp(int2(pixel + 0.5 + (side == 0 ? offset : -offset)), 0, size - 1);
-                float3 to_there = wayThrough((there + 0.5) * pixel_size) * distanceAt(there) - position;
-                float long = length(to_there);
-                float near = saturate(2 - 2 * long / reach);
-                float height = dot(to_there, to_eye) / max(long, 1e-4);
-                horizon[side] = max(horizon[side], lerp(lowest[side], height, near));
-            }
-        }
-
-        float2 ends = float2(acos(clamp(horizon.x, -1, 1)), -acos(clamp(horizon.y, -1, 1)));
-        float2 arcs = (cos(tilt) + 2 * ends * sin(tilt) - cos(2 * ends - tilt)) / 4;
-        sum += share * (arcs.x + arcs.y);
-    }
-    return lerp(saturate(sum / line_count), 1, saturate(far / 40 - 1));
-}
-
-/// How many metres of the air in front of a place the sun shines on.
-float sunInAir(float3 way, float far, float turn) {
-    static const int step_count = 20;
-
-    float light = 0;
-    float end = min(far, 45);
-    float last = 0;
-    for (int i = 0; i < step_count; i++) {
-        float here = end * pow((i + turn) / step_count, 1.5);
-        InShadowMap there = finestShadowMap(frame.eye + way * here);
-        light += (here - last) * lightAtTexel(there.map, (there.place.xy * 0.5 + 0.5) / frame.shadow_texel - 0.5, there.place.z);
-        last = here;
-    }
-    return light * length(way);
-}
-
-/// At half size: r is how open a place is to its surroundings, g is how much sunlight the air in front of it holds,
-/// and b is how far away it is.
-[shader("compute")] [numthreads(8, 8, 1)]
-void air(uint3 id : SV_DispatchThreadID) {
-    int2 size = int2(frame.drawn);
-    if (any(id.xy >= (frame.drawn + 1) / 2)) return;
-
-    int2 pixel = min(int2(id.xy) * 2, size - 1);
-    float2 pixel_size = 1 / float2(size);
-    float far = distanceAt(pixel);
-    float3 way = wayThrough((pixel + 0.5) * pixel_size);
-    float3 position = way * far;
-    // Sixteen patterns next to each other, which the last pass blurs together.
-    float turn = frac(((id.x & 3) * 4 + (id.y & 3) * 7) / 16.0 + 0.03);
-
-    float open = 1;
-    if (far < 80) open = openToSurroundings(pixel, pixel_size, position, normalAt(pixel, pixel_size, position, far), far, turn);
-    float light = 0;
-    if (frame.dust > 0.02) light = sunInAir(way, far, turn);
-    images[air_written][id.xy] = float4(open, light, far, 0);
-}
-
-/// Drawn smaller than the screen: gives edges back some of their sharpness, without going past their surroundings.
-float3 sharpened(float3 color, float2 uv, float2 used, float2 size) {
+/// Gives edges back the sharpness that they lost while many pictures were put together, without going past their surroundings.
+float3 sharpened(int2 pixel, int2 size) {
+    static const float strength = 0.35;
+    static const int2 ways[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+    int from = gathered_read + gathered_now;
+    float3 color = textures[from].Load(int3(pixel, 0)).rgb;
     float3 low = color;
     float3 high = color;
     float3 sum = 0;
     for (int i = 0; i < 4; i++) {
-        float2 offset = float2(i == 0 ? 1 : i == 1 ? -1 : 0, i == 2 ? 1 : i == 3 ? -1 : 0);
-        float3 neighbour = textures[hdr].SampleLevel(smooth, clamp(uv * used + offset / size, 0, used - 0.5 / size), 0).rgb;
+        float3 neighbour = textures[from].Load(int3(clamp(pixel + ways[i], 0, size - 1), 0)).rgb;
         low = min(low, neighbour);
         high = max(high, neighbour);
         sum += neighbour;
     }
-    return clamp(color + (color - sum / 4) * 0.7, low, high);
-}
-
-/// Darkens corners and adds the light that hangs in the air, as `air` found them.
-float3 withAir(float3 color, float2 uv) {
-    // The sixteen half-size pixels around this one, without those that belong to something else.
-    int2 pixel = int2(uv * float2(frame.drawn));
-    float far = distanceAt(pixel);
-    float2 sum = 0;
-    float total = 0;
-    for (int y = -2; y < 2; y++) {
-        for (int x = -2; x < 2; x++) {
-            int2 there = clamp((pixel + 1) / 2 + int2(x, y), 0, int2(frame.drawn) / 2 - 1);
-            float3 found = textures[air_read].Load(int3(there, 0)).rgb;
-            float weight = 1 / (0.02 + abs(found.b - far) / far);
-            sum += found.rg * weight;
-            total += weight;
-        }
-    }
-    sum /= total;
-    float open = sum.r;
-    float sun_in_air = sum.g;
-
-    // Corners get little light from around, but sunlight reaches them all the same.
-    float bright = saturate(brightness(color) * frame.adapted[0] * 0.7);
-    color *= lerp(open, 1, lerp(frame.corner_light.x, frame.corner_light.y, bright));
-
-    float3 direction = normalize(wayThrough(uv));
-    float toward_sun = dot(direction, frame.sun_direction);
-    float mist = 0.0022 * frame.dust;
-    return color + frame.sun_light * sun_in_air * mist * (0.35 + 1.2 * pow(saturate(toward_sun * 0.5 + 0.5), 5));
+    return fromMild(clamp(color + (color - sum / 4) * strength, low, high));
 }
 
 float3 withGlow(float3 color, float2 uv) {
@@ -284,11 +132,7 @@ void finish(uint3 id : SV_DispatchThreadID) {
 
     float2 size = float2(width, height);
     float2 uv = (id.xy + 0.5) / size;
-    float2 used = usedPart();
-    float3 color = textures[hdr].SampleLevel(smooth, min(uv * used, used - 0.5 / size), 0).rgb;
-    if (frame.drawn.y < height) color = sharpened(color, uv, used, size);
-    if (is_strong) color = withAir(color, uv);
-    color = withGlow(color, uv);
+    float3 color = withGlow(sharpened(int2(id.xy), int2(size)), uv);
     if (frame.lens.blur > 0) color = blurred(color, uv);
 
     // Darker toward the corners, as through a lens.

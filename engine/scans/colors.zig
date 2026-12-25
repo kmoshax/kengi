@@ -127,7 +127,7 @@ fn spreadColors(levels: []const Level) void {
 
 /// How the numbers are written into a picture of 8 bits.
 fn look(_: void, pixel: Pixel, _: usize) [4]u8 {
-    return .{ shown_as[pixel[0]], shown_as[pixel[1]], shown_as[pixel[2]], @intCast((@as(u32, pixel[3]) + 128) / 257) };
+    return .{ shownAs(pixel[0]), shownAs(pixel[1]), shownAs(pixel[2]), @intCast((@as(u32, pixel[3]) + 128) / 257) };
 }
 
 /// Pictures hold colours as a screen shows them. Only light can be added up.
@@ -142,13 +142,29 @@ fn lightOf(shown: f32) f32 {
     return if (shown <= 0.04045) shown / 12.92 else std.math.pow(f32, (shown + 0.055) / 1.055, 2.4);
 }
 
-pub const shown_as: [most + 1]u8 = made: {
-    @setEvalBranchQuota(1_000_000);
-    var table: [most + 1]u8 = undefined;
+/// The number of a screen that is nearest to a light.
+pub fn shownAs(light: u16) u8 {
+    var shown = darkest_shown[light >> 8];
+    while (light > brightest_light[shown]) shown += 1;
+    return shown;
+}
+
+/// The most light that each number of a screen stands for.
+const brightest_light: [256]u16 = made: {
+    var table: [256]u16 = undefined;
+    for (table[0..255], light_of[0..255], light_of[1..]) |*brightest, light, next| brightest.* = (@as(u32, light) + next) / 2;
+    table[255] = most;
+    break :made table;
+};
+
+/// Where to begin to look, for each 256 lights. A table for every light would take the compiler half a minute.
+const darkest_shown: [256]u8 = made: {
+    @setEvalBranchQuota(10_000);
+    var table: [256]u8 = undefined;
     var shown: usize = 0;
-    for (&table, 0..) |*to, light| {
-        while (shown < 255 and light * 2 > @as(usize, light_of[shown]) + light_of[shown + 1]) shown += 1;
-        to.* = shown;
+    for (&table, 0..) |*darkest, step| {
+        while (step * 256 > brightest_light[shown]) shown += 1;
+        darkest.* = shown;
     }
     break :made table;
 };

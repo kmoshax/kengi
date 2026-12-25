@@ -199,6 +199,7 @@ pub const Session = struct {
         var eye = look.eye orelse return null;
         const way = self.options.fly * (self.time() - self.look_began);
         eye.position = @as(V3, eye.position) + math.aim(eye.yaw, 0) * math.splat(way);
+        eye.yaw += self.options.swing(self.time());
         return eye;
     }
 
@@ -221,7 +222,8 @@ pub const Session = struct {
     fn walk(self: *Session, player: *Player, number: usize) void {
         const shared = player.host.shared;
         const from: V3 = shared.camera.position;
-        const stand = if (number == 0) self.options.stand else null;
+        var stand = if (number == 0) self.options.stand else null;
+        if (stand) |*hands| hands.yaw += self.options.swing(self.time());
         const hands = if (stand) |hands| pressedAgain(hands, self.time()) else net.bots.circle(number, from, self.time(), shared.asked_keys);
         player.advance(hands, dt);
 

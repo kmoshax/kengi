@@ -24,10 +24,23 @@ float3 airColor(float3 direction) {
     return textures[sky_read].SampleLevel(smooth, placeInSky(direction), 0).rgb + at_night * night;
 }
 
-/// The light of a probe that arrives from everywhere on a surface.
+/// The light of a probe that arrives from everywhere on a surface. It never falls below zero, not even opposite to a single strong light
+/// (Graham Hazel, "Converting SH Radiance to Irradiance", 2017).
 float3 lightOfProbe(Probe probe, float3 normal) {
-    float3 by_direction = normal.x * probe.side[0].rgb + normal.y * probe.side[1].rgb + normal.z * probe.side[2].rgb;
-    return max(0, probe.all.rgb + by_direction * (2.0 / 3.0));
+    static const float3 hardly_any = 1e-6;
+
+    float3 all = max(probe.all.rgb, hardly_any);
+    float3 along_x = probe.side[0].rgb / 3;
+    float3 along_y = probe.side[1].rgb / 3;
+    float3 along_z = probe.side[2].rgb / 3;
+    float3 length = max(sqrt(along_x * along_x + along_y * along_y + along_z * along_z), hardly_any);
+    float3 toward = (normal.x * along_x + normal.y * along_y + normal.z * along_z) / length;
+
+    // 0 when light comes from everywhere alike, and 1 when all of it comes from one side.
+    float3 one_sided = saturate(length / all);
+    float3 even = (1 - one_sided) / (1 + one_sided);
+    float3 power = 1 + 2 * one_sided;
+    return all * (even + (1 - even) * (power + 1) * pow(saturate(0.5 + 0.5 * toward), power));
 }
 
 /// Metres of air as thick as at height 0 between the eye and something. The air gets thinner by `falls` for each metre up.

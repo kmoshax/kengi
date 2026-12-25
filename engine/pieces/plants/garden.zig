@@ -22,7 +22,6 @@ pub const Garden = struct {
     /// The colour of the first sward, all herbs together.
     color: [3]f32,
     stones: vk.Buffer(layout.Stone),
-    lights: vk.Buffer(layout.Around),
     roofs: vk.Buffer(u32),
     roofs_side: u32,
     /// Between which heights all crowns are.
@@ -55,7 +54,6 @@ pub const Garden = struct {
         }
 
         // Whoever sows nothing pays nothing for blades.
-        const corners: usize = if (need.has_blades) layout.near_squares + 1 else 1;
         const patches: usize = if (need.has_blades) layout.near_patches else 1;
         return .{
             .version = share.version,
@@ -67,7 +65,6 @@ pub const Garden = struct {
             .swards = try .with(gpu, &share.swards),
             .color = colorOf(share.herbs[share.swards[0].first..][0..share.swards[0].count]),
             .stones = try .with(gpu, &share.stones),
-            .lights = try .init(gpu, corners * corners, .gpu),
             .roofs = if (share.side > 0) try .init(gpu, squares.len, .gpu) else try .with(gpu, orOne(u32, placing.roofs)),
             .roofs_side = if (share.side > 0) share.side else placing.side,
             .crowns = if (share.side > 0) .{ -1e9, 1e9 } else placing.crowns,
@@ -82,7 +79,7 @@ pub const Garden = struct {
     }
 
     pub fn free(self: *Garden, gpu: *vk.Gpu) void {
-        inline for (.{ self.placed, self.squares, self.herbs, self.swards, self.stones, self.lights, self.roofs, self.patches, self.sown, self.blades, self.indices, self.views }) |buffer| buffer.free(gpu);
+        inline for (.{ self.placed, self.squares, self.herbs, self.swards, self.stones, self.roofs, self.patches, self.sown, self.blades, self.indices, self.views }) |buffer| buffer.free(gpu);
         for (self.chosen) |choice| choice.free(gpu);
         self.forest.free(gpu);
     }
@@ -105,7 +102,6 @@ pub const Garden = struct {
             .kinds = self.forest.kinds.address,
             .stones = self.stones.address,
             .highest = self.forest.highest,
-            .lights = self.lights.address,
             .corner = .{ squareOf(eye[0]) - half, squareOf(eye[2]) - half },
             .patches = self.patches.address,
             .sown = self.sown.address,

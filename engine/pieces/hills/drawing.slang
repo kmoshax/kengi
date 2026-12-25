@@ -66,8 +66,10 @@ Look soilAt(Material soil, Place place, float pixel_size) {
     if (soil.kind != grass) return materialAt(soil, place);
 
     float3 tint = frame.blades_end > 0 ? frame.grass : soil.tint;
-    float3 color = underGrass(tint, place.world.xz, length(place.world - frame.eye), pixel_size);
-    return { { color, 0.9, 0, 0 }, place.normal, 1, 0.5 };
+    UnderGrass under = underGrass(tint, place.world, length(place.world - frame.eye), pixel_size);
+    Look look = { { under.color, 0.9, 0, 0 }, place.normal, under.open, 0.5 };
+    look.sun = under.sun;
+    return look;
 }
 
 /// Each soil lies over the ones before it.
@@ -89,21 +91,13 @@ Look soilsAt(Place place, float pixel_size) {
     return look;
 }
 
-/// Soil and grass are never shiny, which leaves out half of `lit`.
-float3 matte(float3 world, float3 flat_normal, Look look, float2 pixel) {
-    float facing = saturate(dot(look.normal, frame.sun_direction));
-    float sun = facing > 0 && dot(flat_normal, frame.sun_direction) > 0 ? facing * sunlit(world, flat_normal, pixel) : 0;
-    return look.surface.color * (frame.sun_light * sun + lamplight(world, look.normal) + bounced(world, look.normal) * look.shade);
-}
-
 [shader("fragment")]
-float4 hillPixel(HillPoint input) : SV_Target {
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
-
-    float3 normal = groundNormal(groundAt(input.world.xz).slope);
-    Place place = placeHere(input.world, normal);
+Told hillPixel(HillPoint input) {
+    Place place = placeHere(input.world, groundNormal(groundAt(input.world.xz).slope));
     Look look = soilsAt(place, max(length(place.to_right), length(place.to_below)));
-    return float4(hazy(matte(input.world, normal, look, input.place.xy), -to_eye, far), 1);
+    Seen seen = seenOf(look.surface, look.normal, look.shade);
+    seen.sun = look.sun;
+    // Soil and grass are never shiny.
+    seen.rough = 1;
+    return told(seen);
 }

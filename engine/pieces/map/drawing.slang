@@ -1,5 +1,6 @@
 // The map.
 import glass;
+import light;
 import map.rays;
 import seeing;
 import sights;
@@ -66,32 +67,29 @@ float coverOfMap(Material material, float2 uv) {
 
 [shader("fragment")]
 void holeShadowPixel(HolePoint input) {
-    if (samplesOf(coverOfMap(map.materials[input.material], input.uv), input.uv) % 2 == 0) discard;
+    if (!isCovered(coverOfMap(map.materials[input.material], input.uv), input.uv, 0)) discard;
 }
 
-float4 colorOfMap(MeshPoint input) {
-    float3 to_eye = frame.eye - input.world;
-    float far = length(to_eye);
-    to_eye /= far;
-
+Shining toldOfMap(MeshPoint input) {
     float3 flat_normal = normalize(input.normal);
-    if (dot(flat_normal, to_eye) < 0) flat_normal = -flat_normal;
+    if (dot(flat_normal, frame.eye - input.world) < 0) flat_normal = -flat_normal;
     Look look = materialOn(map.materials[input.material], placeHere(input.world, flat_normal), input.uv);
     look.surface.color *= input.dye;
-    float3 light = litBehindGlass(input.world, flat_normal, look, to_eye, input.place.xy);
-    return float4(hazy(light, -to_eye, far), 1);
+    if (look.glass <= 0 && all(look.shining <= 0)) return onlyLit(seenOf(look.surface, look.normal, look.shade));
+
+    float3 to_eye = normalize(frame.eye - input.world);
+    return sending(litBehindGlass(input.world, flat_normal, look, to_eye, input.place.xy), look.normal, 0, 0);
 }
 
 [shader("fragment")]
-float4 meshPixel(MeshPoint input) : SV_Target {
-    return colorOfMap(input);
+Shining meshPixel(MeshPoint input) {
+    return toldOfMap(input);
 }
 
 [shader("fragment")]
-float4 holePixel(MeshPoint input, out uint samples : SV_Coverage) : SV_Target {
-    samples = samplesOf(coverOfMap(map.materials[input.material], input.uv), input.uv);
-    if (samples == 0) discard;
-    return colorOfMap(input);
+Shining holePixel(MeshPoint input) {
+    if (!isCovered(coverOfMap(map.materials[input.material], input.uv), input.uv, frame.turn)) discard;
+    return toldOfMap(input);
 }
 
 [shader("fragment")]

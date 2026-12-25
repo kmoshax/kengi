@@ -30,8 +30,6 @@ pub const Plants = extern struct {
     roofs_from: f32,
     roofs_to: f32,
     unused: u32 = 0,
-    /// The light above the grass, at every corner of the squares around the eye.
-    lights: At(Around),
     /// The first of the squares around the eye.
     corner: [2]i32,
     patches: At(Patch),
@@ -45,15 +43,19 @@ pub const Plants = extern struct {
 /// A blade in the picture, as it stands in the wind. Two numbers share each `u32`.
 pub const Blade = extern struct {
     root: [3]f32,
-    length_and_turn: u32,
-    lean_and_bend: u32,
+    stands: Stands,
+    stood: Stands,
+    length_and_blue: u32,
+    red_and_green: u32,
     /// How much wider it is drawn, and how high the grass is around it.
     wider_and_around: u32,
     leaf_turn_and_herb: u32,
-    color_and_sun: [2]u32,
-    light: [2]u32,
     unused: u32 = 0,
 };
+
+/// How the wind bends a blade now, or did in the last picture: which way, how far from upright at its root, and how much farther at
+/// its tip.
+pub const Stands = extern struct { turn_and_lean: u32, bend: u32 };
 
 /// The first bunch in `Plants.sown`.
 pub const first_sown = 8;
@@ -274,9 +276,6 @@ pub const Sward = extern struct { first: u32, count: u32 };
 pub const most_herbs = 32;
 pub const most_swards = 8;
 pub const herbs_each = 8;
-
-/// The light that comes from everywhere but the sun.
-pub const Around = extern struct { color: [3]f32 = @splat(0), unused: u32 = 0 };
 
 /// Metres along each side of a square.
 pub const square = 4;

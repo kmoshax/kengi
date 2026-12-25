@@ -1,5 +1,5 @@
 // How to read ICT-FaceKit (MIT, USC Institute for Creative Technologies). The numbers are those of its README.
-import { type Kit } from "./head.ts";
+import { type Kit } from "./person.ts";
 
 const sides = { L: "Left", R: "Right" } as const;
 
@@ -19,7 +19,6 @@ export const ictFaceKit: Kit = {
   /** It holds a hundred, but the first ones are where people differ most. */
   people: Array.from({ length: 24 }, (_, i) => `identity${String(i).padStart(3, "0")}.obj`),
   metre: 100,
-  origin: [0, 1.555, -0.02],
   parts: [
     { tissue: "skin", polygons: [0, 11143] },
     { tissue: "gums", polygons: [11144, 13225] },

@@ -297,6 +297,7 @@ fn openDevice(chosen: Choice, with_window: bool) !c.VkDevice {
             .multiDrawIndirect = 1,
             .drawIndirectFirstInstance = 1,
             .samplerAnisotropy = 1,
+            .independentBlend = 1,
             .textureCompressionBC = 1,
         },
     };

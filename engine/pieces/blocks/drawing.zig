@@ -18,8 +18,8 @@ const recent = 90;
 
 const Pipelines = drawing.Pipelines("blocks", .{
     .shadow = Drawing{ .vertex = "landShadowVertex", .shadow = true },
-    .solid = Drawing{ .vertex = "landVertex", .pixel = "landPixel" },
-    .dissolving = Drawing{ .vertex = "landVertex", .pixel = "landDissolvingPixel" },
+    .solid = Drawing{ .vertex = "landVertex", .pixel = "landPixel", .shines = true },
+    .dissolving = Drawing{ .vertex = "landVertex", .pixel = "landDissolvingPixel", .shines = true },
     .clear = Drawing{ .vertex = "landVertex", .pixel = "landClearPixel", .clear = true },
 });
 
@@ -51,8 +51,6 @@ pub const Piece = struct {
 
         const just_changed = shot.count - land.changed < recent;
         shot.measure(planAround(shot.frame.eye, world, just_changed, shot.gpu.strong));
-        // The corners of blocks are shaded already.
-        shot.frame.corner_light = .{ 0.4, 1 };
         try addLamps(land, shot);
 
         const here = shot.room.take(layout.Land, 1) orelse return error.NoRoom;
