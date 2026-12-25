@@ -41,9 +41,7 @@ export class Pack {
     const known = this.scans.get(key);
     if (known !== undefined) return known;
 
-    const letters = Array.from({ length: 48 }, (_, i) => (i < name.length ? name.charCodeAt(i) : 0));
-    if (name.length > letters.length) throw new Error(`the name of the scanned material ${name} is too long`);
-    const kind = constant("shaders/layout.zig", "first_scan") + this.add("scans", { name: letters, wide, colors });
+    const kind = constant("shaders/layout.zig", "first_scan") + this.add("scans", { name, wide, colors });
     this.scans.set(key, kind);
     return kind;
   }
