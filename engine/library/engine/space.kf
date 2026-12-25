@@ -21,6 +21,9 @@ pub struct Look {
 
     /// The same, looking up a little more.
     pub fn tilted(_ by: rad) -> Look => Look(yaw: yaw, pitch: pitch + by, roll: roll)
+
+    /// The same, leaning to the left a little more.
+    pub fn leaning(_ by: rad) -> Look => Look(yaw: yaw, pitch: pitch, roll: roll + by)
 }
 
 pub struct Box {

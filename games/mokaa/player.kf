@@ -40,11 +40,14 @@ entity Player(max: 64) {
     tight: m = 0
     /// The gun points down while it is loaded, from 0 to 1.
     lowered = 0.0
+    /// How far it is out of sight while the hands take another one, from 0 to 1.
+    hidden = 0.0
     /// How far the gun is up at the eye, from 0 to 1. Whoever aims shoots more exactly and walks more slowly.
     raised = 0.0
     loose: float => 1 - raised * 0.85
     /// It is held down in front of a wall.
-    aim: Look => sway.late(sight().tilted(kick * loose * 0.03rad - tight / long * 0.6rad - lowered * 0.5rad), loose)
+    aim: Look => sway.late(sight().tilted(rise).leaning(lowered * 0.4rad - inHand.knock * 0.05rad), loose)
+    rise: rad => kick * loose * 0.03rad - tight / long * 0.6rad - lowered * 0.3rad - hidden * 0.4rad + inHand.knock * 0.035rad
 
     /// Another one comes with the next life.
     main = full(.garand)
@@ -71,6 +74,7 @@ entity Player(max: 64) {
             walk(input, dt, past: self, pace: inHand.gun.pace * mix(1.0, to: 0.55, raised))
             tight = approach(tight, to: long - distanceToWall(eye, look.forward, reach: long), by: 5m/s * dt)
             lowered = approach(lowered, to: inHand.isLoading ? 1 : 0, by: dt / 0.25s)
+            hidden = approach(hidden, to: inHand.isComing ? 1 : 0, by: dt / 0.18s)
             raised = approach(raised, to: input.holds(aimed) && canAim ? 1 : 0, by: dt / 0.17s)
             let isPulled = input.holds(fire)
             let wantsLoad = input.holds(load)
@@ -159,9 +163,10 @@ entity Player(max: 64) {
     }
 
     fn lookOut() {
-        let part = raised * raised * (3 - 2 * raised)
+        let part = ramp(raised, from: 0, to: 1)
+        let below = up * (ramp(hidden, from: 0, to: 1) * 0.35m + lowered * 0.05m + inHand.knock * 0.012m)
         camera(eye, sight(), view: mix(1.2rad, to: 0.86rad, part))
-        drawRifle(at: eye + sight() * (sway.step() * loose + mix(atHip, to: atEye, part)))
+        drawRifle(at: eye + sight() * (sway.step() * loose + mix(atHip, to: atEye, part) - below))
         if raised < 0.3 { drawAimMarks() }
         for shot in shots.all() {
             if shot.what.victim != null { drawHitMarks(shot.age, shot.what.spot) }
