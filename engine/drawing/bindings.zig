@@ -125,12 +125,18 @@ pub const Bindings = struct {
 
     /// The shaders find it at the next number.
     pub fn addPicture(self: *Bindings, gpa: std.mem.Allocator, gpu: *vk.Gpu, picture: Picture) !void {
+        const image = try picture.upload(gpu);
+        errdefer image.free(gpu);
+        _ = try self.add(gpa, gpu, image);
+    }
+
+    /// Gives the number at which the shaders find it. It is freed together with everything here.
+    pub fn add(self: *Bindings, gpa: std.mem.Allocator, gpu: *vk.Gpu, image: vk.Image) !u32 {
         const number = self.pictures.items.len;
         if (number == max_pictures) return error.TooManyPictures;
-        try self.pictures.ensureUnusedCapacity(gpa, 1);
-        const image = try picture.upload(gpu);
-        self.pictures.appendAssumeCapacity(image);
+        try self.pictures.append(gpa, image);
         self.write(gpu, .pictures, number, image);
+        return @intCast(number);
     }
 
     fn write(self: *Bindings, gpu: *vk.Gpu, slot: Slot, place: usize, image: vk.Image) void {
