@@ -1,0 +1,94 @@
+//! Palms near warm water, oaks and firs in the forests.
+import blocks.*
+import engine.*
+
+enum Growth { palm, oak, fir }
+
+/// Leaves reach into other columns, so each column looks for the trees around it.
+fn growTrees(rocks: Column<Land>) {
+    for east in -1..=1 {
+        for south in -1..=1 {
+            let tree = treeIn(floor(rocks.x / 8) + east, row: floor(rocks.z / 8) + south, near: rocks) ?? continue
+            tree.grow(rocks)
+        }
+    }
+}
+
+/// At most one in every square of 8 by 8, and none that does not reach the column.
+fn treeIn(square: int, row: int, near: Column<Land>) -> Tree? {
+    let x = square * 8 + 2.5 + floor(noise((square, 200, row)) * 4)
+    let z = row * 8 + 2.5 + floor(noise((square, 201, row)) * 4)
+    if max(abs(near.x - x), abs(near.z - z)) > 4 { return null }
+
+    let ground = floor(heightOf(x, z))
+    let growth = whatGrows(x, z, ground, chance: noise((square, 202, row))) ?? return null
+    return Tree(growth, x, z, ground, top: ground + 6 + floor(noise((square, 203, row)) * 4))
+}
+
+/// The smaller `chance`, the more grows there.
+fn whatGrows(x: float, z: float, ground: int, chance: float) -> Growth? {
+    if ground <= sea { return null }
+
+    let isLow = ground <= sea + 14
+    if isIsland(x, z) {
+        let palms = fromMiddle(x, z) < lake + 14 ? 0.75 : 0.12
+        return isLow && fromTemple(x, z) >= 20 && chance <= palms ? .palm : null
+    }
+
+    let climate = climateAt(x, z)
+    if climate.isDesert { return isLow && chance <= 0.12 ? .palm : null }
+    if chance > climate.trees { return null }
+    return climate.hasSnow(ground + 30) ? .fir : .oak
+}
+
+struct Tree {
+    growth: Growth
+    x: float
+    z: float
+    ground: int
+    top: int
+
+    fn grow(rocks: Column<Land>) {
+        let aside = round(abs(rocks.x - x))
+        let along = round(abs(rocks.z - z))
+        if aside + along == 0 { rocks.fill(ground..<top, .trunk) }
+
+        match growth {
+            palm => growPalm(rocks, aside, along)
+            oak => growOak(rocks, aside, along)
+            fir => growFir(rocks, aside, along)
+        }
+    }
+
+    /// Four long leaves and four short ones between them. They bend down at their ends.
+    fn growPalm(rocks: Column<Land>, aside: int, along: int) {
+        let isLong = min(aside, along) == 0
+        let isShort = aside == along
+        let away = max(aside, along)
+        let length = isLong ? 4 : 3
+        if (isLong || isShort) && away <= length {
+            let bend = max(0, away + 2 - length)
+            rocks.put(.frond, at: top - bend)
+        }
+    }
+
+    /// A round crown.
+    fn growOak(rocks: Column<Land>, aside: int, along: int) {
+        let away = aside * aside + along * along
+        if away > 10 { return }
+        let deep = away > 5 ? 1 : away > 1 ? 2 : 3
+        rocks.fill(top - deep ..< top + deep - 1, .leaves)
+    }
+
+    /// Rings of branches that get wider from the top to the ground.
+    fn growFir(rocks: Column<Land>, aside: int, along: int) {
+        let away = aside + along
+        if away > 3 { return }
+        let tip = top + 3
+        for y in ground + 2 ..< tip - away * 2 {
+            let isRing = away < 3 || (tip - y) % 2 == 0
+            if isRing { rocks.put(.needles, at: y) }
+        }
+        if away == 0 { rocks.fill(ground..<top, .trunk) }
+    }
+}
