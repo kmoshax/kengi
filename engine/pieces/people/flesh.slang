@@ -101,7 +101,7 @@ float3 insideLight(Flesh flesh, float3 color) {
 
     float3 toward_open = normalize(flesh.smooth_normal + flesh.open.xyz * (1 - flesh.open.w));
     light += bouncedAround(flesh.world, toward_open) * openFor(color, flesh.open.w);
-    light += (lamplight(flesh.world, flesh.smooth_normal) + flashlight(flesh.world, flesh.smooth_normal)) * lerp(0.4, 1, flesh.open.w);
+    light += lamplight(flesh.world, flesh.smooth_normal) * lerp(0.4, 1, flesh.open.w);
     return light * color;
 }
 

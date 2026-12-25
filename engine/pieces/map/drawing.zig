@@ -26,6 +26,8 @@ pub const Piece = struct {
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     mesh: ?Mesh = null,
+    /// Where its lamps are among all others.
+    first_lamp: u32 = 0,
     lamps_have_looked: bool = false,
 
     pub fn isUsed(self: *const Piece, _: *const Shared) bool {
@@ -46,11 +48,9 @@ pub const Piece = struct {
         const mesh = &self.mesh.?;
 
         const strong = shot.gpu.strong;
-        shot.plan.* = .still(mesh.grid, if (strong) 192 else 48, strong);
+        shot.measure(.still(mesh.grid, if (strong) 192 else 48, strong));
         shot.frame.traced = @min(shot.frame.traced, most_boxes);
-        shot.frame.lamps = mesh.lamps.address;
-        shot.frame.lamp_count = @intCast(mesh.lamps.items.len);
-        shot.frame.sights = mesh.sights.address;
+        self.first_lamp = try shot.lamps.add(mesh.lamps);
 
         const here = shot.room.take(layout.Map, 1) orelse return error.NoRoom;
         here.items[0] = mesh.describe();
@@ -60,7 +60,8 @@ pub const Piece = struct {
     /// Before the first picture every lamp looks around. It never has to again, because nothing in a map moves.
     pub fn compute(self: *Piece, canvas: *const drawing.Canvas) void {
         if (self.lamps_have_looked) return;
-        vk.compute(canvas.commands, self.pipelines.get(.look), shaders.sight_size * shaders.sight_size / 64, canvas.frame.lamp_count);
+        canvas.say(self.first_lamp, .{ 0, 0 });
+        vk.compute(canvas.commands, self.pipelines.get(.look), shaders.sight_size * shaders.sight_size / 64, @intCast(self.mesh.?.lamps.len));
         self.lamps_have_looked = true;
     }
 

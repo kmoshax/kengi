@@ -122,9 +122,6 @@ pub const Puff = extern struct {
 /// Where something went into a wall. `away` points out of the wall.
 pub const Mark = extern struct { at: [3]f32, width: f32, away: [3]f32, unused: u32 = 0 };
 
-/// Lights up what is around it, in one picture only.
-pub const Flash = extern struct { position: [3]f32, reach: f32, color: [3]f32, unused: u32 = 0 };
-
 /// Light arriving at one point. `side` holds how it changes with direction: x, y, z. The w parts hold the usual
 /// distance to a wall the same way. `ahead` and `back` are the exact distances to the level along x, y and z.
 /// Together they stop light from leaking through walls.
@@ -138,7 +135,18 @@ pub const Probe = extern struct {
     tag: u32,
 };
 
-pub const Lamp = extern struct { position: [3]f32, reach: f32 };
+/// Something small that gives light in every direction.
+pub const Lamp = extern struct {
+    position: [3]f32,
+    /// How many metres its light goes.
+    reach: f32,
+    /// The light that falls on a wall one metre in front of it.
+    color: [3]f32,
+    /// From its middle to its own farthest corner. Nothing this near stands in its way.
+    radius: f32 = 0,
+    /// How far it sees in every direction, when neither it nor the walls around it ever move. Without this, rays find out.
+    sights: At(f32) = .nowhere,
+};
 
 /// A lamp remembers so many directions along each side of a square.
 pub const sight_size = 128;
@@ -227,9 +235,10 @@ pub const Frame = extern struct {
     /// How bright the picture is made, and the time that was decided.
     adapted: At(f32) = .nowhere,
 
+    /// The first `lasting_lamps` of them are still there in the next picture. The others only flash.
     lamps: At(Lamp) = .nowhere,
-    /// How far each lamp sees in every direction, when neither the lamps nor the walls ever move.
-    sights: At(f32) = .nowhere,
+    lamp_count: u32 = 0,
+    lasting_lamps: u32 = 0,
 
     /// What each piece of the world wants its own shaders to read, by its place in the list.
     pieces: [piece_places]At(u32) = @splat(.nowhere),
@@ -253,9 +262,6 @@ pub const Frame = extern struct {
 
     /// Below the horizon, where nothing is built.
     ground: [3]f32 = @splat(0),
-    /// From the middle of a lamp to its farthest corner.
-    lamp_radius: f32 = 0,
-    lamp_count: u32 = 0,
     /// How much of the light a probe finds replaces what it knew.
     fresh: f32 = 0,
     /// So many steps before the last probe, the light of the open land takes over.
@@ -268,10 +274,8 @@ pub const Frame = extern struct {
     scattered: At(Scattered) = .nowhere,
 
     puffs: At(Puff) = .nowhere,
-    flashes: At(Flash) = .nowhere,
     marks: At(Mark) = .nowhere,
     scans: At(Scan) = .nowhere,
-    flash_count: u32 = 0,
     /// Points along each side of `heights`.
     heights_side: u32 = 0,
     /// How high the ground is, for whatever stands on it. Nowhere when no piece of the world has any.
