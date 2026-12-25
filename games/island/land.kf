@@ -1,13 +1,15 @@
 //! A small tropical island: a sandy beach with a bay, dunes behind it, a rocky head in the east, and a sea floor that falls away.
 import engine.*
 import hills.*
+import materials.*
 import math.*
 
 enum Ground(material: Material): Soil {
-    sand(Material(rgb(0xd8bf94), .sand))
-    dune(Material(rgb(0xc99f64), .sand))
-    grass(Material(rgb(0x6f7a3a), .grass))
-    rock(Material(rgb(0x7d7060), .rock))
+    sand(gravelly_sand)
+    shells(shell_floor_01)
+    dune(coast_sand_01)
+    grass(sparse_grass)
+    rock(seaside_rock)
 }
 
 const land = hills(size: 1024m, makeGround)
@@ -17,7 +19,8 @@ fn makeGround(spot: Spot<Ground>) {
     let z = spot.z
     let shore = fromShore(x, z)
     spot.rise(to: heightOf(x, z))
-    spot.cover(.dune, share: ramp(shore, from: 5m, to: 22m) * 0.9)
+    spot.cover(.shells, share: noiseAt(x, z, wide: 13m) * 1.1 - 0.25)
+    spot.cover(.dune, share: ramp(shore, from: 12m, to: 26m) * 0.9)
     spot.cover(.grass, share: ramp(shore, from: 14m, to: 34m) * (0.2 + noiseAt(x, z, wide: 19m)))
     spot.cover(.rock, share: headAt(x, z) * 1.6 - 0.3)
 }

@@ -44,10 +44,9 @@ pub const Pictures = struct {
 
     fn makeOne(self: Pictures, arena: std.mem.Allocator, gpa: std.mem.Allocator, wanted: Wanted) !Texture {
         const image = try gltf.at(self.document.description.images, wanted.image);
-        if (!std.mem.eql(u8, image.mimeType, "image/png")) return error.PictureIsNotPng;
         const file = try self.document.viewBytes(image.bufferView orelse return error.PictureIsNotInTheFile);
 
-        const picture = try images.png.read(gpa, file);
+        const picture = try images.read(gpa, file);
         defer picture.free(gpa);
         const made: Texture = try .make(gpa, picture, wanted.holds, largest_side);
         defer gpa.free(made.bytes);

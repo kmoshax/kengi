@@ -11,6 +11,7 @@ const packages = .{
     .input = .{ "input/input.zig", .{} },
     .shaders = .{ "shaders/layout.zig", .{} },
     .images = .{ "images/images.zig", .{} },
+    .scans = .{ "scans/scans.zig", .{.images} },
     .scene = .{ "scene/scene.zig", .{ .math, .shaders, .physics } },
     .blocks = .{ "pieces/blocks/blocks.zig", .{ .math, .shaders, .physics } },
     .hills = .{ "pieces/hills/hills.zig", .{ .math, .shaders, .physics } },
@@ -28,8 +29,8 @@ const packages = .{
     .blocks_drawing = .{ "pieces/blocks/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .blocks } },
     .hills_drawing = .{ "pieces/hills/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .hills } },
     .water_drawing = .{ "pieces/water/drawing.zig", .{ .math, .shaders, .bridge, .vulkan, .drawing, .water } },
-    .renderer = .{ "renderer/renderer.zig", .{ .math, .watch, .images, .shaders, .bridge, .vulkan, .drawing, .pieces } },
-    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .images, .scene, .bridge, .host, .network, .people, .vrm, .vulkan, .renderer } },
+    .renderer = .{ "renderer/renderer.zig", .{ .math, .watch, .images, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces } },
+    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .images, .scans, .scene, .bridge, .host, .network, .people, .vrm, .vulkan, .renderer } },
 };
 const Package = std.meta.FieldEnum(@TypeOf(packages));
 

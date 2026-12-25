@@ -38,29 +38,13 @@ pub fn begin(size: f64, materials: anytype, make: anytype) Hills(KindOf(@TypeOf(
     pointAt = Making.point;
     side = @intFromFloat(size / piece.apart);
     soils = @splat(.{ .tint = @splat(0), .kind = .grass });
-    for (materials.items, soils[0..materials.items.len]) |material, *soil| soil.* = lookOf(material);
+    for (materials.items, soils[0..materials.items.len]) |material, *soil| soil.* = engine.materialOf(material);
     return .{};
 }
 
 /// The soils of its spots.
 fn KindOf(comptime Make: type) type {
     return @typeInfo(Make.Takes).@"struct".field_types[0].Of;
-}
-
-fn lookOf(material: anytype) gpu.Material {
-    return .{
-        .tint = brightnessOf(@floatCast(material.color)),
-        .kind = switch (material.surface) {
-            inline else => |surface| @field(gpu.Surface, @tagName(surface)),
-        },
-    };
-}
-
-/// Colours are written as they look on a screen. Light calculates with how bright they are.
-fn brightnessOf(color: V3) V3 {
-    var bright: [3]f32 = color;
-    for (&bright) |*part| part.* = std.math.pow(f32, part.*, 2.2);
-    return bright;
 }
 
 /// What the engine's library asks.

@@ -2,6 +2,7 @@
 __exported import hit;
 __exported import hills.layout;
 import heights;
+import scans;
 
 /// Only for a world that has hills.
 Hills readHills() {
@@ -25,8 +26,8 @@ float3 soilColor(Hills hills, int2 at) {
     int side = int(frame.heights_side);
     at = clamp(at, 0, side - 1);
     uint cover = hills.covers[at.y * side + at.x];
-    float3 color = hills.soils[0].tint;
-    for (int i = 1; i < most_soils; i++) color = lerp(color, hills.soils[i].tint, (cover >> (8 * (i - 1)) & 255) / 255.0);
+    float3 color = plainColor(hills.soils[0]);
+    for (int i = 1; i < most_soils; i++) color = lerp(color, plainColor(hills.soils[i]), (cover >> (8 * (i - 1)) & 255) / 255.0);
     return color;
 }
 
