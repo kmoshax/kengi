@@ -11,18 +11,20 @@ export const GREEN_PAINT = scanned("rough_wood", 0.6, "wood", [0.075, 0.095, 0.0
 /** Years of sun have taken most of its red. */
 export const FADED_PAINT = scanned("rough_wood", 0.6, "wood", [0.36, 0.25, 0.19]);
 export const OAK = scanned("rough_wood", 0.5, "wood", [0.2, 0.108, 0.054]);
-export const WALNUT = scanned("wood_table_001", 1.2, "wood", [0.13, 0.062, 0.03]);
+export const WALNUT = scanned("wood_table_001", 1.2, "wood", [0.055, 0.027, 0.0155]);
+/** Waxed, for rooms. */
+export const WAXED_OAK = scanned("wood_table_001", 1.2, "wood", [0.115, 0.062, 0.034]);
 export const LINEN = scanned("rough_linen", 0.27, "cloth", [0.42, 0.385, 0.31]);
 export const SACKING = scanned("rough_linen", 0.27, "cloth", [0.27, 0.22, 0.14]);
 export const RUBBER: Look = { kind: "plaster", tint: [0.02, 0.02, 0.021], stuff: "cloth" };
 export const CANVAS = scanned("rough_linen", 0.27, "cloth", [0.2, 0.185, 0.12]);
 export const GREY_WOOL = scanned("poly_wool_herringbone", 0.35, "cloth", [0.12, 0.115, 0.1]);
-export const RED_WOOL = scanned("poly_wool_herringbone", 0.35, "cloth", [0.16, 0.035, 0.028]);
+export const RED_WOOL = scanned("poly_wool_herringbone", 0.35, "cloth", [0.11, 0.026, 0.02]);
 export const LEATHER = scanned("brown_leather", 0.6, "cloth", [0.13, 0.055, 0.025]);
 export const OLD_IRON = scanned("rusty_metal_02", 0.5, "metal", [0.075, 0.053, 0.03]);
 export const BRASS = scanned("green_metal_rust", 0.4, "metal", [0.27, 0.165, 0.055]);
 export const BLACK_IRON = scanned("rusty_metal_02", 0.7, "metal", [0.03, 0.026, 0.021]);
-export const GREY_STEEL = scanned("green_metal_rust", 1, "metal", [0.14, 0.135, 0.105]);
+export const GREY_STEEL = scanned("green_metal_rust", 1, "metal", [0.15, 0.128, 0.112]);
 export const FIELD_STEEL = scanned("green_metal_rust", 1, "metal", [0.085, 0.095, 0.065]);
 export const GREEN_ENAMEL = scanned("green_metal_rust", 1, "metal", [0.045, 0.075, 0.045]);
 export const ENAMEL = scanned("green_metal_rust", 1, "metal", [0.7, 0.68, 0.6]);

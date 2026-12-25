@@ -9,7 +9,8 @@ import { fuseBox, hedgehog, pew, spool } from "../things/yard.ts";
 
 type Maker = (variant: number) => Thing;
 
-const { OAK, STAINED_PINE, PINE, WALNUT, GREY_STEEL, FIELD_STEEL, BLACK_IRON, CANVAS, LINEN, GREY_WOOL, RED_WOOL, LEATHER } = looks;
+const { OAK, WAXED_OAK, STAINED_PINE, PINE, WALNUT, GREY_STEEL, FIELD_STEEL, BLACK_IRON, CANVAS, LINEN, GREY_WOOL, RED_WOOL, LEATHER } =
+  looks;
 
 const DOOR: Column = { share: 1, front: "door" };
 const HOLE: Column = { share: 1.1, front: "nothing" };
@@ -50,10 +51,10 @@ const ROUND_CHAIR: Chair = { wide: 0.43, ahead: 0.2, behind: 0.2, lean: 0.06, se
 
 export const FURNISHINGS: Record<string, Maker> = {
   "furniture/simplechair.tik": chair({ wide: 0.43, ahead: 0.14, behind: 0.27, lean: 0.06, seat: 0.5, high: 1.04, back: "rail" }, PINE),
-  "furniture/grillchair.tik": chair({ wide: 0.46, ahead: 0.26, behind: 0.18, lean: 0.08, seat: 0.53, high: 1.1, back: "slats" }, OAK),
+  "furniture/grillchair.tik": chair({ wide: 0.46, ahead: 0.26, behind: 0.18, lean: 0.08, seat: 0.53, high: 1.1, back: "slats" }, WAXED_OAK),
   "furniture/bunkerchair.tik": off(0, 0.03, chair(ROUND_CHAIR, PINE)),
   "furniture/interrogationchair.tik": chair(ROUND_CHAIR, STAINED_PINE),
-  "furniture/cardchair.tik": chair({ ...ROUND_CHAIR, isRound: false, cloth: LEATHER }, OAK),
+  "furniture/cardchair.tik": chair({ ...ROUND_CHAIR, isRound: false, cloth: LEATHER }, WAXED_OAK),
   "furniture/woodchair.tik": chair({ wide: 0.47, ahead: 0.21, behind: 0.22, lean: 0.09, seat: 0.46, high: 1.15, back: "panel" }, WALNUT),
   "furniture/luxurychair.tik": chair(
     { wide: 0.53, ahead: 0.31, behind: 0.21, lean: 0.08, seat: 0.47, high: 1.06, back: "slats", cloth: RED_WOOL },
@@ -70,14 +71,14 @@ export const FURNISHINGS: Record<string, Maker> = {
   "static/night_stand.tik": table([0.51, 0.85, 0.51], WALNUT, { apron: 0.12, leg: 0.045 }),
   "static/bunkerbench.tik": off(0, 0.02, variant => furniture.bench([2.01, 0.44, 0.44], PINE, variant)),
 
-  "static/dresser.tik": off(0, 0.015, chest([1.9, 0.96, 0.63], OAK, [DOOR, drawers(3, 1.2), DOOR])),
+  "static/dresser.tik": off(0, 0.015, chest([1.9, 0.96, 0.63], WAXED_OAK, [DOOR, drawers(3, 1.2), DOOR])),
   "static/cabinet_large.tik": chest([1.68, 2.05, 0.6], WALNUT, [DOOR, DOOR, DOOR], 0.12, 0.05),
   "static/cabinet_dark.tik": off(-0.02, -0.085, chest([1.38, 1.93, 0.63], WALNUT, [DOOR, DOOR], 0.12, 0.06)),
-  "static/cabinet_small.tik": off(-0.01, 0.06, chest([0.72, 1.02, 0.34], OAK, [DOOR, DOOR], 0.07)),
-  "static/bookcase.tik": off(0.01, -0.025, chest([1.04, 2.14, 0.47], OAK, [{ share: 1, front: "shelves", count: 6 }], 0.05)),
+  "static/cabinet_small.tik": off(-0.01, 0.06, chest([0.72, 1.02, 0.34], WAXED_OAK, [DOOR, DOOR], 0.07)),
+  "static/bookcase.tik": off(0.01, -0.025, chest([1.04, 2.14, 0.47], WAXED_OAK, [{ share: 1, front: "shelves", count: 6 }], 0.05)),
   "static/bshelf-tall-thin.tik": chest([0.66, 2.13, 0.38], WALNUT, [{ share: 1, front: "shelves", count: 6 }], 0.05),
   "static/bunkershelves.tik": chest([1.38, 1.99, 0.46], PINE, [{ share: 1, front: "shelves", count: 5 }], 0.1, 0),
-  "static/desk.tik": off(0, 0.01, chest([1.21, 0.99, 0.64], OAK, [drawers(3), HOLE, drawers(3)], 0.11, 0.03)),
+  "static/desk.tik": off(0, 0.01, chest([1.21, 0.99, 0.64], WAXED_OAK, [drawers(3), HOLE, drawers(3)], 0.11, 0.03)),
   "static/large_desk.tik": off(
     0.01,
     0.02,
@@ -163,7 +164,7 @@ export const FURNISHINGS: Record<string, Maker> = {
   "static/single_bed.tik": off(0, -0.045, variant =>
     furniture.bed(
       [1.24, 0, 2.55],
-      { look: OAK, isSteel: false, beds: [0.58], headHigh: 1.21, footHigh: 1.12, blanket: GREY_WOOL, pillow: LINEN, pillows: 1 },
+      { look: WAXED_OAK, isSteel: false, beds: [0.58], headHigh: 1.21, footHigh: 1.12, blanket: GREY_WOOL, pillow: LINEN, pillows: 1 },
       variant,
     ),
   ),
