@@ -63,7 +63,8 @@ float3 wandered(Flesh flesh, float3 to_light) {
     return (facing + sqrt(facing * facing + width * width)) * 0.5 / (1 + width * 0.35);
 }
 
-/// How much of a far light comes past nose, brows and lids, from 0 to 1. The place is open in a cone around `open.xyz`.
+/// How much comes from far away past nose, jaw and lids, from 0 to 1. The place is open in a cone around `open.xyz` (after Jimenez and
+/// others, "Practical Real-Time Strategies for Accurate Indirect Occlusion", 2016).
 float pastFace(Flesh flesh, float3 to_light) {
     static const float soft = 0.32;
     float widest = acos(sqrt(saturate(1 - flesh.open.w)));
@@ -71,8 +72,7 @@ float pastFace(Flesh flesh, float3 to_light) {
     return smoothstep(widest + soft, widest - soft, away);
 }
 
-/// Light that bounces between the sides of a fold takes on their colour (Jimenez and others, "Practical Real-Time Strategies for
-/// Accurate Indirect Occlusion", 2016).
+/// Light that bounces between the sides of a fold takes on their colour (Jimenez and others, 2016).
 float3 openFor(float3 color, float open) {
     float3 a = 2.0404 * color - 0.3324;
     float3 b = -4.7951 * color + 0.6417;
@@ -105,13 +105,6 @@ float3 insideLight(Flesh flesh, float3 color) {
     return light * color;
 }
 
-/// How much of the world is seen in what a place mirrors. From the side, folds and jaws see only what hides the world from them (Jimenez
-/// and von der Pahlen, "Next-Generation Character Rendering", 2013).
-float seenPastEdge(Flesh flesh) {
-    float facing = saturate(dot(flesh.fine_normal, flesh.to_eye));
-    return lerp(pow(flesh.open.w, 8), flesh.open.w, saturate(facing * facing - 0.3));
-}
-
 /// Bumps that are smaller than a pixel make it rougher (Toksvig, "Mipmapping Normal Maps", 2005). `grain` is how much they tilt, squared.
 float withGrain(float rough, float grain) {
     float alpha = rough * rough;
@@ -140,7 +133,7 @@ float3 outsideShine(Flesh flesh, float lower_rough, float grain) {
     // The mirror picture of everything around.
     float3 mirror = reflect(-to_eye, normal);
     float3 share = straight + (1 - straight) * grazing(normal, to_eye) * (1 - rough) * 0.7;
-    return sum + share * bouncedAround(flesh.world, normalize(lerp(mirror, normal, rough * rough))) * seenPastEdge(flesh);
+    return sum + share * bouncedAround(flesh.world, normalize(lerp(mirror, normal, rough * rough))) * pastFace(flesh, mirror);
 }
 
 float4 seenFlesh(Flesh flesh, float3 color) {
