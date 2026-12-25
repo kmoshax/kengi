@@ -6,20 +6,30 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 |---|---|
 | `math` | vectors, rotations, noise |
 | `input` | what a player presses. What each key means is the game's own affair |
-| `shaders` | all Slang shaders, and `layout.zig`: every struct and number that the GPU reads, written once |
+| `shaders` | the core's own Slang shaders, and `layout.zig`: every struct and number that the GPU reads, written once |
 | `images` | reads and writes PNG, and packs pictures for the GPU |
 | `watch` | collects what looks wrong while a match goes on |
 | `scene` | `.kengi` files. `authoring/` writes them from levels made as TypeScript |
 | `physics` | moves boxes and sends rays through a world. It asks each part of the world two questions, `near` and `distance`, and knows none of them |
-| `pieces/blocks` | a world of blocks, and how it is drawn |
-| `characters` | people: their skeleton, faces, hair and clothes, and how they move |
+| `pieces/map` | a map from a file, drawn as triangles |
+| `pieces/people` | people: their skeleton, faces, hair and clothes, and how they move |
+| `pieces/blocks` | a world of blocks |
 | `vrm` | reads people from `.vrm` files, version 0.x and 1.0 |
 | `vulkan` | a thin layer over Vulkan, and the window |
-| `renderer` | one picture, from what the bridge holds. `record` in `renderer.zig` is the order |
+| `drawing` | what the renderer and the pieces share. `drawing.zig` says what the renderer asks a piece |
+| `renderer` | one picture, from what the bridge holds. `record` in `renderer.zig` is the order. It names no piece |
 | `bridge` | the memory that the engine and the game program share. Large data that changes a little at a time is in its `Ledger` |
 | `host` | starts the game program, replaces it when its code changes, and goes back after a crash |
 | `network` | the server decides, the client predicts its own player and draws others 6 ticks in the past |
 | `app` | the program: options, the window, `check` |
+
+A piece is something that many games want and none must have. It has one folder in `pieces/`. `build.zig` has its two packages and its
+name in the list `pieces`, and the renderer and the shaders get it from there. In the folder:
+- `<piece>.zig` is the package that anybody may use, with a `Share`: what a game says about it, found in the bridge as `pieces.<piece>`.
+- `layout.zig` is what its shaders read, `rays.slang` what a ray hits (`trace<Piece>`), and `drawing.slang` how it looks.
+- `drawing.zig` has the `Piece` that the renderer asks.
+
+A game pays only for the pieces that it uses: their code is left out while the pipelines are made.
 
 Two programs run: the engine, and the game. They share the memory in `bridge`, so the game can be replaced while the match goes on.
 
@@ -37,4 +47,4 @@ that go to other computers and to the next program.
   What a piece should look like is measured by the piece itself: see `pieces/people/examine.zig` and `watch/`.
 - `--film 9x0.06 --picture a.png` puts nine pictures, 0.06 seconds apart, on one sheet. Use it for everything that moves.
 - The game's Zig file is `.made/game.zig`. Read it when Zig has something to say about a library.
-- `tools/shaders.zig` turns `layout.zig` into Slang while building, and `scene/authoring/layout.ts` reads the same file.
+- `tools/shaders.zig` turns every `layout.zig` into Slang while building, and `scene/authoring/layout.ts` reads the one in `shaders`.

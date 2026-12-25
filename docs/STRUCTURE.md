@@ -14,9 +14,8 @@ Decided on 2026-12-25 after reading other engines (`research/`) and our own. Wha
 | The core asks | Where | Who answers today |
 |---|---|---|
 | What is near this moving box? | `physics` | boxes, map shapes, blocks |
-| How far away does this ray hit you? | `physics`, and the light on the GPU | the same three |
-| What do you draw at this moment: shadow, solid, line, clear? | `renderer` | boxes, map, blocks, people |
-| What is your surface where the ray hit? | the light on the GPU | boxes, map, blocks |
+| How far away does this ray hit you, and what colour is it there? | `physics`, and the light on the GPU | the same three |
+| What do you draw at this moment: shadow, solid, clear? | `renderer` | boxes, map, blocks, people |
 
 A piece never computes light. It gives a surface, and the core lights it, so everything in a picture fits together.
 
@@ -26,10 +25,10 @@ engine/
   math/  input/  images/  physics/          know nothing of the engine
   bridge/  host/  network/                  the match: memory, programs, players
   library/                                  what games import: entities, input, drawing, people, blocks
-  vulkan/  renderer/                        one picture
+  vulkan/  drawing/  renderer/              one picture
   shaders/                                  the core's own: frame, light, noise, finishing the picture
   pieces/
-    boxes/  blocks/  level/  people/  sky/  one folder each: its code, its GPU structs and its shaders
+    map/  people/  blocks/                  one folder each: its code, its GPU structs and its shaders
   app/  tools/                              the program, and what runs only while building
 ```
 Each piece has up to three parts, because two programs run: what lies in the shared memory, what the engine draws, and what the game can
@@ -50,9 +49,10 @@ call. A change to how blocks look must not compile the game again.
 ## Order of work
 - [x] Network and host know a `Ledger` of bytes instead of blocks.
 - [x] `physics` asks. It uses nothing but `math`. 60 000 random moves and as many rays, on a map and in blocks, end exactly as before.
-- [ ] Shaders and drawing: one folder for each piece, `trace` and `surfaceAt` from the list. A prototype is being measured.
+- [x] Shaders and drawing: one folder each for the map, people and blocks.
 - [x] The look as data that the game chooses.
 - [x] Lamps stop at every wall, not only at blocks.
 - [x] Games are written in kaflang. A library for each piece, joined while compiling. The old language is gone.
-- [ ] The memory of pieces out of `bridge`.
+- [x] The memory of blocks and people out of `bridge`.
+- [ ] Boxes and the sky as pieces, once a game wants to do without them.
 - [ ] Surface patterns from the game: `crate`, `door`, `barrel` and `fence` leave the engine.
