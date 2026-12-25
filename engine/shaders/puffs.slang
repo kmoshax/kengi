@@ -47,10 +47,23 @@ float softness(PuffPoint input) {
     return edge * edge;
 }
 
-/// Light comes through smoke from everywhere, so it has no dark side.
-float3 lightInside(float3 position, float2 pixel) {
-    float3 room = (bounced(position, float3(0, 1, 0)) + bounced(position, float3(0, -1, 0))) * 0.5;
-    return room + frame.sun_light * 0.35 * sunlit(position, float3(0, 1, 0), pixel);
+/// Smoke is a ball with a rough skin. Much of the light goes on inside it, so its dark side is never black.
+float3 lightInside(float3 position, float3 outward, float2 pixel) {
+    static const float goes_on = 0.45;
+
+    float3 everywhere = (bounced(position, float3(0, 1, 0)) + bounced(position, float3(0, -1, 0))) * 0.5;
+    float3 room = lerp(bounced(position, outward), everywhere, goes_on);
+    float towards_sun = lerp(saturate(dot(outward, frame.sun_direction) * 0.6 + 0.4), 1, goes_on * 0.5);
+    return room + frame.sun_light * 0.5 * towards_sun * sunlit(position, float3(0, 1, 0), pixel);
+}
+
+/// Which way the ball looks at this place, with the bumps that its noise makes.
+float3 outwardOf(PuffPoint input, float3 to_eye, float uneven) {
+    float2 flat_way = input.inside * float2(1, input.length > 0 ? 0 : 1);
+    float3 upward = cross(to_eye, frame.right);
+    float3 aside = cross(upward, to_eye);
+    float towards_eye = sqrt(saturate(1 - dot(flat_way, flat_way))) + 0.15;
+    return normalize(aside * flat_way.x + upward * flat_way.y + to_eye * towards_eye * (0.4 + uneven));
 }
 
 [shader("fragment")]
@@ -65,7 +78,9 @@ float4 puffPixel(PuffPoint input) : SV_Target {
     float3 from_eye = input.world - frame.eye;
     float far = length(from_eye);
     float uneven = noise(input.world * 3 / puff.width) * 0.6 + noise(input.world * 8 / puff.width) * 0.4;
-    float hides = puff.thickness * saturate(soft * (0.4 + 1.6 * uneven)) * saturate(far * 2 - 0.5);
-    float3 color = puff.color * lightInside(input.world, input.place.xy);
+    // Thin places open first, so that it comes apart in shreds instead of fading like a spot.
+    float left = saturate((soft * 1.5 + uneven - 0.75) * 1.6);
+    float hides = puff.thickness * left * saturate(far * 2 - 0.5);
+    float3 color = puff.color * lightInside(input.world, outwardOf(input, -from_eye / far, uneven), input.place.xy);
     return float4(hazy(color, from_eye / far, far), hides);
 }
