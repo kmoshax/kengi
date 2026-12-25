@@ -126,20 +126,31 @@ export class Sheet {
 export function laidOver(sheet: Sheet, over: Under, until: number): Sheet {
   const { rows, columns } = sheet;
   // Whatever is deeper inside is seen by nobody.
-  const deepest = 0.03;
+  const deepest = 0.055;
   const thick = 0.0015;
-  const high = new Float32Array(rows * columns);
+  const depths = new Float32Array(rows * columns);
+  const isInside = new Uint8Array(rows * columns);
   for (let row = 0; sheet.from + row * sheet.cell < until && row < rows; row++) {
     for (let column = 0; column < columns; column++) {
       const index = sheet.at(row, column);
       const normal = sheet.normal(index);
-      const hit = over.hit(add(sheet.point(index), scale(normal, deepest)), scale(normal, -1), deepest + thick);
-      const fades = 1 - Math.max(0, (sheet.from + row * sheet.cell - until * 0.6) / (until * 0.4));
-      if (!hit) continue;
-      const missing = deepest - hit.far;
-      high[index] = (missing + thick) * smooth(deepest, deepest * 0.45, missing) * Math.min(1, fades);
+      const far = 0.25;
+      const near = over.hit(add(sheet.point(index), scale(normal, deepest)), scale(normal, -1), deepest + thick);
+      const isDeep = !near && over.hit(add(sheet.point(index), scale(normal, far)), scale(normal, -1), far - deepest) !== undefined;
+      isInside[index] = near ? 1 : 0;
+      depths[index] = near ? deepest - near.far : isDeep ? deepest : 0;
     }
   }
+
+  // The line where it goes under must not follow every fold.
+  const even = depths.slice();
+  for (let i = 0; i < 8; i++) blur(even, 1, rows, columns);
+  const high = depths.map((depth, index) => {
+    if (!isInside[index]) return 0;
+    const along = sheet.from + Math.floor(index / columns) * sheet.cell;
+    const fades = smooth(until, until * 0.6, along);
+    return (depth + thick) * smooth(deepest * 0.9, deepest * 0.5, even[index]!) * fades;
+  });
   const lifts = high.slice();
   for (let i = 0; i < 3; i++) blur(lifts, 1, rows, columns);
   const points = sheet.points.map((value, i) => {

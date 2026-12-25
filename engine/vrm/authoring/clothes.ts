@@ -4,6 +4,7 @@ import { add, cross, dot, length, scale, subtract, unit, type Vector2, type Vect
 import { type Holds, type Naked } from "./body.ts";
 import { Rays } from "./rays.ts";
 import { smooth } from "./regions.ts";
+import { type Corner } from "./shapes.ts";
 import { hung, laidOver, mixedHolds, type Cut, type Sheet, type Under } from "./sheets.ts";
 import { throughJoints, throughTrunk, type Way } from "./ways.ts";
 
@@ -15,8 +16,18 @@ export interface Stuff {
   color: Vector3;
 }
 
+/** What makes one face different from another. */
+export interface Somebody {
+  /** How far it goes along with each of the kit's people, the strongest first. Most are between -1.5 and 1.5. */
+  mix: number[];
+  /** Each from 0 to 1, as `Features` in people/layout.zig says. */
+  features: { tone: number; freckles: number; blush: number; oil: number; iris: Vector3; hair: Vector3 };
+}
+
 /** What somebody wears. A game has one for each kind of person in it. */
 export interface Outfit {
+  /** Whose faces these clothes are seen with. */
+  people: Somebody[];
   /** How far the soles lift the feet. */
   raised: number;
   dress(body: Dressing): void;
@@ -78,7 +89,11 @@ const legBones = /Leg|Foot|Toes/;
 export class Dressing {
   readonly pieces: Piece[] = [];
 
-  constructor(readonly naked: Naked) {}
+  /** `head` is the skin of a head that takes the place of that of the body. */
+  constructor(
+    readonly naked: Naked,
+    private readonly head: Under,
+  ) {}
 
   joint(name: string): Vector3 {
     return this.naked.joints.get(name)!;
@@ -99,6 +114,14 @@ export class Dressing {
     return throughJoints([this.joint(`${side}UpperLeg`), this.joint(`${side}LowerLeg`), this.joint(`${side}Foot`)], [0, 0, 1]);
   }
 
+  /** Around a head from ear to ear, with its beginning below the chin. It goes from the back to the front, leaning by `tilt`. */
+  around(tilt: number): Way {
+    const [, y, z] = this.joint("head");
+    const middle: Vector3 = [0, y + 0.06, z + 0.01];
+    const way: Vector3 = [0, Math.sin(tilt), Math.cos(tilt)];
+    return throughJoints([subtract(middle, scale(way, 0.1)), add(middle, scale(way, 0.1))], [0, -1, 0]);
+  }
+
   /** How far along a trunk or a leg something is that is so high. */
   static alongTo(way: Way, height: number): number {
     // Nearer with each step, because a leg does not go straight down.
@@ -107,8 +130,28 @@ export class Dressing {
     return along;
   }
 
-  /** The skin of the trunk, or that of one arm or leg. */
-  skin(part: "trunk" | "leftArm" | "rightArm" | "leftLeg" | "rightLeg"): Under {
+  /** The same, but nothing moves with the hand or the foot. A sleeve ends at a wrist and stays where it is when that bends. */
+  limb(part: "leftArm" | "rightArm" | "leftLeg" | "rightLeg"): Under {
+    const [side, isArm] = [part.replace(/(Arm|Leg)$/, ""), part.endsWith("Arm")];
+    const last = `${side}Lower${isArm ? "Arm" : "Leg"}`;
+    const beyond = isArm ? /Hand|Index|Middle|Ring|Little|Thumb/ : /Foot|Toes/;
+    const skin = this.skin(part);
+    return {
+      ...skin,
+      holdsAt(triangle, second, third) {
+        const out: Holds = {};
+        for (const [name, share] of Object.entries(skin.holdsAt(triangle, second, third))) {
+          const own = beyond.test(name) ? last : name;
+          out[own] = (out[own] ?? 0) + share;
+        }
+        return out;
+      },
+    };
+  }
+
+  /** The skin of the trunk, of the head, or of one arm or leg. */
+  skin(part: "trunk" | "head" | "leftArm" | "rightArm" | "leftLeg" | "rightLeg"): Under {
+    if (part === "head") return this.head;
     const bones = part === "trunk" ? armBones : part.endsWith("Arm") ? armBones : legBones;
     const side = part === "trunk" ? "" : part.replace(/(Arm|Leg)$/, "");
     const share = (point: number) =>
@@ -126,17 +169,7 @@ export class Dressing {
 
   /** What was put on already. */
   worn(...pieces: Piece[]): Under {
-    let first = 0;
-    const corners = pieces.flatMap(piece => {
-      const moved = piece.corners.map(corner => corner + first);
-      first += piece.holds.length;
-      return moved;
-    });
-    return underOf(
-      Float32Array.from(pieces.flatMap(piece => piece.points)),
-      Uint32Array.from(corners),
-      pieces.flatMap(piece => piece.holds),
-    );
+    return wornBy(pieces);
   }
 
   start(stuff: Stuff): Piece {
@@ -144,6 +177,27 @@ export class Dressing {
     this.pieces.push(piece);
     return piece;
   }
+}
+
+/** The skin of a head. All of it moves with the head. */
+export function skinOf(points: Float32Array, polygons: Corner[][]): Under {
+  const corners = Uint32Array.from(polygons.flatMap(polygon => fanned(polygon.map(([point]) => point))));
+  return { ...underOf(points, corners, []), holdsAt: () => ({ head: 1 }) };
+}
+
+/** The outside of clothes. */
+export function wornBy(pieces: Piece[]): Under {
+  let first = 0;
+  const corners = pieces.flatMap(piece => {
+    const moved = piece.corners.map(corner => corner + first);
+    first += piece.holds.length;
+    return moved;
+  });
+  return underOf(
+    Float32Array.from(pieces.flatMap(piece => piece.points)),
+    Uint32Array.from(corners),
+    pieces.flatMap(piece => piece.holds),
+  );
 }
 
 function underOf(points: Float32Array, corners: Uint32Array, holds: Holds[]): Under {
@@ -353,9 +407,28 @@ function from(stand: Stand, [x, y, z]: Vector3): Vector3 {
   return add(stand.at, add(scale(stand.right, x), add(scale(stand.up, y), scale(stand.out, z))));
 }
 
-/** The same, further out of the sheet and further up. */
-export function moved(stand: Stand, out: number, up = 0): Stand {
-  return { ...stand, at: from(stand, [0, up, out]) };
+/** The same, further out of the sheet, further up, and further to the right. */
+export function moved(stand: Stand, out: number, up = 0, right = 0): Stand {
+  return { ...stand, at: from(stand, [right, up, out]) };
+}
+
+/** A strap from one temple below the chin to the other. */
+export function chinStrap(piece: Piece, body: Dressing, wide: number): void {
+  const head = body.skin("head");
+  const way = body.around(0.35);
+  const middle = way.long / 2;
+  const sheet = hung(way, head, {
+    ...usual,
+    from: middle - 0.03,
+    to: middle + 0.03,
+    gap: 0.001,
+    around: () => 1,
+    along: () => 1,
+    spans: () => true,
+    seconds: 0,
+  });
+  const line = [-0.36, -0.27, -0.18, -0.09, 0, 0.09, 0.18, 0.27, 0.36].map((around): Spot => [middle, around]);
+  band(piece, sheet, head, line, wide, 0.002);
 }
 
 /** Something round, such as a flask or a hat. `outline` goes from the middle of its top to its edge, and may differ from side to side:
@@ -402,7 +475,7 @@ export function box(piece: Piece, stand: Stand, size: Vector3, round: number, bu
     [0, 0],
     ...quarter.map((angle): Vector2 => [round * (1 - Math.cos(angle)), deep - round + round * Math.sin(angle)]),
   ];
-  const inward = [0.06, 0.3, 0.65, 1];
+  const inward = [0.06, 0.2, 0.4, 0.6, 0.8, 1];
   const outline = (inset: number): Vector2[] => {
     const [w, h] = [wide / 2 - inset, high / 2 - inset];
     const r = Math.max(1e-4, Math.min(round * 1.2 - inset, w, h));
@@ -411,12 +484,20 @@ export function box(piece: Piece, stand: Stand, size: Vector3, round: number, bu
         const angle = begin + (t * Math.PI) / 2;
         return [x * (w - r) + Math.cos(angle) * r, y * (h - r) + Math.sin(angle) * r];
       });
-    return [...corner(1, 1, 0), ...corner(-1, 1, Math.PI / 2), ...corner(-1, -1, Math.PI), ...corner(1, -1, 1.5 * Math.PI)];
+    const corners = [corner(1, 1, 0), corner(-1, 1, Math.PI / 2), corner(-1, -1, Math.PI), corner(1, -1, 1.5 * Math.PI)];
+    return corners.flatMap((points, i) => {
+      const [end, next] = [points.at(-1)!, corners[(i + 1) % 4]![0]!];
+      const between = [0.2, 0.4, 0.6, 0.8].map((t): Vector2 => [end[0] + (next[0] - end[0]) * t, end[1] + (next[1] - end[1]) * t]);
+      return [...points, ...between];
+    });
   };
   const all = [
     ...rings.map(([inset, depth]) => outline(inset).map(([x, y]): Vector3 => [x, y, depth])),
     ...inward.map(share =>
-      outline(round).map(([x, y]): Vector3 => [x * (1 - share), y * (1 - share), deep + bulge * (1 - (1 - share) ** 2)]),
+      outline(round).map(([x, y]): Vector3 => {
+        const [aside, up] = [x * (1 - share), y * (1 - share)];
+        return [aside, up, deep + bulge * (1 - (aside / (wide / 2 - round)) ** 2) * (1 - (up / (high / 2 - round)) ** 2)];
+      }),
     ),
   ].toReversed();
   piece.net(all.length, all[0]!.length + 1, true, (row, column) => {

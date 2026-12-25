@@ -3,9 +3,9 @@
 import { readdirSync } from "node:fs";
 import { add, cross, scale, subtract, unit, type Vector2, type Vector3 } from "../../scene/authoring/vectors.ts";
 import { raised, sewn, type Holds, type Naked, type Sewn } from "./body.ts";
-import { Dressing, type Outfit, type Piece, type Stuff } from "./clothes.ts";
+import { Dressing, skinOf, wornBy, type Outfit, type Piece, type Somebody, type Stuff } from "./clothes.ts";
 import { Glb } from "./glb.ts";
-import { grownBrows, grownLashes, shuffled, type Strand } from "./strands.ts";
+import { croppedHair, hairiness, grownBrows, grownLashes, shuffled, type Strand } from "./strands.ts";
 import { ball, halfBall, Rays } from "./rays.ts";
 import { lookOf, middle, smooth, type Marks } from "./regions.ts";
 import { readMoves, readShape, type Corner } from "./shapes.ts";
@@ -45,9 +45,6 @@ const cloth_rays = 48;
 
 export function personOf(folder: string, kit: Kit, standing: Naked, outfit?: Outfit): Uint8Array {
   const naked = outfit ? raised(standing, outfit.raised) : standing;
-  const dressing = new Dressing(naked);
-  outfit?.dress(dressing);
-
   const from = `${folder}/${kit.folder}`;
   const head = readShape(`${from}/${kit.rest}`);
   const inMetres = (moves: Float32Array) => moves.map(value => value / kit.metre);
@@ -55,8 +52,10 @@ export function personOf(folder: string, kit: Kit, standing: Naked, outfit?: Out
   const names = readdirSync(from)
     .sort()
     .flatMap(file => (kit.shapeName(file) ? [{ file, name: kit.shapeName(file)! }] : []));
-  const files = [...names.map(({ file }) => file), ...kit.people];
-  const moves = files.map(file => inMetres(readMoves(`${from}/${file}`, head.points)));
+  const read = (file: string) => inMetres(readMoves(`${from}/${file}`, head.points));
+  const people = outfit?.people ?? [];
+  const known = kit.people.slice(0, Math.max(0, ...people.map(({ mix }) => mix.length))).map(read);
+  const moves = [...names.map(({ file }) => read(file)), ...people.map(({ mix }) => mixed(known, mix, kit))];
 
   const rest = inMetres(head.points);
   names.forEach(({ name }, shape) => {
@@ -69,11 +68,16 @@ export function personOf(folder: string, kit: Kit, standing: Naked, outfit?: Out
     kit.parts.some(({ tissue, polygons: [first, last] }) => tissue === "skin" && polygon >= first && polygon <= last);
   const whole = sewn({ points: rest, places: head.places, head: head.polygons, faces: moves }, isSkin, naked);
 
+  const face = whole.head.filter((_, polygon) => isSkin(polygon));
+  const dressing = new Dressing(naked, skinOf(whole.points, face));
+  outfit?.dress(dressing);
+
   const body = new Body(kit, { ...whole, body: seenUnder(dressing.pieces, whole) }, naked, dressing.pieces);
   body.watchSky(whole.faces[names.findIndex(({ name }) => name === "jawOpen")]!);
   return body.write(
     names.map(({ name }) => name),
     whole,
+    people,
   );
 }
 
@@ -83,7 +87,7 @@ function seenUnder(pieces: Piece[], whole: Sewn): Corner[][] {
   const thickest = 0.09;
   // Toes may stick out of a shoe a little, and are covered all the same.
   const sticksOut = 0.012;
-  const over = new Dressing({} as Naked).worn(...pieces);
+  const over = wornBy(pieces);
   const normals = normalsOf(whole.points, whole.body);
   const isCovered = new Map<number, boolean>();
   for (const [point] of whole.body.flat()) {
@@ -93,11 +97,13 @@ function seenUnder(pieces: Piece[], whole: Sewn): Corner[][] {
     const outside = add(at, scale(way, thickest));
     isCovered.set(point, over.hit(outside, scale(way, -1), thickest + sticksOut) !== undefined);
   }
-  // Beside an opening one can look in a little.
-  const isNearOpening = new Set(
-    whole.body.filter(polygon => polygon.some(([point]) => !isCovered.get(point))).flatMap(polygon => polygon.map(([point]) => point)),
-  );
-  return whole.body.filter(polygon => polygon.some(([point]) => isNearOpening.has(point)));
+  // Into an opening one can look a little way, the more so when a hand bends.
+  const open = new Set(whole.body.flatMap(polygon => polygon.map(([point]) => point)).filter(point => !isCovered.get(point)));
+  for (let ring = 0; ring < 5; ring++) {
+    const beside = whole.body.filter(polygon => polygon.some(([point]) => open.has(point)));
+    for (const [point] of beside.flat()) open.add(point);
+  }
+  return whole.body.filter(polygon => polygon.some(([point]) => open.has(point)));
 }
 
 /** Brings the head to where the body has its eyes. */
@@ -105,6 +111,15 @@ function putOver(rest: Float32Array, kit: Kit, { eyes }: Naked): void {
   const balls = [kit.eyes.left, kit.eyes.right].map(span => middleOfBall(rest, span));
   const shift = subtract(middle([eyes.left, eyes.right]), middle(balls));
   for (let i = 0; i < rest.length; i++) rest[i]! += shift[i % 3]!;
+}
+
+/** The way to somebody else's face. The eyes stay where they are, so that everybody sees from the same place. */
+function mixed(people: Float32Array[], shares: number[], { eyes }: Kit): Float32Array {
+  const out = new Float32Array(people[0]!.length);
+  shares.forEach((share, person) => out.forEach((_, i) => (out[i]! += people[person]![i]! * share)));
+  const points = [eyes.left, eyes.right].flatMap(([first, last]) => Array.from({ length: last - first + 1 }, (_, i) => first + i));
+  const shift = middle(points.map(point => [...out.subarray(point * 3, point * 3 + 3)] as Vector3));
+  return out.map((value, i) => value - shift[i % 3]!);
 }
 
 /** From now on the face rests a little way along this move, and only the rest of the way is left. */
@@ -160,7 +175,10 @@ class Body {
 
     const rays = new Rays(rest, this.trianglesOf("skin"));
     const lashes = whole.head.slice(kit.lashes[0], kit.lashes[1] + 1);
+    const over = wornBy(pieces);
+    const isSeen = (at: Vector3, normal: Vector3) => !over.hit(add(at, scale(normal, 0.05)), scale(normal, -1), 0.05);
     const strands = [
+      ...croppedHair(this.marks, rest, this.trianglesOf("skin"), isSeen),
       ...grownBrows(this.marks, rest, this.trianglesOf("skin"), rays),
       ...grownLashes(lashes, whole.places, rest, [eyes.left, eyes.right]),
     ];
@@ -200,17 +218,41 @@ class Body {
         Math.round(share * 255),
       );
     }
+    this.brightenBuried();
+  }
+
+  /** Nobody sees what lies under something else, so it takes after its neighbours. Its darkness would else shine through to them. */
+  private brightenBuried(): void {
+    const buried = 0.06 * 255;
+    const beside = new Map<number, Set<number>>();
+    for (const { corners } of this.clothes) {
+      for (let i = 0; i < corners.length; i++) {
+        const [point, next] = [corners[i]!, corners[i % 3 === 2 ? i - 2 : i + 1]!];
+        if (this.open[point * 4 + 3]! < buried) beside.set(point, (beside.get(point) ?? new Set()).add(next));
+        if (this.open[next * 4 + 3]! < buried) beside.set(next, (beside.get(next) ?? new Set()).add(point));
+      }
+    }
+    for (let round = 0; round < 4; round++) {
+      const found = [...beside].flatMap(([point, others]) => {
+        const seen = [...others].map(other => this.open[other * 4 + 3]!).filter(share => share >= buried);
+        return seen.length > 0 ? [[point, Math.round(seen.reduce((sum, share) => sum + share, 0) / seen.length)] as const] : [];
+      });
+      for (const [point, share] of found) {
+        this.open[point * 4 + 3] = share;
+        beside.delete(point);
+      }
+    }
   }
 
   /** The first shapes are faces, and then come other people. */
-  write(names: string[], { faces }: Sewn): Uint8Array {
+  write(names: string[], { faces }: Sewn, people: Somebody[]): Uint8Array {
     const glb = new Glb();
     const attributes = {
       POSITION: glb.list("VEC3", new Float32Array(this.positions)),
       NORMAL: glb.list("VEC3", new Float32Array(this.directions)),
       TEXCOORD_0: glb.list("VEC2", new Float32Array(this.places)),
       JOINTS_0: glb.list("VEC4", new Uint8Array(this.joints)),
-      WEIGHTS_0: glb.list("VEC4", new Float32Array(this.holds)),
+      WEIGHTS_0: glb.list("VEC4", new Uint8Array(this.holds), true),
       _LOOK: glb.list("VEC4", new Uint8Array(this.looks), true),
       _OPEN: glb.list("VEC4", new Uint8Array(this.open), true),
     };
@@ -239,7 +281,6 @@ class Body {
             material,
             targets,
           })),
-          extensions: { KENGI_people: { first: names.length, count: faces.length - names.length } },
         },
       ],
       materials: [
@@ -250,8 +291,10 @@ class Body {
           extensions: { KENGI_tissue: { tissue: "cloth", ...stuff } },
         })),
       ],
-      extensionsUsed: ["VRMC_vrm", "KENGI_tissue", "KENGI_people"],
+      extensionsRequired: ["KHR_mesh_quantization"],
+      extensionsUsed: ["KHR_mesh_quantization", "VRMC_vrm", "KENGI_tissue", "KENGI_people"],
       extensions: {
+        KENGI_people: { people: people.map(({ features }, i) => ({ node: head, index: names.length + i, features })) },
         VRMC_vrm: {
           specVersion: "1.0",
           humanoid: { humanBones: Object.fromEntries(bones.map(({ name }, node) => [name, { node }])) },
@@ -289,6 +332,8 @@ class Body {
 
     // Only the face has marks around it, and pictures of other parts begin at 1.
     const look = tissue === "skin" && on[0] <= 1 ? lookOf(at, on, this.marks) : { lips: 0, blood: 0, dark: 0, oil: 0 };
+    // Cropped hair leaves its shade on the skin.
+    if (tissue === "skin") look.dark = Math.max(look.dark, 0.9 * hairiness(at, this.marks));
     this.looks.push(...[look.lips, look.blood, look.dark, look.oil].map(value => Math.round(value * 255)));
     return this.bound.push({ points: [point], shares: [1] }) - 1;
   }
@@ -344,10 +389,11 @@ class Body {
       .sort(([, a], [, b]) => b - a)
       .slice(0, 4);
     const sum = all.reduce((sum, [, share]) => sum + share, 0);
-    for (let i = 0; i < 4; i++) {
-      this.joints.push(all[i] ? this.jointOf(all[i]![0]) : 0);
-      this.holds.push((all[i]?.[1] ?? 0) / sum);
-    }
+    const steps = [0, 1, 2, 3].map(i => Math.round(((all[i]?.[1] ?? 0) / sum) * 255));
+    // Together they always hold it whole.
+    steps[0]! += 255 - steps.reduce((sum, step) => sum + step, 0);
+    this.holds.push(...steps);
+    for (let i = 0; i < 4; i++) this.joints.push(all[i] ? this.jointOf(all[i]![0]) : 0);
   }
 
   private target(glb: Glb, moves: Float32Array): { POSITION?: number; NORMAL?: number } {
@@ -362,7 +408,7 @@ class Body {
       positions.set(move, i * 3);
       if (i < this.skinEnd && Math.hypot(...move) >= least) turns.set(this.moved(i, normals), i * 3);
     }
-    return { POSITION: glb.moves(positions, least), NORMAL: glb.moves(turns, 1e-3) };
+    return { POSITION: glb.moves(positions, least, Int16Array), NORMAL: glb.moves(turns, 0.004, Int8Array) };
   }
 
   private moved(index: number, moves: Float32Array): Vector3 {
