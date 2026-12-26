@@ -245,6 +245,25 @@ pub fn list(body: *Body, written: []const *const tree.Expr, wanted: ?*const Type
     return body.expr(type_, .{ .list = items });
 }
 
+/// `[0; 100]`. The value is worked out once, and then copied.
+pub fn repeated(body: *Body, written: *const tree.Expr, count: *const tree.Expr, wanted: ?*const Type) Error!*const Expr {
+    const like = inside(wanted);
+    if (body.insists and like != null and like.?.is == .array) return repeatedIn(body, written, count, like.?);
+
+    const known = if (like != null and like.?.is == .list) like.?.is.list else null;
+    const value = try values.within(body, written, known);
+    if (value.type.is == .null) return body.fail(written.span, "say what is in this list, such as let a: [int?] = [null; 10]", .{});
+    const times = try values.settled(body, count, try body.plain(.{ .number = .int }));
+    return body.expr(try body.checker.types.list(value.type), .{ .repeated = .{ .value = value, .count = times } });
+}
+
+fn repeatedIn(body: *Body, written: *const tree.Expr, count: *const tree.Expr, type_: *const Type) Error!*const Expr {
+    const size = type_.is.array.size;
+    const times = try values.settled(body, count, try body.plain(.{ .number = .int }));
+    if (times.is != .whole or times.is.whole != size) return body.fail(count.span, "wanted {d}, because this is a {f}", .{ size, type_ });
+    return body.expr(type_, .{ .fill = try values.settled(body, written, type_.is.array.of) });
+}
+
 pub fn map(body: *Body, written: []const [2]*const tree.Expr, wanted: ?*const Type, span: Span) Error!*const Expr {
     const like = inside(wanted);
     const known = if (like != null and like.?.is == .map) like else null;

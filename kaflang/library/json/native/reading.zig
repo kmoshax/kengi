@@ -98,7 +98,7 @@ const Reading = struct {
     fn decimal(self: *Reading, comptime Number: type, mark: Token) Error!Number {
         const digits = digitsOf(mark) orelse return self.wanted("a number", mark);
         const value = std.fmt.parseFloat(Number, digits) catch unreachable;
-        return if (std.math.isFinite(value)) value else self.tooLarge(Number, digits);
+        return if (std.math.isFinite(value)) core.orNothing(value) else self.tooLarge(Number, digits);
     }
 
     /// Everything until this value ends, as it was written.

@@ -36,7 +36,7 @@ fn readScript(_ text: string, _ scripts: &[string: Script]) {
     var name = ""
     var flags = 0
     var layers: [Layer] = []
-    for words in linesOf(text).map(words => words.map(&plain)) {
+    for words in linesOf(text).map(words => words.map(plain)) {
         match {
             words[0] == "\{" => {
                 depth += 1

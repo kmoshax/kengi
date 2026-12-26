@@ -103,7 +103,7 @@ fn g() -> int => 3
 fn h(_ n: int) -> int => n
 fn f() {
     let g = g()
-    let h = [g].map(&h)
+    let h = [g].map(h)
     let wide = h
     fn g() {}
 }
@@ -1193,7 +1193,7 @@ fn main() -> void! {
     wait bank.pay(1)
     print(wait double(wait bank.pay(1)))
     each([1], show: n => print(wait bank.pay(n)))
-    print(["a", "b"].map(&load))
+    print(["a", "b"].map(load))
     let shelf: Source = Shelf("a")
     print(try shelf.next())
     print(try wait shelf.next())
@@ -1209,7 +1209,7 @@ fn main() -> void! {
 -- 20:20 this is worked out before anything begins, so it cannot wait
 -- 28:15 load takes time, so write wait before it
 -- 33:37 somebody keeps this function, and does not expect that it waits. Only what is lent can wait, as in &fn()
--- 34:27 load waits, and whoever calls it would not know. Write a function here that says wait
+-- 34:26 load waits, and whoever calls it would not know. Write a function here that says wait
 -- 36:15 next takes time, so write wait before it
 -- 29:11 nothing here waits
 -- 30:11 nothing here waits
@@ -1458,7 +1458,7 @@ fn main() {}
 -- 23:47 contents is only lent. It can be called, or lent on with &
 -- 26:13 contents is only lent, so nothing can keep it
 -- 28:31 contents is only lent. It can be called, or lent on with &
--- 29:41 this is only lent to the function, so write & before it
+-- 29:41 contents is only lent. It can be called, or lent on with &
 -- 31:16 contents is missing
 -- 32:16 title is missing
 -- 33:19 contents is there already
@@ -1576,7 +1576,7 @@ fn ownPlace() {
         return n
     })
 }
-fn named(numbers: [int]) -> [int] => numbers.map(double)
+fn named(numbers: [int]) -> [int] => numbers.map(double).map(&double)
 fn lentTwice(numbers: [int]) -> [int] => numbers.map(&(n => n * 2))
 fn leaves(numbers: [int]) {
     for n in numbers {
@@ -1602,7 +1602,7 @@ fn unchanging(numbers: [int]) => numbers.map(n => {
 })
 
 fn main() {}
--- 21:50 this is only lent to the function, so write & before it
+-- 21:62 everybody has this function, so it is given without &
 -- 22:54 nobody else has this function, so it is lent without &
 -- 26:25 there is no loop here
 -- 38:43 wanted a function that receives 1, found one that receives 2

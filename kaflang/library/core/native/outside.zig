@@ -2,6 +2,7 @@
 //! What they found out is handed over here.
 const std = @import("std");
 const process = @import("process.zig");
+const tiny = @import("tiny.zig");
 const turns = @import("turns.zig");
 const Line = turns.Line;
 const Turn = turns.Turn;
@@ -85,6 +86,7 @@ const Jobs = struct {
 var jobs: Jobs = .{};
 
 fn onThread(job: *Job) void {
+    tiny.countAsNothing();
     job.run(job);
     process.giveScratchBack();
     answered.add(&job.worker.turn);

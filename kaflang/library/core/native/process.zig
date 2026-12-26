@@ -5,6 +5,7 @@ const show = @import("show.zig");
 const moments = @import("moments.zig");
 const outside = @import("outside.zig");
 const things = @import("things.zig");
+const tiny = @import("tiny.zig");
 const turns = @import("turns.zig");
 const List = @import("list.zig").List;
 const Text = @import("text.zig").Text;
@@ -30,6 +31,7 @@ var is_read_now = false;
 var threaded: std.Io.Threaded = undefined;
 
 pub fn start(init: std.process.Init.Minimal) List(Text) {
+    tiny.countAsNothing();
     threaded = .init(lasting, .{ .argv0 = .init(init.args), .environ = init.environ });
     io = threaded.io();
     environ = init.environ;

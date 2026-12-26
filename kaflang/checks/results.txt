@@ -1712,7 +1712,7 @@ fn main() {
         people = people.map(person => older(person))
         if round == 1 { people.append(make("four")) }
     }
-    print(people.map(&older).map(person => person.friends.count))
+    print(people.map(older).map(person => person.friends.count))
     let oldest, all = (people[0], people)
     print("{oldest.name} {all.count}")
 
@@ -1970,7 +1970,7 @@ fn main() {
 
     let make = either
     print("{make(words)} {make(["m" + "n"])}")
-    print([["o" + "p"], words].map(&either))
+    print([["o" + "p"], words].map(either))
     var others = words
     let box = filled(others)
     others = ["u" + "v"]
@@ -3257,9 +3257,9 @@ fn small(_ size: int) -> int!TooBig {
 
 fn all(words: [string]) -> [int]! => try words.map(word => try number(word))
 
-fn same(words: [string]) -> [int]! => try words.map(&number)
+fn same(words: [string]) -> [int]! => try words.map(number)
 
-fn smallOnes(sizes: [int]) -> [int]!TooBig => try sizes.map(&small)
+fn smallOnes(sizes: [int]) -> [int]!TooBig => try sizes.map(small)
 
 fn each(_ count: int, contents: &fn(int)) {
     for i in 0..<count { contents(i) }
@@ -3578,3 +3578,60 @@ fn main() {
 -- false
 -- null
 -- copies of values with memory: 6
+
+== the same value as often as somebody says
+struct Spring {
+    length: float = 1
+    names: [string] = []
+}
+
+struct Machine {
+    springs: [Spring; 3] = [Spring(2); 3]
+    loads: [float] = [0; 4]
+}
+
+const zeros: [u8] = [0; 5]
+
+fn main() {
+    let size = 3
+    var product = [0.0; size * size]
+    product[4] = 1.5
+    print(product)
+    var words = ["a{size}"; 3]
+    words[1] += "b"
+    print(words)
+    let grid = [[0; 2]; 2]
+    print(grid)
+    print(Machine().springs[2].length)
+    print("{Machine().loads} {zeros} {["x"; 0].count}")
+    let maybe: [int?] = [null; 2]
+    print(maybe)
+    let flags = [
+        true;
+        2
+    ]
+    print(flags)
+}
+-- [0, 0, 0, 0, 1.5, 0, 0, 0, 0]
+-- ["a3", "a3b", "a3"]
+-- [[0, 0], [0, 0]]
+-- 2
+-- [0, 0, 0, 0] [0, 0, 0, 0, 0] 0
+-- [null, null]
+-- [true, true]
+-- copies of values with memory: 3
+
+== what is almost nothing counts as nothing
+fn half(_ x: float) -> float => x / 2
+
+fn main() {
+    var fading = 1.0
+    var rounds = 0
+    while fading > 0 {
+        fading = half(fading)
+        rounds += 1
+    }
+    let small: f32 = 1e-40
+    print("{rounds} {half(4e-308)} {small} {"3e-320".toFloat() ?? 1} {2.3e-308 > 0}")
+}
+-- 1023 0 0 0 true

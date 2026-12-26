@@ -278,6 +278,10 @@ const Going = struct {
             .join => |parts| try self.several(parts, if (of.type.is == .list) .{ .passed = null } else .seen),
             .case => |case| try self.several(case.carries, .kept),
             .fill, .attempt => |given| try self.value(given, .kept),
+            .repeated => |repeated| {
+                try self.value(repeated.count, .seen);
+                try self.value(repeated.value, .kept);
+            },
             .map => |pairs| {
                 var i = pairs.len;
                 while (i > 0) {

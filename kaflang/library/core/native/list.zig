@@ -1,5 +1,6 @@
 const std = @import("std");
 const bytes_ = @import("bytes.zig");
+const crash = @import("crash.zig").crash;
 const owning = @import("owning.zig");
 const process = @import("process.zig");
 const result = @import("result.zig");
@@ -28,6 +29,24 @@ pub fn List(comptime Item: type) type {
             }
             const kept = process.space(Item, items.len);
             @memcpy(kept, items);
+            return .{ .items = kept, .capacity = kept.len };
+        }
+
+        /// `item` belongs to the list from now on.
+        pub fn repeated(item: Item, times: i64) Self {
+            if (times < 0) crash("a list cannot hold less than nothing");
+            const count_: usize = @intCast(times);
+            if (@inComptime()) {
+                const fixed: [count_]Item = @splat(item);
+                return part(&fixed);
+            }
+            const kept = process.space(Item, count_);
+            if (comptime owning.holdsMemory(Item)) {
+                if (count_ == 0) owning.discard(item);
+                for (kept, 1..) |*each, number| each.* = if (number < count_) owning.copy(item) else item;
+            } else {
+                @memset(kept, item);
+            }
             return .{ .items = kept, .capacity = kept.len };
         }
 

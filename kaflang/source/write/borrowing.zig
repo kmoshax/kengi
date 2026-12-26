@@ -42,6 +42,7 @@ pub fn ownerOf(w: *const Writer, value: *const Expr) Owner {
         .fill => |item| ownerOfAll(w, &.{item}),
         .list => |items| if (value.type.is == .array or items.len == 0) ownerOfAll(w, items) else .receiver,
         .map => |pairs| if (pairs.len == 0) .nobody else .receiver,
+        .repeated => .receiver,
         .function => |function| if (function.is_lent or function.uses.len == 0) .nobody else .receiver,
         .convert => |of| if (value.type.is == .maybe) ownerOf(w, of) else .receiver,
 

@@ -24,6 +24,13 @@ pub fn expression(out: *Writer, shown: *const Expr) Error!void {
             if (tuple.unit.len > 0) try out.print("[{s}]", .{tuple.unit});
         },
         .list => |values| try list(out, values),
+        .repeated => |repeated| {
+            try out.writeByte('[');
+            try expression(out, repeated.value);
+            try out.writeAll("; ");
+            try expression(out, repeated.count);
+            try out.writeByte(']');
+        },
         .map => |pairs| try map(out, pairs),
         .member => |member| {
             try expression(out, member.of);

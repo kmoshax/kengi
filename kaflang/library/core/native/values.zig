@@ -69,41 +69,50 @@ pub fn before(one: anytype, other: @TypeOf(one)) bool {
 }
 
 pub fn hash(value: anytype) u64 {
-    var hasher: std.hash.Wyhash = .init(0);
-    addTo(&hasher, value);
-    return hasher.final();
+    return hashBehind(0, value);
 }
 
-fn addTo(hasher: *std.hash.Wyhash, value: anytype) void {
+/// `before` is the hash of everything that stands before this.
+fn hashBehind(before_: u64, value: anytype) u64 {
     const Value = @TypeOf(value);
-    if (Value == Text) {
-        hasher.update(value.slice());
-        return hasher.update(&.{0});
-    }
+    if (Value == Text) return std.hash.Wyhash.hash(before_, value.slice());
     switch (@typeInfo(Value)) {
         .@"struct" => |info| {
             if (@hasDecl(Value, "is_list")) {
-                for (value.items) |item| addTo(hasher, item);
-                return;
+                var all = mixed(before_, value.items.len);
+                for (value.items) |item| all = hashBehind(all, item);
+                return all;
             }
-            inline for (info.field_names) |name| addTo(hasher, @field(value, name));
+            var all = before_;
+            inline for (info.field_names) |name| all = hashBehind(all, @field(value, name));
+            return all;
         },
-        .optional => {
-            hasher.update(&.{@intFromBool(value != null)});
-            if (value) |inside| addTo(hasher, inside);
+        .optional => return if (value) |inside| hashBehind(mixed(before_, 1), inside) else mixed(before_, 0),
+        .array => {
+            var all = before_;
+            for (value) |item| all = hashBehind(all, item);
+            return all;
         },
-        .array => for (value) |item| addTo(hasher, item),
-        .vector => |vector| for (@as([vector.len]vector.child, value)) |part| addTo(hasher, part),
+        .vector => |vector| return hashBehind(before_, @as([vector.len]vector.child, value)),
         .@"union" => {
-            addTo(hasher, std.meta.activeTag(value));
-            switch (value) {
-                inline else => |inside| addTo(hasher, inside),
-            }
+            const case = hashBehind(before_, std.meta.activeTag(value));
+            return switch (value) {
+                inline else => |inside| hashBehind(case, inside),
+            };
         },
-        .@"enum" => addTo(hasher, @backingInt(value)),
+        .@"enum" => return hashBehind(before_, @backingInt(value)),
         // 0 and -0 are equal.
-        .float => hasher.update(std.mem.asBytes(&(value + 0))),
-        .void => {},
-        else => hasher.update(std.mem.asBytes(&value)),
+        .float => |float| return mixed(before_, @as(@Int(.unsigned, float.bits), @bitCast(value + 0))),
+        .int => |int| return mixed(before_, @as(@Int(.unsigned, int.bits), @bitCast(value))),
+        .bool => return mixed(before_, @intFromBool(value)),
+        .pointer => return mixed(before_, @intFromPtr(value)),
+        .void => return before_,
+        else => @compileError("nothing looks this up"),
     }
+}
+
+/// Every bit of both reaches all others when a product is folded (Wang Yi, "wyhash").
+inline fn mixed(before_: u64, part: u64) u64 {
+    const product = @as(u128, before_ ^ 0xa0761d6478bd642f) * (part ^ 0xe7037ed1a0b428db);
+    return @as(u64, @truncate(product)) ^ @as(u64, @truncate(product >> 64));
 }

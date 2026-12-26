@@ -158,6 +158,7 @@ fn understood(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Erro
         .name => |name| named(body, name.text, span),
         .tuple => |tuple| literals.tuple(body, tuple.values, tuple.unit, wanted, span),
         .list => |items| literals.list(body, items, wanted, span),
+        .repeated => |repeated| literals.repeated(body, repeated.value, repeated.count, wanted),
         .map => |pairs| literals.map(body, pairs, wanted, span),
         .member => memberOf(body, written),
         .call => |call| calls.call(body, call, wanted, span),

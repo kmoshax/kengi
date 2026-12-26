@@ -259,6 +259,8 @@ pub const Expr = struct {
         /// `(0.6, 1.75)m`. One without a name in brackets is only a group, and its unit holds for all of it.
         tuple: struct { values: []const Argument, unit: []const u8 },
         list: []const *const Expr,
+        /// `[0; 100]`
+        repeated: struct { value: *const Expr, count: *const Expr },
         map: []const [2]*const Expr,
         member: struct { of: *const Expr, name: Name, types: []const Type.Of, maybe: bool },
         call: struct { of: *const Expr, values: []const Argument, contents: ?[]const Statement },

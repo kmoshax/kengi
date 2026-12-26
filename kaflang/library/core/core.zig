@@ -49,6 +49,7 @@ pub const lent = owning.lent;
 pub const take = owning.take;
 pub const put = owning.put;
 pub const everywhere = owning.everywhere;
+pub const orNothing = @import("native/tiny.zig").orNothing;
 
 pub const equal = values.equal;
 pub const before = values.before;
@@ -110,6 +111,13 @@ pub fn Range(comptime Item: type) type {
             }
         };
     };
+}
+
+/// The next number, unless this was the last. Behind the last one there may be none that the type can hold.
+pub inline fn goOn(at: anytype, last: @TypeOf(at.*)) bool {
+    if (at.* == last) return false;
+    at.* += 1;
+    return true;
 }
 
 /// What is behind an interface, if it is one of these.

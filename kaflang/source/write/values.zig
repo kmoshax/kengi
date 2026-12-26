@@ -160,6 +160,16 @@ fn expression(w: *Writer, value: *const Expr, want: Want) Error!void {
             try kept(w, item);
             try w.print(")", .{});
         },
+        .repeated => |repeated| {
+            const home = try homes.open(w, value, &.{ .{ .value = repeated.value, .how = .kept }, .{ .value = repeated.count } });
+            try types.write(w, value.type);
+            try w.print(".repeated(", .{});
+            try kept(w, repeated.value);
+            try w.print(", ", .{});
+            try write(w, repeated.count);
+            try w.print(")", .{});
+            try homes.close(w, home);
+        },
         .map => |pairs| {
             const home = try homes.open(w, value, try operandsOf(w, try flat(w, pairs), .kept));
             try types.write(w, value.type);

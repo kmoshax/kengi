@@ -125,8 +125,8 @@ fn beginsExponent(after: []const u8) bool {
     return after.len > 0 and (std.ascii.isDigit(after[0]) or after[0] == '-' or after[0] == '+');
 }
 
-/// A list has only keys.
-const Entry = struct { key: *const Expr, value: ?*const Expr };
+/// A list has only keys, and a single one may say how often it is there.
+const Entry = struct { key: *const Expr, value: ?*const Expr = null, count: ?*const Expr = null };
 
 fn listOrMap(reader: *Reader) Error!*const Expr {
     const from = reader.take().span.from;
@@ -136,18 +136,22 @@ fn listOrMap(reader: *Reader) Error!*const Expr {
     }
 
     const entries = try reader.list(Entry, .@"]", entry);
+    if (entries.len == 1) if (entries[0].count) |count| return node(reader, from, .{ .repeated = .{ .value = entries[0].key, .count = count } });
     const is_map = entries.len > 0 and entries[0].value != null;
     return node(reader, from, if (is_map) .{ .map = try pairsOf(reader, entries) } else .{ .list = try keysOf(reader, entries) });
 }
 
 fn entry(reader: *Reader) Error!Entry {
     const key = try expressions.expression(reader);
-    return .{ .key = key, .value = if (reader.eat(.@":")) try expressions.expression(reader) else null };
+    if (reader.eat(.@":")) return .{ .key = key, .value = try expressions.expression(reader) };
+    if (reader.eat(.@";")) return .{ .key = key, .count = try expressions.expression(reader) };
+    return .{ .key = key };
 }
 
 fn pairsOf(reader: *Reader, entries: []const Entry) Error![]const [2]*const Expr {
     const pairs = try reader.arena.alloc([2]*const Expr, entries.len);
     for (entries, pairs) |from, *pair| {
+        try standsAlone(reader, from);
         const its_value = from.value orelse
             return reader.mistakes.fail(reader.source, from.key.span, "wanted a value for this as well", .{});
         pair.* = .{ from.key, its_value };
@@ -158,8 +162,14 @@ fn pairsOf(reader: *Reader, entries: []const Entry) Error![]const [2]*const Expr
 fn keysOf(reader: *Reader, entries: []const Entry) Error![]const *const Expr {
     const keys = try reader.arena.alloc(*const Expr, entries.len);
     for (entries, keys) |from, *key| {
+        try standsAlone(reader, from);
         if (from.value) |extra| return reader.mistakes.fail(reader.source, extra.span, "only this one has a value", .{});
         key.* = from.key;
     }
     return keys;
+}
+
+fn standsAlone(reader: *Reader, one: Entry) Error!void {
+    const count = one.count orelse return;
+    return reader.mistakes.fail(reader.source, count.span, "a list like [0; 100] holds only one value, as often as this says", .{});
 }

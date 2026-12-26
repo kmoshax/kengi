@@ -223,6 +223,7 @@ fn isKnown(value: *const Expr) bool {
         .two => |two| value.type.is == .number and !value.type.is.number.whole and isKnown(two.left) and isKnown(two.right),
         .convert => |inside| (value.type.is == .number or value.type.is == .maybe) and isKnown(inside),
         .make, .list => |parts| allKnown(parts),
+        .repeated => |repeated| isKnown(repeated.value) and isKnown(repeated.count),
         .case => |case| allKnown(case.carries),
         else => false,
     };
@@ -257,6 +258,8 @@ fn function_(w: *Writer, function: *const Function) Error!void {
 }
 
 fn received(w: *Writer, local: *const program_.Local, is_pointer: bool) Error!void {
+    // Whatever is lent to be changed is lent only once at a time, which the check sees to.
+    if (is_pointer) try w.print("noalias ", .{});
     try statements.captured(w, local, howReceived(w, local));
     try w.print(": {s}", .{if (is_pointer) "*" else ""});
     try types.write(w, local.type);

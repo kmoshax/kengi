@@ -1,6 +1,7 @@
 //! Texts are UTF-8. What is broken in them reads as the letter that stands for that.
 const std = @import("std");
 const crash = @import("crash.zig").crash;
+const orNothing = @import("tiny.zig").orNothing;
 const process = @import("process.zig");
 const written = @import("letter.zig");
 const List = @import("list.zig").List;
@@ -159,7 +160,7 @@ pub const Text = struct {
     }
 
     pub fn toFloat(self: Text) ?f64 {
-        return std.fmt.parseFloat(f64, self.slice()) catch null;
+        return orNothing(std.fmt.parseFloat(f64, self.slice()) catch return null);
     }
 };
 

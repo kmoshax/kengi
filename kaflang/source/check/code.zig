@@ -110,6 +110,8 @@ pub const Expr = struct {
         list: []const *const Expr,
         /// The same value everywhere in an array or a vector.
         fill: *const Expr,
+        /// The same value as many times as somebody works out.
+        repeated: struct { value: *const Expr, count: *const Expr },
         map: []const [2]*const Expr,
         range: Range,
         function: Inner,

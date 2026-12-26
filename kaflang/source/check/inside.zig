@@ -12,6 +12,7 @@ pub fn ofValue(value: *const Expr, visitor: anytype) !void {
 
         .join, .make, .list, .together => |parts| try all(parts, visitor),
         .case => |case| try all(case.carries, visitor),
+        .repeated => |repeated| try all(&.{ repeated.value, repeated.count }, visitor),
         .map => |pairs| for (pairs) |pair| try all(&pair, visitor),
 
         .field => |field| try visitor.value(field.of),

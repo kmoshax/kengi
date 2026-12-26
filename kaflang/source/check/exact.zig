@@ -68,7 +68,7 @@ pub const Exact = struct {
         return self.top.toInt(u64) catch null;
     }
 
-    /// The `Float` that is nearest to it.
+    /// The `Float` that is nearest to it. One that is almost nothing counts as nothing, as it does in every program.
     pub fn nearest(self: Exact, arena: std.mem.Allocator, comptime Float: type) Error!Float {
         if (self.top.eqlZero()) return 0;
 
@@ -84,6 +84,7 @@ pub const Exact = struct {
         var left_over: Whole = try .init(arena);
         try times_there.divTrunc(&left_over, &top, &bottom);
         const bits = (times_there.toInt(u128) catch unreachable) | @intFromBool(!left_over.eqlZero());
-        return std.math.ldexp(@as(Float, @floatFromInt(bits)), -shift);
+        const found = std.math.ldexp(@as(Float, @floatFromInt(bits)), -shift);
+        return if (@abs(found) < std.math.floatMin(Float)) 0 else found;
     }
 };

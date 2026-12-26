@@ -58,8 +58,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   may change it. `press: fn()` may be kept, so it has copies and changes nothing outside. Neither can `return` from the function around them.
 - What is lent is code of whoever calls. When it fails, the function it was lent to ends too, and hands that on without knowing about it:
   `let prices = try words.map(word => try price(word))`. So `try` stands in both places where the reader leaves, and `map` is written once.
-- A function that is written right in the call has no other owner, so it is lent without a sign. One that has a name is lent like everything
-  else: `names.map(&shout)`.
+- A function that is written right in the call has no other owner, and one that is declared, as in `names.map(shout)`, holds nothing. So both
+  are lent without a sign. Only one that somebody keeps under a name is lent like everything else: `names.map(&change)`.
 - A function may stand inside another one, and is known from there to the end of the block. It sees what is around it as that is when it is
   called. It changes none of that except what `self` holds, because a change shows where the call is: `add(&total)`.
 
@@ -101,6 +101,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 ## Numbers and texts
 - `int` and `float` have 64 bits, and `u8`, `f32` and the others are there when the size matters. An `int` goes into a `float` by itself.
   The way back is `floor()` or `round()`. `/` of whole numbers rounds down, and `%` is never negative.
+- A number that is almost nothing, below 2e-308 or with 32 bits below 1e-38, counts as nothing. Processors take up to a hundred times as
+  long with these, and every sound that fades away and every speed that dies down would get there.
 - `+% -% *%` go around at the end. `1_000_000`, `1e-6`, `0xff` and `0b101` are numbers.
 - **Units:** `unit m`, `unit ms = 0.001s`, `unit deg = 0.017453293rad`. A unit touches its number, and dividing has spaces: `10m/s` is a
   speed, and `10m / speed` is a time. A unit may count whole things: with `unit piastre: int` and `unit egp = 100piastre`, adding up money
@@ -121,6 +123,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   `names.find(name => name.isEmpty)`, `names.joined(", ")`. A range can be asked too, as in `(0..<3).map(row => row * 2)`. What may be sorted
   is `Ordered`: numbers, letters, texts, `bool`, and several of them side by side, so `by: person => (person.town, person.name)`. There is
   no `reduce`, because a `for` with a `var` before it says the same and is read more easily.
+- `[0; 100]` is a list with the same value a hundred times. How often may be worked out: `[0.0; width * height]`.
 - `a + b` puts two lists one after another, as with texts, and `list += more` moves what is there only when there is no room behind it.
 - **Bytes:** `u32(size).bytes` and `points.bytes` are numbers as they stand in a file, the smallest byte first. `bytes.u32(at: 4)` reads one,
   and `let points: [vec3<f32>] = bytes.numbers(at: 80, count: 3)` many. The type always says how large they are in there.

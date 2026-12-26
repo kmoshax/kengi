@@ -139,11 +139,7 @@ fn write(w: *Writer, statement: code.Statement) Error!void {
             try condition(w, repeat.condition, repeat.body);
             try w.print("\n", .{});
         },
-        .count => |count| {
-            const type_: Type = .{ .is = .{ .range = count.local.type }, .name = "" };
-            const range: Expr = .{ .type = &type_, .is = .{ .range = count.range } };
-            try counted(w, &range, count.local, count.body);
-        },
+        .count => |count| try counted(w, count.range, count.local, count.body),
         .each => |each| try goThrough(w, each),
         .leave => |leave_| try finish(w, leave_),
         .send => |message| {
@@ -227,7 +223,31 @@ pub fn settle(w: *Writer, local: *const Local, how: Settled) Error!void {
     try own(w, local, if (how == .given) .maybe else .surely);
 }
 
-fn counted(w: *Writer, range: *const Expr, local: *const Local, inside: code.Block) Error!void {
+/// As somebody would write it in Zig, because that is what the optimizer understands best and what is quickest without one.
+fn counted(w: *Writer, range: code.Range, local: *const Local, inside: code.Block) Error!void {
+    const number = w.helper();
+    try w.print("{{\n", .{});
+    for ([_][]const u8{ "var at", "const to" }, [_]*const Expr{ range.from, range.to }) |name, end| {
+        try w.print("{s}_{d}: ", .{ name, number });
+        try types.write(w, local.type);
+        try w.print(" = ", .{});
+        try values.write(w, end);
+        try w.print(";\n", .{});
+    }
+    if (range.reached) {
+        try w.print("var goes_on_{0d} = at_{0d} <= to_{0d};\nwhile (goes_on_{0d}) : (goes_on_{0d} = core.goOn(&at_{0d}, to_{0d})) {{\n", .{number});
+    } else {
+        try w.print("while (at_{0d} < to_{0d}) : (at_{0d} += 1) {{\n", .{number});
+    }
+    try w.print("const ", .{});
+    try w.name(local.name, local.id);
+    try w.print(" = at_{d};\n", .{number});
+    try use(w, local);
+    try all(w, inside.statements);
+    try w.print("}}\n}}\n", .{});
+}
+
+fn throughRange(w: *Writer, range: *const Expr, local: *const Local, inside: code.Block) Error!void {
     const number = w.helper();
     try w.print("{{\nvar range_{d} = ", .{number});
     try values.write(w, range);
@@ -242,7 +262,7 @@ fn counted(w: *Writer, range: *const Expr, local: *const Local, inside: code.Blo
 const Each = @FieldType(code.Statement, "each");
 
 fn goThrough(w: *Writer, each: Each) Error!void {
-    if (each.of.type.is == .range) return counted(w, each.of, each.locals[0], each.body);
+    if (each.of.type.is == .range) return throughRange(w, each.of, each.locals[0], each.body);
     if (each.of.type.is == .map) return throughMap(w, each);
 
     const home = try homeOf(w, each);

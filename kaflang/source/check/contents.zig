@@ -39,7 +39,7 @@ pub fn kept(body: *Body, written: *const tree.Expr, type_: *const Type) Error!*c
 pub fn lent(body: *Body, given: *const tree.Argument, type_: *const Type) Error!*const Expr {
     const written = given.value;
     if (written.is == .function) return writtenHere(body, given, type_.is.function);
-    if (written.is != .lend) return body.fail(written.span, "this is only lent to the function, so write & before it", .{});
+    if (written.is != .lend) return declared(body, written, type_);
 
     const inside = written.is.lend;
     try needNoSign(body, written);
@@ -48,7 +48,16 @@ pub fn lent(body: *Body, given: *const tree.Argument, type_: *const Type) Error!
         try changes.needContents(body, written.span);
         return fitting(body, same, type_, written.span);
     }
-    return fitting(body, try values.adapted(body, inside, type_), type_, inside.span);
+    const function = try values.adapted(body, inside, type_);
+    if (function.is == .named) return body.fail(written.span, "everybody has this function, so it is given without &", .{});
+    return fitting(body, function, type_, inside.span);
+}
+
+/// `words.map(plain)`: what is declared holds nothing, and nobody could change it.
+fn declared(body: *Body, written: *const tree.Expr, type_: *const Type) Error!*const Expr {
+    const function = try values.adapted(body, written, type_);
+    if (function.is != .named) return body.fail(written.span, "this is only lent to the function, so write & before it", .{});
+    return fitting(body, function, type_, written.span);
 }
 
 /// `&change`, where `change` was only lent to this function too.
