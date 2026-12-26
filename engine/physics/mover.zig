@@ -9,6 +9,11 @@ const splat = math.splat;
 /// Nothing turns faster, in radians each second.
 const fastest_spin = 120;
 
+fn possible(spin: V3) V3 {
+    const speed = math.length(spin);
+    return if (speed > fastest_spin) spin * splat(fastest_spin / speed) else spin;
+}
+
 /// A body while a step is worked out. What sleeps, and the world itself, has no mass here: nothing moves it.
 pub const Mover = struct {
     position: V3 = @splat(0),
@@ -27,7 +32,7 @@ pub const Mover = struct {
         if (!is_awake) return mover;
 
         mover.velocity = body.velocity;
-        mover.spin = body.spin;
+        mover.spin = possible(body.spin);
         mover.inverse_mass = 1 / body.mass;
         mover.own_inverse_inertia = splat(1) / body.form.inertia(body.mass);
         mover.inverse_inertia = mover.turned.scaled(mover.own_inverse_inertia);
@@ -57,9 +62,7 @@ pub const Mover = struct {
     }
 
     pub fn move(self: *Mover, seconds: f32) void {
-        const speed = math.length(self.spin);
-        if (speed > fastest_spin) self.spin *= splat(fastest_spin / speed);
-
+        self.spin = possible(self.spin);
         self.position += self.velocity * splat(seconds);
         const half = self.spin * splat(seconds * 0.5);
         const change = math.rotation.mul(.{ half[0], half[1], half[2], 0 }, self.rotation);

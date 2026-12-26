@@ -105,8 +105,9 @@ pub const PartOfWorld = struct {
         const wanted = speed * weight / (weight + body.mass) - math.dot(@as(V3, body.velocity), direction);
         if (wanted <= 0) return;
 
-        var at = walk.to - thing.position;
-        at[1] = @min(at[1], 0);
+        // Nobody pushes above its middle, and a push beside it would only make it spin.
+        const middle: V3 = .{ walk.to[0], @min(walk.to[1], thing.position[1]), walk.to[2] };
+        const at = thing.nearestTo(middle) - thing.position;
         const most_push = strength * walk.seconds / count;
         bodies.hit(id, @as(V3, body.position) + at, direction, @min(wanted * body.mass, most_push));
     }

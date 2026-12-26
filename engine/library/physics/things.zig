@@ -66,6 +66,14 @@ pub const Thing = struct {
         return self.velocity + math.cross(self.spin, place - self.position);
     }
 
+    /// The place on it that is nearest to another.
+    pub fn nearestTo(self: *const Thing, place: V3) V3 {
+        const turned = rotation.ofAngles(self.facing);
+        const half = self.size * splat(0.5);
+        const inside = rotation.turn(rotation.back(turned), place - self.position);
+        return self.position + rotation.turn(turned, @min(@max(inside, -half), half));
+    }
+
     fn isBetween(self: *const Thing, low: V3, high: V3) bool {
         const nearest = @min(@max(self.position, low), high);
         return math.length(self.position - nearest) <= math.length(self.size) * 0.5;
