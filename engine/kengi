@@ -46,7 +46,14 @@ const libraries = ["--library", `${engine}/library`, ...libraryOfFiles()];
 const writeCode = [`${kaflang}/zig-out/bin/kaf`, "write", ...libraries, "--to", code];
 
 const zigBuild = ["zig", "build", "--build-file", `${engine}/build.zig`];
-const buildCode = [`-Dcode=${code}`, `-Dkaflang=${resolve(kaflang, "library")}`, `-Dgame=${release ? "fast" : live ? "debug" : "safe"}`];
+/** Other programs show it, so it is what the program is called. */
+const gameName = basename(resolve(folder));
+const buildCode = [
+  `-Dname=${gameName}`,
+  `-Dcode=${code}`,
+  `-Dkaflang=${resolve(kaflang, "library")}`,
+  `-Dgame=${release ? "fast" : live ? "debug" : "safe"}`,
+];
 const buildGame = [...zigBuild, "game", "-p", gameMade, ...buildCode];
 const buildEngine = [...zigBuild, "engine", "shaders", "-p", engineMade, ...(release ? ["-Dwhole", "-Dengine=fast"] : [])];
 
@@ -78,7 +85,7 @@ if (mode === "check") {
 
 const files = [
   "--game",
-  `${gameMade}/bin/game`,
+  `${gameMade}/bin/${gameName}`,
   "--shaders",
   `${engineMade}/shaders`,
   ...foundMap(),

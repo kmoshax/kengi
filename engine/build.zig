@@ -94,13 +94,14 @@ pub fn build(b: *std.Build) void {
     const engine_mode = b.option(Mode, "engine", "How to compile the engine (default: safe)") orelse .safe;
     const game_mode = b.option(Mode, "game", "How to compile the game (default: debug, the quickest to rebuild)") orelse .debug;
     const code = b.option([]const u8, "code", "The Zig file that kaf wrote for a game");
+    const name = b.option([]const u8, "name", "What the program of the game is called, which is what the computer shows to others") orelse "game";
     const kaflang = b.option([]const u8, "kaflang", "The folder with the libraries of the language itself") orelse "";
 
     const is_whole = b.option(bool, "whole", "Let LLVM compile the whole engine as one, which is the fastest to run and takes minutes") orelse
         !hasOwnBackend(target.result);
 
     buildEngine(.{ .b = b, .target = target, .mode = engine_mode, .side = if (is_whole) .whole else .outside });
-    if (code) |path| buildGame(.{ .b = b, .target = target, .mode = game_mode }, path, kaflang);
+    if (code) |path| buildGame(.{ .b = b, .target = target, .mode = game_mode }, name, path, kaflang);
     buildShaders(b);
 }
 
@@ -257,7 +258,7 @@ fn hasOwnBackend(target: std.Target) bool {
 }
 
 /// The game is a program of its own, so that it can be replaced while the engine runs.
-fn buildGame(settings: Maker, code: []const u8, kaflang: []const u8) void {
+fn buildGame(settings: Maker, name: []const u8, code: []const u8, kaflang: []const u8) void {
     var maker = settings;
     const b = maker.b;
 
@@ -269,21 +270,21 @@ fn buildGame(settings: Maker, code: []const u8, kaflang: []const u8) void {
     game.addImport("core", core);
     game.addImport("math", math);
 
-    const names = comptime std.meta.fieldNames(@TypeOf(libraries));
-    var earlier: [names.len]*Module = undefined;
-    inline for (names, 0..) |name, number| {
-        const library = maker.file(b.path("library/" ++ name ++ "/" ++ name ++ ".zig"));
+    const known = comptime std.meta.fieldNames(@TypeOf(libraries));
+    var earlier: [known.len]*Module = undefined;
+    inline for (known, 0..) |own, number| {
+        const library = maker.file(b.path("library/" ++ own ++ "/" ++ own ++ ".zig"));
         library.addImport("core", core);
-        inline for (@field(libraries, name)) |used| library.addImport(@tagName(used), maker.module(used));
-        inline for (names[0..number], earlier[0..number]) |other, module| library.addImport(other, module);
+        inline for (@field(libraries, own)) |used| library.addImport(@tagName(used), maker.module(used));
+        inline for (known[0..number], earlier[0..number]) |other, module| library.addImport(other, module);
 
-        game.addImport(name, library);
+        game.addImport(own, library);
         earlier[number] = library;
     }
 
     game.addObject(quickPart(maker));
     game.addObject(tellingPart(maker, kaflang));
-    const program = b.addExecutable(.{ .name = "game", .root_module = game });
+    const program = b.addExecutable(.{ .name = name, .root_module = game });
     b.step("game", "Compile the game").dependOn(&b.addInstallArtifact(program, .{}).step);
 }
 

@@ -10,11 +10,10 @@ const Dir = std.Io.Dir;
 pub const Host = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
-    /// What the compiler writes. We run a copy, so that it can write the next one at any time.
+    /// Where the compiler puts each new version in place of the one before.
     path: []const u8,
-    /// Two copies: the one running, and the last one that proved itself. They have no name, so nothing stays behind, however this
-    /// program ends.
-    copies: [2]?std.Io.File = @splat(null),
+    /// The one running, and the last one that proved itself. As long as it is open, a version that was replaced can still be started.
+    versions: [2]?std.Io.File = @splat(null),
     running: u1 = 0,
     /// Commands the running version has finished. After `proven` of them we would go back to it.
     finished: u32 = 0,
@@ -49,7 +48,7 @@ pub const Host = struct {
         errdefer self.deinit();
 
         self.changed = try self.stamp();
-        try self.copy();
+        try self.open();
         var kept: Kept = try .read(gpa, io, path, shared);
         defer kept.free(gpa);
         if (!try self.launch()) return error.GameDidNotStart;
@@ -100,35 +99,26 @@ pub const Host = struct {
 
     pub fn deinit(self: *Host) void {
         self.stop();
-        for (self.copies) |known| if (known) |file| file.close(self.io);
+        for (self.versions) |known| if (known) |file| file.close(self.io);
     }
 
     fn stamp(self: *Host) !i96 {
         return (try Dir.cwd().statFile(self.io, self.path, .{})).mtime.nanoseconds;
     }
 
-    fn copy(self: *Host) !void {
-        // Several matches may run the same game at once.
-        const name = try std.fmt.allocPrint(self.gpa, "{s}.{d}.{d}", .{ self.path, linux.getpid(), self.file });
-        defer self.gpa.free(name);
-        defer Dir.cwd().deleteFile(self.io, name) catch {};
-        try Dir.cwd().copyFile(self.path, Dir.cwd(), name, self.io, .{});
-
-        const file = try Dir.cwd().openFile(self.io, name, .{});
-        const place = &self.copies[self.running];
+    fn open(self: *Host) !void {
+        const file = try Dir.cwd().openFile(self.io, self.path, .{});
+        const place = &self.versions[self.running];
         if (place.*) |old| old.close(self.io);
         place.* = file;
     }
 
     fn launch(self: *Host) !bool {
         var number: [16]u8 = undefined;
-        var program: [48]u8 = undefined;
         const before = @atomicLoad(u32, &self.shared.ready, .acquire);
         self.child = try std.process.spawn(self.io, .{
-            .argv = &.{
-                try std.fmt.bufPrint(&program, "/proc/{d}/fd/{d}", .{ linux.getpid(), self.copies[self.running].?.handle }),
-                try std.fmt.bufPrint(&number, "{d}", .{self.file}),
-            },
+            .exe = .{ .file = self.versions[self.running].? },
+            .argv = &.{ self.path, try std.fmt.bufPrint(&number, "{d}", .{self.file}) },
             .inherit_files = &.{.{ .handle = self.file, .flags = .{ .nonblocking = false } }},
         });
         self.finished = 0;
@@ -214,8 +204,8 @@ pub const Host = struct {
             self.fallback = true;
             self.running ^= 1;
         }
-        self.copy() catch {
-            // The compiler may still be writing. Look again on the next frame, with the current version running.
+        self.open() catch {
+            // Look again on the next frame, with the current version running.
             if (self.fallback and self.finished >= proven) self.running ^= 1;
             self.changed = 0;
             return;

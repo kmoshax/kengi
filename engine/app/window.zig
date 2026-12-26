@@ -17,6 +17,8 @@ const seconds = @import("time.zig").seconds;
 
 /// `files` have not been read yet. Without a `match` it runs on another computer.
 pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files, match: ?*Match, began: i96) !void {
+    // The desktop knows the window by it.
+    _ = c.SDL_SetAppMetadata(options.title(), null, options.title());
     if (!c.SDL_Init(c.SDL_INIT_VIDEO)) return error.NoWindow;
     defer c.SDL_Quit();
     const window = try openWindow(options.*);
@@ -44,7 +46,7 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files
 
     var hands: Hands = .{ .window = window };
     hands.hold(true);
-    var title: Title = .{ .window = window };
+    var title: Title = .{ .window = window, .name = options.title() };
     var beginning: Beginning = .{ .began = began };
     var last = began;
     defer std.debug.print("{d} pictures in {d:.0} s\n", .{ renderer.count, seconds(last - began) });
@@ -98,12 +100,13 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files
 
 fn openWindow(options: Options) !*c.SDL_Window {
     const flags = c.SDL_WINDOW_VULKAN | c.SDL_WINDOW_RESIZABLE | c.SDL_WINDOW_HIGH_PIXEL_DENSITY;
-    return c.SDL_CreateWindow("kengi", @intCast(options.width), @intCast(options.height), flags) orelse error.NoWindow;
+    return c.SDL_CreateWindow(options.title(), @intCast(options.width), @intCast(options.height), flags) orelse error.NoWindow;
 }
 
 /// Shows in the title how fast it runs, once a second.
 const Title = struct {
     window: *c.SDL_Window,
+    name: [:0]const u8,
     since: i96 = 0,
     pictures: u32 = 0,
 
@@ -112,7 +115,8 @@ const Title = struct {
         if (time - self.since <= std.time.ns_per_s) return;
 
         var text: [320]u8 = undefined;
-        const line = try std.fmt.bufPrintSentinel(&text, "kengi   {d:.0} fps   GPU {d:.2} ms   {s}", .{
+        const line = try std.fmt.bufPrintSentinel(&text, "{s}   {d:.0} fps   GPU {d:.2} ms   {s}", .{
+            self.name,
             @as(f32, @floatFromInt(self.pictures)) / seconds(time - self.since),
             renderer.times.total,
             std.mem.sliceTo(&renderer.gpu.name, 0),

@@ -54,7 +54,7 @@ const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials",
 pub const Options = struct {
     mode: Mode,
     address: []const u8 = "127.0.0.1",
-    game: []const u8 = "",
+    game: [:0]const u8 = "",
     shaders: []const u8 = "",
     port: u16 = net.default_port,
     bots: u32 = 0,
@@ -115,6 +115,11 @@ pub const Options = struct {
 
     const Mode = enum { play, serve, join, check };
 
+    /// What the game is called.
+    pub fn title(self: *const Options) [:0]const u8 {
+        return self.game[self.game.len - std.fs.path.basename(self.game).len ..];
+    }
+
     pub fn read(arguments: []const [:0]const u8) !Options {
         if (arguments.len < 2) return error.UnknownOption;
         var options: Options = .{ .mode = std.meta.stringToEnum(Mode, arguments[1]) orelse return error.UnknownOption };
@@ -144,7 +149,7 @@ pub const Options = struct {
         return options;
     }
 
-    fn set(self: *Options, name: []const u8, value: []const u8) !void {
+    fn set(self: *Options, name: []const u8, value: [:0]const u8) !void {
         if (std.mem.eql(u8, name, "size")) return self.setSize(value);
         if (std.mem.eql(u8, name, "eye")) return self.addEye(value);
         if (std.mem.eql(u8, name, "stand")) return self.setStand(value);
