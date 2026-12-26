@@ -25,6 +25,9 @@ struct Sight {
         for shot in player.shots.all() {
             if shot.what.isFelt { drawHit(pane, shot.age, isHead: shot.what.spot == .head) }
         }
+        if let end = player.met {
+            if end.what.isFelt { drawHit(pane, end.age, isHead: false) }
+        }
         if let blow = player.blow { drawFrom(pane, -blow.what, player.look, blow.age) }
     }
 

@@ -90,6 +90,7 @@ struct Mind {
         var input = Input(look: turnedTo(me, toward: aimAt(me, target), dt), move, pick: choose(me))
         let isReady = clock - met > 0.2s + (1 - skill(me)) * 0.35s
         if isReady && isOnTarget(me, target) && pulls(me, far) { input.press(fire) }
+        if far < strikeReach * 0.9 && (me.inHand.isLoading || !me.inHand.gun.isAutomatic) { input.press(strike) }
         if far > (me.inHand.gun.hasScope ? 5m : 10m) { input.press(aimed) }
         if far > 14m && chance(me.slot * 7 + trips) < 0.4 { input.press(crouch) }
         return input

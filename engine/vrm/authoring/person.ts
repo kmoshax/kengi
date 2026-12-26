@@ -3,7 +3,7 @@
 import { readdirSync } from "node:fs";
 import { add, cross, scale, subtract, unit, type Vector2, type Vector3 } from "../../scene/authoring/vectors.ts";
 import { raised, sewn, type Holds, type Naked, type Sewn } from "./body.ts";
-import { Dressing, skinOf, wornBy, type Outfit, type Piece, type Somebody, type Stuff } from "./clothes.ts";
+import { Dressing, insideOf, skinOf, wornBy, type Outfit, type Piece, type Somebody, type Stuff } from "./clothes.ts";
 import { faceMap } from "./face-map.ts";
 import { Glb } from "./glb.ts";
 import { croppedHair, hairiness, grownBrows, grownLashes, shuffled, type Strand } from "./strands.ts";
@@ -89,14 +89,17 @@ function seenUnder(pieces: Piece[], whole: Sewn): Corner[][] {
   // Toes may stick out of a shoe a little, and are covered all the same.
   const sticksOut = 0.012;
   const over = wornBy(pieces);
+  const isInside = insideOf(pieces);
   const normals = normalsOf(whole.points, whole.body);
   const isCovered = new Map<number, boolean>();
   for (const [point] of whole.body.flat()) {
     if (isCovered.has(point)) continue;
     const at = [...whole.points.subarray(point * 3, point * 3 + 3)] as Vector3;
     const way = [...normals.subarray(point * 3, point * 3 + 3)] as Vector3;
-    const outside = add(at, scale(way, thickest));
-    isCovered.set(point, over.hit(outside, scale(way, -1), thickest + sticksOut) !== undefined);
+    // Out from the skin another layer may be nearer than the inside of this one, and back to it another sleeve, as in the bend of an elbow.
+    const isBelow = [-sticksOut, 0].some(from => isInside(add(at, scale(way, from)), way, thickest));
+    const isBehind = [0.01, 0.03, thickest].some(from => over.hit(add(at, scale(way, from)), scale(way, -1), from + sticksOut));
+    isCovered.set(point, isBelow || isBehind);
   }
   // Into an opening one can look a little way, the more so when a hand bends.
   const open = new Set(whole.body.flatMap(polygon => polygon.map(([point]) => point)).filter(point => !isCovered.get(point)));

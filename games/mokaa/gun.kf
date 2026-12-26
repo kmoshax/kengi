@@ -120,6 +120,12 @@ struct Held {
         return miss
     }
 
+    /// The hands need it for something else, and loading begins again.
+    fn breakOff(_ time: s) {
+        rest = after(isLoading ? time : max(rest.left, time))
+        isLoading = false
+    }
+
     /// It takes a moment until it can be used, and loading begins again.
     fn takeOut() {
         isLoading = false

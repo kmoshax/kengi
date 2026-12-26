@@ -197,17 +197,29 @@ export function skinOf(points: Float32Array, polygons: Corner[][]): Under {
 
 /** The outside of clothes. */
 export function wornBy(pieces: Piece[]): Under {
+  return underOf(
+    ...joined(pieces),
+    pieces.flatMap(piece => piece.holds),
+  );
+}
+
+/** Whether somebody who looks out from inside of the clothes sees them. */
+export function insideOf(pieces: Piece[]): (from: Vector3, along: Vector3, reach: number) => boolean {
+  const rays = new Rays(...joined(pieces));
+  return (from, along, reach) => {
+    const hit = rays.hit(from, along, reach);
+    return hit !== undefined && dot(rays.facing(hit.triangle), along) > 0;
+  };
+}
+
+function joined(pieces: Piece[]): [points: Float32Array, corners: Uint32Array] {
   let first = 0;
   const corners = pieces.flatMap(piece => {
     const moved = piece.corners.map(corner => corner + first);
     first += piece.holds.length;
     return moved;
   });
-  return underOf(
-    Float32Array.from(pieces.flatMap(piece => piece.points)),
-    Uint32Array.from(corners),
-    pieces.flatMap(piece => piece.holds),
-  );
+  return [Float32Array.from(pieces.flatMap(piece => piece.points)), Uint32Array.from(corners)];
 }
 
 function underOf(points: Float32Array, corners: Uint32Array, holds: Holds[]): Under {

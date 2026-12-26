@@ -5,9 +5,16 @@ import screen.*
 /// Who ended a life, with what, and from how far. Nobody did when somebody fell.
 struct Fall {
     by: Player? = null
-    /// Nothing for a grenade.
-    gun: Gun? = null
+    means: Means = .ground
     far: m = 0
+}
+
+enum Means {
+    bullet(gun: Gun)
+    grenade
+    /// With the end of a gun.
+    blow
+    ground
 }
 
 /// How long somebody waits for the next life.
@@ -27,9 +34,11 @@ const axis = [
 /// Nobody can write their own name yet.
 fn nameOf(_ player: Player) -> string => (player.team == .allies ? allies : axis)[player.slot / 2 % 32]
 
-fn meansOf(_ fall: Fall) -> string {
-    let gun = fall.gun ?? return "Grenade"
-    return titleOf(gun)
+fn meansOf(_ means: Means) -> string => match means {
+    bullet(gun) => titleOf(gun)
+    grenade => "Grenade"
+    blow => "Melee"
+    ground => "Ground"
 }
 
 fn titleOf(_ gun: Gun) -> string => match gun {
@@ -70,7 +79,7 @@ fn drawFall(_ pane: Pane, _ victim: Player, _ fall: Fall, _ age: s) {
     let end = Word(nameOf(victim), isStrong: victim.isLocal)
     if let by = fall.by {
         let begin = Word(nameOf(by), isStrong: by.isLocal)
-        drawWords(pane.faded(to: strength), [begin, Word(meansOf(fall), strength: 0.9), end], at: place, size: small, from: .left)
+        drawWords(pane.faded(to: strength), [begin, Word(meansOf(fall.means), strength: 0.9), end], at: place, size: small, from: .left)
     } else {
         drawWords(pane.faded(to: strength), [end, Word("fell", strength: 0.9)], at: place, size: small, from: .left)
     }
@@ -106,7 +115,7 @@ struct Passing {
 
         let words = pane.faded(to: ramp(age, from: 0.35s, to: 0.6s) * (1 - dark))
         if let by = fall.by {
-            let line = [Word(nameOf(by), isStrong: true), Word(meansOf(fall), strength: 0.9), Word("{round(fall.far / 1m)} m", strength: 0.9)]
+            let line = [Word(nameOf(by), isStrong: true), Word(meansOf(fall.means), strength: 0.9), Word("{round(fall.far / 1m)} m", strength: 0.9)]
             drawWords(words, line, at: (0, -0.30), size: large, from: .middle)
         } else {
             drawWords(words, [Word("You fell", isStrong: true)], at: (0, -0.30), size: large, from: .middle)

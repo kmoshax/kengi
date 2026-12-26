@@ -62,7 +62,7 @@ entity Player(max: 64) {
     loose: float => 1 - raised * 0.85
     /// Others see how it is held back in front of a wall. Before one's own eyes it has room anywhere.
     back: m => isLocal ? 0m : tight
-    aim: Look => sway.late(sight().tilted(rise).leaning(lifted * make.works.lean - inHand.knock * 0.05rad), loose)
+    aim: Look => striking.turn(sway.late(sight().tilted(rise).leaning(lifted * make.works.lean - inHand.knock * 0.05rad), loose), make.isPistol)
     rise: rad => kick * loose * 0.03rad - back / make.long * 0.6rad + lifted * 0.2rad - hidden * 0.4rad - raised * make.slope + inHand.knock * 0.035rad
 
     /// Another one comes with the next life.
@@ -70,6 +70,9 @@ entity Player(max: 64) {
     side = full(.colt)
     hasSide = false
     throwing = Throwing()
+    striking = Strike()
+    /// What they struck last, and where.
+    met: Moment<Shot>? = null
     inHand: Held => hasSide ? side : main
     make: Make => makeOf(inHand.gun)
     working: Working => workingOf(make, loading: inHand.done, age: min(lastShot, inHand.closed), isEmpty: inHand.rounds == 0, reach: lifted)
@@ -117,18 +120,28 @@ entity Player(max: 64) {
             slung = approach(slung, to: isClimbing ? 1 : 0, by: dt / 0.25s)
             raised = approach(raised, to: input.holds(aimed) && canAim ? 1 : 0, by: dt / 0.17s)
             noises.follow(body, walked: sway.walked, inHand, isRaised: raised > 0, hasSide)
-            if let burnt = throwing.use(isPressed: input.holds(toss) && !isClimbing && !inHand.isLoading && !inHand.isComing) { throwGrenade(burnt) }
-            let isPulled = input.holds(fire) && !throwing.isBusy && !isClimbing
-            let wantsLoad = input.holds(load) && !throwing.isBusy
+            if let burnt = throwing.use(isPressed: input.holds(toss) && !isClimbing && !striking.isBusy && !inHand.isLoading && !inHand.isComing) { throwGrenade(burnt) }
+            useGunToStrike(isPressed: input.holds(strike))
+            let hasHands = !throwing.isBusy && !striking.isBusy
+            let isPulled = input.holds(fire) && hasHands && !isClimbing
+            let wantsLoad = input.holds(load) && hasHands
             let speed = flat.length / run
             let bullet = hasSide ? side.use(isPulled, wantsLoad, speed, dt) : main.use(isPulled, wantsLoad, speed, dt)
             if let miss = bullet { shoot(miss * mix(1.0, to: inHand.gun.steadied, raised)) }
         }
 
-        canAim: bool => !isClimbing && !inHand.isLoading && !throwing.isBusy && !worksBolt && tight < 0.25m
+        canAim: bool => !isClimbing && !inHand.isLoading && !throwing.isBusy && !striking.isBusy && !worksBolt && tight < 0.25m
 
         /// The eye leaves the glass while the hand is at the bolt beside it.
         worksBolt: bool => inHand.gun.hasScope && lastShot > 0.2s && lastShot < 1.15s
+
+        fn useGunToStrike(isPressed: bool) {
+            let isAble = !isClimbing && !throwing.isBusy && !inHand.isComing
+            let wasBusy = striking.isBusy
+            let lands = striking.use(isPressed: isPressed && isAble)
+            if striking.isBusy && !wasBusy { if hasSide { side.breakOff(strikeTime) } else { main.breakOff(strikeTime) } }
+            if lands { strikeAhead() }
+        }
 
         fn changeHands(wantsSide: bool) {
             if wantsSide == hasSide { return }
@@ -138,7 +151,7 @@ entity Player(max: 64) {
             if hasSide { side.takeOut() } else { main.takeOut() }
         }
 
-        on hurt(damage: int, along: vec3, from: Player?, gun: Gun?) {
+        on hurt(damage: int, along: vec3, from: Player?, means: Means) {
             if !shelter.isOver || resultOfRound() != null { return }
 
             health -= damage
@@ -146,11 +159,11 @@ entity Player(max: 64) {
             if health > 0 { return }
 
             let killer = from ?? {
-                die(Fall(gun: gun))
+                die(Fall(means: means))
                 return
             }
             if killer != self { send killer.scored() }
-            die(Fall(by: killer, gun, far: (position - killer.position).length))
+            die(Fall(by: killer, means, far: (position - killer.position).length))
         }
 
         fn die(_ how: Fall) {
@@ -178,6 +191,7 @@ entity Player(max: 64) {
         main = full(team.guns[pick % last])
         side = full(team.guns[last])
         throwing = Throwing()
+        striking = Strike()
         hasSide = false
         shelter = after(1s)
         mind = Mind(trips: mind.trips)
@@ -232,9 +246,30 @@ entity Player(max: 64) {
         let spot = target?.spotOf(eye, way) ?? .chest
         shots.add(Shot(inHand.gun, from: eye, place: end, out, stuff, victim: target, spot, isAimed: raised > 0.5, isFirst, isFelt: target != null && !wasFelt))
 
-        if let victim = target { send victim.hurt(round(inHand.gun.damage * spot.harm), along: way, from: self, inHand.gun) }
+        if let victim = target { send victim.hurt(round(inHand.gun.damage * spot.harm), along: way, from: self, means: .bullet(gun: inHand.gun)) }
         if let box = dive == null ? crate : null { send box.shot(at: end, along: way) }
         return target != null
+    }
+
+    /// Whoever is in front of the hands is struck, or else the wall there.
+    fn strikeAhead() {
+        shelter = Timer()
+        var first: Hit? = null
+        for aside in sweep {
+            let hit = ray(eye, Look(yaw: look.yaw + aside, pitch: look.pitch).forward, reach: strikeReach, past: self) ?? continue
+            if hit.entity as? Player != null {
+                first = hit
+                break
+            }
+            if first == null && aside == 0rad { first = hit }
+        }
+
+        let hit = first ?? return
+        let victim = hit.entity as? Player
+        let stuff = hit.entity as? Crate != null || hit.entity as? Door != null ? Stuff.wood : hit.stuff
+        met = now(Shot(inHand.gun, from: eye, place: hit.place, out: hit.out, stuff, victim, isFirst: false, isFelt: victim != null))
+        send victim?.hurt(strikeHarm, along: look.forward, from: self, means: .blow)
+        if let box = hit.entity as? Crate { send box.shot(at: hit.place, along: look.forward) }
     }
 
     /// It has burnt for that long already.
@@ -256,6 +291,7 @@ entity Player(max: 64) {
 
     on view {
         hearAll()
+        if let end = met { drawBlow(end.what, end.age) }
         if isLocal {
             drawDaylight()
             if alive == null { watchBody() } else { lookOut() }
@@ -272,6 +308,8 @@ entity Player(max: 64) {
         for shot in shots.all() { hearShot(shot.what, shot.age, ground: feet, isMine: isLocal) }
 
         throwing.hear(at: eye + look * throwing.hand())
+        striking.hear(at: eye + look.forward * 0.5m)
+        if let end = met { hearBlow(end.what, end.age, isMine: isLocal) }
         if let dead = dead { hearFall(feet, 3s - dead.rest.left) }
         let hurt = blow?.age ?? return
         if isLocal && isFresh(hurt) { tell(struck, hurt) }
@@ -285,7 +323,7 @@ entity Player(max: 64) {
         camera(eye, seen, view: mix(1.2rad, to: inHand.gun.view, part))
         if isInGlass { return }
 
-        let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below)
+        let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below + striking.away(make.isPistol))
         drawGun(at: place, isInFront: true)
         drawInHand(eye, sight(), isInFront: true)
         if people.count > 0 { people.Arms(model: team.uniform, eye, look: sight(), holds: holdsAt(place), climbs: body.rails(), face: slot / 2).draw() }
@@ -345,7 +383,8 @@ entity Player(max: 64) {
 
     fn drawPerson() {
         let push = (blow?.what ?? 0) * pushOf(blow?.age ?? 1s) - look.forward * kick * 0.5
-        let shoulder = eye + look.right * (make.isPistol ? 0.03m : 0.13m) - up * (make.isPistol ? 0.12m : 0.24m)
+        // Before one's own eyes the arms are drawn as long as they have to be, but here they hang on a body.
+        let shoulder = eye + look.right * (make.isPistol ? 0.03m : 0.13m) - up * (make.isPistol ? 0.12m : 0.24m) + look * (striking.away(make.isPistol) * 0.55)
         let isDead = alive == null
         people.Person(
             model: team.uniform,

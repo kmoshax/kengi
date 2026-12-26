@@ -44,7 +44,7 @@ entity Grenade(max: 64) {
         if far > deadlyReach || distanceToWall(from, way.direction, reach: far) < far - 0.1m { return }
 
         let harm = round(200 * (1 - far / deadlyReach))
-        send player.hurt(harm, along: (way.direction + up * 0.5).direction, from: by, gun: null)
+        send player.hurt(harm, along: (way.direction + up * 0.5).direction, from: by, means: .grenade)
     }
 
     on view {
