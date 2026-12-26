@@ -17,7 +17,7 @@ const longest_jump = 1;
 /// The deepest that anything may fall.
 const deepest = 500;
 
-/// What stays within so many metres for so many seconds should lie still.
+/// What stays within so many metres for so many seconds, with nobody beside it, should lie still.
 const home_reach = 0.1;
 const patience = 4;
 
@@ -97,7 +97,7 @@ const Examiner = struct {
         if (moved < longest_jump) self.tell("a thing jumps", moved - fastest * dt, 0.06);
 
         const has_left = math.length(corner - seen.home) > home_reach;
-        if (has_left) seen.* = .{ .corner = corner, .home = corner, .depth = seen.depth };
+        if (has_left or self.thing.has_visitor) seen.* = .{ .corner = corner, .home = corner, .depth = seen.depth };
         if (seen.seconds > patience) self.tell("a thing never lies still", seen.way / seen.seconds, 0.05);
     }
 };

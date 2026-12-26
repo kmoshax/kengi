@@ -13,6 +13,9 @@ pub const Mark = struct {};
 /// Whoever is this near to something leans on it.
 const lean = 0.04;
 
+/// Whoever is this near to it, however high above or below, may push it.
+const visit = 0.5;
+
 /// One name of an entity, and the field in it that is a `Body`.
 const Sort = struct { Known: type, field: []const u8, first: usize };
 
@@ -35,6 +38,12 @@ pub const most: usize = total: {
     for (sorts) |sort| sum += sort.Known.max;
     break :total sum;
 };
+
+fn hasBody(comptime Known: type) bool {
+    return for (sorts) |sort| {
+        if (sort.Known == Known) break true;
+    } else false;
+}
 
 fn isBody(comptime Field: type) bool {
     return @typeInfo(Field) == .@"struct" and @hasField(Field, "mark") and @FieldType(Field, "mark") == Mark;
@@ -187,6 +196,23 @@ pub const Things = struct {
         const things = self.between(-everywhere, everywhere, &known);
         const count = @min(things.len, room.len);
         for (things[0..count], room[0..count]) |*thing, *box| box.* = thing.box();
+        self.findVisitors(room[0..count]);
         return count;
+    }
+
+    fn findVisitors(self: Things, boxes_of_things: []TurnedBox) void {
+        inline for (engine.entities) |Known| if (comptime !hasBody(Known)) {
+            const pool = self.world.pool(Known);
+            for (&pool.places, 0..) |*place, slot| {
+                if (!place.isThere()) continue;
+                const visitor = engine.boundsOf(Known, pool.at(slot)) orelse continue;
+                const middle: V3 = @floatCast(visitor.center);
+                const reach = @as(V3, @floatCast(visitor.size)) * splat(0.5) + splat(visit);
+                for (boxes_of_things) |*box| {
+                    const apart = @max(@as(V3, box.low) - middle, middle - @as(V3, box.high)) - reach;
+                    if (@max(apart[0], apart[2]) < 0) box.has_visitor = true;
+                }
+            }
+        };
     }
 };

@@ -13,6 +13,8 @@ pub const TurnedBox = extern struct {
     key: u32 = 0,
     /// Nothing moves it but the game.
     is_fixed: bool = false,
+    /// Somebody is so near that they may push it, or what it stands on.
+    has_visitor: bool = false,
     high: [3]f32,
     planes: [6]physics.Plane,
 
