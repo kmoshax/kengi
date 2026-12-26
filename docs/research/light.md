@@ -17,7 +17,7 @@ Our worlds decide: kilometres wide, full of leaves that move, with a sun that wa
 
 | Method | Who, when | Gives | Costs | Take it? |
 |---|---|---|---|---|
-| **Probes in a grid, a few rays each, kept over time (DDGI)** | [Majercik and others 2019](https://jcgt.org/published/0008/02/01/) [P] | soft light from everywhere, no noise, clear things too | 2.6 ms on an RTX 2080 Ti for 8192 probes of 64 rays, glossy light not counted | we have it: up to 32768 probes, 48 rays, about 1 ms |
+| **Probes in a grid, a few rays each, kept over time (DDGI)** | [Majercik and others 2019](https://jcgt.org/published/0008/02/01/) [P] | soft light from everywhere, no noise, clear things too | 2.6 ms on an RTX 2080 Ti for 8192 probes of 64 rays, glossy light not counted | we have it: up to 262144 probes, 48 rays, 0.4 ms on the maps of mokaa, see [real-maps.md](real-maps.md) |
 | The same in several grids, each larger than the last | id Tech 8 [W]: 6 grids of 16x16x16; AC Shadows [P]: 10240 probes, the largest grid 512 m | bounced light for hundreds of metres | id: 2.05 ms on a PS5 with everything below; AC: probes 0.4 to 1.2 ms | **later**: today we have one grid and a good guess beyond it |
 | One ray a pixel, at half size or less, that ends in those probes | the same two, [Lumen 2022](https://advances.realtimerendering.com/s2022/SIGGRAPH2022-Advances-Lumen-Wright%20et%20al.pdf) [P] | small shade between things: what a grid with metres between probes can never see | id: within the 2.05 ms; AC: 1.9 ms on an RTX 4070; Lumen: 2.8 to 6.4 ms on a PS5 | **the next large step**, first along the depth picture only: AC finds 38 % of all hits there |
 | Light kept at the places that rays hit (hash of 25 cm cells) | id Tech 8 [W], [SHaRC](https://github.com/NVIDIA-RTX/SHARC) [S] | many bounces almost free | id: 14 MB; SHaRC: 160 MB | with ray query, not before |
@@ -117,4 +117,4 @@ thinner than 0.8 of a pixel.
 4. A shadow map close around what a piece names, such as a head or hands: less than 1 mm a texel. The maps of the world end at 12 mm.
 5. Clouds by Frostbite's way, and their shadows. Beams by Wronski's.
 6. A ray along the depth picture for each second pixel, for small shade and mirrors. More grids of probes when a world asks for them.
-7. Ray query where a card has it.
+7. Ray query where a card has it, but not for the probes: see [real-maps.md](real-maps.md).

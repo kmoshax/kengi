@@ -25,7 +25,7 @@ const packages = .{
     .map = .{ "pieces/map/map.zig", .{ .shaders, .physics, .scene } },
     .shapes = .{ "pieces/shapes/shapes.zig", .{.shaders} },
     .marks = .{ "pieces/marks/marks.zig", .{.shaders} },
-    .plants = .{ "pieces/plants/plants.zig", .{ .math, .shaders, .physics } },
+    .plants = .{ "pieces/plants/plants.zig", .{ .math, .hot, .shaders, .physics } },
     .water = .{ "pieces/water/water.zig", .{ .math, .watch, .shaders } },
     .rows = .{ "bridge/rows.zig", .{} },
     .bridge = .{ "bridge/bridge.zig", .{ .rows, .math, .hot, .input, .shaders, .physics, .scene, .sound, .shares } },
@@ -63,7 +63,7 @@ const hot_parts = .{
     .pictures = .{ .images, .foam, .scans },
     .characters = .{.people},
     .sounds = .{.sound},
-    .maps = .{.map_cutting},
+    .maps = .{ .map_cutting, .plants },
     .bodies = .{ .people, .moving, .bridge },
     .lists = .{ .block_shapes, .block_choice, .puffs, .outlines, .difference, .kept },
 };

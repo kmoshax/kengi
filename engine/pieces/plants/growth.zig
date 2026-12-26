@@ -1,6 +1,7 @@
 //! Lets a plant grow from its description: stems and branches out of each other, and leaves on the last ones (after Jason Weber and Joseph Penn,
 //! "Creation and Rendering of Realistic Trees", 1995).
 const std = @import("std");
+const hot = @import("hot");
 const math = @import("math");
 const plants = @import("plants.zig");
 const layout = @import("layout.zig");
@@ -38,7 +39,9 @@ pub const Grown = struct {
     }
 };
 
-pub fn grow(gpa: std.mem.Allocator, plant: *const Plant, stand: Stand, seed: u64) !Grown {
+pub const grow = hot.function("plants.grow", growNow);
+
+fn growNow(gpa: std.mem.Allocator, plant: *const Plant, stand: Stand, seed: u64) error{OutOfMemory}!Grown {
     var random: std.Random.DefaultPrng = .init(seed);
     var growing: Growing = .{ .gpa = gpa, .plant = plant, .stand = stand, .random = random.random() };
     defer growing.nodes.deinit(gpa);

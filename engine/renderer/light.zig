@@ -14,6 +14,9 @@ pub const Light = struct {
     /// How many were measured since the level began, around the eye and among all.
     near: u32 = 0,
     far: Far = .{},
+    /// Where those around the eye began in the last picture, and how many are still to be measured since it jumped.
+    near_from: @Vector(3, i32) = @splat(0),
+    unsettled: u32 = 0,
 
     const Pipelines = drawing.Pipelines("probes", .{
         .open = drawing.Computing{ .shader = "lookAtSky" },
@@ -67,16 +70,27 @@ pub const Light = struct {
         const is_rough = plan.elsewhere > 0 and self.far.step > 1 and self.far.rounds == 0;
         const is_new = self.near < near_total * plan.first_rounds;
 
-        const near = if (is_rough) 0 else if (is_new) plan.at_first else plan.usual;
+        if (self.hasJumped(plan)) self.unsettled = near_total * Plan.rounds_after_jump;
+        self.near_from = plan.near;
+
+        const near = if (is_rough) 0 else if (is_new) plan.at_first else if (self.unsettled > 0) @max(plan.usual, plan.after_jump) else plan.usual;
         frame.near = plan.near;
         frame.near_count = plan.near_count;
         frame.near_updates = @min(near, near_total);
         self.near +|= frame.near_updates;
+        self.unsettled -|= frame.near_updates;
 
         const far = if (is_rough) plan.at_first else if (is_new) 0 else plan.elsewhere;
         frame.far_step = self.far.step;
         frame.far_first = self.far.first;
         frame.far_updates = self.far.take(self.grid, far);
+    }
+
+    /// Whether most probes around the eye are not those of the last picture.
+    fn hasJumped(self: *const Light, plan: Plan) bool {
+        const moved = @abs(@as(@Vector(3, i32), plan.near) - self.near_from);
+        const count: @Vector(3, u32) = @intCast(@as(@Vector(3, i32), plan.near_count));
+        return @reduce(.Or, moved > count / @as(@Vector(3, u32), @splat(2)));
     }
 
     /// Measures light for the picture that was described.

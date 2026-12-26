@@ -17,6 +17,8 @@ const room_when_strong = 640 << 20;
 const room_when_weak = 160 << 20;
 /// Once so many bytes are on their way to the GPU, the rest waits for the next picture.
 const enough_for_one_picture = 16 << 20;
+/// So many files of a new world are read at the same time.
+const most_coming = 16;
 
 const Loaded = struct {
     name: Name,
@@ -29,8 +31,8 @@ const Loaded = struct {
     /// Of its pictures on the GPU, which follow each other, and how many there are.
     first: ?u32 = null,
     count: u32 = 0,
-    /// Its pictures have not been brought to the GPU yet.
-    is_waiting: bool = true,
+    /// What was read with an error has arrived too, and stays red.
+    state: enum { waiting, coming, arrived } = .waiting,
     /// How often its pictures are halved, so that all have room.
     halvings: u32 = 0,
     /// It still lacks levels for which there is room.
@@ -101,12 +103,12 @@ pub const Scans = struct {
     loaded: std.ArrayList(Loaded) = .empty,
     /// Where pictures of the world before are, until new ones take their place.
     left: std.ArrayList(Places) = .empty,
-    /// What is made again or finished while the match goes on.
-    remaking: std.ArrayList(*Remaking) = .empty,
+    /// What is read, made again or finished beside the pictures.
+    errands: std.ArrayList(*Errand) = .empty,
 
     pub fn free(self: *Scans, gpa: std.mem.Allocator) void {
-        self.stopRemaking(gpa);
-        self.remaking.deinit(gpa);
+        self.endErrands(gpa);
+        self.errands.deinit(gpa);
         self.under.deinit(gpa);
         self.table.deinit(gpa);
         self.named.deinit(gpa);
@@ -120,7 +122,7 @@ pub const Scans = struct {
         self.of_world = of_world;
         self.is_outdated = true;
         self.under.clearRetainingCapacity();
-        self.stopRemaking(gpa);
+        self.endErrands(gpa);
         for (self.loaded.items) |known| {
             if (known.first) |first| try self.left.append(gpa, .{ .first = first, .count = known.count });
         }
@@ -135,10 +137,10 @@ pub const Scans = struct {
         }
         const shelf = self.shelf orelse return error.NoFolderOfMaterials;
 
-        try self.showRemade(shot);
-        try self.remakeNext(shot, shelf);
         var brought: usize = 0;
-        while (brought < enough_for_one_picture) brought += try self.showNew(shot, shelf, self.nextToShow() orelse break);
+        while (brought < enough_for_one_picture) brought += try self.showNext(shot) orelse break;
+        try self.bringNew(shot.gpa, shelf);
+        if (self.areShown()) try self.remakeNext(shot, shelf);
         if (!self.isCurrent(named)) try self.remember(shot, shelf, named);
 
         const list = shot.room.take(shaders.Scan, self.table.items.len) orelse return error.NoRoom;
@@ -148,24 +150,24 @@ pub const Scans = struct {
 
     /// Whether all that were named when the last picture was made are on the GPU.
     pub fn areShown(self: *const Scans) bool {
-        return !self.is_outdated and self.nextToShow() == null;
+        return !self.is_outdated and self.countArrived() == self.loaded.items.len;
     }
 
     /// Whether they will not become any finer.
     pub fn areFinest(self: *const Scans) bool {
-        return self.areShown() and self.remaking.items.len == 0 and self.nextRough() == null;
+        return self.areShown() and self.errands.items.len == 0 and self.nextRough() == null;
     }
 
     /// How many of them, from 0 to 1.
     pub fn share(self: *const Scans) f32 {
         if (self.areShown()) return 1;
-        const next: f32 = @floatFromInt(self.nextToShow() orelse 0);
-        return next / @as(f32, @floatFromInt(@max(1, self.loaded.items.len)));
+        return @as(f32, @floatFromInt(self.countArrived())) / @as(f32, @floatFromInt(@max(1, self.loaded.items.len)));
     }
 
-    fn nextToShow(self: *const Scans) ?usize {
-        for (self.loaded.items, 0..) |known, which| if (known.is_waiting) return which;
-        return null;
+    fn countArrived(self: *const Scans) usize {
+        var count: usize = 0;
+        for (self.loaded.items) |known| count += @intFromBool(known.state == .arrived);
+        return count;
     }
 
     fn nextRough(self: *const Scans) ?usize {
@@ -173,15 +175,28 @@ pub const Scans = struct {
         return null;
     }
 
-    /// Gives how many bytes go to the GPU.
-    fn showNew(self: *Scans, shot: *const drawing.Shot, shelf: Shelf, which: usize) !usize {
-        const known = &self.loaded.items[which];
-        known.is_waiting = false;
-        self.takePlaces(known);
-        const made = shelf.read(scans.textOf(&known.name)) catch return 0;
-        defer made.free(shelf.gpa);
-        try self.show(shot, which, made);
+    /// Shows what one errand has brought, and gives how many bytes of it go to the GPU. Nothing when none has come back.
+    fn showNext(self: *Scans, shot: *const drawing.Shot) !?usize {
+        const errand = for (self.errands.items, 0..) |errand, number| {
+            if (errand.is_done.load(.acquire)) break self.errands.swapRemove(number);
+        } else return null;
+        defer errand.end(shot.gpa);
+
+        const known = &self.loaded.items[errand.which];
+        if (known.state != .arrived) self.takePlaces(known);
+        known.state = .arrived;
+        const made = errand.made orelse return 0;
+        try self.show(shot, errand.which, made);
         return made.withoutLargest(known.halvings).head.size();
+    }
+
+    fn bringNew(self: *Scans, gpa: std.mem.Allocator, shelf: Shelf) !void {
+        for (self.loaded.items, 0..) |*known, which| {
+            if (self.errands.items.len >= most_coming) return;
+            if (known.state != .waiting) continue;
+            try self.send(gpa, shelf, which, .bring);
+            known.state = .coming;
+        }
     }
 
     fn takePlaces(self: *Scans, known: *Loaded) void {
@@ -301,52 +316,42 @@ pub const Scans = struct {
         self.is_outdated = true;
     }
 
-    /// One at a time, because the largest ones fill a picture.
-    fn showRemade(self: *Scans, shot: *const drawing.Shot) !void {
-        for (self.remaking.items, 0..) |remaking, number| {
-            if (!remaking.is_done.load(.acquire)) continue;
-            _ = self.remaking.swapRemove(number);
-            defer remaking.end(shot.gpa);
-            return if (remaking.made) |made| self.show(shot, remaking.which, made);
-        }
-    }
-
     /// What somebody has changed goes first. Each picture looks at one of them, and then for one that is still rough.
     fn remakeNext(self: *Scans, shot: *const drawing.Shot, shelf: Shelf) !void {
-        if (self.remaking.items.len == mostAtOnce() or self.loaded.items.len == 0 or !self.areShown()) return;
+        if (self.errands.items.len >= mostRemade() or self.loaded.items.len == 0) return;
 
         const which = shot.count % self.loaded.items.len;
         const known = &self.loaded.items[which];
         const stamp = shelf.stampOf(scans.textOf(&known.name)) orelse known.stamp;
-        if (stamp != known.stamp and !self.isRemaking(which)) {
+        if (stamp != known.stamp and !self.isOnErrand(which)) {
             // A picture that is only half saved cannot be read. It gets another stamp when the rest comes.
             known.stamp = stamp;
-            return self.remake(shot.gpa, shelf, which, .again);
+            return self.send(shot.gpa, shelf, which, .make_again);
         }
 
         const rough = self.nextRough() orelse return;
         self.loaded.items[rough].is_rough = false;
-        try self.remake(shot.gpa, shelf, rough, .finish);
+        try self.send(shot.gpa, shelf, rough, .finish);
     }
 
-    fn remake(self: *Scans, gpa: std.mem.Allocator, shelf: Shelf, which: usize, way: Remaking.Way) !void {
-        try self.remaking.ensureUnusedCapacity(gpa, 1);
-        self.remaking.appendAssumeCapacity(try .start(gpa, shelf, self.loaded.items[which].name, which, way));
+    fn send(self: *Scans, gpa: std.mem.Allocator, shelf: Shelf, which: usize, task: Errand.Task) !void {
+        try self.errands.ensureUnusedCapacity(gpa, 1);
+        self.errands.appendAssumeCapacity(try .start(gpa, shelf, self.loaded.items[which].name, which, task));
     }
 
-    fn isRemaking(self: *const Scans, which: usize) bool {
-        for (self.remaking.items) |remaking| if (remaking.which == which) return true;
+    fn isOnErrand(self: *const Scans, which: usize) bool {
+        for (self.errands.items) |errand| if (errand.which == which) return true;
         return false;
     }
 
-    fn stopRemaking(self: *Scans, gpa: std.mem.Allocator) void {
-        for (self.remaking.items) |remaking| remaking.end(gpa);
-        self.remaking.clearRetainingCapacity();
+    fn endErrands(self: *Scans, gpa: std.mem.Allocator) void {
+        for (self.errands.items) |errand| errand.end(gpa);
+        self.errands.clearRetainingCapacity();
     }
 };
 
 /// Most of the computer belongs to the match.
-fn mostAtOnce() usize {
+fn mostRemade() usize {
     return @max(1, (std.Thread.getCpuCount() catch 1) / 4);
 }
 
@@ -360,42 +365,43 @@ fn pictureOf(made: Packed.Smaller, part: Part) drawing.Picture {
     };
 }
 
-/// On a thread of its own, because it takes as long as many pictures.
-const Remaking = struct {
+/// Gets one of them on a thread of its own, because that takes longer than a picture may.
+const Errand = struct {
     thread: std.Thread,
     shelf: Shelf,
     name: Name,
     which: usize,
-    way: Way,
+    task: Task,
     is_done: std.atomic.Value(bool) = .init(false),
     /// Nothing when it could not be made. What is wrong with it was told, and what is there stays.
     made: ?Packed = null,
 
-    const Way = enum { again, finish };
+    const Task = enum { bring, make_again, finish };
 
-    fn start(gpa: std.mem.Allocator, shelf: Shelf, name: Name, which: usize, way: Way) !*Remaking {
-        const self = try gpa.create(Remaking);
+    fn start(gpa: std.mem.Allocator, shelf: Shelf, name: Name, which: usize, task: Task) !*Errand {
+        const self = try gpa.create(Errand);
         errdefer gpa.destroy(self);
-        self.* = .{ .thread = undefined, .shelf = shelf, .name = name, .which = which, .way = way };
+        self.* = .{ .thread = undefined, .shelf = shelf, .name = name, .which = which, .task = task };
         self.thread = try std.Thread.spawn(.{}, run, .{self});
         return self;
     }
 
-    fn run(self: *Remaking) void {
+    fn run(self: *Errand) void {
         self.made = self.make() catch null;
         self.is_done.store(true, .release);
     }
 
-    fn make(self: *Remaking) !Packed {
+    fn make(self: *Errand) !Packed {
         const name = scans.textOf(&self.name);
-        switch (self.way) {
-            .again => try self.shelf.prepare(&.{name}),
+        switch (self.task) {
+            .bring => {},
+            .make_again => try self.shelf.prepare(&.{name}),
             .finish => try self.shelf.finish(name),
         }
         return self.shelf.read(name);
     }
 
-    fn end(self: *Remaking, gpa: std.mem.Allocator) void {
+    fn end(self: *Errand, gpa: std.mem.Allocator) void {
         self.thread.join();
         if (self.made) |made| made.free(self.shelf.gpa);
         gpa.destroy(self);
