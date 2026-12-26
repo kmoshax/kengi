@@ -5,36 +5,47 @@ const check = @import("check.zig");
 const help = @import("options.zig").help;
 const Files = @import("files.zig").Files;
 const Match = @import("match.zig").Match;
+const Memory = @import("memory.zig").Memory;
 const Options = @import("options.zig").Options;
 const play = @import("window.zig").play;
 
+const wrong = 1;
 const mistake = 2;
 
 pub fn main(init: std.process.Init) !u8 {
+    var memory: Memory = .{};
+    const result = try run(init, memory.allocator());
+    if (memory.end()) return result;
+
+    std.debug.print("SOMETHING IS WRONG: memory was not given back at the end\n", .{});
+    return wrong;
+}
+
+fn run(init: std.process.Init, gpa: std.mem.Allocator) !u8 {
     const began = net.realNow(init.io);
     const arena = init.arena.allocator();
     var options = Options.read(try init.minimal.args.toSlice(arena)) catch {
         std.debug.print("{s}", .{help});
         return mistake;
     };
-    var files: Files = try .init(arena, init.gpa, init.io, &options);
+    var files: Files = try .init(arena, gpa, init.io, &options);
     defer files.free();
 
     switch (options.mode) {
-        .join => try play(init.gpa, init.io, &options, &files, null, began),
+        .join => try play(gpa, init.io, &options, &files, null, began),
         .play => {
             var match: Match = undefined;
-            try play(init.gpa, init.io, &options, &files, &match, began);
+            try play(gpa, init.io, &options, &files, &match, began);
         },
         .serve => {
             files.readWorld() catch return mistake;
             var match: Match = undefined;
-            try match.start(init.gpa, .{ .io = init.io }, options);
+            try match.start(gpa, .{ .io = init.io }, options);
             defer match.end();
             std.log.info("waiting for players on port {d}", .{options.port});
             match.run();
         },
-        .check => return check.run(init.gpa, init.io, &options, &files, began),
+        .check => return check.run(gpa, init.io, &options, &files, began),
     }
     return 0;
 }

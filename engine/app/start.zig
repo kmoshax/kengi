@@ -59,7 +59,6 @@ pub const Start = struct {
         _ = self.preparing.wait() catch {};
         if (self.tuning.wait() catch null) |_| self.has_hearing = true;
         if (self.hosting.wait() catch null) |_| self.has_match = true;
-        while (self.files.takePicture()) |picture| picture[1].free(self.gpa);
 
         if (self.has_match) self.match.?.end();
         if (self.has_hearing) self.hearing.end();

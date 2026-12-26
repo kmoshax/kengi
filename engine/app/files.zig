@@ -19,7 +19,7 @@ pub const Files = struct {
     /// What is only for one level: the one that is played, and the one that comes.
     levels: [2]std.heap.ArenaAllocator,
     level: u1 = 0,
-    /// Of `options.album`, in the same order. Whoever takes one frees it.
+    /// Of `options.album`, in the same order. Whoever takes one frees it. None when nothing is drawn.
     pictures: []Waiting = &.{},
     count: u32 = 0,
     done: std.atomic.Value(u32) = .init(0),
@@ -34,7 +34,7 @@ pub const Files = struct {
     pub fn init(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, options: *Options) !Files {
         options.lettering = try .read(arena, io, options.fonts);
         options.album = try .list(arena, io, options.pictures);
-        const pictures = try arena.alloc(Waiting, options.album.files.len);
+        const pictures = try arena.alloc(Waiting, if (options.blind) 0 else options.album.files.len);
         for (pictures) |*picture| picture.* = .{};
         return .{
             .arena = arena,
@@ -94,6 +94,7 @@ pub const Files = struct {
     }
 
     pub fn free(self: *Files) void {
+        while (self.takePicture()) |picture| picture[1].free(self.gpa);
         for (&self.levels) |*level| level.deinit();
     }
 
