@@ -4,15 +4,21 @@ import engine.*
 import math.*
 import people
 import screen.*
+import walking.*
 
 const dig: [Key] = [.leftMouse]
 const build: [Key] = [.rightMouse]
+const rise: [Key] = [.space]
+const sink: [Key] = [.leftCtrl, .c]
+
+/// Quick, and high enough for a block, but nobody walks up one.
+const legs = Legs(grip: 50m/s/s, drift: 14m/s/s, leap: 7.6m/s, gravity: 22m/s/s, stair: 0m)
 
 /// What the number keys and the mouse wheel choose from.
 const choices: [Land] = [.sandstone, .limestone, .mudbrick, .planks, .tiles, .trunk, .grass, .glass, .lamp]
 
 entity Builder(max: 64) {
-    using body = Swimmer()
+    using body = Walker()
     chosen = 0
     pause = Timer()
 
@@ -27,11 +33,11 @@ entity Builder(max: 64) {
         let angle = slot * 2.4rad
         let sky = (cos(angle) * 27, 62, sin(angle) * 27)m
         let ground = ray(sky, -up, reach: 62m)?.place ?? sky
-        position = ground + up * (0.5m + size.y / 2)
-        velocity = 0
+        stand(at: ground + up * 0.5m)
     }
 
     on update(input, dt) {
+        look = input.look
         move(input, dt)
 
         chosen = input.choose(from: chosen, of: choices.count)
@@ -44,6 +50,16 @@ entity Builder(max: 64) {
         } else if input.holds(build) && isFree(hit.before) {
             pause = after(0.22s)
             land.put(choices[chosen], at: hit.before)
+        }
+    }
+
+    fn move(input: Input, dt: s) {
+        let depth = waves.depth(position)
+        if depth > 0m {
+            let push = (input.holds(rise) ? 3m/s : 0m/s) - (input.holds(sink) ? 3m/s : 0m/s)
+            swim(input.way * 3m/s, dt, rise: push, depth: depth, flow: waves.flow(position), legs: legs)
+        } else {
+            walk(input.way * 5m/s, dt, jumps: input.holds(rise), legs: legs)
         }
     }
 

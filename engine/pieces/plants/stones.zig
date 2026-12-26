@@ -1,4 +1,4 @@
-//! The sides of a rock, for whoever walks against it or shoots at it. stones.slang draws the same ones, with rounded edges.
+//! The sides of a rock, for whoever walks against it and for every ray that meets it. stones.slang draws the same ones, with rounded edges.
 const std = @import("std");
 const math = @import("math");
 const physics = @import("physics");

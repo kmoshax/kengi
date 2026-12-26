@@ -32,6 +32,8 @@ pub const Fallen = extern struct { key: u32, hips: [3]f32 };
 
 /// Where a hand closes around something, in metres to the right, up and ahead of where that begins.
 pub const Grip = extern struct {
+    /// Whether there is anything in this hand.
+    is_closed: bool = false,
     place: [3]f32 = @splat(0),
     thick: f32 = 0,
     /// How far it stands up from the way that the whole thing points, in radians.
@@ -76,17 +78,16 @@ pub const DrawBody = extern struct {
     mouth: [5]f32 = @splat(0),
     /// How far the knees are bent, from 0 to 1.
     bent: f32 = 0,
-    /// Something long in both hands: where it begins, where it points, and what each hand closes around.
-    bar: [3]f32 = @splat(0),
-    bar_yaw: f32 = 0,
-    bar_pitch: f32 = 0,
-    bar_roll: f32 = 0,
+    /// Something in one or both hands: where it begins, where it points, and what each hand closes around.
+    held: [3]f32 = @splat(0),
+    held_yaw: f32 = 0,
+    held_pitch: f32 = 0,
+    held_roll: f32 = 0,
     right_hand: Grip = .{},
     left_hand: Grip = .{},
     /// Something that pushes the upper body right now, and which way. A blow is about as long as 1.
     push: [3]f32 = @splat(0),
     ladder: Ladder = .{},
-    holds_bar: bool = false,
     /// Hands and feet are on the ladder, and not on what it holds.
     climbs: bool = false,
     grounded: bool = true,

@@ -210,7 +210,7 @@ const Examiner = struct {
     fn grip(self: Examiner, side: Side) void {
         const body = self.body;
         const at = self.bone(gait.armOf(side).limb.end);
-        if (!(self.look.holds_bar or self.look.climbs) or body.gait.holding < 0.99) return;
+        if (!gait.isHolding(self.look, side) or body.gait.holding.get(side) < 0.99) return;
         const wanted = body.toWorld((if (self.look.only_arms) body.gait.graspOf(body, side) else body.gait.graspWithin(body, side)).wrist(body));
         self.tell("a hand does not reach what it holds", math.length(at - wanted), 0.05, at);
     }

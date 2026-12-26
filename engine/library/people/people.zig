@@ -24,7 +24,7 @@ pub fn drawPerson(person: anytype) void {
         .limp = person.limp,
         .push = near(person.pushed),
     };
-    if (person.holds) |bar| give(&body, bar);
+    if (person.holds) |held| give(&body, held);
     if (person.climbs) |ladder| climb(&body, ladder);
     show(body);
 }
@@ -71,14 +71,13 @@ fn show(body: DrawBody) void {
     people.body_count += 1;
 }
 
-fn give(body: *DrawBody, bar: anytype) void {
-    body.holds_bar = true;
-    body.bar = near(bar.begin);
-    body.bar_yaw = @floatCast(bar.along.yaw);
-    body.bar_pitch = @floatCast(bar.along.pitch);
-    body.bar_roll = @floatCast(bar.along.roll);
-    body.right_hand = gripOf(bar.right);
-    body.left_hand = gripOf(bar.left);
+fn give(body: *DrawBody, held: anytype) void {
+    body.held = near(held.begin);
+    body.held_yaw = @floatCast(held.along.yaw);
+    body.held_pitch = @floatCast(held.along.pitch);
+    body.held_roll = @floatCast(held.along.roll);
+    if (held.right) |grip| body.right_hand = gripOf(grip);
+    if (held.left) |grip| body.left_hand = gripOf(grip);
 }
 
 fn climb(body: *DrawBody, ladder: anytype) void {
@@ -94,6 +93,7 @@ fn climb(body: *DrawBody, ladder: anytype) void {
 
 fn gripOf(grip: anytype) Grip {
     return .{
+        .is_closed = true,
         .place = near(grip.place),
         .thick = @floatCast(grip.thick),
         .stands = @floatCast(grip.stands),

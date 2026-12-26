@@ -65,7 +65,7 @@ pub const Gaze = struct {
         if (body.clock >= self.next_jump) self.jump(body.clock);
 
         const goal = self.goalOf(body, look, around.sights);
-        const free_neck = 1 - 0.85 * body.gait.holding;
+        const free_neck = 1 - 0.85 * body.gait.holdingWithBoth();
         const head_goal = limited(goal * @as(Angles, @splat(0.6 * free_neck)), head_reach);
         const head = @as(Angles, self.head) + (head_goal - @as(Angles, self.head)) * @as(Angles, @splat(1 - @exp(-dt * 5)));
         self.head = head;
@@ -100,7 +100,7 @@ pub const Gaze = struct {
         self.next_choice = body.clock + 0.7 + 1.6 * random.float(f32);
         self.dazzled = lightOn(body, around, world);
 
-        var best = distance_pull * (1 + body.gait.holding) * random.float(f32);
+        var best = distance_pull * (1 + body.gait.holdingWithBoth()) * random.float(f32);
         for (around.sights) |sight| {
             if (sight.who == look.key) continue;
             const far = math.length(sight.at - eyes);

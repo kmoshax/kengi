@@ -1,0 +1,113 @@
+//! Somebody who goes through the world on foot: they walk and jump, climb stairs, swim, and are carried by what moves under them.
+//!
+//! A game puts a `Walker` into whoever plays, and says in every update where they want to go:
+//!
+//!   entity Hiker(max: 64) {
+//!       using body = Walker()
+//!
+//!       on update(input, dt) {
+//!           look = input.look
+//!           walk(input.way * 3m/s, dt, jumps: input.holds(jump))
+//!       }
+//!   }
+import engine.*
+import math.*
+
+/// What somebody's legs can do. A game that wants it to feel otherwise gives its own to `walk`.
+pub struct Legs {
+    /// How quickly they get as fast as they want, on the ground and in the air.
+    pub grip: m/s/s = 40m/s/s
+    pub drift: m/s/s = 8m/s/s
+    /// How fast they leave the ground, and how fast they come back to it.
+    pub leap: m/s = 5m/s
+    pub gravity: m/s/s = 14m/s/s
+    /// What is lower than this is climbed without a jump.
+    pub stair: m = 0.45m
+}
+
+pub struct Walker {
+    /// The middle of the body.
+    pub var position: vec3<m> = 0
+    pub var velocity: vec3<m/s> = 0
+    pub var look = Look()
+    pub isGrounded = false
+    pub size: vec3<m> = (0.6, 1.75, 0.6)m
+    /// How high the eyes are above the feet.
+    pub eyes: m = 1.6m
+    climb = Climb()
+
+    pub feet: vec3<m> => position - up * (size.y / 2 + climb.left)
+    pub eye: vec3<m> => feet + up * eyes
+    pub body: Box => Box(center: position, size)
+
+    pub fn stand(at: vec3<m>) {
+        position = at + up * size.y / 2
+        velocity = 0
+        climb = Climb()
+    }
+
+    /// `wanted` is where they go and how fast, along the ground. `floor` is how fast that itself moves.
+    pub fn walk(_ wanted: vec3<m/s>, _ dt: s, jumps: bool = false, floor: vec3<m/s> = 0, legs: Legs = Legs()) {
+        let rise = jumps && isGrounded ? floor.y + legs.leap : velocity.y - legs.gravity * dt
+        let grip = isGrounded ? legs.grip : legs.drift
+        go(alongGround(floor) + wanted, rise, grip, legs.stair, dt)
+    }
+
+    /// In water that stands so deep over the middle of the body, and goes with this `flow`. It carries everybody up until the eyes are just
+    /// above it, and then lifts them with every wave. `rise` is how fast they go up or down by themselves, and 0 when they let it. At the
+    /// surface that is a push, enough to climb out.
+    pub fn swim(_ wanted: vec3<m/s>, _ dt: s, rise: m/s, depth: m, flow: vec3<m/s>, legs: Legs = Legs()) {
+        let floats = clamp((depth - 0.6m) / 0.3s, -1m/s, 1m/s) + flow.y
+        let swum = approach(velocity.y, to: rise == 0m/s ? floats : rise, by: 30m/s/s * dt)
+        let isLeaving = rise > 0m/s && depth < 0.9m
+        go(wanted, isLeaving ? legs.leap * 0.8 : swum, legs.grip, legs.stair, dt)
+    }
+
+    fn go(_ wanted: vec3<m/s>, _ rise: m/s, _ grip: m/s/s, _ stair: m, _ dt: s) {
+        let flat = alongGround(velocity).approach(wanted, by: grip * dt)
+        let from = position.y
+        let wasGrounded = isGrounded
+        position, velocity, isGrounded = slide(position, flat + up * rise, dt, size, step: stair)
+        climb.follow(rise: wasGrounded && isGrounded ? position.y - from : 0m, dt)
+    }
+}
+
+fn alongGround(_ velocity: vec3<m/s>) -> vec3<m/s> => (velocity.x, 0, velocity.z)
+
+/// Stairs lift a body at once. Its feet and its eyes follow smoothly with this, and are not left behind on a long way up.
+pub struct Climb {
+    /// How far they still have to rise.
+    pub left: m = 0
+    speed: m/s = 0
+
+    /// `rise` is how much higher the body stands now than before, and 0 for one in the air.
+    pub fn follow(rise: m, dt: s) {
+        left += rise
+        let patience = 0.07s
+        let step = (speed + left / patience * 2) * dt
+        speed += left / patience / patience * dt
+        left -= step
+    }
+}
+
+/// How somebody goes on who may walk into others: slower the nearer they are, and slowly out of whoever is in the same place.
+/// It is soft, because each player sees the others a little late.
+pub fn keepApart(_ velocity: vec3<m/s>, _ body: Box, past: Entity) -> vec3<m/s> {
+    var result = velocity
+    for entity in Entity.all {
+        if entity == past { continue }
+        let other = entity.bounds ?? continue
+        if other.isSolid { continue }
+        let away = body.center - other.center
+        if abs(away.y) >= (body.size.y + other.size.y) / 2 { continue }
+
+        let flat: vec3<m> = (away.x, 0m, away.z)
+        let inside = (body.size.x + other.size.x) / 2 - flat.length
+        if inside <= 0m { continue }
+
+        let way = flat.direction
+        let toward = max(0m/s, -result.dot(way))
+        result += way * (toward * min(1, inside / 0.2m) + inside / 0.25s)
+    }
+    return result
+}

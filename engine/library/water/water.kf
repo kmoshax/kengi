@@ -13,7 +13,7 @@ pub native struct Water {
     pub native fn risen(_ place: vec3<m>) -> m
     /// How far it is from a place in the air to the surface, for whoever goes this way. Nothing when there is no water before `reach`.
     pub native fn distance(from: vec3<m>, along: vec3, reach: m) -> m?
-    /// Something `wide` hits the surface with this `speed`: a bullet, a stone, a blast. Foam and rings show it.
+    /// Something `wide` hits the surface with this `speed`: a stone, a foot, a blast. Foam and rings show it.
     ///
     /// This is said as `play` is for a sound: in `on view`, in every picture of the first quarter of a second, and `age` is how long ago it
     /// was. So only whoever sees the water knows of it, and it should be too small to lift anybody much.

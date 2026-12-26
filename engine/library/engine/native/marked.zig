@@ -10,10 +10,6 @@ pub fn countOnMap(name: anytype) i64 {
     return countOf(allPlaces(), name);
 }
 
-pub fn countLoose(name: anytype) i64 {
-    return countOf(allLoose(), name);
-}
-
 /// After the last one comes the first again.
 pub fn markedOnMap(name: anytype, number: i64) ?struct { Place, f64, f64 } {
     const count = countOf(allPlaces(), name);

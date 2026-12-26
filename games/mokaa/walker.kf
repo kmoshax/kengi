@@ -1,6 +1,7 @@
 import engine.*
 import math.*
 import people
+import walking
 
 /// The original game counts in these: its people are 94 tall.
 const unit = 1.8m / 94
@@ -43,7 +44,7 @@ struct Walker {
     isClimbing = false
     height: m = tall
     /// How far the body, and how far the eyes, still have to rise. Nobody is lifted by a stair at once.
-    climb = Climb()
+    climb = walking.Climb()
     dip: m = 0
 
     feet: vec3<m> => position - up * (height / 2 + climb.left)
@@ -67,7 +68,7 @@ struct Walker {
         let speed = (isCrouching ? run * bent : input.holds(quietly) ? stroll : run) * pace
         let jumps = isGrounded && input.holds(jump)
         let moved = gain(isGrounded ? slowed(flat, dt) : flat, way: input.way.direction, speed * input.way.length, part: (isGrounded ? grip : drift) * dt)
-        let apart = keepApart(moved, Box(center: position, size), past)
+        let apart = walking.keepApart(moved, Box(center: position, size), past)
         let rise = jumps ? leap : velocity.y - gravity * dt
         let from = position.y
         let wasGrounded = isGrounded

@@ -2,8 +2,10 @@ import curtain
 import engine.*
 import math.*
 import people
+import walking
 
 const half = 7m
+const legs = walking.Legs(grip: 60m/s/s, drift: 60m/s/s, leap: 6.4m/s, gravity: 20m/s/s)
 
 /// What somebody practises here, by the place in the list.
 enum Way(speed: m/s, lane: m, turned: rad) {
@@ -21,13 +23,11 @@ enum Way(speed: m/s, lane: m, turned: rad) {
 
 const ways: [Way] = [.run, .walk, .jog, .sideways, .backwards, .slope, .narrow, .turn, .fall, .shove]
 
+enum Load { nothing, pole, lantern }
+
 /// Goes over the course again and again.
 entity Walker(max: 64) {
-    position: vec3<m> = 0
-    velocity: vec3<m/s> = 0
-    look = Look()
-    isGrounded = false
-    climb = Climb()
+    using body = walking.Walker(size: (0.6, 1.8, 0.6)m, eyes: 1.65m)
     toward = 1.0
     leap = Timer()
     /// Until somebody who falls lies long enough, or has run long enough.
@@ -35,10 +35,9 @@ entity Walker(max: 64) {
     isDown = false
 
     way: Way => ways[slot % ways.count]
-    feet: vec3<m> => position - up * (0.9m + climb.left)
-    eye: vec3<m> => feet + up * 1.65m
     jumps: bool => way == .run || way == .jog
-    holds: bool => slot % 2 == 0
+    /// A pole in both hands, a lantern in one, or nothing.
+    carries: Load => isDown ? .nothing : [Load.pole, .lantern, .nothing][slot % 3]
 
     on join {
         begin()
@@ -58,12 +57,9 @@ entity Walker(max: 64) {
         if position.x < -half { toward = 1 }
         turn(dt)
 
-        let before: vec3<m/s> = (velocity.x, 0, velocity.z)
-        let flat = before.approach((way.speed * toward, 0m/s, (way.lane - position.z) / 1s), by: 60m/s/s * dt)
-        let from = position.y
-        let wasGrounded = isGrounded
-        position, velocity, isGrounded = slide(position, flat + up * rise(dt), dt, size: (0.6, 1.8, 0.6)m, step: 0.45m)
-        climb.follow(rise: wasGrounded && isGrounded ? position.y - from : 0m, dt)
+        let leaps = jumps && isGrounded && leap.isOver
+        if leaps { leap = after(2.7s) }
+        walk((way.speed * toward, 0m/s, (way.lane - position.z) / 1s), dt, jumps: leaps, legs: legs)
     }
 
     /// Down in the middle of a step, and later up again at the beginning.
@@ -79,27 +75,31 @@ entity Walker(max: 64) {
         look = Look(yaw: look.yaw + (goal - look.yaw) * (1 - exp(-dt / 0.12s)))
     }
 
-    fn rise(dt: s) -> m/s {
-        if !(jumps && isGrounded && leap.isOver) { return velocity.y - 20m/s/s * dt }
-
-        leap = after(2.7s)
-        return 6.4m/s
-    }
-
     on view {
         // Whoever watches goes along beside the course, where all feet can be seen, also their own.
         if isLocal { Camera((position.x, 4.5m, 14.5m), Look(pitch: -0.33rad)).show() }
 
-        let shoulder = eye + look.right * 0.13m - up * 0.24m
-        people.Person(
-            model: people.Model(slot),
-            feet,
-            look,
-            velocity,
-            grounded: isGrounded,
-            limp: isDown,
-            holds: holds && !isDown ? people.Bar(shoulder, along: look, right: people.Grip((0, 0, 0.22)m, thick: 0.05m), left: people.Grip((0, 0, 0.5)m, thick: 0.05m)) : null,
-        ).draw()
-        if holds && !isDown { box(shoulder + look.forward * 0.45m, size: (0.04, 0.06, 0.9)m, rgb(0x3b1f0f), look) }
+        people.Person(model: people.Model(slot), feet, look, velocity, grounded: isGrounded, limp: isDown, holds: held()).draw()
+        drawLoad()
+    }
+
+    shoulder: vec3<m> => eye + look.right * 0.13m - up * 0.24m
+    handle: vec3<m> => feet + look * (0.27, 1.02, 0.2)m
+
+    fn held() -> people.Held? => match carries {
+        nothing => null
+        pole => people.Held(shoulder, along: look, right: people.Grip((0, 0, 0.22)m, thick: 0.05m), left: people.Grip((0, 0, 0.5)m, thick: 0.05m))
+        lantern => people.Held(handle, along: look, right: people.Grip(0, thick: 0.03m))
+    }
+
+    fn drawLoad() {
+        match carries {
+            nothing => {}
+            pole => box(shoulder + look.forward * 0.45m, size: (0.04, 0.06, 0.9)m, rgb(0x3b1f0f), look)
+            lantern => {
+                box(handle, size: (0.02, 0.02, 0.12)m, rgb(0x2a2a2a), look)
+                box(handle - up * 0.16m, size: (0.12, 0.2, 0.12)m, rgb(0xd9a441), look)
+            }
+        }
     }
 }

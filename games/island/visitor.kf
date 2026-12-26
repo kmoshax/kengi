@@ -3,41 +3,33 @@ import engine.*
 import math.*
 import people
 import physics.*
+import walking.*
 
 const run: [Key] = [.leftShift]
 const rise: [Key] = [.space]
 const sink: [Key] = [.leftCtrl, .c]
 
 entity Visitor(max: 64) {
-    position: vec3<m> = 0
-    velocity: vec3<m/s> = 0
-    look = Look()
-    isGrounded = false
+    using body = Walker()
 
-    size: vec3<m> => (0.6, 1.75, 0.6)m
-    feet: vec3<m> => position - up * size.y / 2
-    eye: vec3<m> => position + up * 0.72m
-    bounds => Box(center: position, size)
+    bounds => body.body
     isSwimming: bool => sea.depth(position) > 0m
 
     on join {
         let angle = slot * 2.4rad
-        position = land.place(x: -12m + cos(angle) * 5m, z: -20m + sin(angle) * 5m) + up * size.y / 2
+        stand(at: land.place(x: -12m + cos(angle) * 5m, z: -20m + sin(angle) * 5m))
         if slot % 3 == 2 { position = (-12m + cos(angle) * 9m, 0m, -78m + sin(angle) * 6m) }
     }
 
     on update(input, dt) {
         look = input.look
-
-        let speed = isSwimming ? 2.5m/s : input.holds(run) ? 6.5m/s : 3m/s
-        let grip = isGrounded || isSwimming ? 40m/s/s : 8m/s/s
-        let floor = speedBelow(feet)
-        let carried: vec3<m/s> = (floor.x, 0, floor.z)
-        let before: vec3<m/s> = (velocity.x, 0, velocity.z)
-        let steps: vec3<m/s> = steer(input) ? 0 : input.way * speed
-        let flat = before.approach(carried + steps, by: grip * dt)
-        let upwards = isSwimming ? swim(input, dt) : jump(input, dt, floor.y)
-        position, velocity, isGrounded = slide(position, flat + up * upwards, dt, size, step: 0.4m)
+        let way: vec3 = steer(input) ? 0 : input.way
+        if isSwimming {
+            let push = (input.holds(rise) ? 3m/s : 0m/s) - (input.holds(sink) ? 3m/s : 0m/s)
+            swim(way * 2.5m/s, dt, rise: push, depth: sea.depth(position), flow: sea.flow(position))
+        } else {
+            walk(way * (input.holds(run) ? 6.5m/s : 3m/s), dt, jumps: input.holds(rise), floor: speedBelow(feet))
+        }
     }
 
     /// Whoever stands at the wheel of the boat moves it, and not themselves. They leave with a jump.
@@ -48,21 +40,6 @@ entity Visitor(max: 64) {
             return true
         }
         return false
-    }
-
-    fn jump(input: Input, dt: s, floor: m/s) -> m/s {
-        return isGrounded && input.holds(rise) ? floor + 5m/s : velocity.y - 14m/s/s * dt
-    }
-
-    /// Water carries everybody up until the eyes are just above it, and then lifts them with every wave.
-    fn swim(input: Input, dt: s) -> m/s {
-        let depth = sea.depth(position)
-        let wanted = match {
-            input.holds(rise) => 3m/s
-            input.holds(sink) => -3m/s
-            else => clamp((depth - 0.6m) / 0.3s, -1m/s, 1m/s) + sea.flow(position).y
-        }
-        return approach(velocity.y, to: wanted, by: 30m/s/s * dt)
     }
 
     on view {

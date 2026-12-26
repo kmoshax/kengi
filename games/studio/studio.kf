@@ -5,6 +5,7 @@ import curtain
 import engine.*
 import math.*
 import people
+import walking.*
 
 enum Wall(material: Material?): Block {
     air(null)
@@ -45,21 +46,16 @@ entity Sitter(max: 1) {
 
 /// Whoever comes in may walk around them.
 entity Visitor(max: 32) {
-    position: vec3<m> = (2m, 2m, 2m)
-    velocity: vec3<m/s> = 0
-    look = Look()
-    isGrounded = false
+    using body = Walker(position: (2, 2, 2)m)
 
     on join {}
 
     on update(input, dt) {
         look = input.look
-        let across = input.way * 3m/s
-        let fall = isGrounded ? 0m/s : velocity.y - 20m/s/s * dt
-        position, velocity, isGrounded = slide(position, across + up * fall, dt, size: (0.5, 1.7, 0.5)m, step: 0.3m)
+        walk(input.way * 3m/s, dt)
     }
 
     on view {
-        if isLocal { Camera(position + up * 0.75m, look).show() }
+        if isLocal { Camera(eye, look).show() }
     }
 }

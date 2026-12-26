@@ -50,7 +50,7 @@ pub struct Moment<T> {
     pub age: s => max(clock - began, 0s)
 }
 
-/// `shot = now(place)`
+/// `knock = now(place)`
 pub fn now<T>(_ what: T) -> Moment<T> => Moment(what: what, began: clock)
 
 /// The last eight times that something happened. What happens faster than it can be shown needs this.

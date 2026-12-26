@@ -25,7 +25,7 @@ pub struct Person {
     pub limp = false
     /// What pushes the upper body right now, and which way. A blow is about as long as 1.
     pub pushed: vec3 = 0
-    pub holds: Bar? = null
+    pub holds: Held? = null
     /// While somebody is on it, their hands are too, and not on what they hold.
     pub climbs: Ladder? = null
 
@@ -38,12 +38,12 @@ pub struct Person {
 /// Where the hips are of a limp person whom the same thing has drawn in the last picture. Nothing before they begin to fall.
 pub native fn placeOfFallen() -> vec3<m>?
 
-/// What somebody sees of themself: two arms that hold something, and nothing of the rest. They reach however far it is away.
+/// What somebody sees of themself: the arms that hold something, and nothing of the rest. They reach however far it is away.
 pub struct Arms {
     pub model: Model
     pub eye: vec3<m>
     pub look: Look
-    pub holds: Bar
+    pub holds: Held
     pub climbs: Ladder? = null
     pub face = 0
 
@@ -53,12 +53,13 @@ pub struct Arms {
     }
 }
 
-/// Something in both hands. All places on it are measured to the right, up and ahead from where it begins.
-pub struct Bar {
+/// Something in one or both hands. All places on it are measured to the right, up and ahead from where it begins.
+pub struct Held {
     pub begin: vec3<m>
     pub along: Look
-    pub right: Grip
-    pub left: Grip
+    /// Nothing for a hand that is free.
+    pub right: Grip? = null
+    pub left: Grip? = null
 }
 
 /// Hands go along its two rails, and feet from rung to rung.
@@ -78,7 +79,7 @@ pub struct Grip {
     /// The middle of what is in the hand.
     pub place: vec3<m>
     pub thick: m
-    /// Nothing for a part that goes along the bar, and a quarter turn for a handle that stands upright below it.
+    /// Nothing for a part that goes along it, and a quarter turn for a handle that stands upright below it.
     pub stands: rad = 0
     /// From 0, where the palm lies below or beside it, to 1, where the hand comes from above with the thumb toward its owner.
     pub over: float = 0

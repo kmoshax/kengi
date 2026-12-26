@@ -2,6 +2,10 @@ import curtain
 import engine.*
 import math.*
 import people
+import walking.*
+
+const run: [Key] = [.leftShift]
+const jump: [Key] = [.space]
 
 entity Hiker(max: 64) {
     using body = Walker()
@@ -12,7 +16,8 @@ entity Hiker(max: 64) {
     }
 
     on update(input, dt) {
-        move(input, dt)
+        look = input.look
+        walk(input.way * (input.holds(run) ? 7m/s : 3.4m/s), dt, jumps: input.holds(jump))
     }
 
     on view {

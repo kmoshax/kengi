@@ -24,7 +24,7 @@ pub fn lineUp(shared: *Shared, eye: bridge.Camera, pose: []const u8) void {
         body.key = keyOf(pose, i);
         body.model = @intCast(i);
         if (mood) |expression| body.mood = @backingInt(expression);
-        if (body.holds_bar) holdStick(shared, body);
+        if (std.mem.eql(u8, pose, "hold") or std.mem.eql(u8, pose, "bend")) holdStick(shared, body);
     }
 }
 
@@ -51,11 +51,8 @@ fn posed(pose: []const u8, camera_yaw: f32) DrawBody {
             body.yaw = camera_yaw + 1.9;
             body.velocity = math.aim(body.yaw, 0) * splat(6);
         },
-        .hold => body.holds_bar = true,
-        .bend => {
-            body.holds_bar = true;
-            body.bent = 1;
-        },
+        .hold => {},
+        .bend => body.bent = 1,
         .fall => body.grounded = false,
         .lie => body.limp = true,
     }
@@ -66,9 +63,9 @@ fn holdStick(shared: *Shared, body: *DrawBody) void {
     const ahead = math.aim(body.yaw, 0);
     const right = math.cross(ahead, .{ 0, 1, 0 });
     const begin = @as(V3, body.feet) + V3{ 0, 1.41 - 0.6 * body.bent, 0 } + right * splat(0.13);
-    body.bar = begin;
-    body.bar_yaw = body.yaw;
-    body.right_hand = .{ .place = .{ 0, 0, 0.22 }, .thick = 0.05 };
-    body.left_hand = .{ .place = .{ 0, 0, 0.5 }, .thick = 0.05 };
+    body.held = begin;
+    body.held_yaw = body.yaw;
+    body.right_hand = .{ .is_closed = true, .place = .{ 0, 0, 0.22 }, .thick = 0.05 };
+    body.left_hand = .{ .is_closed = true, .place = .{ 0, 0, 0.5 }, .thick = 0.05 };
     shared.box(0, begin + ahead * splat(0.45), .{ 0.04, 0.06, 0.9 }, .{ .yaw = body.yaw }, .{ 0.25, 0.13, 0.06 });
 }

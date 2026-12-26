@@ -46,9 +46,10 @@ pub const Gait = struct {
     steps: Steps = .{},
     bent: f32 = 0,
     airborne: f32 = 0,
-    holding: f32 = 0,
+    /// How far each hand is at what it holds, from 0 to 1.
+    holding: std.EnumArray(Side, f32) = .initFill(0),
     /// Seen from the feet. It is kept while the hands let go.
-    bar: Bar = .{},
+    held: Held = .{},
     climb: Climb = .{},
 
     /// How far the knees give way after a jump, in metres.
@@ -64,7 +65,7 @@ pub const Gait = struct {
 
         for ([_]Arm{ left, right }) |arm| {
             self.moveArm(body, arm, step);
-            curlFingers(body, arm, 0.35 + 0.65 * self.holding);
+            curlFingers(body, arm, 0.35 + 0.65 * self.holding.get(arm.side));
         }
         self.moveBack(body, look, step);
         self.moveHips(body, step);
@@ -76,15 +77,23 @@ pub const Gait = struct {
         self.bent = look.bent;
         self.climb.amount = asNumber(look.climbs);
         self.airborne = asNumber(isInAir(look));
-        self.holding = asNumber(isHolding(look));
+        for (std.enums.values(Side)) |side| self.holding.set(side, asNumber(isHolding(look, side)));
+    }
+
+    /// Whoever has both hands at something stands in another way than whoever has one free.
+    pub fn holdingWithBoth(self: *const Gait) f32 {
+        return @min(self.holding.get(.left), self.holding.get(.right));
     }
 
     fn approach(self: *Gait, look: DrawBody, yaw: f32, dt: f32) void {
         const facing = ry(-yaw);
         self.bent += (look.bent - self.bent) * (1 - @exp(-dt * 12));
         self.airborne += (asNumber(isInAir(look)) - self.airborne) * (1 - @exp(-dt * 12));
-        self.holding += (asNumber(isHolding(look)) - self.holding) * (1 - @exp(-dt * 10));
-        if (look.holds_bar) self.bar = barOf(look, yaw);
+        for (std.enums.values(Side)) |side| {
+            const amount = self.holding.getPtr(side);
+            amount.* += (asNumber(isHolding(look, side)) - amount.*) * (1 - @exp(-dt * 10));
+        }
+        self.held.follow(look, yaw);
 
         const push = rotation.turn(facing, look.push);
         self.lean.aside.follow(push[0] * 0.5, dt);
@@ -135,11 +144,12 @@ pub const Gait = struct {
         const loose = mul(rx(swing), rz(sign * (down + step.breath * 0.01)));
         const loose_bend = 0.25 + 0.95 * step.run * step.amount + 0.3 * self.airborne;
 
+        const holding = self.holding.get(arm.side);
         const held = if (arm.side == .right) mul(rx(0.55), rz(-0.95)) else mul(mul(ry(-0.45), rx(1.05)), rz(1.05));
         const held_bend: f32 = if (arm.side == .right) 1.75 else 0.75;
 
-        body.turnBone(arm.limb.upper, mix(loose, held, self.holding));
-        body.turnBone(arm.limb.lower, ry(-sign * std.math.lerp(loose_bend, held_bend, self.holding)));
+        body.turnBone(arm.limb.upper, mix(loose, held, holding));
+        body.turnBone(arm.limb.lower, ry(-sign * std.math.lerp(loose_bend, held_bend, holding)));
         body.turnBone(arm.limb.end, rotation.none);
     }
 
@@ -153,8 +163,8 @@ pub const Gait = struct {
         const drift = @sin(body.clock * 0.6) * 0.015;
 
         // The chest turns against the hips, so that shoulders and head stay where they look.
-        // Whoever holds something brings the left shoulder forward.
-        const aside = 0.5 * self.holding * (1 - beside_ladder);
+        // Whoever holds something with both hands brings the left shoulder forward.
+        const aside = 0.5 * self.holdingWithBoth() * (1 - beside_ladder);
         const against = ry(-step.twist * 0.75 - aside * 0.5);
         const pushed = mul(rz(-self.lean.aside.at), rx(self.lean.back.at));
 
@@ -193,35 +203,40 @@ pub const Gait = struct {
         }
     }
 
-    /// Brings the feet to the ground and both hands to what they hold.
+    /// Brings the feet to the ground and the hands to what they hold.
     pub fn reach(self: *Gait, body: *Body, dt: f32) void {
         self.steps.reach(body, dt);
-        if (self.holding <= 0.01) return;
-
-        for ([_]Arm{ right, left }) |arm| self.hold(body, arm, self.graspWithin(body, arm.side), self.elbowOf(arm.side));
+        for ([_]Arm{ right, left }) |arm| if (self.holding.get(arm.side) > 0.01) self.hold(body, arm, self.graspWithin(body, arm.side), self.elbowOf(arm.side));
     }
 
     /// Nobody sees where these arms begin. So the hands come first, then the elbows, and the shoulders are wherever that ends.
     pub fn raiseArms(self: *Gait, body: *Body, look: DrawBody) void {
         const turned = rx(look.pitch);
-        self.holding = 1;
-        if (look.holds_bar) self.bar = barOf(look, look.yaw);
+        for (std.enums.values(Side)) |side| self.holding.set(side, asNumber(isHolding(look, side)));
+        self.held.follow(look, look.yaw);
         body.hips = @splat(0);
         body.arms_moved = .initFill(@splat(0));
         body.turnBone(.hips, turned);
         for ([_]Arm{ left, right }) |arm| curlFingers(body, arm, 1);
         body.placeFrom(0);
 
-        const both = [_]Arm{ right, left };
-        var raised: [both.len]Raised = undefined;
-        for (both, &raised) |arm, *one| one.* = .to(body, arm, self.graspOf(body, arm.side), turned);
+        // An arm that holds nothing hangs below, where nobody sees it.
+        const all = [_]Arm{ right, left };
+        const first: usize = if (isHolding(look, .right)) 0 else 1;
+        const arms = all[first..if (isHolding(look, .left)) 2 else 1];
+        var room: [all.len]Raised = undefined;
+        const raised = room[0..arms.len];
 
         // The chest is between the shoulders, so that no sleeve is pulled away from its arm.
-        const away = (raised[0].shoulder - shoulderOf(body, right)) + (raised[1].shoulder - shoulderOf(body, left));
-        body.hips = away * splat(0.5);
+        var away: V3 = @splat(0);
+        for (arms, raised) |arm, *one| {
+            one.* = .to(body, arm, self.graspOf(body, arm.side), turned);
+            away += one.shoulder - shoulderOf(body, arm);
+        }
+        body.hips = away / splat(@floatFromInt(@max(arms.len, 1)));
         body.placeFrom(0);
 
-        for (both, raised) |arm, one| {
+        for (arms, raised) |arm, one| {
             body.arms_moved.set(arm.side, one.shoulder - shoulderOf(body, arm));
             body.placeFrom(body.model.node(arm.limb.upper).?);
             self.hold(body, arm, self.graspOf(body, arm.side), one.elbow - one.shoulder);
@@ -251,22 +266,24 @@ pub const Gait = struct {
             .place = grasp.wrist(body),
             .turn = grasp.turn(),
             .bends_toward = elbow,
-            .amount = self.holding,
+            .amount = self.holding.get(arm.side),
         });
-        grasp.close(body, self.holding);
+        grasp.close(body, self.holding.get(arm.side));
     }
 
     /// Where it points to. The right one stays beside whatever ends at the shoulder.
     fn elbowOf(self: *const Gait, side: Side) V3 {
-        const beside_bar: V3 = if (side == .right) .{ 1.1, -0.75, 0.2 } else .{ -0.45, -1, 0 };
+        const alone: V3 = .{ side.sign() * -0.35, -1, 0.1 };
+        const with_both: V3 = if (side == .right) .{ 1.1, -0.75, 0.2 } else .{ -0.45, -1, 0 };
+        const beside_held = alone + (with_both - alone) * splat(self.holdingWithBoth());
         const beside_ladder: V3 = .{ -side.sign() * 0.8, -1, 0.2 };
-        return beside_bar + (beside_ladder - beside_bar) * splat(self.climb.amount);
+        return beside_held + (beside_ladder - beside_held) * splat(self.climb.amount);
     }
 
     /// Where a hand is that belongs to a whole body. A short arm holds something long further back.
     pub fn graspWithin(self: *const Gait, body: *const Body, side: Side) Grasp {
         var grasp = self.graspOf(body, side);
-        const ahead = rotation.turn(self.bar.along, .{ 0, 0, -1 });
+        const ahead = rotation.turn(self.held.along, .{ 0, 0, -1 });
         const too_far = beyond(body, armOf(side).limb, grasp.wrist(body), ahead);
         grasp.middle -= ahead * splat(too_far * (1 - self.climb.amount));
         // Whoever stands over the end of a ladder only stretches a hand toward it.
@@ -275,20 +292,20 @@ pub const Gait = struct {
     }
 
     pub fn graspOf(self: *const Gait, body: *const Body, side: Side) Grasp {
-        const on_bar = self.bar.graspOf(body, side);
-        if (self.climb.amount == 0) return on_bar;
+        const at_held = self.held.graspOf(body, side);
+        if (self.climb.amount == 0) return at_held;
 
         const on_ladder = self.rails(body).graspOf(body, side);
-        var grasp = on_bar.toward(on_ladder, self.climb.amount);
-        grasp.middle += (on_ladder.middle - on_bar.middle) * splat(self.climb.amount);
-        grasp.radius += (on_ladder.radius - on_bar.radius) * self.climb.amount;
+        var grasp = at_held.toward(on_ladder, self.climb.amount);
+        grasp.middle += (on_ladder.middle - at_held.middle) * splat(self.climb.amount);
+        grasp.radius += (on_ladder.radius - at_held.radius) * self.climb.amount;
         grasp.tips *= 1 - self.climb.amount;
         if (self.climb.amount > 0.3) grasp.points_at = null;
         return grasp;
     }
 
     /// The ladder as something that both hands hold.
-    fn rails(self: *const Gait, body: *const Body) Bar {
+    fn rails(self: *const Gait, body: *const Body) Held {
         const ladder = self.climb.ladder;
         return .{
             .begin = rotation.turn(ry(-body.yaw), @as(V3, ladder.middle) - body.feet),
@@ -303,19 +320,29 @@ fn isInAir(look: DrawBody) bool {
     return !look.grounded and !look.climbs;
 }
 
-fn isHolding(look: DrawBody) bool {
-    return look.holds_bar or look.climbs;
+pub fn isHolding(look: DrawBody, side: Side) bool {
+    const grip = if (side == .right) look.right_hand else look.left_hand;
+    return grip.is_closed or look.climbs;
 }
 
-/// Something long in both hands, seen from the body.
-const Bar = struct {
+/// Something in one or both hands, seen from the body.
+const Held = struct {
     begin: V3 = @splat(0),
     along: rotation.Q = rotation.none,
     right_hand: Grip = .{},
     left_hand: Grip = .{},
 
+    /// A hand that lets go keeps its place on it.
+    fn follow(self: *Held, look: DrawBody, yaw: f32) void {
+        if (!look.right_hand.is_closed and !look.left_hand.is_closed) return;
+        self.begin = rotation.turn(ry(-yaw), @as(V3, look.held) - @as(V3, look.feet));
+        self.along = rotation.ofAngles(.{ .yaw = look.held_yaw - yaw, .pitch = look.held_pitch, .roll = look.held_roll });
+        if (look.right_hand.is_closed) self.right_hand = look.right_hand;
+        if (look.left_hand.is_closed) self.left_hand = look.left_hand;
+    }
+
     /// The left palm is under what goes along, and the right one more to its side. Around a handle both come from behind.
-    fn graspOf(self: Bar, body: *const Body, side: Side) Grasp {
+    fn graspOf(self: Held, body: *const Body, side: Side) Grasp {
         const grip = if (side == .right) self.right_hand else self.left_hand;
         const lying: Holding = if (side == .right) across else below;
         const standing: Holding = .{
@@ -359,8 +386,8 @@ const Bar = struct {
         return grasp;
     }
 
-    /// Something that is so far to the right, up and ahead of where the bar begins.
-    fn placeOn(self: Bar, body: *const Body, away: [3]f32) V3 {
+    /// Something that is so far to the right, up and ahead of where it begins.
+    fn placeOn(self: Held, body: *const Body, away: [3]f32) V3 {
         const place: V3 = .{ away[0], away[1], -away[2] };
         return (self.begin + rotation.turn(self.along, place)) / splat(body.model.scale);
     }
@@ -378,16 +405,6 @@ const across: Holding = .{
     .tilt = 0.8,
     .thumb = .{ .{ 0.1, 0.9, 0.4 }, .{ 0.7, 0.55, 0.35 }, .{ 0.95, -0.1, 0.3 } },
 };
-
-/// Seen from a body that is turned to `yaw`.
-fn barOf(look: DrawBody, yaw: f32) Bar {
-    return .{
-        .begin = rotation.turn(ry(-yaw), @as(V3, look.bar) - @as(V3, look.feet)),
-        .along = rotation.ofAngles(.{ .yaw = look.bar_yaw - yaw, .pitch = look.bar_pitch, .roll = look.bar_roll }),
-        .right_hand = look.right_hand,
-        .left_hand = look.left_hand,
-    };
-}
 
 fn shoulderOf(body: *const Body, arm: Arm) V3 {
     return body.places[body.model.node(arm.limb.upper).?].p;
