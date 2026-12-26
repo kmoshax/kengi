@@ -117,7 +117,7 @@ pub const Session = struct {
         errdefer self.players[0].end();
         try self.players[1].start(self.gpa, self.clock(), options.*);
         errdefer self.players[1].end();
-        try self.recorder.hearing.start(self.gpa, self.clock(), self.players[0].host.shared, options.sounds);
+        try self.recorder.hearing.start(self.gpa, self.clock(), self.players[0].host.shared, options.*);
         errdefer self.recorder.hearing.end();
         self.blind = try .init(self.gpa, options.models);
     }

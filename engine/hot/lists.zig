@@ -1,5 +1,5 @@
-//! What makes long lists for the card or for the network: the sides of blocks and which of them are drawn, letters, puffs, and what has
-//! changed.
+//! What makes long lists for the card or for the network: the sides of blocks and which of them are drawn, letters, puffs, what has
+//! changed, and the hash of whole files.
 pub const panic = @import("hot").panic;
 
 comptime {
@@ -8,4 +8,5 @@ comptime {
     _ = @import("outlines").Shelf.addLetters;
     _ = @import("puffs").farthestFirst;
     _ = @import("difference").difference;
+    _ = @import("kept").hashOf;
 }

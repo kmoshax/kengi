@@ -21,6 +21,7 @@ pub const help =
     \\  --characters <files>               .vrm files with commas between
     \\  --shapes <files>                   .kengi files of things that the game can draw, with commas between
     \\  --materials <folder>               scanned materials, and --packed <folder> for what is made of them
+    \\  --kept <folder>                    where what takes long to make is kept for the next time, for all games
     \\  --fonts <folder>                   .ttf files
     \\  --pictures <folder>                .png files, also in folders inside of it
     \\  --sounds <folder>                  recordings for the sounds of the game
@@ -48,7 +49,7 @@ pub const help =
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "turning", "clock", "fly", "picture", "heard", "problems", "pose", "turns", "opening", "change" };
+const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "kept", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "turning", "clock", "fly", "picture", "heard", "problems", "pose", "turns", "opening", "change" };
 
 pub const Options = struct {
     mode: Mode,
@@ -73,6 +74,8 @@ pub const Options = struct {
     /// Where the scanned materials are, and where what is made of them is kept.
     materials: []const u8 = "",
     @"packed": []const u8 = "",
+    /// The folder for what takes long to make, for all games of this computer.
+    kept: []const u8 = "",
     sounds: []const u8 = "",
 
     fonts: []const u8 = "",

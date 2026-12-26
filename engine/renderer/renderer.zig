@@ -32,7 +32,7 @@ const Bindings = drawing.Bindings;
 const Computing = drawing.Computing;
 const Drawing = drawing.Drawing;
 const Grid = drawing.Grid;
-pub const Kept = drawing.Kept;
+const Kept = @import("kept").Kept;
 const Plan = drawing.Plan;
 const Room = drawing.Room;
 const Workshop = drawing.Workshop;
@@ -97,6 +97,8 @@ pub const Settings = struct {
     vsync: bool = false,
     /// The folder with compiled shaders.
     shaders: []const u8,
+    /// Where what the driver makes of them is kept.
+    kept: Kept,
     /// What each of them is made of may still be missing.
     pieces: Pieces,
     fonts: []const Font = &.{},
@@ -131,10 +133,8 @@ pub const Renderer = struct {
     drawn_at: f32 = 0,
 
     bindings: Bindings,
-    /// Until this comes, only what lies flat is made ready.
-    kept: Kept = .nothing,
-    /// So small that it is read before the first picture.
-    kept_for_flats: Kept,
+    /// Where pipelines are kept for the next start.
+    kept: Kept,
     things: drawing.Things,
     choosing: Choosing = .{},
     boxes: Boxes = .{},
@@ -216,7 +216,7 @@ pub const Renderer = struct {
             .flats = flats,
             .lamp_cells = lamp_cells,
             .bindings = bindings,
-            .kept_for_flats = try .read(gpa, io, &gpu, settings.shaders, "pipelines-flat"),
+            .kept = settings.kept,
             .gpu = gpu,
         };
     }
@@ -224,7 +224,6 @@ pub const Renderer = struct {
     pub fn deinit(self: *Renderer) void {
         const gpu = &self.gpu;
         gpu.waitUntilIdle();
-        self.keepPipelines() catch |reason| std.log.warn("the next start will have to make its pipelines again ({t})", .{reason});
         if (self.window) |*window| window.free(gpu);
         inline for (piece_names) |name| @field(self.pieces, name).free(gpu);
         self.scans.free(self.gpa);
@@ -244,16 +243,9 @@ pub const Renderer = struct {
         self.gather.free(gpu);
         self.finish.free(gpu);
         self.movement.free();
-        self.kept.free(gpu);
-        self.kept_for_flats.free(gpu);
         self.bindings.free(self.gpa, gpu);
         for (self.turns) |turn| turn.free(gpu);
         gpu.deinit();
-    }
-
-    /// What the driver made at the last start. From now on everything else is made ready as well.
-    pub fn keep(self: *Renderer, kept: Kept) void {
-        self.kept = kept;
     }
 
     pub fn hang(self: *Renderer, number: usize, shown: Shown) !void {
@@ -286,14 +278,14 @@ pub const Renderer = struct {
 
     /// How much of what the world needs is there, from 0 to 1.
     pub fn share(self: *const Renderer) f32 {
-        const made = if (self.kept.is_there) self.progress.share() else 0;
+        const made = self.progress.share();
         const shown = if (self.has_world) self.scans.share() else 0;
         return made * 0.6 + shown * 0.4;
     }
 
     /// Some of its pieces may still be missing.
     fn canDrawWorld(self: *const Renderer) bool {
-        return self.has_world and self.kept.is_there and self.are_basics_made;
+        return self.has_world and self.are_basics_made;
     }
 
     /// Returns when all of them are made.
@@ -302,14 +294,6 @@ pub const Renderer = struct {
             try self.refreshPipelines(shared);
             if (self.progress.making == 0) break;
             try std.Io.sleep(self.io, .fromMilliseconds(1), .awake);
-        }
-        try self.keepPipelines();
-    }
-
-    /// So that the next start is quick. Any thread can do it, while others go on drawing.
-    pub fn keepPipelines(self: *Renderer) !void {
-        for ([_]*Kept{ &self.kept_for_flats, &self.kept }) |kept| {
-            if (kept.is_there and kept.is_new) try kept.save(self.gpa, self.io, &self.gpu);
         }
     }
 
@@ -320,9 +304,9 @@ pub const Renderer = struct {
         progress.* = .{};
         try self.refreshFlats();
         // The driver makes one after the other when it is asked for many, and these are the first that anybody sees.
-        if (!self.kept.is_there or !self.flats.areMade()) return;
+        if (!self.flats.areMade()) return;
 
-        var shop = self.workshop(&self.kept);
+        var shop = self.workshop();
         inline for (piece_names, 0..) |name, place| {
             shop.constants.uses[place] = @intFromBool(@field(self.pieces, name).isUsed(shared));
         }
@@ -348,18 +332,18 @@ pub const Renderer = struct {
 
     /// They need no world, so they are the same in every game.
     fn refreshFlats(self: *Renderer) !void {
-        const shop = self.workshop(&self.kept_for_flats);
+        const shop = self.workshop();
         try self.flats.pipelines.refresh(&shop);
     }
 
-    fn workshop(self: *Renderer, kept: *Kept) Workshop {
+    fn workshop(self: *Renderer) Workshop {
         return .{
             .gpa = self.gpa,
             .io = self.io,
             .folder = self.shaders,
             .gpu = &self.gpu,
             .layout = self.bindings.layout,
-            .kept = kept,
+            .kept = self.kept,
             .progress = &self.progress,
             .constants = .{ .is_strong = @intFromBool(self.gpu.strong) },
         };

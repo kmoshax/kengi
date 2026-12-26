@@ -6,6 +6,8 @@ const math = @import("math");
 const net = @import("network");
 const physics = @import("physics");
 const sound = @import("sound");
+const versions = @import("versions");
+const Options = @import("options.zig").Options;
 const seconds = @import("time.zig").seconds;
 const Shared = bridge.Shared;
 const V3 = math.V3;
@@ -35,12 +37,12 @@ pub const Hearing = struct {
     looking: i64 = 0,
     mixing: i64 = 0,
 
-    /// It must stay where it is until `end`. `folder` has the recordings of the game, or is empty.
-    pub fn start(self: *Hearing, gpa: std.mem.Allocator, clock: net.Clock, shared: *Shared, folder: []const u8) !void {
+    /// It must stay where it is until `end`. The options say where the recordings of the game are.
+    pub fn start(self: *Hearing, gpa: std.mem.Allocator, clock: net.Clock, shared: *Shared, options: Options) !void {
         self.* = .{
             .clock = clock,
             .shared = shared,
-            .shelf = .init(gpa, clock.io, folder),
+            .shelf = .init(.{ .gpa = gpa, .io = clock.io, .folder = options.kept }, versions.sounds, options.sounds),
             .mixer = .{ .room = &self.room },
             .stage = .{ .sounds = &self.shelf.sounds, .mixer = &self.mixer, .around = &self.around },
             .around = undefined,

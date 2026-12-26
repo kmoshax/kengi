@@ -4,7 +4,7 @@
 //   engine/kengi play <game folder> --release                            as fast as it can run, without watching for changes
 //   engine/kengi check <game folder> <game folder> ...                   checks them all at the same time
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, extname, resolve } from "node:path";
 import { spawn, type Subprocess } from "bun";
 
@@ -88,6 +88,8 @@ const files = [
   ...foundFonts(),
   ...foundPictures(),
   ...foundSounds(),
+  "--kept",
+  `${cacheOfComputer()}/kengi`,
 ];
 const match = spawn([`${engineMade}/bin/kengi`, mode, ...files, ...engineOptions], { ...inherit, stdin: "inherit" });
 running.push(match);
@@ -307,6 +309,11 @@ function foundFonts(): string[] {
 
 function foundPictures(): string[] {
   return existsSync(pictures) ? ["--pictures", pictures] : [];
+}
+
+/** Where programs keep what they can make again. */
+function cacheOfComputer(): string {
+  return process.env.XDG_CACHE_HOME || process.env.LOCALAPPDATA || `${homedir()}/.cache`;
 }
 
 function foundSounds(): string[] {

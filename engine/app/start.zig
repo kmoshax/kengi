@@ -6,7 +6,6 @@ const Beside = @import("work.zig").Beside;
 const Files = @import("files.zig").Files;
 const level = @import("level.zig");
 const Hearing = @import("hearing.zig").Hearing;
-const Kept = @import("renderer").Kept;
 const Match = @import("match.zig").Match;
 const Options = @import("options.zig").Options;
 const Player = @import("player.zig").Player;
@@ -36,11 +35,9 @@ pub const Start = struct {
     opening: Beside(Start, void, openGame) = .{},
     reading: Beside(Files, void, Files.read) = .{},
     following: Beside(Files, void, Files.readLevel) = .{},
-    remembering: Beside(Start, Kept, readKept) = .{},
     tuning: Beside(Start, void, startHearing) = .{},
     hosting: Beside(Start, void, startMatch) = .{},
     preparing: Beside(Start, void, makeScans) = .{},
-    keeping: Beside(Renderer, void, Renderer.keepPipelines) = .{},
 
     /// What everybody waits for now. While `joining`, time has to pass for the match too.
     const Step = enum { opening, reading, preparing, drawing, joining, done };
@@ -52,7 +49,6 @@ pub const Start = struct {
     pub fn begin(self: *Start) !void {
         self.player.state = .nowhere;
         try self.opening.start(self);
-        try self.remembering.start(self);
     }
 
     /// Whatever has begun is finished first. Afterwards the player, the hearing and the match belong to whoever gave them.
@@ -61,8 +57,6 @@ pub const Start = struct {
         _ = self.reading.wait() catch {};
         _ = self.following.wait() catch {};
         _ = self.preparing.wait() catch {};
-        _ = self.keeping.wait() catch {};
-        if (self.remembering.wait() catch null) |kept| self.renderer.keep(kept);
         if (self.tuning.wait() catch null) |_| self.has_hearing = true;
         if (self.hosting.wait() catch null) |_| self.has_match = true;
         while (self.files.takePicture()) |picture| picture[1].free(self.gpa);
@@ -74,7 +68,6 @@ pub const Start = struct {
 
     /// Between two pictures. It takes what is done, and begins what that makes possible.
     pub fn goOn(self: *Start) !void {
-        if (try self.remembering.take()) |kept| self.renderer.keep(kept);
         // Reading keeps the whole computer busy, so whatever can be seen first has to be ready before.
         if (!self.is_reading and self.renderer.flats.areMade()) {
             self.is_reading = true;
@@ -103,7 +96,6 @@ pub const Start = struct {
                 self.step = .drawing;
             },
             .drawing => if (self.renderer.isComplete() and self.files.arePicturesTaken() and self.isMatchThere() and self.has_hearing) {
-                try self.keeping.start(self.renderer);
                 self.player.join();
                 self.step = .joining;
             },
@@ -162,12 +154,8 @@ pub const Start = struct {
         try self.player.open(self.gpa, self.clock, self.options.*);
     }
 
-    fn readKept(self: *Start) !Kept {
-        return .read(self.gpa, self.clock.io, &self.renderer.gpu, self.options.shaders, "pipelines");
-    }
-
     fn startHearing(self: *Start) !void {
-        try self.hearing.start(self.gpa, self.clock, self.player.host.shared, self.options.sounds);
+        try self.hearing.start(self.gpa, self.clock, self.player.host.shared, self.options.*);
     }
 
     fn startMatch(self: *Start) !void {

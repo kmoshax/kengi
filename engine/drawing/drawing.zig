@@ -33,7 +33,6 @@ pub const Ball = @import("ball.zig").Ball;
 pub const solid_formats = @import("pipelines.zig").solid_formats;
 pub const Bindings = @import("bindings.zig").Bindings;
 pub const turns = @import("bindings.zig").turns;
-pub const Kept = @import("kept.zig").Kept;
 pub const Painting = @import("picture.zig").Painting;
 pub const Picture = @import("picture.zig").Picture;
 pub const Grid = @import("grid.zig").Grid;

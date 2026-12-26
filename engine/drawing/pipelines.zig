@@ -2,7 +2,8 @@
 const std = @import("std");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
-const Kept = @import("kept.zig").Kept;
+const Kept = @import("kept").Kept;
+const Compiled = @import("compiled.zig").Compiled;
 const c = vk.c;
 const device = vk.device;
 
@@ -75,7 +76,6 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
             };
             if (self.all) |old| freeAll(old, workshop.gpu);
             self.all = new;
-            workshop.kept.is_new = true;
         }
 
         fn begin(self: *Self, workshop: *const Workshop) !void {
@@ -134,10 +134,12 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
         fn make(workshop: *const Workshop, code: []align(4) const u8) MakeError!All {
             const module = try workshop.load(code);
             defer workshop.unload(module);
+            const compiled: Compiled = try .open(workshop.kept, workshop.gpu, code, workshop.constants);
+            defer compiled.close(workshop.gpu);
 
             var results: std.EnumArray(Way, MakeError!c.VkPipeline) = .initFill(null);
             var group: std.Io.Group = .init;
-            inline for (comptime std.enums.values(Way)) |way| group.async(workshop.io, Maker(way).makeInto, .{ workshop, module, results.getPtr(way) });
+            inline for (comptime std.enums.values(Way)) |way| group.async(workshop.io, Maker(way).makeInto, .{ workshop, module, compiled.cache, results.getPtr(way) });
             try group.await(workshop.io);
 
             var all: All = .initFill(null);
@@ -146,13 +148,15 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
                 for (all.values) |pipeline| device.DestroyPipeline(workshop.gpu.device, pipeline, null);
                 return reason;
             };
+            // They work, so it is no harm when they have to be made again.
+            compiled.save(workshop.gpu) catch {};
             return all;
         }
 
         fn Maker(comptime way: Way) type {
             return struct {
-                fn makeInto(workshop: *const Workshop, module: c.VkShaderModule, result: *MakeError!c.VkPipeline) void {
-                    result.* = workshop.make(module, @field(ways, @tagName(way)));
+                fn makeInto(workshop: *const Workshop, module: c.VkShaderModule, cache: c.VkPipelineCache, result: *MakeError!c.VkPipeline) void {
+                    result.* = workshop.make(module, cache, @field(ways, @tagName(way)));
                 }
             };
         }
@@ -230,7 +234,7 @@ pub const Workshop = struct {
     folder: []const u8,
     gpu: *vk.Gpu,
     layout: c.VkPipelineLayout,
-    kept: *Kept,
+    kept: Kept,
     progress: *Progress,
     constants: Constants,
 
@@ -248,18 +252,18 @@ pub const Workshop = struct {
         device.DestroyShaderModule(self.gpu.device, module, null);
     }
 
-    fn make(self: *const Workshop, module: c.VkShaderModule, way: anytype) MakeError!c.VkPipeline {
+    fn make(self: *const Workshop, module: c.VkShaderModule, cache: c.VkPipelineCache, way: anytype) MakeError!c.VkPipeline {
         return switch (@TypeOf(way)) {
-            Computing => self.computing(module, way),
-            Drawing => self.drawing(module, way),
+            Computing => self.computing(module, cache, way),
+            Drawing => self.drawing(module, cache, way),
             else => @compileError("a way is a Drawing or a Computing"),
         };
     }
 
-    fn computing(self: *const Workshop, module: c.VkShaderModule, wanted: Computing) MakeError!c.VkPipeline {
+    fn computing(self: *const Workshop, module: c.VkShaderModule, cache: c.VkPipelineCache, wanted: Computing) MakeError!c.VkPipeline {
         const constants = self.constants.describe();
         var pipeline: c.VkPipeline = null;
-        try vk.check(device.CreateComputePipelines(self.gpu.device, self.kept.cache, 1, &.{
+        try vk.check(device.CreateComputePipelines(self.gpu.device, cache, 1, &.{
             .sType = c.VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
             .stage = stage(module, wanted.shader, c.VK_SHADER_STAGE_COMPUTE_BIT, &constants),
             .layout = self.layout,
@@ -267,7 +271,7 @@ pub const Workshop = struct {
         return pipeline;
     }
 
-    fn drawing(self: *const Workshop, module: c.VkShaderModule, wanted: Drawing) MakeError!c.VkPipeline {
+    fn drawing(self: *const Workshop, module: c.VkShaderModule, cache: c.VkPipelineCache, wanted: Drawing) MakeError!c.VkPipeline {
         const constants = self.constants.describe();
         const stages = [_]c.VkPipelineShaderStageCreateInfo{
             stage(module, wanted.vertex, c.VK_SHADER_STAGE_VERTEX_BIT, &constants),
@@ -310,7 +314,7 @@ pub const Workshop = struct {
         };
 
         var pipeline: c.VkPipeline = null;
-        try vk.check(device.CreateGraphicsPipelines(self.gpu.device, self.kept.cache, 1, &.{
+        try vk.check(device.CreateGraphicsPipelines(self.gpu.device, cache, 1, &.{
             .sType = c.VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
             .pNext = &targets,
             .stageCount = if (wanted.pixel == null) 1 else 2,

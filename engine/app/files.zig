@@ -1,7 +1,10 @@
 //! Reads the files that a match is made of, all at the same time, and counts what is done.
 const std = @import("std");
+const Kept = @import("kept").Kept;
+const KeyOf = @import("kept").KeyOf;
 const Model = @import("people").Model;
 const scene = @import("scene");
+const versions = @import("versions");
 const vrm = @import("vrm");
 const Shown = @import("renderer").Shown;
 const Options = @import("options.zig").Options;
@@ -144,7 +147,14 @@ pub const Files = struct {
     fn characterIn(self: *Files, path: []const u8) !Model {
         const file = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.gpa, .unlimited);
         defer self.gpa.free(file);
-        return .init(self.arena, self.gpa, try vrm.read(self.arena, self.gpa, self.io, file));
+        const kept: Kept = .{ .gpa = self.gpa, .io = self.io, .folder = self.options.kept };
+        var key: KeyOf(Model) = .of(versions.characters);
+        key.add(file);
+        if (kept.read(Model, self.arena, key)) |model| return model;
+
+        const model: Model = try .init(self.arena, self.gpa, try vrm.read(self.arena, self.gpa, self.io, file));
+        kept.write(Model, key, &model);
+        return model;
     }
 
     fn complain(what: []const u8, path: []const u8, reason: anyerror) anyerror {
