@@ -127,11 +127,9 @@ const stony = grains(40, within: 900ms, from: 1500Hz, to: 6000Hz, fades: 50ms, l
 
 fn explosionOf(_ falling: Layer) -> Sound {
     return sound(152dB, [
-        blast(2.2ms, louder: 1dB),
-        blast(14ms, louder: -2dB),
-        hiss(from: 30Hz, to: 380Hz, fades: 700ms, louder: -5dB),
-        hiss(from: 300Hz, to: 6000Hz, fades: 160ms, louder: -10dB),
-        recording("grenade-burst", fades: 900ms),
+        recording("grenade-burst", fades: 2.5s),
+        blast(2.2ms, louder: -5dB),
+        blast(14ms, louder: -4dB),
         falling,
     ])
 }

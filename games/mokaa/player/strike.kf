@@ -79,4 +79,4 @@ fn hearBlow(_ blow: Shot, _ age: s, isMine: bool) {
 /// Someone in front of the hands is easier to hit than a wall: the gun sweeps over all that lies between these.
 const sweep = [0rad, 0.16rad, -0.16rad, 0.32rad, -0.32rad]
 
-const whoosh = sound(74dB, [hiss(from: 200Hz, to: 1500Hz, rises: 90ms, fades: 130ms), recording("clothes", fades: 300ms, louder: -4dB)])
+const whoosh = recorded("gun-swing", 78dB, orElse: [hiss(from: 200Hz, to: 1500Hz, rises: 90ms, fades: 130ms)])

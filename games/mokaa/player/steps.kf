@@ -67,8 +67,8 @@ struct Noises {
                 land => play(landingOn(what.stuff), at: feet, age, louder: (what.force - 1) * 14dB)
                 load => play(loadingOf(gun), at: hands, age)
                 close => play(pump, at: hands, age)
-                raise => play(raising, at: hands, age)
-                takeOut => play(takingOut, at: hands, age)
+                raise => play(clothes, at: hands, age)
+                takeOut => play(takingOut(gun), at: hands, age)
                 ping => play(ping, at: hands, age)
             }
         }

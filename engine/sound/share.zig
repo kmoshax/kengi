@@ -1,7 +1,7 @@
 //! What a game says about sounds, in the memory that it shares with the engine.
 const std = @import("std");
 
-pub const max_sounds = 160;
+pub const max_sounds = 256;
 pub const max_layers = 10;
 /// Things that are said in one picture.
 pub const max_said = 1024;

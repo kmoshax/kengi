@@ -362,8 +362,8 @@ pub entity Player(max: 64) {
                 Camera(eye, look).show()
                 if people.count > 0 { drawPerson() }
             } else {
-            lookOut()
-        }
+                lookOut()
+            }
         } else if people.count > 0 {
             drawPerson()
         } else if alive != null {
@@ -382,6 +382,7 @@ pub entity Player(max: 64) {
         if alive == null { hearFall(feet, fall?.age ?? 9s) }
         let hurt = blow?.age ?? return
         if isLocal && isFresh(hurt) { tell(struck, hurt) }
+        hearCry(of: team, at: eye, hurt, isDead: alive == null)
     }
 
     /// How far the gun is before the own eyes because it is loaded, from 0 to 1.

@@ -5,8 +5,8 @@ import player.*
 import sound.*
 
 /// A bullet that flies past. The engine knows whom its cone reaches.
-const fastBullet = sound(126dB, [crack(0.25ms), hiss(from: 1500Hz, to: 9000Hz, fades: 60ms, louder: -20dB), recording("bullet-passes", fades: 400ms, louder: -24dB)])
-const slowBullet = sound(98dB, [hiss(from: 700Hz, to: 5000Hz, rises: 25ms, fades: 80ms, louder: -4dB), recording("bullet-passes", fades: 400ms)])
+const fastBullet = sound(126dB, [crack(0.25ms), recording("bullet-passes", louder: -20dB)])
+const slowBullet = recorded("bullet-passes", 98dB, orElse: [hiss(from: 700Hz, to: 5000Hz, rises: 25ms, fades: 80ms)])
 
 const onStone = impactOf("hit-stone", 104dB, grains(16, within: 160ms, from: 1800Hz, to: 6500Hz, fades: 50ms, louder: -8dB))
 const onWood = impactOf("hit-wood", 100dB, grains(12, within: 110ms, from: 500Hz, to: 2200Hz, fades: 45ms, louder: -7dB))
@@ -15,28 +15,28 @@ const onEarth = impactOf("hit-earth", 96dB, hiss(from: 120Hz, to: 1800Hz, fades:
 const onGlass = impactOf("hit-glass", 98dB, grains(26, within: 240ms, from: 3000Hz, to: 9500Hz, fades: 70ms))
 const onWater = impactOf("hit-water", 94dB, hiss(from: 300Hz, to: 4500Hz, rises: 15ms, fades: 240ms))
 const onBody = impactOf("hit-body", 94dB, hiss(from: 90Hz, to: 900Hz, fades: 90ms))
-const onHelmet = impactOf("hit-body", 100dB, ring(2150Hz, fades: 260ms, louder: 2dB))
+const onHelmet = impactOf("hit-helmet", 100dB, ring(2150Hz, fades: 260ms, louder: 2dB))
 
 fn impactOf(_ name: string, _ loudness: dB, _ rest: Layer) -> Sound {
-    return sound(loudness, [blast(0.2ms, louder: -2dB), rest, recording(name, fades: 600ms)])
+    return recorded(name, loudness, orElse: [blast(0.2ms, louder: -2dB), rest])
 }
 
 /// A bullet that comes off a hard wall turns over itself and sings.
-const singing = sound(92dB, [
+const singing = recorded("bullet-passes", 92dB, orElse: [
     ring(1700Hz, fades: 600ms),
     hiss(from: 1500Hz, to: 4200Hz, rises: 10ms, fades: 420ms, louder: -5dB),
 ])
 
 /// Only whoever shot hears these. They are as loud as a shot, because nothing else would be heard beside one, and come just after it.
-pub const hitMark = sound(119dB, [ring(1650Hz, fades: 40ms, after: 70ms), hiss(from: 2500Hz, to: 8000Hz, fades: 18ms, louder: -5dB, after: 70ms)])
-const headMark = sound(122dB, [
+pub const hitMark = recorded("hit-mark", 114dB, orElse: [ring(1650Hz, fades: 40ms, after: 70ms), hiss(from: 2500Hz, to: 8000Hz, fades: 18ms, louder: -5dB, after: 70ms)])
+const headMark = recorded("hit-helmet", 118dB, orElse: [
     ring(2350Hz, fades: 210ms, after: 70ms),
     ring(3560Hz, fades: 140ms, louder: -5dB, after: 74ms),
     hiss(from: 90Hz, to: 700Hz, fades: 50ms, after: 70ms),
 ])
 
 /// The blow against one's own body, which goes through the bones.
-pub const struck = sound(118dB, [hiss(from: 35Hz, to: 240Hz, fades: 190ms), blast(4ms), hiss(from: 700Hz, to: 2600Hz, rises: 60ms, fades: 320ms, louder: -17dB)])
+pub const struck = sound(112dB, [recording("hit-body"), blast(6ms, louder: -4dB)])
 
 const shellOnStone = recorded("shell-hard", 68dB, orElse: [ring(4300Hz, fades: 130ms), ring(4400Hz, fades: 90ms, louder: -5dB, after: 0.16s)])
 const shellOnWood = recorded("shell-wood", 64dB, orElse: [ring(3300Hz, fades: 60ms), ring(3350Hz, fades: 40ms, louder: -6dB, after: 0.13s)])
@@ -72,7 +72,6 @@ fn hearGun(_ shot: Shot, _ age: s, _ speed: m/s, isMine: bool) {
         fly(speed > 340m/s ? fastBullet : slowBullet, from: end, to: shot.place, speed: speed, age)
         return
     }
-    if shot.isAimed { tell(stock, age) }
 }
 
 fn hearHit(_ shot: Shot, _ age: s) {

@@ -1,0 +1,17 @@
+import engine.*
+import sound.*
+
+const alliesPain = cryOf("allies-pain")
+const alliesDeath = cryOf("allies-death")
+const axisPain = cryOf("axis-pain")
+const axisDeath = cryOf("axis-death")
+
+fn cryOf(_ name: string) -> Sound => recorded(name, 84dB, orElse: [hiss(from: 250Hz, to: 1400Hz, rises: 40ms, fades: 260ms)])
+
+/// Whoever is hit cries out.
+fn hearCry(of: Team, at: vec3<m>, _ hurt: s, isDead: bool) {
+    if !isFresh(hurt) { return }
+
+    let cry = of == .allies ? isDead ? alliesDeath : alliesPain : isDead ? axisDeath : axisPain
+    play(cry, at, hurt)
+}

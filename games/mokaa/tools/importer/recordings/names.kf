@@ -51,14 +51,87 @@ fn recordings() -> [string: string] {
         "fall-water": "characters/body_fallwater",
         "clothes": "characters/body_mvmtgear",
 
+        "hit-helmet": "characters/helmet_impact",
+        "hit-mark": "items/hit_notify.",
+        "gun-swing": "weapons/foley/pistolwhip",
+        "gun-strikes": "weapons/foley/pistolhit",
+        "rifle-forward": "weapons/foley/rifleforward",
+        "smg-forward": "weapons/foley/smgforward",
+        "mg-forward": "weapons/foley/mgforward",
+        "shotgun-forward": "weapons/foley/shotgunforward",
+        "pistol-forward": "weapons/foley/pistolforward",
+        "gun-pickup": "weapons/foley/pickup_",
+        "medkit": "items/health_medkit",
+
+        "door-opens": "mechanics/doorwoodopen_0",
+        "door-shuts": "mechanics/doorwoodclose_stop",
+        "crate-hit": "mechanics/kickchair",
+
+        "allies-pain": "generic/a/damage/dfr_damage_",
+        "allies-death": "generic/a/death/dfr_death_",
+        "axis-pain": "generic/g/pain/den_damage_",
+        "axis-death": "generic/g/death/den_death_",
+
         "wind-trees": "amb_windtrees",
+        "wind-weak": "amb/wind_weak",
+        "wind-strong": "amb/wind_strong",
+        "rain-roof": "amb_rainroof",
+        "rain-ground": "amb_rainext",
+        "rain-leaves": "amb_rainplant",
+        "thunder": "amb_thunder",
+        "far-shells": "amb_m3_hedgeimpacts",
+        "far-cannon": "weapons/fire/flak88fire",
+        "far-machine-gun": "weapons/fire/mg42burst",
+
+        "menu-moves": "menu/scroll",
+        "menu-takes": "menu/apply",
     ]
+    for side, theirs in sides {
+        for word, number in words { all["{side}-{word}"] = "multiplayer/{theirs}_{number}" }
+    }
     for ground, theirs in grounds {
         all["step-{ground}"] = "characters/fs_{theirs}_#"
         all["land-{ground}"] = "characters/fs_{theirs}_land"
     }
     return all
 }
+
+/// Those who speak in the messages of each side.
+const sides = ["allies": "a/amdfr", "axis": "g/grden"]
+
+/// What they say to each other, and the number that it has there.
+const words = [
+    "move-in": "g_01",
+    "fall-back": "g_02",
+    "right-flank": "g_03",
+    "left-flank": "g_04",
+    "hold": "g_05",
+    "covering-fire": "g_06",
+    "regroup": "g_07",
+    "cover-me": "c_01",
+    "covering-you": "c_02",
+    "follow-me": "c_03",
+    "take-point": "c_04",
+    "need-help": "c_06",
+    "charge": "c_08",
+    "attack": "c_09",
+    "yes": "r_01",
+    "no": "r_02",
+    "enemy": "r_03",
+    "sniper": "r_04",
+    "grenade": "r_05",
+    "clear": "r_06",
+    "great-shot": "r_07",
+    "thanks": "r_08",
+    "all-you-got": "r_10",
+    "run": "r_12",
+    "cowards": "r_13",
+    "target-practice": "r_15",
+    "come-prepared": "r_16",
+    "try-again": "r_19",
+    "good-job": "v_01",
+    "victory": "v_02",
+]
 
 /// What people walk on.
 const grounds = [

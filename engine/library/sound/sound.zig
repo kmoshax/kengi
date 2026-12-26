@@ -20,13 +20,23 @@ pub fn sound(loudness: f64, layers: anytype) Sound {
 }
 
 pub fn recorded(name: anytype, loudness: f64, layers: anytype) Sound {
-    var recipe: heard.Recipe = .{ .is_replaced = true, .layer_count = 1 };
-    recipe.layers[0] = .{ .kind = .recording, .name = nameOf(name.slice()) };
-    return .{ .number = describe(loudness, layers, recipe) };
+    return .{ .number = describe(loudness, layers, ofRecording(name)) };
 }
 
 pub fn steady(loudness: f64, layers: anytype) Steady {
     return .{ .number = describe(loudness, layers, .{ .is_steady = true }) };
+}
+
+pub fn recordedSteady(name: anytype, loudness: f64, layers: anytype) Steady {
+    var recipe = ofRecording(name);
+    recipe.is_steady = true;
+    return .{ .number = describe(loudness, layers, recipe) };
+}
+
+fn ofRecording(name: anytype) heard.Recipe {
+    var recipe: heard.Recipe = .{ .is_replaced = true, .layer_count = 1 };
+    recipe.layers[0] = .{ .kind = .recording, .name = nameOf(name.slice()) };
+    return recipe;
 }
 
 /// The layers come after those that `first` has.

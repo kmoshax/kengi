@@ -30,10 +30,19 @@ pub const storm = Weather(rain: 1, clouds: 1, wind: (4, 0, 2.2)m/s)
 pub const snowy = Weather(snow: 0.45, clouds: 1, wind: (0.6, 0, 0.3)m/s)
 pub const blizzard = Weather(snow: 1, clouds: 1, wind: (5, 0, 2)m/s)
 
-/// A cloudburst on stones and roofs, far and near. Each comes from another side, so walls hold it off and windows let it in.
-const rainOnRoofs = steady(80dB, [hiss(from: 180Hz, to: 1400Hz, rises: 2.6s), hiss(from: 1800Hz, to: 5200Hz, rises: 1.3s, louder: -6dB)])
-const rainOnStones = steady(76dB, [hiss(from: 900Hz, to: 4200Hz, rises: 0.9s), hiss(from: 3800Hz, to: 11000Hz, rises: 0.5s, louder: -4dB)])
-const rainOnLeaves = steady(77dB, [hiss(from: 500Hz, to: 2600Hz, rises: 1.7s), hiss(from: 2400Hz, to: 8000Hz, rises: 0.7s, louder: -7dB)])
+/// A cloudburst on stones and roofs, far and near. Each comes from another side, so walls hold it off and windows let it in. A game may have
+/// recordings with these names.
+const rainOnRoofs = recordedSteady("rain-roof", 80dB, orElse: [hiss(from: 180Hz, to: 1400Hz, rises: 2.6s), hiss(from: 1800Hz, to: 5200Hz, rises: 1.3s, louder: -6dB)])
+const rainOnStones = recordedSteady("rain-ground", 76dB, orElse: [hiss(from: 900Hz, to: 4200Hz, rises: 0.9s), hiss(from: 3800Hz, to: 11000Hz, rises: 0.5s, louder: -4dB)])
+const rainOnLeaves = recordedSteady("rain-leaves", 77dB, orElse: [hiss(from: 500Hz, to: 2600Hz, rises: 1.7s), hiss(from: 2400Hz, to: 8000Hz, rises: 0.7s, louder: -7dB)])
+
+/// Far behind the clouds. It is long, because it comes from all parts of the lightning.
+const thunder = recorded("thunder", 126dB, orElse: [
+    hiss(from: 22Hz, to: 130Hz, rises: 0.5s, fades: 5s), blast(24ms, louder: -8dB, after: 0.3s), blast(30ms, louder: -10dB, after: 1.1s),
+])
+/// How much it has to rain for that, and how often it may come.
+const thunderous = 0.7
+const lullLasts = 17s
 
 /// Until the next kind of weather is there.
 const turning = 25s
@@ -92,7 +101,19 @@ pub struct Skies {
         goOn(rainOnRoofs, at: here + (11, 9, 5)m, louder: quieter)
         goOn(rainOnStones, at: here + (-6, 4, 7)m, louder: quieter)
         goOn(rainOnLeaves, at: here + (-3, 7, -11)m, louder: quieter)
+        if rain > thunderous { hearThunder(here) }
     }
+}
+
+/// Everybody hears the same at the same time.
+fn hearThunder(_ here: vec3<m>) {
+    let number = floor(clock / lullLasts)
+    if chance(number * 3) > 0.6 { return }
+
+    let age = clock - number * lullLasts - chance(number * 3 + 1) * lullLasts * 0.9
+    if age < 0s || age > 0.25s { return }
+    let way = Look(yaw: chance(number * 3 + 2) * 360deg).forward
+    play(thunder, at: here + way * 420m + up * 160m, age)
 }
 
 /// Clouds come before the rain, and go after it.

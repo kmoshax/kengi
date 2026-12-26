@@ -130,15 +130,14 @@ const steps = 9
 const turning = 0.5s
 const staysOpen = 5s
 
-const creaks = sound(66dB, [
+const creaks = recorded("door-opens", 70dB, orElse: [
     ring(820Hz, fades: 30ms),
     ring(1900Hz, fades: 22ms, louder: -5dB),
     grains(26, within: 380ms, from: 420Hz, to: 760Hz, fades: 26ms, louder: -9dB, after: 60ms),
     hiss(from: 180Hz, to: 700Hz, rises: 120ms, fades: 420ms, louder: -14dB),
 ])
-const slams = sound(80dB, [
+const slams = recorded("door-shuts", 80dB, orElse: [
     ring(92Hz, fades: 190ms),
     ring(210Hz, fades: 120ms, louder: -5dB),
     ring(1450Hz, fades: 28ms, louder: -9dB, after: 14ms),
-    recording("fall-wood", fades: 260ms, louder: -4dB),
 ])

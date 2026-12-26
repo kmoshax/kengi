@@ -1,7 +1,8 @@
 import deflate
 import file
 
-/// All files of the original. They are in packs, which are ZIP files, and a later pack replaces what an earlier one had.
+/// All files of the original. Most are in packs, which are ZIP files, and a later pack replaces what an earlier one had. Many recordings lie
+/// beside them as they are.
 pub struct Packs {
     entries: [string: Entry]
 
@@ -17,6 +18,8 @@ pub struct Packs {
 
     pub fn read(_ name: string) -> [u8]! {
         let entry = entries[plain(name)] ?? fail Failure("the original game has no {name}")
+
+        if entry.isLoose { return try wait file.readBytes(entry.pack) }
 
         let pack = try file.open(entry.pack)
         defer pack.close()
@@ -36,6 +39,8 @@ struct Entry {
     at: int
     size: int
     isPacked: bool
+    /// A file of its own.
+    isLoose: bool = false
 }
 
 pub fn openPacks(_ game: string) -> Packs! {
@@ -44,8 +49,16 @@ pub fn openPacks(_ game: string) -> Packs! {
         for path in try file.list("{game}/{folder}") {
             if path.endsWith(".pk3") { try wait addEntries(&entries, path) }
         }
+        let sounds = "{game}/{folder}/sound"
+        if file.isFolder(sounds) { try addLoose(&entries, sounds) }
     }
     return Packs(entries)
+}
+
+fn addLoose(_ entries: &[string: Entry], _ folder: string) -> void! {
+    for path in try file.listAll(folder) {
+        entries[plain(path.replaced(folder, by: "sound"))] = Entry(path, at: 0, size: 0, isPacked: false, isLoose: true)
+    }
 }
 
 const endMark = 0x06054b50

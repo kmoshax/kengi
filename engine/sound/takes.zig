@@ -38,8 +38,10 @@ pub const Sound = struct {
 pub const most = 6;
 /// Of a sound without a recording. Nobody should hear the same twice in a row.
 const usual_takes = 4;
-/// Seconds of what has no end, and how long its end goes over into its beginning.
+/// Seconds of what has no end, and how long its end goes over into its beginning. A recording of rain is heard up to the longest, so that
+/// nobody hears it come again.
 const steady_length = 7;
+const longest_steady = 24;
 const steady_overlap = 1;
 /// The ear adds up what it hears for about so long. It is what a sound level meter calls fast.
 const memory_of_ear = 0.125;
@@ -85,11 +87,12 @@ fn makeNow(memory: std.mem.Allocator, scratch: std.mem.Allocator, recipe: *const
 
 fn mix(gpa: std.mem.Allocator, recipe: Recipe, recorded: []const []const []f32, leaves_rest_out: bool, turn: usize, chance: std.Random) ![]f32 {
     const all = recipe.layers[0..recipe.layer_count];
-    var longest: f32 = if (recipe.is_steady) steady_length + steady_overlap else 0;
-    if (!recipe.is_steady) for (all, recorded) |layer, takes| {
-        const own = if (takes.len == 0) layers.length(layer) else units.seconds(takes[turn % takes.len].len);
+    var longest: f32 = 0;
+    for (all, recorded) |layer, takes| {
+        const own = if (takes.len > 0) units.seconds(takes[turn % takes.len].len) else if (recipe.is_steady) 0 else layers.length(layer);
         longest = @max(longest, layer.after + own);
-    };
+    }
+    if (recipe.is_steady) longest = std.math.clamp(longest, steady_length + steady_overlap, longest_steady);
 
     const sum = try gpa.alloc(f32, @intFromFloat(longest * rate));
     const one = try gpa.alloc(f32, sum.len);

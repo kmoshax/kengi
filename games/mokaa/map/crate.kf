@@ -42,9 +42,8 @@ pub entity Crate(max: 32) {
     }
 }
 
-const boardsHit = sound(98dB, [
+const boardsHit = recorded("crate-hit", 96dB, orElse: [
     ring(118Hz, fades: 170ms),
     ring(265Hz, fades: 110ms, louder: -4dB),
     hiss(from: 200Hz, to: 2400Hz, fades: 45ms, louder: -6dB),
-    recording("fall-wood", fades: 500ms, louder: -3dB),
 ])

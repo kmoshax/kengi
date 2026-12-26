@@ -22,6 +22,7 @@ pub native fn steady(_ loudness: dB, _ layers: [Layer]) -> Steady
 
 /// A recording, or these layers for whoever does not have it.
 pub native fn recorded(_ name: string, _ loudness: dB, orElse: [Layer]) -> Sound
+pub native fn recordedSteady(_ name: string, _ loudness: dB, orElse: [Layer]) -> Steady
 
 /// The functions below make these. `louder` compares a layer with the others, and `after` is how much later it begins.
 pub struct Layer {
