@@ -1,6 +1,7 @@
 //! Finds out what `T` is from the values that are given.
 const std = @import("std");
 const tree = @import("../tree.zig");
+const contents = @import("contents.zig");
 const declarations = @import("declarations.zig");
 const names = @import("names.zig");
 const values = @import("values.zig");
@@ -126,11 +127,14 @@ const Search = struct {
     }
 
     /// Gives the value when it had to be checked for that.
-    fn look(self: *Search, field: tree.Field, value: *const tree.Expr) Error!?*const Expr {
+    fn look(self: *Search, field: tree.Field, given: *const tree.Argument) Error!?*const Expr {
         const written = field.type orelse return null;
         if (!self.mentionsUnknown(written)) return null;
 
-        if (value.is == .function and written.is == .function) return self.lookInside(written.is.function, value);
+        const value = given.value;
+        if (given.is_contents and written.is != .function) try contents.needPlace(self.body, null, value.span);
+        try contents.needNoSign(self.body, value);
+        if (value.is == .function and written.is == .function) return self.lookInside(written, value);
         const inside = if (value.is == .lend) value.is.lend else value;
         const actual = try values.settled(self.body, inside, null);
         if (actual.type.is != .null) try self.compare(written, actual.type);
@@ -138,13 +142,14 @@ const Search = struct {
     }
 
     /// What a function gives shows once it is known what it receives.
-    fn lookInside(self: *Search, wanted: @FieldType(tree.Type.Is, "function"), value: *const tree.Expr) Error!*const Expr {
+    fn lookInside(self: *Search, written: *const tree.Type, value: *const tree.Expr) Error!*const Expr {
+        const wanted = written.is.function;
         const scope = try self.scopeSoFar();
         const receives = try self.body.checker.arena.alloc(*const Type, wanted.receives.len);
         for (wanted.receives, receives) |received, *to| to.* = try names.typeOf(self.body.checker, scope, received);
 
         const function = value.is.function;
-        const found = try values.innerFunction(self.body, .{ .receives = function.receives, .types = receives, .inside = function.body, .gives = null, .span = value.span });
+        const found = try values.innerFunction(self.body, .{ .receives = function.receives, .types = receives, .inside = function.body, .gives = null, .is_lent = written.lent, .span = value.span });
         if (wanted.gives) |gives| try self.compare(gives, found.type.is.function.gives);
         return found;
     }
@@ -207,7 +212,7 @@ fn search(
     for ([_]bool{ false, true }) |bare| {
         for (function.receives, ordered, checked) |field, argument, *value| {
             const given = argument orelse continue;
-            if (values.isBareNumber(given.value) == bare) value.* = try searching.look(field, given.value);
+            if (values.isBareNumber(given.value) == bare) value.* = try searching.look(field, given);
         }
     }
 

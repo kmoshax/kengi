@@ -46,10 +46,11 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   it was given to something that lives longer. No garbage collector, no counting, no `free`.
 - `&buffer` lends something to be changed for the length of a call, and `for &item in items` for one round. It cannot be kept, and nothing
   can be lent twice at once. There are no other pointers.
-- A function that is passed down may use what is around it. One that is kept takes copies.
-- Whoever receives a function says which of the two it is. `contents: &fn()` is only lent: it can be called and lent on, but not kept. So the
-  contents of such a call are like any other block, and may change what is around them. `press: fn()` may be kept, so its contents have
-  copies and change nothing outside. Neither can `return` from the function around them.
+- Whoever receives a function says what happens with it. `change: &fn(T) -> To` is only lent: it can be called and lent on, but not kept. So
+  what stands in `names.map(name => ...)`, or in the braces behind a call, looks at everything around it where that is, copies nothing, and
+  may change it. `press: fn()` may be kept, so it has copies and changes nothing outside. Neither can `return` from the function around them.
+- A function that is written right in the call has no other owner, so it is lent without a sign. One that has a name is lent like everything
+  else: `names.map(&shout)`.
 - A function may stand inside another one, and is known from there to the end of the block. It sees what is around it as that is when it is
   called. It changes none of that except what `self` holds, because a change shows where the call is: `add(&total)`.
 

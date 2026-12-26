@@ -236,10 +236,9 @@ fn together(body: *Body, parts: []const tree.Argument, span: Span) Error!*const 
     const asked = try checker.arena.alloc(*const Expr, parts.len);
     const types = try checker.arena.alloc(*const Type, parts.len);
     for (parts, asked, types) |part, *function, *type_| {
-        const from = checker.changes.items.len;
         const waiting = try checker.new(tree.Expr{ .span = part.value.span, .is = .{ .wait = part.value } });
         const found = try values.innerFunction(body, .{ .inside = .{ .value = waiting }, .gives = null, .is_lent = true, .may_fail = true, .span = part.value.span });
-        try checker.together.append(checker.arena, .{ .from = from, .to = checker.changes.items.len });
+        try checker.together.append(checker.arena, found.is.function.changes);
         function.* = found;
         type_.* = found.type.is.function.gives;
     }

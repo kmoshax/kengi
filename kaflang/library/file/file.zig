@@ -87,7 +87,7 @@ pub fn remove(path: Text) Result(void) {
 pub fn whole(path: Text) Result(Text) {
     var buffer: [std.fs.max_path_bytes]u8 = undefined;
     const length = here().realPathFile(core.io.*, path.slice(), &buffer) catch |why| return .{ .bad = sentence("find", path, why) };
-    return .{ .good = Text.part(buffer[0..length]).copied() };
+    return .{ .good = Text.of(buffer[0..length]) };
 }
 
 pub fn name(of: Text) Text {

@@ -2,10 +2,10 @@
 const std = @import("std");
 const crash = @import("crash.zig").crash;
 const process = @import("process.zig");
-const letters_ = @import("letter.zig");
+const written = @import("letter.zig");
 const List = @import("list.zig").List;
 
-pub const Letter = letters_.Letter;
+pub const Letter = written.Letter;
 
 const Bytes = []const u8;
 
@@ -18,8 +18,15 @@ pub const Text = struct {
     /// Whose letters these are. Those that are written in the program belong to nobody.
     const Owner = enum(u2) { nobody, itself, another };
 
-    pub fn fixed(written: Bytes) Text {
-        return .{ .start = written.ptr, .size = .{ .count = @intCast(written.len) } };
+    pub fn fixed(from: Bytes) Text {
+        return .{ .start = from.ptr, .size = .{ .count = @intCast(from.len) } };
+    }
+
+    /// The same letters, in memory that belongs to the text.
+    pub fn of(from: Bytes) Text {
+        const memory = process.space(u8, from.len);
+        @memcpy(memory, from);
+        return .own(memory);
     }
 
     /// `memory` is given back together with the text.
@@ -27,8 +34,8 @@ pub const Text = struct {
         return .{ .start = memory.ptr, .size = .{ .count = @intCast(memory.len), .owner = .itself } };
     }
 
-    pub fn part(of: Bytes) Text {
-        return .{ .start = of.ptr, .size = .{ .count = @intCast(of.len), .owner = .another } };
+    pub fn part(from: Bytes) Text {
+        return .{ .start = from.ptr, .size = .{ .count = @intCast(from.len), .owner = .another } };
     }
 
     pub fn slice(self: Text) Bytes {
@@ -37,9 +44,8 @@ pub const Text = struct {
 
     pub fn copied(self: Text) Text {
         if (self.size.owner == .nobody) return self;
-        const memory = process.space(u8, self.size.count);
-        @memcpy(memory, self.slice());
-        return .own(memory);
+        if (self.size.count > 0) process.noteCopy();
+        return .of(self.slice());
     }
 
     pub fn drop(self: *Text) void {
@@ -105,7 +111,7 @@ pub const Text = struct {
         while (true) {
             const at = going.at;
             const letter = going.next();
-            const is_inside = letter != null and (Letter.isLetter(letter.?) or letters_.isDigit(letter.?));
+            const is_inside = letter != null and (Letter.isLetter(letter.?) or written.isDigit(letter.?));
             if (is_inside) {
                 if (start == null) start = at;
                 continue;
@@ -130,11 +136,11 @@ pub const Text = struct {
     }
 
     pub fn lowercased(self: Text) Text {
-        return self.changed(letters_.lowercase);
+        return self.changed(written.lowercase);
     }
 
     pub fn uppercased(self: Text) Text {
-        return self.changed(letters_.uppercase);
+        return self.changed(written.uppercase);
     }
 
     fn changed(self: Text, comptime change: fn (u21) u21) Text {

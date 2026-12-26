@@ -9,7 +9,7 @@ What is marked "secondhand" was read in a summary or a wiki, and not in the sour
 | 2 | Make a program only when something changed | 230 ms becomes 17 ms | measured | small | no | **applied** |
 | 3 | Memory goes when its owner goes | programs that run for days | measured | large | no | **applied**, but building after a change is slower |
 | 4 | Move at the last use instead of copying | `people` runs four times as fast | measured | medium | no | **applied** |
-| 5 | A function that is passed down needs no memory | 12 to 40 ns each time | measured | medium | no | wait: no program of ours would notice |
+| 5 | A function that is passed down needs no memory | 20 ns become 2 ns, and nothing around it is copied | measured | medium | `&fn` where it is received | **applied** |
 | 6 | Crashes name the .kf line | finding a mistake at once | measured | medium | no | **applied** |
 | 7 | A mistake inside kaf is said shortly, with the .kf line | less noise | tried | small, after 6 | no | **applied** |
 | 8 | "There is no cuont here, but there is count" | quicker repair | known from Rust, Elm | small | no | **applied** |
@@ -181,15 +181,19 @@ What is sent already belonged to the handler. Now the handler can pass it on wit
   (OOPSLA 2026, DOI 10.1145/3798221) needs no annotations and counts 75 to 100% less than Perceus (secondhand: the paper could not be opened).
   Its language is [Morphic](https://github.com/morphic-lang/morphic).
 
-## 5. Functions that are passed down (measured, not built)
+## 5. Functions that are passed down (applied)
 ```
-let isFlooded = around.any(side => land.at(place + side * 1m) == .water)     // games/waha/builder.kf
+paints.map(paint => original.paints[paint].name)     // copied all of `original`, for each call of `map`
 ```
-Such a function copies what it uses, here `land` and `place`, into new memory. That could stand on the stack. It would look the same.
-- **Measured:** 12 to 18 ns for each function that is passed with a number in it, about 40 ns with a text. On the stack it was under 1 ns.
-- **Why not now:** a function that uses nothing from around it needs no memory already. `people`, `lexing`, `words` and the shooter have no
-  other ones. `waha` has two, which run once for each block that somebody places.
-- **Build it when** a program passes such functions in a loop that runs millions of times.
+`map`, `filter`, `any` and `sorted` receive `&fn` now, which can be called and not kept. So what stands in the call looks at what is around it
+where that is, on the stack.
+- **Measured** (`kaf build`): 1000 times `map` that reads one name out of a struct with 2000 names 137 ms, now 0.1 ms. `numbers.any(n => n == round)`
+  20 ns, now 2.3 ns.
+- **The first verdict was wrong.** It said that no program would notice, because it was only measured with a number and a text around the
+  function. The first tool with a large struct spent two thirds of its time there. What a copy costs shows only with the largest thing that
+  somebody may use.
+- Two fields of one struct are apart: `level.stock.count(level.paints)` copied all paints, 131 ms for 1000 calls, now 0.005 ms.
+- `kaf self` counts the copies of every program in `checks/`, so one that comes back shows in the results. 34 of about 250 copy anything.
 
 ## 6 and 7. Crashes and mistakes of kaf at the .kf line (applied)
 Before, and after:
@@ -279,7 +283,7 @@ be made twice, and only whoever really waits pays for it.
 - LLVM knows that nobody else changes a variable of Zig whose address is never taken, and does not see that everybody else runs while a stack
   is changed. So the change is hidden behind a pointer that it cannot know. The fast programs were wrong before that, and the others were not.
 - A stack has 256 KB of addresses and holds what is used of it, about 4 KB. Under the memory limit of `kaf run` that is room for 16 000.
-- **Open:** computers without x86-64, and Windows. `list.map(name => wait load(name))` needs idea 5 first, because `map` keeps its function.
+- **Open:** computers without x86-64, and Windows. `list.map(name => wait load(name))` works since idea 5, one after another.
 
 ## What not to do
 - **Our own back-end now.** [TPDE](https://arxiv.org/abs/2505.22610) is 8 to 24 times faster than LLVM without optimising, and

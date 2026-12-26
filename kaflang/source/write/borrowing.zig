@@ -146,7 +146,7 @@ const Taking = struct {
     found: bool = false,
 
     pub fn value(self: *Taking, other: *const Expr) error{}!void {
-        if (self.w.last_uses.contains(other) and looksAt(self.looked_at, changes.rootOf(other))) self.found = true;
+        if (self.w.last_uses.contains(other) and looksAt(self.looked_at, other)) self.found = true;
         if (!self.found) try inside.ofValue(other, self);
     }
 
@@ -202,7 +202,7 @@ const Changing = struct {
     }
 
     fn changed(self: *Changing, place: *const Expr) void {
-        if (looksAt(self.looked_at, changes.rootOf(place)) or changes.mayMeet(place, self.looked_at)) self.found = true;
+        if (looksAt(self.looked_at, place) or changes.mayMeet(place, self.looked_at)) self.found = true;
     }
 
     fn letsOthersWork(self: *const Changing, function: *const program.Function) bool {
@@ -220,37 +220,55 @@ fn isUnknownFunction(value: *const Expr) bool {
     return value.type.present().is == .function and value.is != .function and value.is != .named;
 }
 
-pub fn looksAt(value: *const Expr, local: ?*const Local) bool {
-    var looking: Looking = .{ .local = local orelse return false };
+/// Whether working out `value` needs something in `place`.
+pub fn looksAt(value: *const Expr, place: *const Expr) bool {
+    var looking: Looking = .{ .place = place };
     try looking.value(value);
     return looking.found;
 }
 
 fn looksAtThing(value: *const Expr) bool {
-    var looking: Looking = .{ .local = null };
+    var looking: Looking = .{ .place = null };
     try looking.value(value);
     return looking.found;
 }
 
 const Looking = struct {
     /// Missing when any thing is looked for.
-    local: ?*const Local,
+    place: ?*const Expr,
     found: bool = false,
 
     pub fn value(self: *Looking, other: *const Expr) error{}!void {
-        switch (other.is) {
-            .local => |local| {
-                if (local == self.local) self.found = true;
-                if (local.part_of) |place| try self.value(place);
+        if (changes.rootOf(other)) |local| return self.placeIn(local, other);
+        // It may be the same place, and is seldom changed while it is used.
+        if (other.is == .before) self.found = true;
+        if (other.is == .held and self.place == null) self.found = true;
+        try inside.ofValue(other, self);
+    }
+
+    /// `level.rooms[i]` looks at `i`, but not at the other fields of `level`.
+    fn placeIn(self: *Looking, local: *const Local, other: *const Expr) error{}!void {
+        if (self.place) |place| if (changes.overlap(place, other)) {
+            self.found = true;
+        };
+        if (local.part_of) |whole| try self.value(whole);
+
+        var part = other;
+        while (changes.outer(part)) |around| : (part = around) switch (part.is) {
+            .held => if (self.place == null) {
+                self.found = true;
             },
-            // It may be the same place, and is seldom changed while it is used.
-            .before => self.found = true,
-            .held => |thing| {
-                if (self.local == null) self.found = true;
-                try self.value(thing);
+            .item => |item| try self.value(item.at),
+            .some => |some| {
+                try self.value(some.range.from);
+                try self.value(some.range.to);
             },
-            else => try inside.ofValue(other, self),
-        }
+            .entry => |entry| {
+                try self.value(entry.key);
+                if (entry.default) |default| try self.value(default);
+            },
+            else => {},
+        };
     }
 
     pub fn block(self: *Looking, other: code.Block) error{}!void {

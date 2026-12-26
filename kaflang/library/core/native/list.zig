@@ -38,6 +38,7 @@ pub fn List(comptime Item: type) type {
         }
 
         pub fn copied(self: Self) Self {
+            if (self.items.len > 0) process.noteCopy();
             const fresh: Self = .of(self.items);
             if (comptime owning.holdsMemory(Item)) for (fresh.items) |*item| {
                 item.* = owning.copy(item.*);

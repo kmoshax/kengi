@@ -11,7 +11,7 @@ pub native struct List<T> {
     pub fn take(_ wanted: int) -> [T] => self[0..<min(wanted, count)]
     pub native fn contains(_ item: T) -> bool
 
-    pub fn any(_ fits: fn(T) -> bool) -> bool {
+    pub fn any(_ fits: &fn(T) -> bool) -> bool {
         for item in self {
             if fits(item) { return true }
         }
@@ -19,15 +19,15 @@ pub native struct List<T> {
     }
 
     /// Those of the same place keep their order.
-    pub native fn sorted<By>(_ order: Order, by: fn(T) -> By) -> [T]
+    pub native fn sorted<By>(_ order: Order, by: &fn(T) -> By) -> [T]
 
-    pub fn map<To>(_ change: fn(T) -> To) -> [To] {
+    pub fn map<To>(_ change: &fn(T) -> To) -> [To] {
         var changed: [To] = []
         for item in self { changed.append(change(item)) }
         return changed
     }
 
-    pub fn filter(_ keep: fn(T) -> bool) -> [T] {
+    pub fn filter(_ keep: &fn(T) -> bool) -> [T] {
         var kept: [T] = []
         for item in self {
             if keep(item) { kept.append(item) }
@@ -45,5 +45,5 @@ pub native struct Map<K, V> {
     pub isEmpty: bool => count == 0
 
     pub native fn remove(&self, _ key: K) -> V?
-    pub native fn sorted<By>(_ order: Order, by: fn(K, V) -> By) -> [(K, V)]
+    pub native fn sorted<By>(_ order: Order, by: &fn(K, V) -> By) -> [(K, V)]
 }

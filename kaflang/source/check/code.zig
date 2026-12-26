@@ -6,6 +6,7 @@ const Function = program.Function;
 const Local = program.Local;
 const Span = @import("../source.zig").Span;
 const Source = @import("../source.zig").Source;
+const Some = @import("changes.zig").Some;
 const Type = @import("types.zig").Type;
 
 pub const Block = struct {
@@ -165,6 +166,8 @@ pub const Expr = struct {
         uses: []const *Local,
         /// It looks at those where they are, and is gone before they are. Otherwise it has copies.
         is_lent: bool = false,
+        /// Whatever changes in it.
+        changes: Some,
     };
 
     pub const Question = struct { asked: ?*const Expr, body: Block };

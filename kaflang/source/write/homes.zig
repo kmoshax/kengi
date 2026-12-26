@@ -93,7 +93,7 @@ fn countToName(w: *const Writer, whole: ?*const Expr, operands: []const Operand)
 fn needsHome(w: *const Writer, whole: ?*const Expr, operands: []const Operand, index: usize) bool {
     const value = operands[index].value;
     return switch (operands[index].how) {
-        .seen => borrowing.ownerOf(w, value) == .receiver or looksAround(value) or isDisturbed(w, value, whole),
+        .seen => borrowing.ownerOf(w, value) == .receiver or looksAround(w, value) or isDisturbed(w, value, whole),
         .placed => true,
         .held => isDisturbed(w, value, whole) or mayBeLost(w, value, operands[index + 1 ..]),
         .kept => mayBeLost(w, value, operands[index + 1 ..]),
@@ -101,9 +101,9 @@ fn needsHome(w: *const Writer, whole: ?*const Expr, operands: []const Operand, i
     };
 }
 
-/// The contents of a call, which find what they use where that is.
-fn looksAround(value: *const Expr) bool {
-    return value.is == .function and value.is.function.is_lent;
+/// The contents of a call, which find what they use where that is. Once they have a name, they are not written again.
+fn looksAround(w: *const Writer, value: *const Expr) bool {
+    return value.is == .function and value.is.function.is_lent and !w.named.contains(value);
 }
 
 /// Nobody has it yet when one of the others leaves.
@@ -140,7 +140,7 @@ fn isInside(place: *const Expr) bool {
 fn canWait(w: *const Writer, value: *const Expr, later: []const Operand) bool {
     if (!borrowing.isStill(value)) return false;
     for (later) |other| {
-        if (other.how == .lent and borrowing.looksAt(value, changes.rootOf(other.value))) return false;
+        if (other.how == .lent and borrowing.looksAt(value, other.value)) return false;
         if (borrowing.isChangedBy(w, value, other.value) or borrowing.isTakenBy(w, value, other.value)) return false;
     }
     return true;
@@ -148,7 +148,7 @@ fn canWait(w: *const Writer, value: *const Expr, later: []const Operand) bool {
 
 fn name(w: *Writer, operand: Operand, whole: ?*const Expr) Error!void {
     const value = operand.value;
-    if (looksAround(value)) {
+    if (looksAround(w, value)) {
         const number = try calls.lentInner(w, value.is.function, value.type);
         return w.named.put(w.arena, value, .{ .number = number, .owned = null });
     }

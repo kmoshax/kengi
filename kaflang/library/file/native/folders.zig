@@ -46,7 +46,7 @@ const Found = struct {
 
         var entries = open.iterate();
         while (try entries.next(core.io.*)) |entry| {
-            var path: Text = if (std.mem.eql(u8, folder, ".")) Text.part(entry.name).copied() else core.join(.{ Text.part(folder), Text.fixed(if (std.mem.endsWith(u8, folder, "/")) "" else "/"), Text.part(entry.name) });
+            var path: Text = if (std.mem.eql(u8, folder, ".")) Text.of(entry.name) else core.join(.{ Text.part(folder), Text.fixed(if (std.mem.endsWith(u8, folder, "/")) "" else "/"), Text.part(entry.name) });
             const is_folder = self.goes_deeper and isFolder(path.slice(), entry.kind);
             if (!is_folder) {
                 self.paths.append(path);

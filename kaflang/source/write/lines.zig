@@ -16,11 +16,19 @@ pub const Line = struct { source: *const Source, number: usize };
 pub fn comeTo(w: *Writer, value: *const Expr) Error!void {
     if (w.place.in_core) return;
     const at = value.at orelse return;
-    const number = try numberOf(w, at);
-    if (w.line) |line| if (line.source == at.source and line.number == number) return;
+    try change(w, .{ .source = at.source, .number = try numberOf(w, at) });
+}
 
-    w.line = .{ .source = at.source, .number = number };
-    try w.print("\n" ++ sign ++ "{s}:{d}\n", .{ at.source.path, number });
+/// After something inside of an expression that has lines of its own.
+pub fn comeBack(w: *Writer, before: ?Line) Error!void {
+    if (before) |line| try change(w, line);
+}
+
+fn change(w: *Writer, to: Line) Error!void {
+    if (w.line) |line| if (line.source == to.source and line.number == to.number) return;
+
+    w.line = to;
+    try w.print("\n" ++ sign ++ "{s}:{d}\n", .{ to.source.path, to.number });
 }
 
 /// What comes next was written by nobody.

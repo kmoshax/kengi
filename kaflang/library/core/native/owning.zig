@@ -199,6 +199,7 @@ pub const Hidden = struct {
 
     pub fn copied(self: Hidden) Hidden {
         const value = self.value orelse return self;
+        process.noteCopy();
         return .{ .value = self.holding.?.copy(value), .holding = self.holding };
     }
 

@@ -1,6 +1,6 @@
 //! What stands in the braces behind a call: `group("tools") { ... }`. It becomes a function, and the last thing that the
 //! call receives. Where that is only lent, as in `contents: &fn()`, it runs before the call ends. So it is like any other
-//! block, and may change what is around it. Where it is kept, it has copies.
+//! block, and may change what is around it. Where it is kept, it has copies. The same goes for `n => n * 2` in the brackets.
 const std = @import("std");
 const tree = @import("../tree.zig");
 const changes = @import("changes.zig");
@@ -37,18 +37,46 @@ pub fn kept(body: *Body, written: *const tree.Expr, type_: *const Type) Error!*c
 /// What is given to somebody who only calls it.
 pub fn lent(body: *Body, given: *const tree.Argument, type_: *const Type) Error!*const Expr {
     const written = given.value;
-    if (given.is_contents) {
-        return values.innerFunction(body, .{ .inside = written.is.function.body, .gives = type_.is.function.gives, .is_contents = true, .is_lent = true, .span = written.span });
-    }
+    if (written.is == .function) return writtenHere(body, given, type_.is.function);
     if (written.is != .lend) return body.fail(written.span, "this is only lent to the function, so write & before it", .{});
 
     const inside = written.is.lend;
+    try needNoSign(body, written);
     if (inside.is == .name) if (body.known(inside.is.name.text)) |local| if (local.is_only_called) {
         const same = try onlyCalled(body, local, inside.span);
         try changes.needContents(body, written.span);
         return @import("fit.zig").fit(body, same, type_, written.span);
     };
     return values.settled(body, inside, type_);
+}
+
+/// `map(&(n => n * 2))` would say something that is always so.
+pub fn needNoSign(body: *Body, written: *const tree.Expr) Error!void {
+    if (written.is != .lend or withoutBrackets(written.is.lend).is != .function) return;
+    return body.fail(written.span, "nobody else has this function, so it is lent without &", .{});
+}
+
+fn withoutBrackets(written: *const tree.Expr) *const tree.Expr {
+    const is_group = written.is == .tuple and written.is.tuple.values.len == 1;
+    return if (is_group) withoutBrackets(written.is.tuple.values[0].value) else written;
+}
+
+/// It has no other owner, so nobody has to be told that it is only lent.
+fn writtenHere(body: *Body, given: *const tree.Argument, wanted: @FieldType(Type.Is, "function")) Error!*const Expr {
+    const function = given.value.is.function;
+    return values.innerFunction(body, .{
+        .receives = function.receives,
+        .types = wanted.receives,
+        .inside = function.body,
+        .gives = wanted.gives,
+        .is_contents = given.is_contents,
+        .is_lent = true,
+        .span = given.value.span,
+    });
+}
+
+pub fn isWrittenHere(value: *const Expr) bool {
+    return value.is == .function and value.is.function.is_lent;
 }
 
 /// Something that was lent, to call it or to lend it on.

@@ -283,13 +283,18 @@ fn checkWatched(checker: *Checker, watched: Watched) error{OutOfMemory}!void {
 
 /// Whether changing the one may change what the other shows.
 pub fn mayMeet(changed: ?*const Expr, looked_at: *const Expr) bool {
+    const is_same = changed != null and overlap(changed.?, looked_at);
+    return is_same or mayMeetOnTheWay(changed, looked_at);
+}
+
+/// Whether it may change what leads there.
+fn mayMeetOnTheWay(changed: ?*const Expr, looked_at: *const Expr) bool {
     if (outer(looked_at)) |around| {
         const default = if (looked_at.is == .entry) looked_at.is.entry.default else null;
         const is_held = looked_at.is == .held and mayBeHeldBy(changed, around);
-        return is_held or mayMeet(changed, around) or (default != null and mayMeet(changed, default.?));
+        return is_held or mayMeetOnTheWay(changed, around) or (default != null and mayMeet(changed, default.?));
     }
     return switch (looked_at.is) {
-        .local => |local| changed != null and rootOf(changed.?) == local,
         .as, .convert => |of| mayMeet(changed, of),
         .choice => |choice| mayMeet(changed, choice.yes) or mayMeet(changed, choice.no),
         .missing => |missing| mayMeet(changed, missing.of) or mayMeetWorth(changed, missing.then),
@@ -376,7 +381,7 @@ fn checkContents(checker: *Checker, contents: Contents) error{OutOfMemory}!void 
 }
 
 /// `pair.a` and `pair.b` are apart. `list[i]` and `list[j]` may be the same.
-fn overlap(one: *const Expr, other: *const Expr) bool {
+pub fn overlap(one: *const Expr, other: *const Expr) bool {
     if (rootOf(one) == null or rootOf(one) != rootOf(other)) return false;
     var deeper = one;
     var flatter = other;
@@ -397,7 +402,7 @@ fn depth(place: *const Expr) usize {
 }
 
 /// What a part of something is in.
-fn outer(place: *const Expr) ?*const Expr {
+pub fn outer(place: *const Expr) ?*const Expr {
     return switch (place.is) {
         .field => |field| field.of,
         .item => |item| item.of,

@@ -46,7 +46,7 @@ const Reading = struct {
 
     fn one(self: *Reading, comptime Value: type, mark: Token) Error!Value {
         if (self.marks.stackHeight() > deepest) return self.unfit("it is nested deeper than {d}", .{deepest});
-        if (Value == Text) return if (lettersOf(mark)) |letters| Text.part(letters).copied() else self.wanted("a text", mark);
+        if (Value == Text) return if (lettersOf(mark)) |letters| Text.of(letters) else self.wanted("a text", mark);
         if (Value == u21) return self.letter(mark);
 
         switch (@typeInfo(Value)) {
@@ -108,7 +108,7 @@ const Reading = struct {
         if (mark == .object_begin or mark == .array_begin) {
             while (self.marks.stackHeight() >= depth) _ = try self.next();
         }
-        return .{ .json = Text.part(self.text[from..self.marks.cursor]).copied() };
+        return .{ .json = Text.of(self.text[from..self.marks.cursor]) };
     }
 
     fn list(self: *Reading, comptime Value: type, mark: Token) Error!Value {
@@ -293,7 +293,7 @@ const Reading = struct {
     fn sentence(self: *Reading) Text {
         var said: std.Io.Writer.Allocating = .init(self.arena);
         self.say(&said.writer) catch @panic("there is no memory left");
-        return Text.part(said.written()).copied();
+        return Text.of(said.written());
     }
 
     fn say(self: *Reading, out: *std.Io.Writer) !void {

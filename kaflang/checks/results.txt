@@ -38,6 +38,7 @@ fn main() {
 -- Team(name: "red", players: ["mona"])
 -- ["mona", "sara"] ["mona"] ["mona"]
 -- ["a": [1, 2]] ["a": [1]]
+-- copies of values with memory: 6
 
 == what is used while it changes
 struct Bag {
@@ -84,6 +85,7 @@ fn more(lists: &[[int]]) -> int {
 -- [2] [[1], [7]]
 -- [[1, 0], [7, 0]]
 -- [[1, 0, 22], [7, 0], [0], [1], [2], [3], [4], [5], [6], [7], [8], [9], [10], [11], [12], [13], [14], [15], [16], [17], [18], [19]]
+-- copies of values with memory: 3
 
 == numbers
 fn main() {
@@ -389,6 +391,7 @@ fn main() {
 -- Settings(title: "none", size: 3, tags: ["a", "b", "c"], grid: [7, 7, 7])
 -- Settings(title: "none", size: 42, tags: ["a", "b"], grid: [7, 7, 7])
 -- x x! 12 ["a", "b"]
+-- copies of values with memory: 2
 
 == loops
 fn main() {
@@ -460,6 +463,7 @@ fn main() {
 }
 -- Pair<int>(a: 6, b: 4) true false
 -- b Stack<string>(items: ["a"])
+-- copies of values with memory: 1
 
 == what is looked at while something beside it changes
 fn change(numbers: &[int]) -> int {
@@ -492,6 +496,7 @@ fn main() {
 -- 23 22
 -- false
 -- false
+-- copies of values with memory: 5
 
 == the bytes of a text are copied before they change
 fn main() {
@@ -506,6 +511,7 @@ fn main() {
 }
 -- abc Abc
 -- abc aBc
+-- copies of values with memory: 2
 
 == things, their states, and what is sent to them
 unit s
@@ -630,6 +636,7 @@ fn main() {
 -- [1, 2, 9, 9, 1, 2, 9, 9]
 -- false
 -- Bag 2 [5]
+-- copies of values with memory: 3
 
 == waiting for an answer
 kind service(port: int = 90) {
@@ -1255,6 +1262,7 @@ fn main() {
 -- stoptwo!
 -- [Hall 2]
 -- [] three 2
+-- copies of values with memory: 13
 
 == leaving in the middle of something
 enum Trouble: Error {
@@ -1331,6 +1339,7 @@ fn main() {
 -- [["aa"], ["bb"]]
 -- line 1
 -- line 3
+-- copies of values with memory: 12
 
 == functions and interfaces that keep what they were made of
 interface Shape {
@@ -1412,6 +1421,7 @@ fn main() {
 -- [1, 2]
 -- 3 pair(left: [leaf(name: "lm")], right: [leaf(name: "n"), pair(left: [], right: [])])
 -- ["sq", "o2", "3"]
+-- copies of values with memory: 40
 
 == texts, lists and maps in places that change
 struct Page {
@@ -1501,6 +1511,7 @@ fn main() {
 -- one0
 -- changed2 ["grown", "two and more"] changed2
 -- ["grown", "two and more"]
+-- copies of values with memory: 57
 
 == a library that keeps its things itself knows nothing about who owns what is sent
 import stage.*
@@ -1553,6 +1564,7 @@ fn main() {
 -- said c
 -- said d
 -- ["b!": ["c!", "d!"]]
+-- copies of values with memory: 2
 
 == short answers of things
 kind actor {
@@ -1632,6 +1644,7 @@ fn main() {
 -- z Pack(more: "two", words: ["newz"])
 -- loud calm
 -- first? second!
+-- copies of values with memory: 5
 
 == functions inside of a thing that use nothing of it
 kind room {
@@ -1685,7 +1698,7 @@ fn main() {
         people = people.map(person => older(person))
         if round == 1 { people.append(make("four")) }
     }
-    print(people.map(older).map(person => person.friends.count))
+    print(people.map(&older).map(person => person.friends.count))
     let oldest, all = (people[0], people)
     print("{oldest.name} {all.count}")
 
@@ -1701,6 +1714,7 @@ fn main() {
 -- [5, 5, 3]
 -- two! 3
 -- ["right"] ["left"]
+-- copies of values with memory: 39
 
 == what is needed again stays
 fn added(list: [string], _ word: string) -> [string] {
@@ -1787,6 +1801,7 @@ fn main() {
 -- ["other", "other"] ["other", "other", "other"]
 -- ["other", "other"]
 -- ["ab?": ["ab?", "ab"], "ab": ["ab?", "ab?"], "skip?": ["skip?", "skip"], "skip": ["skip?", "skip?"], "cd?": ["cd?", "cd"], "cd": ["cd?", "cd?"], "stop?": ["stop?", "stop"], "stop": ["stop?", "stop?"], "ef?": ["ef?", "ef"], "ef": ["ef?", "ef?"]]
+-- copies of values with memory: 112
 
 == what is sent is kept by whoever handles it
 kind room {
@@ -1825,6 +1840,7 @@ fn main() {
 -- nobody says ["hello", "you"]
 -- ["hello", "you"]
 -- ["what"] ["hello", "you"]
+-- copies of values with memory: 22
 
 == functions inside of functions are looked at once
 fn main() {
@@ -1833,6 +1849,7 @@ fn main() {
     print((words.map(h => h + (words.map(g => g + (words.map(f => f + (words.map(e => e + (words.map(d => d + (words.map(c => c + (words.map(b => b + (words.map(a => a + word).last ?? word)).last ?? word)).last ?? word)).last ?? word)).last ?? word)).last ?? word)).last ?? word)).last ?? word))
 }
 -- aaaaaaaab
+-- copies of values with memory: 8
 
 == what is given away while others beside it still look
 struct Person {
@@ -1880,6 +1897,7 @@ fn main() {
 -- ["de", "1"]
 -- ["de", "2"]
 -- ["fg", "h", "h"]
+-- copies of values with memory: 9
 
 == everybody who calls a function has a say in who owns what it receives
 struct Box { words: [string] }
@@ -1938,7 +1956,7 @@ fn main() {
 
     let make = either
     print("{make(words)} {make(["m" + "n"])}")
-    print([["o" + "p"], words].map(either))
+    print([["o" + "p"], words].map(&either))
     var others = words
     let box = filled(others)
     others = ["u" + "v"]
@@ -1956,6 +1974,7 @@ fn main() {
 -- [Box(words: ["op"]), Box(words: ["cd"])]
 -- Box(words: ["cd"]) ["uv"] ["cd"]
 -- Box(words: ["cd"])
+-- copies of values with memory: 29
 
 == a part of something that is new or belongs to somebody
 struct Pack {
@@ -1973,6 +1992,7 @@ fn main() {
     print("{name} {words} {pack}")
 }
 -- ab! ["cd"] Pack(name: "ef", words: ["gh"])
+-- copies of values with memory: 2
 
 == a name with brackets means what can be called
 kind actor(max: int = 8) {
@@ -2079,7 +2099,7 @@ fn main() {
 
     print(shout("one"))
     prefix = "y"
-    print(["a", "b"].map(shout))
+    print(["a", "b"].map(&shout))
     print(shout("two"))
 
     if prefix == "y" {
@@ -2150,6 +2170,7 @@ fn main() {
 -- 14
 -- 16
 -- [5, 6, 1, 1]
+-- copies of values with memory: 2
 
 == functions inside handlers, loops, and functions for any type
 kind actor(max: int = 8) {
@@ -2178,7 +2199,7 @@ actor Fast {
 
 fn pairs<T>(items: [T]) -> [(T, T)] {
     fn pair(item: T) -> (T, T) => (item, item)
-    return items.map(pair)
+    return items.map(&pair)
 }
 
 fn main() {
@@ -2327,6 +2348,7 @@ fn main() {
 -- kept 22
 -- [["x", "x"], ["y", "y"]]
 -- 0
+-- copies of values with memory: 5
 
 == contents of calls inside things
 kind actor(max: int = 8) {
@@ -2376,6 +2398,7 @@ fn main() {
     print(wait Asker().ask())
 }
 -- 1090113
+-- copies of values with memory: 10
 
 == who owns what inside the contents of a call
 struct Shelf {
@@ -2461,6 +2484,7 @@ fn main() {
 -- null ["a", "b", "x!"]
 -- null ["a", "b", "x!", "y!"]
 -- ["left", "3"]
+-- copies of values with memory: 19
 
 == others go on while somebody waits for something slow
 import file
@@ -2545,6 +2569,7 @@ fn main() -> void! {
 -- (1, 5, 4)
 -- cannot read /nowhere: it is not there
 -- two is still known
+-- copies of values with memory: 1
 
 == a circle of waiting that takes long
 import time.*
@@ -2608,6 +2633,7 @@ fn main() {
 -- ["x1", "y", "z2", "x1", "z2", "x1", "y", "z2", "x1", "z2"] ["z2"]
 -- [[15, 2], [7]]
 -- abc1abc1
+-- copies of values with memory: 7
 
 == numbers as they stand in a file
 fn main() {
@@ -2674,6 +2700,7 @@ fn work() -> void! {
 -- true
 -- 5 ell
 -- true
+-- copies of values with memory: 5
 
 == a value outside is worked out whenever it is read
 struct Pair {
@@ -2709,6 +2736,7 @@ fn say(number: int) -> string! => "{try half(number)}"
 -- 2
 -- no, 3 is odd
 -- nothing
+-- copies of values with memory: 1
 
 == other programs
 import program.*
@@ -2754,6 +2782,7 @@ fn said(by: Program) -> string {
 -- sleep took longer than 0.05s, so it was ended
 -- cannot start ls in /nowhere: there is no such folder
 -- cannot start nobody-has-this: there is no such program
+-- copies of values with memory: 9
 
 == values go into JSON and come back
 import json
@@ -2812,6 +2841,7 @@ fn again<T: Data>(_ value: T) -> T! => try json.read(json.write(value))
 -- Part(name: "a", side: left, size: (1, 2, 3), weight: null, tags: ["a1"], more: [:], shape: box(width: 3, height: 2), pair: (1, "x"), inside: [])
 -- ["a": 0.5, "bé": 1000] [1, 2] x
 -- point [1, {"b": 2}] {"kind":"point","at":[1, {"b": 2}],"none":null}
+-- copies of values with memory: 6
 
 == JSON that does not fit says where
 import json
@@ -2879,6 +2909,7 @@ fn say(text: string) {
 -- 1:15: this is no JSON
 -- 1:9: name: this is no JSON
 -- true
+-- copies of values with memory: 17
 
 == bytes become smaller and come back
 import deflate
@@ -2929,3 +2960,147 @@ fn say(bytes: [u8], form: deflate.Form, most: int?) {
 --   7000
 --   these bytes are not packed like that
 --   something has changed on the way, because the sum of the bytes is another
+-- copies of values with memory: 4
+
+== a function that is only called looks at what is around it, and copies nothing, and neither does another field
+struct Paint {
+    name: string
+    sizes: [int]
+}
+
+struct Stock {
+    counts: [int] = [0, 0]
+
+    fn count(names: [Paint]) { counts[0] += names.count }
+}
+
+struct Level {
+    paints: [Paint]
+    stock = Stock()
+}
+
+fn main() {
+    var level = Level([])
+    for i in 0..<5 { level.paints.append(Paint("paint {i}", sizes: [i, i + 1])) }
+
+    let places = [4, 1, 3]
+    print(places.map(place => level.paints[place].name.bytes.count))
+    print(places.filter(place => level.paints[place].sizes[0] > 2))
+    print(places.any(place => level.paints[place].name == "paint 3"))
+    print(places.sorted(.ascending, by: place => level.paints[place].sizes[1]))
+    print(level.paints.any(paint => places.any(place => place == paint.sizes[0])))
+
+    level.stock.count(level.paints)
+    print(level.stock.counts)
+}
+-- [7, 7, 7]
+-- [4, 3]
+-- true
+-- [1, 3, 4]
+-- true
+-- [5, 0]
+
+== a function that is written in a call may change what is around it
+struct Person {
+    name: string
+    age: int
+}
+
+struct Town {
+    people: [Person]
+    oldest = 0
+    counts: [string: int] = [:]
+
+    fn olderThan(_ age: int) -> [string] => people.filter(person => person.age > age + oldest).map(person => person.name)
+
+    fn count() {
+        let _ages = people.map(person => {
+            counts[person.name, default: 0] += 1
+            oldest = max(oldest, person.age)
+            return person.age
+        })
+    }
+
+    fn add(names: [string], _ age: &fn(string) -> int) {
+        for name in names { people.append(Person(name, age(name))) }
+    }
+}
+
+const doubled = [1, 2, 3].map(n => n * 2).filter(n => n > 2)
+
+fn rounds(numbers: [int]) -> int {
+    var left = numbers
+    var count = 0
+    while left.any(n => n > 1) {
+        left = left.map(n => n - 1)
+        count += 1
+    }
+    return count
+}
+
+fn main() {
+    var town = Town([Person("ann" + "a", 30), Person("bob", 20)])
+    print(town.olderThan(20))
+    town.count()
+    let extra = 5
+    town.add(["x" + "y", "z"], name => name.bytes.count + extra)
+    print(town)
+    print("{doubled} {rounds([1, 5, 2])}")
+
+    var numbers = [1, 2, 3]
+    let counts = numbers.map(n => {
+        numbers.append(n * 2)
+        return numbers.count
+    })
+    print("{counts} {numbers}")
+
+    let twice = () => numbers.count * 2
+    numbers = []
+    print(twice())
+    let texts = ["b" + "b", "a"]
+    if let first = texts.sorted(.ascending, by: text => text).first { print(first) }
+    print(texts.map(text => () => text + "!").map(each => each()))
+}
+-- ["anna"]
+-- Town(people: [Person(name: "anna", age: 30), Person(name: "bob", age: 20), Person(name: "xy", age: 7), Person(name: "z", age: 6)], oldest: 30, counts: ["anna": 1, "bob": 1])
+-- [4, 6] 4
+-- [4, 5, 6] [1, 2, 3, 2, 4, 6]
+-- 12
+-- a
+-- ["bb!", "a!"]
+-- copies of values with memory: 7
+
+== who waits in a function that is lent
+import time.*
+
+kind service {}
+
+fn slowly(_ n: int) -> int {
+    wait sleep(0.001s)
+    return n * 10
+}
+
+service Shop {
+    prices = [3, 1, 2]
+    asked = 0
+
+    on ask -> [int] {
+        let all = prices.map(price => {
+            asked += 1
+            return wait slowly(price)
+        })
+        prices.append(asked)
+        return all.sorted(.descending, by: price => wait slowly(price) + prices.count)
+    }
+    on more { prices.append(9) }
+}
+
+fn main() {
+    let shop = Shop()
+    send shop.more()
+    print(wait shop.ask())
+    print(shop.prices)
+}
+-- [90, 30, 20, 10]
+-- [3, 1, 2, 9, 4]
+-- copies of values with memory: 1

@@ -10,7 +10,7 @@ pub fn write(value: anytype, indent: i64) Text {
     defer made.deinit();
     var out: Stringify = .{ .writer = &made.writer, .options = .{ .whitespace = spaces(indent) } };
     one(&out, value) catch @panic("there is no memory left");
-    return Text.part(made.written()).copied();
+    return Text.of(made.written());
 }
 
 fn spaces(indent: i64) @FieldType(Stringify.Options, "whitespace") {

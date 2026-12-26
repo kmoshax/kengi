@@ -562,8 +562,12 @@ pub fn fitBlock(body: *Body, block: Block, type_: *const Type, span: Span) Error
 }
 
 fn givenWanted(body: *Body, receives: []const tree.Name, inside: tree.Body, wanted: ?*const Type, span: Span) Error!*const Expr {
-    if (wanted == null or wanted.?.present().is != .function) return body.fail(span, "nothing here says what this function receives", .{});
-    const function = wanted.?.present().is.function;
+    const shown = if (wanted) |type_| type_.present() else null;
+    if (shown == null or shown.?.is != .function) {
+        if (receives.len > 0) return body.fail(span, "nothing here says what this function receives", .{});
+        return innerFunction(body, .{ .inside = inside, .gives = null, .span = span });
+    }
+    const function = shown.?.is.function;
     return innerFunction(body, .{ .receives = receives, .types = function.receives, .inside = inside, .gives = function.gives, .span = span });
 }
 
@@ -595,6 +599,7 @@ pub fn innerFunction(body: *Body, written: Inner) Error!*const Expr {
     const span = written.span;
     if (receives.len != types.len) return body.fail(span, "wanted a function that receives {d}, found one that receives {d}", .{ types.len, receives.len });
 
+    const first_change = body.checker.changes.items.len;
     var outside = body.*;
     var inner: Body.Inner = .{ .first_local = body.mark(), .is_lent = written.is_lent, .outside = body.inner };
     // It may be checked twice to find its type, and then everything inside of it is as well.
@@ -628,5 +633,11 @@ pub fn innerFunction(body: *Body, written: Inner) Error!*const Expr {
     if (can_end_without) return body.fail(span, "this function can end without a value", .{});
 
     const type_ = try body.plain(.{ .function = .{ .receives = types, .gives = found } });
-    return body.expr(type_, .{ .function = .{ .receives = locals, .body = block, .uses = inner.uses.items, .is_lent = written.is_lent } });
+    return body.expr(type_, .{ .function = .{
+        .receives = locals,
+        .body = block,
+        .uses = inner.uses.items,
+        .is_lent = written.is_lent,
+        .changes = .{ .from = first_change, .to = body.checker.changes.items.len },
+    } });
 }

@@ -4,6 +4,7 @@ const code = @import("../check/code.zig");
 const generics = @import("../check/generics.zig");
 const homes = @import("homes.zig");
 const interfaces = @import("interfaces.zig");
+const lines = @import("lines.zig");
 const program = @import("../check/program.zig");
 const statements = @import("statements.zig");
 const types = @import("types.zig");
@@ -246,9 +247,11 @@ fn declare(w: *Writer, function: Expr.Inner, type_: *const Type, number: usize) 
     }
 
     const outside = w.place;
+    const line = w.line;
     w.place = .{ .function = outside.function, .gives = gives, .inner = .{ .number = number, .uses = function.uses, .is_lent = function.is_lent }, .in_core = outside.in_core };
     try statements.body(w, function.body, gives);
     w.place = outside;
 
     try w.print("}} }}; ", .{});
+    try lines.comeBack(w, line);
 }

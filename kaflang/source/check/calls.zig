@@ -218,7 +218,6 @@ fn callOf(body: *Body, function: *Function, self: ?Self, places: []const Place, 
 
     const call_id = checker.newId();
     const first = checker.changes.items.len;
-    var inside: ?changes.Some = null;
     const found = try checker.arena.alloc(*const Expr, places.len);
     for (receives, ordered, checked, found) |received, argument, already, *to| {
         const type_ = received.local.type;
@@ -226,20 +225,23 @@ fn callOf(body: *Body, function: *Function, self: ?Self, places: []const Place, 
             to.* = try constants.inScope(checker, function.scope, received.default.?, type_);
             continue;
         };
-        const is_lent = received.local.lent or received.local.is_only_called;
-        const fitting = if (already != null and !is_lent) try tryFit(body, already.?, type_, value.value.span) else null;
-        const before = checker.changes.items.len;
+        const is_ready = already != null and isUsedAgain(already.?, received.local);
+        const fitting = if (is_ready) try tryFit(body, already.?, type_, value.value.span) else null;
         to.* = fitting orelse try arguments.value(body, call_id, value, received.local);
-        if (value.is_contents and received.local.is_only_called) inside = .{ .from = before, .to = checker.changes.items.len };
     }
     if (self) |of| try changes.need(body, of.value, call_id, function, of.span);
     try changes.needCall(body, function, span);
-    if (inside) |some| {
-        const in_call: changes.Some = .{ .from = first, .to = checker.changes.items.len };
-        try checker.contents.append(checker.arena, .{ .call = call_id, .in_call = in_call, .inside = some });
-    }
+    const in_call: changes.Some = .{ .from = first, .to = checker.changes.items.len };
+    for (found) |given| if (contents.isWrittenHere(given)) {
+        try checker.contents.append(checker.arena, .{ .call = call_id, .in_call = in_call, .inside = given.is.function.changes });
+    };
     const all = try std.mem.concat(checker.arena, *const Expr, &.{ found, try nested.given(body, function, span) });
     return body.expr(function.gives, .{ .call = .{ .function = function, .self = if (self) |of| of.value else null, .values = all } });
+}
+
+/// Whatever is lent has to say so with &, unless it is a function that is written there.
+fn isUsedAgain(already: *const Expr, to: *const program.Local) bool {
+    return if (to.is_only_called) contents.isWrittenHere(already) else !to.lent;
 }
 
 fn placesOf(body: *Body, receives: []const tree.Field) Error![]const Place {

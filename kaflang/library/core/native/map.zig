@@ -30,13 +30,18 @@ pub fn Map(comptime Key: type, comptime Value: type) type {
         pub fn of(pairs: []const Pair) Self {
             var map: Self = .{};
             for (pairs) |pair| {
-                map.set(pair[0], pair[1]);
-                owning.discard(pair[0]);
+                const entry = map.entryFor(pair[0]);
+                if (entry.found_existing) {
+                    owning.discard(pair[0]);
+                    owning.drop(entry.value_ptr);
+                }
+                entry.value_ptr.* = pair[1];
             }
             return map;
         }
 
         pub fn copied(self: Self) Self {
+            if (self.table.count() > 0) process.noteCopy();
             var map: Self = .{};
             for (self.keys(), self.held()) |key, value| map.set(key, owning.copy(value));
             return map;
@@ -91,9 +96,13 @@ pub fn Map(comptime Key: type, comptime Value: type) type {
         }
 
         fn find(self: *Self, key: Key) Table.GetOrPutResult {
-            const entry = self.table.getOrPut(process.memory, key) catch @panic("there is no memory left");
+            const entry = self.entryFor(key);
             if (!entry.found_existing) entry.key_ptr.* = owning.copy(key);
             return entry;
+        }
+
+        fn entryFor(self: *Self, key: Key) Table.GetOrPutResult {
+            return self.table.getOrPut(process.memory, key) catch @panic("there is no memory left");
         }
 
         pub fn remove(self: *Self, key: Key) ?Value {

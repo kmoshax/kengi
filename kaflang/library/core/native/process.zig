@@ -44,6 +44,13 @@ pub fn start(init: std.process.Init.Minimal) List(Text) {
     return given;
 }
 
+/// How often something was copied that has memory of its own. The compiler avoids that, and whoever watches sees whether it does.
+var copy_count: usize = 0;
+
+pub fn noteCopy() void {
+    if (is_watching_memory) copy_count += 1;
+}
+
 /// What a library has to do before the program is gone, also when it is broken. Another library would need a list of them.
 pub var before_end: ?*const fn () void = null;
 
@@ -57,6 +64,7 @@ pub fn end() void {
     moments.end();
     threaded.deinit();
     scratch.deinit();
+    if (copy_count > 0) std.debug.print("copies of values with memory: {d}\n", .{copy_count});
     const lost = watched.deinitLog(false);
     if (lost > 0) std.debug.print("{d} pieces of memory were never given back\n", .{lost});
 }
@@ -132,7 +140,7 @@ pub fn beginText() *std.Io.Writer {
 }
 
 pub fn endText() Text {
-    return Text.part(written()).copied();
+    return Text.of(written());
 }
 
 /// Until the next text begins.
