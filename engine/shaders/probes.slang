@@ -84,8 +84,11 @@ bool isNear(int3 cell) {
     return all(cell >= frame.near) && all(cell < frame.near + frame.near_count);
 }
 
-/// Along each axis a probe looks ahead and back, to know exactly how far it is to what never moves.
-static const uint wall_rays = 6;
+/// To each of its six sides a probe looks for a wall that never moves: straight ahead, and a little to four directions beside that. Only a
+/// wall stops all of them equally far away, and a pipe or a stair does not.
+static const uint side_count = 6;
+static const uint rays_to_side = 5;
+static const uint wall_rays = side_count * rays_to_side;
 static const uint most_rays = 48;
 /// On a weak GPU many rays hold up the whole picture, so it takes fewer and needs more time to settle.
 static const uint ray_count = is_strong ? most_rays : 24;
@@ -111,7 +114,7 @@ void updateProbes(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
     // The same even spread of directions, turned a different way every time.
     float2 turned = float2(hash(float3(which % 977, frame.tick % 1009, 1)), hash(float3(which % 983, frame.tick % 1013, 2)));
 
-    if (thread < wall_rays) walls[thread] = distanceToWall(from, thread);
+    if (thread < wall_rays) walls[thread] = roomToSide(from, thread / rays_to_side, thread % rays_to_side);
     else if (thread < wall_rays + ray_count) follow(from, spreadDirection(thread - wall_rays, ray_count, turned), thread - wall_rays);
     GroupMemoryBarrierWithGroupSync();
 
@@ -133,12 +136,26 @@ void choose(uint turn) {
     is_wanted = frame.near_updates == 0 || !isNear(cell);
 }
 
-float distanceToWall(float3 from, uint ray) {
+/// How far one ray to a side comes in that direction.
+float roomToSide(float3 from, uint side, uint ray) {
     static const float reach = 100;
+    static const float2 beside[rays_to_side] = { float2(0, 0), float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1) };
+    static const float tilt = 0.6;
 
+    uint axis = side / 2;
     float3 direction = 0;
-    direction[ray / 2] = ray % 2 == 0 ? 1 : -1;
-    return trace(from, direction, reach, frame.level).far;
+    direction[axis] = side % 2 == 0 ? 1 : -1;
+    direction[(axis + 1) % 3] = beside[ray].x * tilt;
+    direction[(axis + 2) % 3] = beside[ray].y * tilt;
+    direction = normalize(direction);
+    return trace(from, direction, reach, frame.level).far * abs(direction[axis]);
+}
+
+/// How far a wall on a side is away, if there is one.
+float wallAtSide(uint side) {
+    float farthest = 0;
+    for (uint i = 0; i < rays_to_side; i++) farthest = max(farthest, walls[side * rays_to_side + i]);
+    return farthest;
 }
 
 void follow(float3 from, float3 direction, uint ray) {
@@ -174,7 +191,7 @@ void learn(inout Probe probe, float2 turned) {
     probe.all = lerp(probe.all, now.all, mix);
     for (int axis = 0; axis < 3; axis++) {
         probe.side[axis] = lerp(probe.side[axis], now.side[axis], mix);
-        probe.ahead[axis] = walls[axis * 2];
-        probe.back[axis] = walls[axis * 2 + 1];
+        probe.ahead[axis] = wallAtSide(axis * 2);
+        probe.back[axis] = wallAtSide(axis * 2 + 1);
     }
 }

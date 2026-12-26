@@ -130,11 +130,16 @@ Asking the whole map for each lamp and each pixel was right, and too slow: `worl
 the rays, not the code: with the code there and no ray sent it was 2.67.
 
 But neither the lamps of a map nor its walls ever move. So each lamp looks around once, before the first picture, in 128 x 128 directions, and
-remembers how far it sees. A pixel reads four of these numbers. That is 2.65 ms, the light of the probes gets cheaper too, and a weak GPU has
+remembers how far it sees. A pixel read four of these numbers. That is 2.65 ms, the light of the probes gets cheaper too, and a weak GPU has
 right lamps for the first time. Against exact rays the picture of the hall differs by 0.68 %. Without any walls for lamps it was 3.36 %.
 
-- It takes 64 KiB for each lamp. Three hundred lamps are 19 MiB.
-- Edges of lamp shadows are soft, and a thing very close to a wall throws no shadow on it.
+- **Teeth, found on real maps.** Where a shadow ended far from its lamp, one direction was a patch of 20 cm on the wall, and the edge became a
+  saw. Now a patch says one of two things. Either there is one flat wall, and how it leans: then every point is known exactly. Or there are
+  several, and how near the first and the last are: only what is between them needs a ray. In rooms that is every fifth to every second
+  pixel. A lamp whose light is less than 5 % of what is there anyway gets no ray.
+- It takes 64 KiB for each lamp. The map with the most lamps has 868 of them, which are 54 MiB.
+- A ray to a lamp has to end at the lamp. It began 2 cm in front of the wall and kept its direction, so it passed the lamp by 2 cm, and
+  whatever stood close to the lamp threw its shadow 20 cm beside the right place.
 - Lamps between blocks still send rays, because blocks change. Those rays are quick.
 
 ## Two things learned about shaders

@@ -274,7 +274,7 @@ pub const Lamp = extern struct {
     /// From its middle to its own farthest corner. Nothing this near stands in its way.
     radius: f32 = 0,
     /// How far it sees in every direction, when neither it nor the walls around it ever move. Without this, rays find out.
-    /// Four directions share a number, and each has 255 steps to `reach`.
+    /// `sights.slang` knows what the numbers say.
     sights: At(u32) = .nowhere,
     /// Where it shines to, and the cosine of how far to the side. With -1 it shines everywhere.
     ahead: [3]f32 = .{ 0, -1, 0 },
@@ -286,6 +286,8 @@ pub const Lamp = extern struct {
 
 /// A lamp remembers so many directions along each side of a square.
 pub const sight_size = 128;
+/// In metres. Whatever is nearer to a lamp counts as if it were here.
+pub const nearest_sight = 0.2;
 
 /// Around the eye the world is cut into cells, and each knows the lamps that reach into it. There are a few sizes of cells, and each one
 /// is twice as large as the one before.

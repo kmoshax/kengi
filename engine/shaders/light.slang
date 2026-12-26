@@ -149,71 +149,123 @@ FromLamp lightOfLamp(Lamp lamp, float3 position, float3 normal) {
     float share = saturate(dot(normal, to_lamp)) * edge * edge;
     // The edge of a cone is soft.
     if (lamp.narrow > -1) share *= smoothstep(lamp.narrow, lerp(lamp.narrow, 1, 0.3), -dot(to_lamp, lamp.ahead));
-    if (share > 0) share *= lampSees(lamp, position, normal);
     return { lamp.color * share / (far_squared + lamp.width * lamp.width), to_lamp, far };
 }
 
-/// Whether nothing stands between a place and a lamp. Lamps that remember what they see only have to ask for what moves.
-bool isLit(Lamp lamp, FromLamp light, float3 position, float3 normal) {
-    Ray ray = { position + normal * 0.02, light.way };
-    ray.only_changing = lamp.sights != nullptr;
-    return isFree(ray, light.far - lamp.radius);
+float brightest(float3 light) {
+    return max(light.r, max(light.g, light.b));
 }
+
+/// What light falls on.
+struct Lit {
+    float3 position;
+    float3 normal;
+    float3 to_eye;
+    float rough = 1;
+    /// What it mirrors from straight ahead.
+    float3 straight = 0;
+};
 
 struct FromLamps {
     /// What falls on the surface, and what it mirrors of that to the eye.
     float3 arriving;
     float3 shining;
+
+    [mutating] void add(Lamp lamp, FromLamp light, Lit lit, float share) {
+        // A lamp has a size, so what mirrors it shows it wider than a point (Brian Karis, "Real Shading in Unreal Engine 4", 2013).
+        float spread = sqrt(saturate(lit.rough * lit.rough + lamp.radius / (2 * light.far)));
+        arriving += share * light.arriving;
+        shining += share * 3.14159 * light.arriving * shine(lit.normal, lit.to_eye, light.way, spread, lit.straight);
+    }
 };
 
-/// The light of all lamps before number `end` that reach a place. `straight` is what the surface mirrors from straight ahead.
-FromLamps lightOfLamps(float3 position, float3 normal, float3 to_eye, float rough, float3 straight, uint end) {
+/// Lamps that rays have to look for.
+struct Sought {
+    static const uint most = 8;
+
+    uint lamps[most] = {};
+    uint count = 0;
+
+    /// Whether there is still room for one more.
+    [mutating] bool add(uint lamp) {
+        if (count == most) return false;
+        lamps[count++] = lamp;
+        return true;
+    }
+};
+
+/// Whether nothing stands between a surface and a lamp, or nothing that changes.
+bool isLit(Lamp lamp, Lit lit, float far, bool only_changing) {
+    float3 from = inFrontOf(lit.position, lit.normal, far);
+    float3 to_lamp = lamp.position - from;
+    Ray ray = { from, normalize(to_lamp) };
+    ray.only_changing = only_changing;
+    return isFree(ray, length(to_lamp) - lamp.radius);
+}
+
+/// The light of all lamps before number `end` that reach a place. `around` is how bright it is there anyway: beside that nobody sees where
+/// the shadow of a much fainter lamp ends, so it is enough to know roughly whether something stands in its way.
+FromLamps lightOfLamps(Lit lit, uint end, float around) {
+    static const float faint = 0.05;
+
     FromLamps sum = {};
+    Sought sought = {};
     // What moves throws a shadow in the light of the strongest lamp only. In all others it could hardly be seen.
-    FromLamps strongest = {};
-    FromLamp strongest_light = {};
-    Lamp strongest_lamp = {};
+    uint strongest = 0;
     float most = 0;
 
-    uint place = lampsNear(position);
+    uint place = lampsNear(lit.position);
     while (place != 0) {
         LampNode node = frame.lamp_nodes[place];
         place = node.next;
         if (node.lamp >= end) continue;
 
         Lamp lamp = frame.lamps[node.lamp];
-        FromLamp light = lightOfLamp(lamp, position, normal);
-        float strength = max(light.arriving.r, max(light.arriving.g, light.arriving.b));
+        FromLamp light = lightOfLamp(lamp, lit.position, lit.normal);
+        float strength = brightest(light.arriving);
         if (strength <= 0) continue;
-        if (lamp.sights == nullptr && !isLit(lamp, light, position, normal)) continue;
 
-        // A lamp has a size, so what mirrors it shows it wider than a point (Brian Karis, "Real Shading in Unreal Engine 4", 2013).
-        float spread = sqrt(saturate(rough * rough + lamp.radius / (2 * light.far)));
-        FromLamps one = { light.arriving, 3.14159 * light.arriving * shine(normal, to_eye, light.way, spread, straight) };
-        sum.arriving += one.arriving;
-        sum.shining += one.shining;
-        if (lamp.sights != nullptr && strength > most) {
+        Passed passed = passedWalls(lamp, inFrontOf(lit.position, lit.normal, light.far));
+        if (!passed.is_exact && sought.add(node.lamp)) continue;
+        if (passed.share == 0) continue;
+
+        sum.add(lamp, light, lit, passed.share);
+        if (passed.is_exact && strength > most) {
             most = strength;
-            strongest = one;
-            strongest_light = light;
-            strongest_lamp = lamp;
+            strongest = node.lamp;
         }
     }
+    if (most > 0) {
+        Lamp lamp = frame.lamps[strongest];
+        FromLamp light = lightOfLamp(lamp, lit.position, lit.normal);
+        if (!isLit(lamp, lit, light.far, true)) sum.add(lamp, light, lit, -1);
+    }
 
-    if (most > 0 && !isLit(strongest_lamp, strongest_light, position, normal)) {
-        sum.arriving -= strongest.arriving;
-        sum.shining -= strongest.shining;
+    // These rays start here and not in the loop above, because pixels beside each other wait for each other's rays.
+    for (uint i = 0; i < sought.count; i++) {
+        Lamp lamp = frame.lamps[sought.lamps[i]];
+        FromLamp light = lightOfLamp(lamp, lit.position, lit.normal);
+        bool is_faint = brightest(light.arriving) < faint * (around + brightest(sum.arriving));
+        if (is_faint && lamp.sights != nullptr) {
+            sum.add(lamp, light, lit, 0.5);
+        } else if (isLit(lamp, lit, light.far, false)) {
+            sum.add(lamp, light, lit, 1);
+        }
     }
     return sum;
 }
 
+/// Beside so much light every lamp is faint.
+static const float endless_light = 1e9;
+
+/// The light of lamps on something small, where nobody sees a shadow end.
 float3 lamplight(float3 position, float3 normal) {
-    return lightOfLamps(position, normal, normal, 1, 0, frame.lamp_count).arriving;
+    return lightOfLamps({ position, normal, normal }, frame.lamp_count, endless_light).arriving;
 }
 
 /// Without what only flashes. Whoever remembers light must not remember that.
 float3 lastingLamplight(float3 position, float3 normal) {
-    return lightOfLamps(position, normal, normal, 1, 0, frame.lasting_lamps).arriving;
+    return lightOfLamps({ position, normal, normal }, frame.lasting_lamps, endless_light).arriving;
 }
 
 /// How much of the sun or the moon reaches a point, from 0 to 1.

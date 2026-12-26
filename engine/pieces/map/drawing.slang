@@ -106,17 +106,44 @@ float4 clearPixel(MeshPoint input) : SV_Target {
     return float4(hazy(pane.rgb, -to_eye, far), pane.a);
 }
 
-/// Each lamp of the map looks around, four directions at a time. `thing` is the first of them.
+/// How near the first wall is in a direction, whose place on the square is counted in patches.
+float nearestWall(Lamp lamp, float2 place) {
+    float3 direction = fromSquare(clamp(place / sight_size, 0, 1));
+    Ray ray = { lamp.position + direction * lamp.radius, direction };
+    Hit hit = nothingWithin(lamp.reach);
+    traceMap(ray, hit);
+    return hit.far < lamp.reach ? nearnessOf(direction * (lamp.radius + hit.far)) : 0;
+}
+
+/// Looks at three by three places from one corner of a patch to the other. Where all of them are on one flat wall, each is as far from the
+/// middle as the slope says.
+uint lookThrough(Lamp lamp, int2 patch) {
+    float seen[9];
+    float nearest = 0;
+    float farthest = 1;
+    for (int i = 0; i < 9; i++) {
+        seen[i] = nearestWall(lamp, patch + float2(i % 3, i / 3) / 2);
+        nearest = max(nearest, seen[i]);
+        farthest = min(farthest, seen[i]);
+    }
+
+    float middle = seen[4];
+    float2 slope = float2(seen[5] - seen[3], seen[7] - seen[1]);
+    bool is_flat = middle > 0 && all(abs(slope) < steepest * middle);
+    for (int i = 0; i < 9; i++) {
+        float here = middle + dot(slope, float2(i % 3, i / 3) / 2 - 0.5);
+        is_flat = is_flat && abs(seen[i] - here) < 0.0005 * middle;
+    }
+    if (is_flat) return packedFlat(middle, slope);
+
+    // Between those places the walls go on, and come a little nearer or go farther away.
+    static const float between = 0.1;
+    return packedWalls(nearest * (1 + between), farthest * (1 - between));
+}
+
+/// Each lamp of the map looks around. `thing` is the first of them.
 [shader("compute")] [numthreads(64, 1, 1)]
 void lookAround(uint3 id : SV_DispatchThreadID) {
     Lamp lamp = frame.lamps[thing + id.y];
-    uint packed = 0;
-    for (uint i = 0; i < 4; i++) {
-        uint index = id.x * 4 + i;
-        Ray ray = { lamp.position, fromSquare((float2(index % sight_size, index / sight_size) + 0.5) / sight_size) };
-        Hit hit = nothingWithin(lamp.reach);
-        traceMap(ray, hit);
-        packed |= uint(ceil(hit.far / lamp.reach * 255)) << (i * 8);
-    }
-    lamp.sights[id.x] = packed;
+    lamp.sights[id.x] = lookThrough(lamp, int2(id.x % sight_size, id.x / sight_size));
 }

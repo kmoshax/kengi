@@ -24,68 +24,98 @@ float distanceToNode(Node node, float3 from, float3 inverse, float far) {
     return enter <= leave ? enter : out_of_reach;
 }
 
+/// What a node leads to: its triangles, or the first of its two children. In one number, so whoever goes there need not read the node again.
+struct Way {
+    uint packed = 0;
+
+    __init(Node node) {
+        packed = node.first << count_bits | node.count;
+    }
+
+    uint first() {
+        return packed >> count_bits;
+    }
+
+    /// 0 when it leads to children.
+    uint triangleCount() {
+        return packed & (1 << count_bits) - 1;
+    }
+};
+
+struct TriangleHit {
+    float far;
+    /// Of the triangle, when there is one.
+    uint number = no_triangle;
+
+    static const uint no_triangle = 0xffffffffu;
+};
+
+/// Möller and Trumbore's way to hit a triangle.
+void meetTriangle(Triangle triangle, uint number, float3 from, float3 direction, inout TriangleHit nearest) {
+    float3 across_v = cross(direction, triangle.v);
+    float3 from_corner = from - triangle.corner;
+    float3 across_u = cross(from_corner, triangle.u);
+    float determinant = dot(triangle.u, across_v);
+    if (abs(determinant) < 1e-9) return;
+
+    float along_u = dot(from_corner, across_v) / determinant;
+    float along_v = dot(direction, across_u) / determinant;
+    float far = dot(triangle.v, across_u) / determinant;
+    bool is_inside = along_u >= 0 && along_v >= 0 && along_u + along_v <= 1;
+    if (is_inside && far >= 1e-4 && far < nearest.far) nearest = { far, number };
+}
+
+/// The nearest triangle before `far`, or with `any` the first one that is found.
+TriangleHit meetTriangles(Map map, float3 from, float3 direction, float far, bool any) {
+    static const int most_waiting = 24;
+
+    TriangleHit nearest = { far };
+    float3 inverse = 1 / select(abs(direction) < 1e-7, 1e-7, direction);
+    Node root = map.nodes[0];
+    if (distanceToNode(root, from, inverse, far) > nearly_out_of_reach) return nearest;
+
+    Way waiting[most_waiting] = {};
+    int waiting_count = 0;
+    Way current = Way(root);
+    while (true) {
+        uint count = current.triangleCount();
+        if (count == 0) {
+            Node left = map.nodes[current.first()];
+            Node right = map.nodes[current.first() + 1];
+            float to_left = distanceToNode(left, from, inverse, nearest.far);
+            float to_right = distanceToNode(right, from, inverse, nearest.far);
+            bool left_first = to_left <= to_right;
+
+            if (max(to_left, to_right) < nearly_out_of_reach && waiting_count < most_waiting) {
+                waiting[waiting_count++] = Way(left_first ? right : left);
+            }
+            if (min(to_left, to_right) < nearly_out_of_reach) {
+                current = Way(left_first ? left : right);
+                continue;
+            }
+        }
+        for (uint i = 0; i < count; i++) {
+            uint number = current.first() + i;
+            meetTriangle(map.triangles[number], number, from, direction, nearest);
+        }
+
+        bool is_enough = any && nearest.number != TriangleHit.no_triangle;
+        if (is_enough || waiting_count == 0) return nearest;
+        current = waiting[--waiting_count];
+    }
+}
+
 /// The nearest triangle of the map, if it is nearer than what was hit before.
 void traceMap(Ray ray, inout Hit hit) {
     if (ray.only_changing) return;
 
-    static const int most_waiting = 24;
-    static const uint no_material = 0xffffffffu;
-
     Map map = readMap();
-    float3 from = ray.from;
-    float3 direction = ray.direction;
-    float3 inverse = 1 / select(abs(direction) < 1e-7, 1e-7, direction);
-    uint waiting[most_waiting] = {};
-    int waiting_count = 0;
-    uint current = 0;
-    float nearest = hit.far;
-    float3 normal = 0;
-    uint material = no_material;
-    if (distanceToNode(map.nodes[0], from, inverse, nearest) > nearly_out_of_reach) return;
+    TriangleHit nearest = meetTriangles(map, ray.from, ray.direction, hit.far, ray.any);
+    if (nearest.number == TriangleHit.no_triangle) return;
 
-    while (true) {
-        Node node = map.nodes[current];
-        if (node.count > 0) {
-            for (uint i = node.first; i < node.first + node.count; i++) {
-                // Möller and Trumbore's way to hit a triangle.
-                Triangle triangle = map.triangles[i];
-                float3 across_v = cross(direction, triangle.v);
-                float3 from_corner = from - triangle.corner;
-                float3 across_u = cross(from_corner, triangle.u);
-                float determinant = dot(triangle.u, across_v);
-                if (abs(determinant) < 1e-9) continue;
-
-                float along_u = dot(from_corner, across_v) / determinant;
-                float along_v = dot(direction, across_u) / determinant;
-                float far = dot(triangle.v, across_u) / determinant;
-                if (along_u < 0 || along_v < 0 || along_u + along_v > 1 || far < 1e-4 || far >= nearest) continue;
-
-                nearest = far;
-                normal = cross(triangle.u, triangle.v);
-                material = triangle.material;
-            }
-        } else {
-            uint left = node.first;
-            uint right = node.first + 1;
-            float to_left = distanceToNode(map.nodes[left], from, inverse, nearest);
-            float to_right = distanceToNode(map.nodes[right], from, inverse, nearest);
-            uint nearer = to_left <= to_right ? left : right;
-            uint other = to_left <= to_right ? right : left;
-
-            if (max(to_left, to_right) < nearly_out_of_reach && waiting_count < most_waiting) waiting[waiting_count++] = other;
-            if (min(to_left, to_right) < nearly_out_of_reach) {
-                current = nearer;
-                continue;
-            }
-        }
-
-        bool is_enough = ray.any && material != no_material;
-        if (is_enough || waiting_count == 0) break;
-        current = waiting[--waiting_count];
-    }
-    if (material == no_material) return;
-
-    bool is_back = dot(normal, direction) > 0;
-    float3 color = is_back ? 0 : plainColor(map.materials[material]);
-    hit = { nearest, normalize(normal), color, is_back };
+    Triangle triangle = map.triangles[nearest.number];
+    float3 normal = normalize(cross(triangle.u, triangle.v));
+    bool is_back = dot(normal, ray.direction) > 0;
+    float3 color = is_back || ray.any ? 0 : plainColor(map.materials[triangle.material]);
+    hit = { nearest.far, normal, color, is_back };
 }

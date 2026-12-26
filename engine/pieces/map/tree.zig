@@ -2,13 +2,17 @@ const std = @import("std");
 const shaders = @import("shaders");
 const scene = @import("scene");
 const V3 = @import("math").V3;
-const Node = @import("map").layout.Node;
-const Triangle = @import("map").layout.Triangle;
+const layout = @import("map").layout;
+const Node = layout.Node;
+const Triangle = layout.Triangle;
 const Way = @import("cutting.zig").Way;
 const Kinds = @import("kinds.zig").Kinds;
 
 /// A box with this few triangles is not divided any further.
 const few = 4;
+comptime {
+    std.debug.assert(few < 1 << layout.count_bits);
+}
 /// How many places along each axis are tried for dividing a box.
 const slot_count = 12;
 

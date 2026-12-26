@@ -33,7 +33,8 @@ float3 lightOnThin(Seen seen, float3 world, float3 to_eye) {
     float3 toward_light = normalize(normal * 0.7 + up);
     float3 around = seen.open * (seen.nature == crown ? lightOfProbe(*frame.open, toward_light) : bouncedAround(world, toward_light));
     float3 mirrored = around * (straight + 0.12 * grazing(normal, to_eye)) * saturate(normal.y + 0.4);
-    FromLamps lamps = lightOfLamps(world, normal, to_eye, seen.rough, straight, frame.lamp_count);
+    Lit lit = { world, normal, to_eye, seen.rough, straight };
+    FromLamps lamps = lightOfLamps(lit, frame.lamp_count, brightest(around));
     return light + (seen.color + through * 0.5) * around + seen.color * lamps.arriving + lamps.shining + mirrored;
 }
 
@@ -49,8 +50,10 @@ float3 openFor(float3 color, float open) {
 /// As rough as can be, such as soil: it mirrors nothing.
 float3 lightOnMatte(Seen seen, float3 world) {
     float facing = saturate(dot(seen.normal, frame.sun_direction));
+    float3 around = bounced(world, seen.normal);
     float3 arriving = facing > 0 ? facing * sunOn(seen, world, seen.normal) : float3(0);
-    arriving += lamplight(world, seen.normal) + bounced(world, seen.normal) * openFor(seen.color, seen.open);
+    arriving += lightOfLamps({ world, seen.normal, seen.normal }, frame.lamp_count, brightest(around)).arriving;
+    arriving += around * openFor(seen.color, seen.open);
     return seen.color * arriving;
 }
 
@@ -59,7 +62,12 @@ float3 lightOnPlain(Seen seen, float3 world, float3 to_eye) {
     float3 straight = lerp(float3(0.04), seen.color, seen.share);
     float3 body = seen.color * (1 - seen.share);
 
-    FromLamps lamps = lightOfLamps(world, normal, to_eye, seen.rough, straight, frame.lamp_count);
+    Probe around = probeBeside(world, normal);
+    float3 arriving = lightOfProbe(around, normal);
+    float3 mirrored = lightOfProbe(around, reflect(-to_eye, normal));
+
+    Lit lit = { world, normal, to_eye, seen.rough, straight };
+    FromLamps lamps = lightOfLamps(lit, frame.lamp_count, brightest(arriving));
     float3 color = body * lamps.arriving + lamps.shining;
     float facing = saturate(dot(normal, frame.sun_direction));
     if (facing > 0) {
@@ -68,9 +76,6 @@ float3 lightOnPlain(Seen seen, float3 world, float3 to_eye) {
     }
 
     // Around corners and inside joints less light arrives.
-    Probe around = probeBeside(world, normal);
-    float3 arriving = lightOfProbe(around, normal);
-    float3 mirrored = lightOfProbe(around, reflect(-to_eye, normal));
     float3 mirror_share = straight + (1 - straight) * grazing(normal, to_eye) * (1 - seen.rough);
     color += body * arriving * openFor(body, seen.open);
     return color + mirror_share * lerp(mirrored, arriving, seen.rough) * (1 - 0.6 * seen.rough) * seen.open;

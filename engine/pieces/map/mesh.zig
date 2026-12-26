@@ -9,7 +9,7 @@ const Grid = @import("drawing").Grid;
 const Lamp = @import("scene").Lamp;
 
 /// In which each lamp remembers how far it sees, four directions in each.
-const sight_numbers = shaders.sight_size * shaders.sight_size / 4;
+const sight_numbers = shaders.sight_size * shaders.sight_size;
 
 /// Metres from the middle of a lamp to its own edge.
 const lamp_radius = 0.05;

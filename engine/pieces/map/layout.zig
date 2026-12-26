@@ -23,5 +23,8 @@ pub const Copy = extern struct { position: [3]f32, right: [3]f32, up: [3]f32, ba
 /// Part of the tree over the map's triangles. With `count` 0 its two children are at `first` and `first + 1`.
 pub const Node = extern struct { low: [3]f32, first: u32, high: [3]f32, count: u32 };
 
+/// Rays keep the `count` of a node in so many bits.
+pub const count_bits = 4;
+
 /// A corner, the two edges from it, and the material.
 pub const Triangle = extern struct { corner: [3]f32, material: u32, u: [3]f32, unused0: u32 = 0, v: [3]f32, unused1: u32 = 0 };
