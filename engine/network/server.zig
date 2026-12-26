@@ -158,7 +158,7 @@ pub const Server = struct {
 
     fn welcome(self: *Server, from: Address, version: u64) !void {
         if (version != net.versionOf(self.host.shared)) return self.refuse(from, "a different version of the game");
-        const slot = self.placeOf(from) orelse self.freePlace() orelse return self.refuse(from, "the server is full");
+        const slot = self.placeOf(from) orelse self.freePlace() orelse self.placeOfBot() orelse return self.refuse(from, "the server is full");
 
         const player = &self.players[slot];
         if (!player.used) {
@@ -203,6 +203,15 @@ pub const Server = struct {
 
     fn freePlace(self: *const Server) ?usize {
         for (self.players[0..self.host.shared.seats], 0..) |player, slot| if (!player.used) return slot;
+        return null;
+    }
+
+    /// Bots make room for people.
+    fn placeOfBot(self: *Server) ?usize {
+        for (self.players[0..self.host.shared.seats], 0..) |player, slot| if (player.bot) {
+            self.remove(slot);
+            return slot;
+        };
         return null;
     }
 
