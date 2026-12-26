@@ -17,7 +17,7 @@ pub native kind entity(max: int = 256) {
 
     /// The match begins. All places of a name that has this are taken then, up to its `max`, and each finds its own by its `slot`.
     on start
-    /// Somebody wants to play. Each person gets an entity of every name that has this.
+    /// Somebody wants to play. Each person gets an entity of every name that has this, so its `max` is how many can play.
     on join
     /// 60 times a second. The computer of whoever plays it does the same a little earlier, and what it guessed wrong is put right.
     on update(input: Input, dt: s)

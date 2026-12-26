@@ -49,7 +49,7 @@ see them, because the server and the client both ask the world of that tick (`wo
 ## Working on it
 - `engine/kengi play|serve|join|check|tour|build <game folder>` compiles what changed and runs it. While playing, saved code and shaders
   appear by themselves. A file with a mistake is used as it was before, so it holds up nobody else.
-- Run `engine/kengi check games/mokaa games/waha games/course` after every change, with `--bots 20 --delay 100 --loss 2`.
+- Run `engine/kengi check games/mokaa games/waha games/course games/yard` after every change, with `--bots 20 --delay 100 --loss 2`.
   After a change to drawing look at the picture. `--eye x,y,z,yaw,pitch` takes it from a fixed place, `--clock 290` at night in `waha`.
 - The time of a `check` passes only from picture to picture. A busy computer makes it slower, but the same program always gives the same
   match, so several may run at once. Only while one measures its times do the others wait, and only those that are `check` too.

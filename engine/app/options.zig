@@ -37,7 +37,7 @@ pub const help =
     \\  --turns <folder>                   for check, measure times while no other check with this folder draws
     \\  --stand <yaw,pitch,key...>         for check, the first player stands still, looks there and presses these keys once a
     \\                                     second, such as two,left_mouse
-    \\  --through <slot>                   for check, what this player sees. The first bot has slot 63, the next 62
+    \\  --through <slot>                   for check, what this player sees. The bots have the last slots, such as 63 and 62
     \\  --beside <slot>                    for check, go along with this player and look at them from outside
     \\  --turning <speed>                  every --eye and whoever stands turns left and right, so many radians a second
     \\  --film <n>x<seconds>               put that many pictures, so far apart, on one sheet

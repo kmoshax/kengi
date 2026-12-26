@@ -1,3 +1,4 @@
+import curtain
 import engine.*
 import math.*
 import people

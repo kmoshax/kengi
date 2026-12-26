@@ -6,7 +6,7 @@ Three projects that live side by side. Read `GOAL.md` for what we are building.
 |---|---|---|
 | `engine/` | a game engine with no editor, in Zig 0.17.1, and its libraries for games in kaflang | the language, in `engine/library/` |
 | `kaflang/` | our programming language, with its compiler in Zig | nothing |
-| `games/` | in kaflang: `mokaa/`, a shooter for many people, `waha/`, a small world of blocks, and `course/`, where people walk over everything that gives feet trouble | `engine/` |
+| `games/` | in kaflang: `mokaa/`, a shooter for many people, `waha/`, a small world of blocks, `course/`, where people walk over everything that gives feet trouble, and `yard/`, seen from above and played with a free mouse, which keeps the engine from taking every game for a shooter | `engine/` |
 
 `engine/` knows no game: no word such as weapon, team or crouch belongs there. `kaflang/` knows neither games nor engines. Each has a
 `CLAUDE.md` of its own.
@@ -19,7 +19,7 @@ Three projects that live side by side. Read `GOAL.md` for what we are building.
 ```
 engine/kengi play  games/mokaa --bots 10
 engine/kengi check games/waha --bots 30 --delay 100 --loss 2 --picture /tmp/a.png
-engine/kengi check games/mokaa games/waha games/course --bots 20 --delay 100 --loss 2
+engine/kengi check games/mokaa games/waha games/course games/yard --bots 20 --delay 100 --loss 2
 cd kaflang && zig build check
 ```
 

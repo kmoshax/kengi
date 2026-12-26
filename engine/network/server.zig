@@ -74,8 +74,9 @@ pub const Server = struct {
 
     /// They take the last places, so that people get the first ones.
     pub fn addBots(self: *Server, wanted: u32) void {
-        for (0..@min(wanted, self.players.len)) |i| {
-            const slot = self.players.len - 1 - i;
+        const seats = self.host.shared.seats;
+        for (0..@min(wanted, seats)) |i| {
+            const slot = seats - 1 - i;
             self.players[slot] = .{ .used = true, .bot = true };
             self.callFor(slot, .join);
         }
@@ -201,7 +202,7 @@ pub const Server = struct {
     }
 
     fn freePlace(self: *const Server) ?usize {
-        for (self.players, 0..) |player, slot| if (!player.used) return slot;
+        for (self.players[0..self.host.shared.seats], 0..) |player, slot| if (!player.used) return slot;
         return null;
     }
 

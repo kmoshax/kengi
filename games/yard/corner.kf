@@ -1,0 +1,37 @@
+import engine.*
+import math.*
+
+const colors = [rgb(0xe0523a), rgb(0x3a86e0), rgb(0xe8b83a), rgb(0x52b36a)]
+const side = 6m
+
+/// Whoever plays for it brings crates here.
+entity Corner(max: 4) {
+    on start {}
+
+    color: vec3 => colors[slot]
+    middle: vec3<m> => (slot % 2 == 0 ? -9.5m : 9.5m, 0m, slot < 2 ? -9.5m : 9.5m)
+
+    fn holds(_ place: vec3<m>) -> bool => abs(place.x - middle.x) < side / 2 && abs(place.z - middle.z) < side / 2
+
+    fn count() -> int {
+        var found = 0
+        for crate in Crate.all {
+            if holds(crate.position) { found += 1 }
+        }
+        return found
+    }
+
+    on view {
+        for along in [-1, 1] {
+            box(at: middle + (along * side / 2, 0.01m, 0m), size: (0.16m, 0.03m, side), color)
+            box(at: middle + (0m, 0.01m, along * side / 2), size: (side, 0.03m, 0.16m), color)
+        }
+    }
+}
+
+fn cornerAt(_ place: vec3<m>) -> Corner? {
+    for corner in Corner.all {
+        if corner.holds(place) { return corner }
+    }
+    return null
+}

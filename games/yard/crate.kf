@@ -1,0 +1,32 @@
+import engine.*
+import math.*
+import physics.*
+
+const wood = rgb(0xb08a5a)
+
+entity Crate(max: 24) {
+    using body = Body(size: (1, 1, 1)m, mass: 30kg)
+
+    on start {
+        let ring = slot / 8
+        let angle = slot * 0.785rad + ring * 0.3rad
+        position = (cos(angle) * (3m + ring * 1.6m), 1.4m + ring * 1.1m, sin(angle) * (3m + ring * 1.6m))
+        facing = Look(yaw: angle)
+    }
+
+    /// Somebody holds it there. It hurries after the hand, but no wall lets it through.
+    on pull(toward: vec3<m>, dt: s) {
+        let away = toward - position
+        let wanted = away.direction * min(away.length * 7 / 1s, 11m/s)
+        velocity = velocity.approach(wanted, by: 60m/s/s * dt)
+        spin = spin * exp(-dt / 0.2s)
+    }
+
+    on view {
+        let color = cornerAt(position)?.color ?? wood
+        box(at: position, size: size * 0.94, color * 0.8, facing)
+        for away in [-1, 1] {
+            box(at: position + facing.above * away * 0.4m, size: (1m, 0.2m, 1m), color, facing)
+        }
+    }
+}

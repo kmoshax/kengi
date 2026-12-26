@@ -106,6 +106,7 @@ fn newWorld() *World {
 
 fn begin() void {
     work.current = .{ .own = work.now, .others = work.now };
+    work.shared.seats = worlds.seats;
     const goes_on = saving.takeOver();
     saving.describe();
     if (!goes_on) return run(.start);

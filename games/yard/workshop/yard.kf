@@ -1,0 +1,24 @@
+//! A yard with a wall around it, and a low ramp in the middle that crates slide down from.
+import building.*
+import engine.*
+import math.*
+
+const half = 13m
+
+const ground = Material(color: rgb(0x9a9184), surface: .concrete)
+const brick = Material(color: rgb(0x9c5a44), surface: .brick)
+const stone = Material(color: rgb(0xc9c2b4), surface: .concrete)
+
+fn main() {
+    let level = newLevel()
+    level.block(from: (-half - 4m, -1m, -half - 4m), to: (half + 4m, 0m, half + 4m), ground)
+    for side in [-1, 1] {
+        level.block(from: (side * half, 0m, -half - 0.4m), to: (side * (half + 0.4m), 1.2m, half + 0.4m), brick)
+        level.block(from: (-half, 0m, side * half), to: (half, 1.2m, side * (half + 0.4m)), brick)
+    }
+
+    level.between(slope(-2m), slope(2m), stone)
+    level.save("maps/yard")
+}
+
+fn slope(_ z: m) -> [vec3<m>] => [(-3.4m, 0m, z), (-1.2m, 0.7m, z), (1.2m, 0.7m, z), (3.4m, 0m, z)]

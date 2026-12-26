@@ -1,0 +1,8 @@
+//! What a game shows until it has begun, when it has nothing of its own for that. Importing it is enough.
+import screen.*
+
+overlay Curtain {
+    loading = Loading()
+
+    on view(dt) { loading.draw(dt) }
+}

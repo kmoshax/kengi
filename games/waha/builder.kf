@@ -1,4 +1,5 @@
 import blocks.*
+import curtain
 import engine.*
 import math.*
 import people

@@ -149,6 +149,8 @@ pub const Shared = extern struct {
     /// The engine raises `asked` to run `command`. The game sets `answered` to the same number when it is done.
     asked: u32,
     answered: u32,
+    /// So many can play this game. Written when a game program begins.
+    seats: u32,
     /// Goes up each time a game program has started and can take commands.
     ready: u32,
     command: Command,

@@ -1,5 +1,6 @@
 //! Where all things are. A world can be copied whole, to look later at how it was.
 const std = @import("std");
+const max_players = @import("bridge").max_players;
 const At = @import("things.zig").At;
 
 pub const Entity = @import("root").kinds.entity;
@@ -11,6 +12,15 @@ pub const is_played: [things.len]bool = found: {
     var found: [things.len]bool = undefined;
     for (things, &found) |Known, *is| is.* = Known.is_played;
     break :found found;
+};
+
+/// So many can play: whoever joins gets one of every kind that is played.
+pub const seats: u32 = fewest: {
+    var fewest: u32 = max_players;
+    for (things) |Known| if (Known.is_played) {
+        fewest = @min(fewest, Known.max);
+    };
+    break :fewest fewest;
 };
 
 pub const World = struct {

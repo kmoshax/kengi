@@ -1,0 +1,85 @@
+import curtain
+import engine.*
+import math.*
+
+const grab: [Key] = [.leftMouse, .rightTrigger]
+const tilt = Look(pitch: -1.05rad)
+/// So high it lifts what it holds.
+const lift = 1.7m
+
+/// Somebody who reaches into the yard from above.
+entity Hand(max: 16) {
+    /// What the picture is around, and from how far away. It comes there softly.
+    middle: vec3<m> = 0
+    far: m = 24m
+    wanted: m = 24m
+    /// Where the hand is.
+    place: vec3<m> = 0
+    held: Crate? = null
+
+    camera: Camera => Camera(eye: middle - tilt.forward * far, tilt, view: 0.8rad)
+    corner: int => slot % 4
+
+    on join {}
+
+    on update(input, dt) {
+        middle += (input.move.x, 0, -input.move.y) * far * (dt / 1.6s)
+        middle = (clamp(middle.x, -9m, 9m), 0m, clamp(middle.z, -9m, 9m))
+        wanted = clamp(wanted - input.wheel * 2m, 12m, 34m)
+        far = mix(wanted, to: far, exp(-dt / 0.12s))
+
+        if input.isBot {
+            play(dt)
+        } else {
+            let way = camera.through(input.pointer)
+            place = onHeight(held == null ? 0m : lift, way)
+            held = !input.holds(grab) ? null : held ?? crateOn(way)
+        }
+        send held?.pull(toward: place, dt)
+    }
+
+    /// Where the way from the eye comes down to this height.
+    fn onHeight(_ height: m, _ way: vec3) -> vec3<m> {
+        let eye = camera.eye
+        return eye + way * ((height - eye.y) / min(way.y, -0.05))
+    }
+
+    fn crateOn(_ way: vec3) -> Crate? => ray(from: camera.eye, along: way, reach: 80m)?.entity as? Crate
+
+    /// Brings one crate after the other home, and waits for whatever is caught on the way.
+    fn play(_ dt: s) {
+        let home = Corner.all[corner].middle + up * lift
+        if held == null {
+            held = nextFor(home)
+            place = held?.position ?? place
+        }
+        let crate = held ?? return
+        if (crate.position - place).length < 2.5m { place = place.approach(home, by: 6m/s * dt) }
+        if (crate.position - home).length < 0.6m { held = null }
+    }
+
+    /// The nearest one that no corner has yet.
+    fn nextFor(_ home: vec3<m>) -> Crate? {
+        var best: Crate? = null
+        var least = 100m
+        for crate in Crate.all {
+            let away = (crate.position - home).length
+            if away >= least || cornerAt(crate.position) != null { continue }
+            best = crate
+            least = away
+        }
+        return best
+    }
+
+    on view {
+        if isLocal {
+            mouse(.free)
+            camera.show()
+            sky(sun: Look(yaw: 0.7rad, pitch: 0.9rad), dust: 0.1)
+        }
+
+        let color = colors[corner]
+        box(at: place, size: (0.3, 0.3, 0.3)m, color, Look(yaw: clock / 1s * 1rad))
+        if let crate = held { glow(from: place, to: crate.position, width: 0.12m, color * 2) }
+    }
+}

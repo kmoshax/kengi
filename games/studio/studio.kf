@@ -1,6 +1,7 @@
 //! A dark room with soft light from one side, where people sit for their portrait. Whoever changes how people look takes the same picture before
 //! and after it.
 import blocks.*
+import curtain
 import engine.*
 import math.*
 import people
