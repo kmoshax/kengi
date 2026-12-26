@@ -8,6 +8,7 @@ const explorer = @import("explorer.zig");
 const Feet = @import("feet.zig").Feet;
 const home = @import("home.zig");
 const Search = @import("search.zig").Search;
+pub const Trace = @import("search.zig").Trace;
 const V3 = math.V3;
 
 pub const Stride = @import("feet.zig").Stride;
@@ -148,6 +149,23 @@ pub const Paths = struct {
             _ = route.follow(self, from);
         }
         return if (self.feet.stand(from)) route.next(self, from) else null;
+    }
+
+    /// What to `recall` in another program, so that everybody goes on along their way.
+    pub fn traceOf(self: *const Paths, who: usize) Trace {
+        const routes = self.search.routes.items;
+        return if (who < routes.len) routes[who].trace() else .{};
+    }
+
+    /// The map has to be the same.
+    pub fn recall(self: *Paths, who: usize, trace: Trace) !void {
+        const spots = self.spots.items;
+        const route = try self.search.routeOf(self.gpa, who);
+        if (trace.start < spots.len and trace.goal < spots.len) {
+            const is_found = try self.search.find(self.gpa, spots, trace.start, trace.goal, route);
+            if (is_found) route.at = @min(trace.at, route.spots.items.len - 1);
+        }
+        if (trace.hopeless < spots.len) route.hopeless = trace.hopeless;
     }
 
     /// Some place from which everybody comes back, for whoever wants to go anywhere.

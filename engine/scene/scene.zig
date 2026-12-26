@@ -6,6 +6,7 @@ const std = @import("std");
 const gpu = @import("shaders");
 const math = @import("math");
 const physics = @import("physics");
+pub const members = @import("members.zig");
 pub const solids = @import("solids.zig");
 pub const Solids = solids.Solids;
 pub const Making = @import("making.zig").Making;

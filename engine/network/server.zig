@@ -8,6 +8,8 @@ const wire = @import("wire.zig");
 const History = @import("history.zig").History;
 const Host = @import("host").Host;
 const bots = @import("bots.zig");
+const Script = @import("script.zig").Script;
+const Seat = @import("script.zig").Seat;
 const Address = wire.Address;
 const Wire = wire.Wire;
 const Writer = packet.Writer;
@@ -29,6 +31,8 @@ pub const Server = struct {
     /// The match may begin at another time than 0.
     tick_count: u32 = 0,
     random: std.Random.DefaultPrng,
+    /// What people press, whatever they send, when a match is played again.
+    script: Script = .{},
 
     pub fn init(gpa: std.mem.Allocator, host: *Host, time: net.Clock, port: u16) !Server {
         host.shared.dt = net.step;
@@ -70,6 +74,26 @@ pub const Server = struct {
             player.* = .{ .used = is_bot, .bot = is_bot };
             if (is_bot) self.callFor(slot, .join);
         }
+    }
+
+    /// The match is in the middle of another one that was played before. The people in it find their places again when they come.
+    pub fn goOn(self: *Server, tick_count: u32, seats: *const [bridge.max_players]Seat, script: Script) void {
+        self.tick_count = tick_count;
+        self.host.shared.tick = tick_count;
+        self.host.shared.clock = self.clock();
+        self.script = script;
+        for (&self.players, seats) |*player, seat| player.* = .{
+            .used = seat != .free,
+            .bot = seat == .bot,
+            .is_awaited = seat == .person,
+            .heard = self.wire.clock.now(),
+        };
+    }
+
+    pub fn seatOf(self: *const Server, slot: usize) Seat {
+        const player = &self.players[slot];
+        if (!player.used) return .free;
+        return if (player.bot) .bot else .person;
     }
 
     /// They take the last places, so that people get the first ones.
@@ -117,7 +141,8 @@ pub const Server = struct {
             } else if (time - player.heard > patience) {
                 self.remove(slot);
             } else {
-                shared.inputs[slot] = player.nextInput();
+                const pressed = player.nextInput();
+                shared.inputs[slot] = self.script.at(self.tick_count, slot) orelse pressed;
             }
         }
     }
@@ -158,13 +183,14 @@ pub const Server = struct {
 
     fn welcome(self: *Server, from: Address, version: u64) !void {
         if (version != net.versionOf(self.host.shared)) return self.refuse(from, "a different version of the game");
-        const slot = self.placeOf(from) orelse self.freePlace() orelse self.placeOfBot() orelse return self.refuse(from, "the server is full");
+        const slot = self.placeOf(from) orelse self.awaitedPlace() orelse self.freePlace() orelse self.placeOfBot() orelse return self.refuse(from, "the server is full");
 
         const player = &self.players[slot];
         if (!player.used) {
             player.* = .{ .used = true, .address = from, .token = self.random.random().int(u32) };
             self.callFor(slot, .join);
         }
+        if (player.is_awaited) player.* = .{ .used = true, .address = from, .token = self.random.random().int(u32) };
         player.heard = self.wire.clock.now();
 
         var writer: Writer = .start(.welcome);
@@ -196,8 +222,13 @@ pub const Server = struct {
 
     fn placeOf(self: *const Server, address: Address) ?usize {
         for (self.players, 0..) |player, slot| {
-            if (player.used and !player.bot and player.address.eql(&address)) return slot;
+            if (player.isHere() and player.address.eql(&address)) return slot;
         }
+        return null;
+    }
+
+    fn awaitedPlace(self: *const Server) ?usize {
+        for (self.players, 0..) |player, slot| if (player.is_awaited) return slot;
         return null;
     }
 
@@ -222,7 +253,7 @@ pub const Server = struct {
         if (slot >= self.players.len) return error.BadPacket;
 
         const player = &self.players[slot];
-        if (!player.used or player.bot or token != player.token or !player.address.eql(&from)) return error.BadPacket;
+        if (!player.isHere() or token != player.token or !player.address.eql(&from)) return error.BadPacket;
         player.heard = self.wire.clock.now();
         return slot;
     }
@@ -236,7 +267,7 @@ pub const Server = struct {
         @memcpy(self.sent.place(self.tick_count), world);
 
         for (&self.players) |*player| {
-            if (!player.used or player.bot) continue;
+            if (!player.isHere()) continue;
             self.sendChanges(player);
             self.sendSnapshot(player, world);
         }
@@ -288,6 +319,8 @@ pub const Server = struct {
 const Player = struct {
     used: bool = false,
     bot: bool = false,
+    /// Somebody plays here, but has not come yet.
+    is_awaited: bool = false,
     address: Address = undefined,
     token: u32 = 0,
     heard: i96 = 0,
@@ -305,6 +338,11 @@ const Player = struct {
     last: Input = .{},
     /// How often what the player did could not be used, because it came too late, or too much came at once.
     missed: u32 = 0,
+
+    /// Whether a person sits here who can be spoken to.
+    fn isHere(self: *const Player) bool {
+        return self.used and !self.bot and !self.is_awaited;
+    }
 
     fn waiting(self: *const Player) u32 {
         return self.newest_input -| self.used_input;

@@ -5,6 +5,8 @@ const draw = @import("renderer");
 const units = @import("sound").units;
 const Shared = @import("bridge").Shared;
 const Files = @import("files.zig").Files;
+const fileOf = @import("evidence.zig").fileOf;
+const About = @import("moment.zig").About;
 const Options = @import("options.zig").Options;
 const Player = @import("player.zig").Player;
 const Session = @import("session.zig").Session;
@@ -28,6 +30,7 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files,
     defer session.end();
     try session.play();
 
+    if (session.match.past) |past| try past.save(io, options.problems);
     if (session.renderer) |*renderer| {
         if (options.problems.len > 0) try session.evidence.save(io, options.problems, renderer.targets.width, renderer.targets.height);
     }
@@ -62,6 +65,7 @@ const Report = struct {
         }
         for (self.session.watch.notes()) |*note| try self.out.print("{s}: {s}\n", .{ note.about, note.read() });
         try self.writeFaults();
+        if (self.session.options.moment) |moment| try self.compareWith(moment.about);
         if (self.blame.end == 0) return self.out.writeAll("all fine\n");
         try self.out.print("SOMETHING IS WRONG: {s}\n", .{self.blame.buffered()});
     }
@@ -79,7 +83,7 @@ const Report = struct {
         const missed = self.session.match.server.players[client.slot].missed;
         const corrected = client.prediction_error.share();
         const stands = number == 0 and self.session.options.stand != null;
-        const walks = stands or walked > slowest_walk * self.session.options.seconds;
+        const walks = stands or self.session.options.moment != null or walked > slowest_walk * self.session.options.seconds;
         try self.accuse(client.state != .playing, "player {d} is not in the match", .{number});
         try self.accuse(snapshots_behind >= 30, "player {d} hears nothing from the server", .{number});
         try self.accuse(!walks, "the eye of player {d} hardly moves, whatever its hands do", .{number});
@@ -178,12 +182,31 @@ const Report = struct {
         for (self.session.watch.faults()) |fault| {
             if (fault.times == 0) continue;
             const share = @as(f32, @floatFromInt(fault.times)) * 100 / atLeastOne(fault.looks);
-            const is_wrong = share > rare or fault.worst > fault.limit * unforgivable;
+            const is_wrong = self.session.options.moment == null and (share > rare or fault.worst > fault.limit * unforgivable);
             try self.accuse(is_wrong, "{s}", .{fault.what});
             try self.out.print("{s}: {d:.2} % of {d} looks, worst {d:.3} where {d:.3} is fine, after {d:.2} s, number {d} at {d:.1} {d:.1} {d:.1}\n", .{
                 fault.what, share, fault.looks, fault.worst, fault.limit, fault.second, fault.who, fault.at[0], fault.at[1], fault.at[2],
             });
         }
+
+        const past = self.session.match.past orelse return;
+        const kept = past.kept.items.len;
+        if (kept == 0) return;
+        var name: [512]u8 = undefined;
+        const newest = try fileOf(&name, self.session.options.problems, past.kept.items[kept - 1].what, "kengi");
+        try self.out.print("{d} of them can be played again, such as with --again {s}\n", .{ kept, newest });
+    }
+
+    /// Whether the fault of a moment that was played again is gone.
+    fn compareWith(self: *Report, then: *const About) !void {
+        const now = for (self.session.watch.faults()) |fault| {
+            if (std.mem.eql(u8, fault.what, then.name())) break fault.worst;
+        } else 0;
+        try self.accuse(now > then.limit, "{s} again", .{then.name()});
+        try self.out.print("played again: {s}, {d:.3} then and {d:.3} now, where {d:.3} is fine", .{ then.name(), then.worst, now, then.limit });
+        const goes_as_then = self.session.match.goes_as_then orelse false;
+        const may_be_missed = now <= then.limit and !goes_as_then;
+        try self.out.writeAll(if (may_be_missed) ", but people went other ways than then, so it may only not have come up\n" else "\n");
     }
 };
 

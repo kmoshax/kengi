@@ -20,6 +20,7 @@ pub const Change = @import("ledger.zig").Change;
 pub const max_players = 64;
 pub const max_boxes = 131_072;
 pub const max_message = 192 * 1024;
+pub const max_memory = 1024 * 1024;
 /// Things in one picture that move and that nobody walks through.
 pub const max_things = 1024;
 pub const max_flats = 4096;
@@ -207,6 +208,9 @@ pub const Shared = extern struct {
     /// when the game crashes.
     kept_len: u32,
     kept: [max_message]u8,
+    /// What the game's libraries remember besides that. It stays on this computer.
+    memory_len: u32,
+    memory: [max_memory]u8,
     boxes: [max_boxes]gpu.Box,
     /// What the bytes in `kept` mean. Zero fields means there is no world yet.
     field_count: u32,

@@ -15,6 +15,8 @@ const Crowd = @import("bridge").Crowd;
 const Shared = @import("bridge").Shared;
 const Card = @import("card.zig").Card;
 const Companion = @import("companion.zig").Companion;
+const leaveEye = @import("companion.zig").leaveEye;
+const Company = @import("people").Company;
 const Evidence = @import("evidence.zig").Evidence;
 const Files = @import("files.zig").Files;
 const Hearing = @import("hearing.zig").Hearing;
@@ -22,6 +24,7 @@ const Sheet = @import("film.zig").Sheet;
 const Look = @import("looks.zig").Look;
 const Looks = @import("looks.zig").Looks;
 const Match = @import("match.zig").Match;
+const until_all_are_there = @import("moment.zig").until_all_are_there;
 const Options = @import("options.zig").Options;
 const Player = @import("player.zig").Player;
 const Recorder = @import("recorder.zig").Recorder;
@@ -64,6 +67,10 @@ pub const Session = struct {
     opening: Start = undefined,
     beginning: Beginning,
     has_changed: bool = false,
+    /// Whether everybody goes on as in the moment that is played again.
+    has_given_bodies: bool = false,
+    /// Since the server's last tick, without the first one.
+    pictures_in_tick: u32 = 0,
     /// Seconds of pictures before the match began.
     opened_in: f32 = 0,
     watch: Watch = .{},
@@ -226,7 +233,7 @@ pub const Session = struct {
     pub fn play(self: *Session) !void {
         var looks: Looks = .of(self.options);
         const first = looks.next().?;
-        while (self.time() < self.options.seconds) try self.step(first);
+        while (!self.isOver()) try self.step(first);
         if (self.renderer == null) return;
         if (self.options.film) |_| return self.film(first);
 
@@ -236,6 +243,12 @@ pub const Session = struct {
             for (0..settling) |_| try self.step(look);
             try self.lookClosely(look);
         }
+    }
+
+    /// Whether it is time to look at everything once more, and to film.
+    fn isOver(self: *const Session) bool {
+        const moment = self.options.moment orelse return self.time() >= self.options.seconds;
+        return moment.isOver(self.match.server.tick_count, self.options.film != null);
     }
 
     /// Goes on playing until the sheet is full.
@@ -299,7 +312,11 @@ pub const Session = struct {
         const ready = if (self.renderer) |*renderer| (try renderer.wait()).? else null;
         try self.keepScreen();
         self.now += step_time;
+        const tick_before = self.match.server.tick_count;
         self.match.catchUp();
+        const tick = self.match.server.tick_count;
+        self.pictures_in_tick = if (tick == tick_before) self.pictures_in_tick + 1 else 0;
+        if (self.has_given_bodies) self.players[0].client.has_to_show = self.options.moment.?.showingIn(tick, self.pictures_in_tick);
         for (&self.players, 0..) |*player, i| self.walk(player, i);
 
         const shared = self.players[0].host.shared;
@@ -315,7 +332,28 @@ pub const Session = struct {
         self.lookForWhatIsMissing(shared);
         try self.things.look(shared, &self.watch, dt);
         water.examine(&shared.pieces.water, shared.clock_ahead, &self.watch);
+        if (self.match.past) |past| try past.keepFaults(&self.watch, &self.match.server, self.options);
         try self.lookAtFaults(shared);
+        try self.rememberBodies();
+    }
+
+    fn rememberBodies(self: *Session) !void {
+        const company = self.everybody() orelse return;
+        const tick = self.match.server.tick_count;
+        if (self.options.moment) |moment| if (!self.has_given_bodies and tick >= moment.about.begins + until_all_are_there) {
+            self.has_given_bodies = true;
+            moment.giveBodies(company);
+        };
+        const past = self.match.past orelse return;
+        past.rememberLook(.{ .tick = tick, .picture = self.pictures_in_tick, .showing = self.players[0].client.showing });
+        try past.rememberBodies(tick, company);
+    }
+
+    /// The bodies in the picture of the first player. Nobody in a game that has no people.
+    fn everybody(self: *Session) ?*Company {
+        if (self.blind) |*blind| return &blind.company;
+        const crowd = if (self.renderer.?.pieces.people.crowd) |*crowd| crowd else return null;
+        return &crowd.company;
     }
 
     /// Before anything else is drawn over what the player saw.
@@ -339,7 +377,10 @@ pub const Session = struct {
 
     /// Nothing when it looks through the eyes of the player.
     fn placeOfEye(self: *Session, look: Look) ?Camera {
-        if (self.companion) |*companion| if (companion.camera(self.players[0].host.shared)) |camera| return camera;
+        if (self.companion) |*companion| if (companion.camera(self.players[0].host.shared)) |camera| {
+            leaveEye(self.players[0].host.shared);
+            return camera;
+        };
         var eye = look.eye orelse return null;
         const way = self.options.fly * (self.time() - self.look_began);
         eye.position = @as(V3, eye.position) + math.aim(eye.yaw, 0) * math.splat(way);
@@ -366,15 +407,23 @@ pub const Session = struct {
     fn walk(self: *Session, player: *Player, number: usize) void {
         const shared = player.host.shared;
         const from: V3 = shared.camera.position;
-        var stand = if (number == 0) self.options.stand else null;
-        if (stand) |*hands| hands.yaw += self.options.swing(self.time());
-        const hands = if (stand) |hands| pressedAgain(hands, self.time()) else net.bots.stroll(number, self.time(), shared.asked_keys);
+        const hands = self.handsOf(player, number);
         self.excuse(player, number);
         player.advance(hands, dt);
 
         const distance = math.length(@as(V3, shared.camera.position) - from);
         const was_placed_elsewhere = distance >= 1;
         if (!was_placed_elsewhere) self.walked[number] += distance;
+    }
+
+    fn handsOf(self: *const Session, player: *const Player, number: usize) Input {
+        const client = &player.client;
+        if (self.options.moment) |moment| if (moment.script().at(client.nextTick(), client.slot)) |hands| return hands;
+
+        const asked = player.host.shared.asked_keys;
+        var hands = (if (number == 0) self.options.stand else null) orelse return net.bots.stroll(number, self.time(), asked);
+        hands.yaw += self.options.swing(self.time());
+        return pressedAgain(hands, self.time());
     }
 
     /// A slow computer or a bad connection delivers too late what a player does. What follows from that is no mistake of ours.

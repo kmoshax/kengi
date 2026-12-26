@@ -54,6 +54,12 @@ pub const Wishes = struct {
         return self.own.contains(one);
     }
 
+    /// Whether the engine is told so.
+    pub fn asks(self: *const Wishes, option: []const u8) bool {
+        for (self.options) |word| if (std.mem.eql(u8, word, option)) return true;
+        return false;
+    }
+
     fn ownOf(word: []const u8) ?Own {
         return if (std.mem.startsWith(u8, word, "--")) std.meta.stringToEnum(Own, word[2..]) else null;
     }

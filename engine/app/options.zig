@@ -8,6 +8,7 @@ const Model = @import("people").Model;
 const Film = @import("film.zig").Film;
 const Patience = @import("host").Patience;
 const Lettering = @import("lettering.zig").Lettering;
+const Moment = @import("moment.zig").Moment;
 const Album = @import("album.zig").Album;
 const Input = @import("input").Input;
 const Key = @import("input").Key;
@@ -46,14 +47,15 @@ pub const help =
     \\  --change <seconds>                 for check, the match goes on in the next level after so long
     \\  --blind                            for check, draw nothing: movement, the network and sound need no graphics card
     \\  --heard <file>                     a .wav file with what the first player heard, for check
-    \\  --problems <folder>                where check puts a picture of everything that looks wrong
+    \\  --problems <folder>                where check puts a picture of everything that looks wrong, and a file of that moment
+    \\  --again <file>                     for check, play such a moment again with the code as it is now. A --film shows it
     \\  --pose <name>                      with --eye, line up every character there: stand, back, run, hold, bend, fall,
     \\                                     lie, or an expression. With commas between, each gets a picture of its own
     \\
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "kept", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "turning", "clock", "fly", "picture", "heard", "problems", "pose", "turns", "opening", "change", "through", "beside" };
+const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "kept", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "turning", "clock", "fly", "picture", "heard", "problems", "pose", "turns", "opening", "change", "through", "beside", "again" };
 
 pub const Options = struct {
     mode: Mode,
@@ -119,6 +121,9 @@ pub const Options = struct {
     opening: []const u8 = "",
     /// 0 is never.
     change: f32 = 0,
+    again: []const u8 = "",
+    /// Read from that file.
+    moment: ?Moment = null,
 
     const max_eyes = 32;
 
@@ -180,6 +185,23 @@ pub const Options = struct {
             }
         }
         return error.UnknownOption;
+    }
+
+    /// The match goes on where this one was, over the same kind of connection.
+    pub fn readMoment(self: *Options, arena: std.mem.Allocator, io: std.Io) !void {
+        if (self.again.len == 0) return;
+        const moment = Moment.read(arena, io, self.again) catch |reason| {
+            std.log.err("cannot play {s} again: {t}", .{ self.again, reason });
+            return reason;
+        };
+        self.moment = moment;
+        const about = moment.about;
+        self.map = about.level.whole();
+        self.delay = about.delay;
+        self.loss = 0;
+        self.bots = 0;
+        const has_camera = self.eye_count > 0 or self.beside != null or self.through != null;
+        if (!has_camera and !self.blind) self.beside = about.who & 0xffff;
     }
 
     fn setSize(self: *Options, value: []const u8) !void {

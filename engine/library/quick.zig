@@ -71,6 +71,15 @@ export fn kengi_step(finding: *Finding, who: usize, from: *const [3]f32, to: *co
     return true;
 }
 
+export fn kengi_remember_ways(finding: *const Finding, traces: [*]paths.Trace, count: usize) void {
+    for (traces[0..count], 0..) |*trace, who| trace.* = finding.ways.traceOf(who);
+}
+
+/// Whoever finds no memory for it looks for a new way.
+export fn kengi_recall_ways(finding: *Finding, traces: [*]const paths.Trace, count: usize) void {
+    for (traces[0..count], 0..) |trace, who| finding.ways.recall(who, trace) catch return;
+}
+
 export fn kengi_somewhere(finding: *const Finding, number: u64, found: *[3]f32) bool {
     found.* = finding.ways.somewhere(number) orelse return false;
     return true;

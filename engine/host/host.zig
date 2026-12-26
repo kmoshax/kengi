@@ -42,6 +42,9 @@ pub const Host = struct {
 
     const proven = 120;
 
+    /// What a game program leaves behind.
+    pub const World = struct { fields: []const bridge.Field, bytes: []const u8, memory: []const u8, changes: []const bridge.Change };
+
     pub fn init(gpa: std.mem.Allocator, io: std.Io, path: []const u8, patience: Patience) !Host {
         const memory_file = try bridge.create();
         const shared = memory_file.shared;
@@ -68,6 +71,20 @@ pub const Host = struct {
     pub fn deinit(self: *Host) void {
         self.stop();
         for (self.versions) |known| if (known) |file| file.close(self.io);
+    }
+
+    /// Starts the game once more, and it finds this world instead of its own.
+    pub fn goOnWith(self: *Host, world: World) !void {
+        self.stop();
+        const shared = self.shared;
+        @memcpy(shared.fields[0..world.fields.len], world.fields);
+        shared.field_count = @intCast(world.fields.len);
+        @memcpy(shared.kept[0..world.bytes.len], world.bytes);
+        @memcpy(shared.memory[0..world.memory.len], world.memory);
+        shared.memory_len = @intCast(world.memory.len);
+        @memcpy(shared.ledger.changes[0..world.changes.len], world.changes);
+        shared.ledger.change_count = @intCast(world.changes.len);
+        if (!try self.launch()) return error.GameDidNotStart;
     }
 
     fn stamp(self: *Host) !i96 {

@@ -41,6 +41,8 @@ pub const Client = struct {
 
     /// The server tick at which others are drawn now, moving smoothly.
     showing: f64 = 0,
+    /// Is taken for it in the next picture, when a match is played again.
+    has_to_show: ?f64 = null,
     shown: struct { from: u32 = 0, to: u32 = 0 } = .{},
     prediction_error: PredictionError = .{},
 
@@ -235,6 +237,11 @@ pub const Client = struct {
         self.host.call(.predict);
     }
 
+    /// In which tick of the server the next input will be used.
+    pub fn nextTick(self: *const Client) u32 {
+        return self.tickOf(self.newest_input + 1);
+    }
+
     /// The server uses one input in each tick, so we know when it will come to this one.
     fn tickOf(self: *const Client, number: u32) u32 {
         return self.newest + (number - self.acknowledged);
@@ -277,6 +284,10 @@ pub const Client = struct {
 
     /// Small differences to where we should be are smoothed out. After a real gap it jumps.
     fn moveOn(self: *Client, dt: f32) void {
+        if (self.has_to_show) |moment| {
+            self.showing = moment;
+            return;
+        }
         const goal = @as(f64, @floatFromInt(self.newest)) - net.behind;
         self.showing += dt * net.rate;
 

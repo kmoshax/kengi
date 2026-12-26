@@ -10,6 +10,9 @@ pub const Client = @import("client.zig").Client;
 pub const Wire = @import("wire.zig").Wire;
 pub const Host = @import("host").Host;
 pub const bots = @import("bots.zig");
+pub const Press = @import("script.zig").Press;
+pub const Script = @import("script.zig").Script;
+pub const Seat = @import("script.zig").Seat;
 pub const Clock = @import("wire.zig").Clock;
 pub const realNow = @import("wire.zig").realNow;
 

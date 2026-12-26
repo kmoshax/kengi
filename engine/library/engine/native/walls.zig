@@ -13,6 +13,8 @@
 //!   step(seconds)          every entity has had its update
 //!   fluid(place)           what anything swims in there, if there is something
 //!   show()                 the engine wants to know what is in the picture
+//!   Memory                 all that it remembers from tick to tick and no entity says, as plain data. `remember() Memory` gives it, and
+//!                          `recall(Memory)` comes after `begin` when a program goes on where another one was
 const math = @import("math");
 const physics = @import("physics");
 const Solids = @import("scene").Solids;
@@ -31,7 +33,7 @@ pub const Walk = struct { to: V3, size: V3, wanted: V3, got: V3, seconds: f32 };
 const libraries = @import("root").libraries;
 
 /// What the libraries of this game have put into the world.
-const added = partsOfWorld(.all);
+pub const added = partsOfWorld(.all);
 
 /// What of it stops others, and what of that is no entity.
 const solid = partsOfWorld(.solid);

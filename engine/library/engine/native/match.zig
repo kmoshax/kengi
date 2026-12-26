@@ -11,6 +11,7 @@ const Input = @import("input").Input;
 const keys = @import("keys.zig");
 const materials = @import("materials.zig");
 const messages = @import("messages.zig");
+const memories = @import("memories.zig");
 const saving = @import("saving.zig");
 const walls = @import("walls.zig");
 const work = @import("work.zig");
@@ -112,6 +113,7 @@ fn begin() void {
 
     before.* = work.now.*;
     walls.begin(false);
+    memories.recall();
 }
 
 fn run(command: bridge.Command) void {
@@ -136,7 +138,10 @@ fn run(command: bridge.Command) void {
         },
     }
     switch (command) {
-        .start, .tick, .load, .join, .leave => saving.keep(),
+        .start, .tick, .load, .join, .leave => {
+            saving.keep();
+            memories.keep();
+        },
         .predict, .correct, .view, .show => {},
     }
 }

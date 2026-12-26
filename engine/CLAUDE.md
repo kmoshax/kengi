@@ -48,6 +48,8 @@ Two programs run: the engine, and the game. They share the memory in `bridge`, s
 `library/` is what games written in kaflang can import: `engine`, `people`, `blocks`, `physics`, `paths` and others, each in its folder. Each has `.kf` files, which say what there is,
 and a Zig file for what is `native`. `library/engine/native/match.zig` is where a game program begins, and `written.zig` makes the bytes
 that go to other computers and to the next program. A library that puts something into the world has a `PartOfWorld`: see `native/walls.zig`.
+What it remembers from tick to tick is its `Memory`, which goes to the next program with the world, so nothing that affects the match may
+be remembered anywhere else.
 
 `library/physics` moves every entity that has a `Body`, on the server and after all updates. What the entity holds is the truth, so it
 is sent, glides and survives a crash like everything else, and what lies still costs no bytes. Whoever plays bumps into things where they
@@ -71,6 +73,10 @@ see them, because the server and the client both ask the world of that tick (`wo
   What only the whole picture shows, such as one that is all white or black, is photographed through the eyes of the player.
   A small fault may happen in one of a hundred looks, but one five times as large as what is fine is wrong even once. So is whatever
   found no place in the picture, and a player who is corrected although nothing was lost.
+  Each kind of fault is also kept as a `.kengi` file beside the photograph: the world two seconds before it, what everybody pressed, and
+  how bodies stood. `engine/kengi check <game folder> --blind --again <file>` plays it with the code as it is now, and says within seconds
+  whether it is gone. With `--film 9x0.05 --picture a.png` instead of `--blind` it films whoever it was. Take the file somewhere else
+  first, because the next check begins with an empty folder.
   What a piece should look like is measured by the piece itself: see `pieces/people/examine.zig` and `watch/`. Things that physics moves
   are measured in `app/things.zig`: in walls, outside of the world, sudden jumps, and whether they ever lie still.
 - People that we made are looked at when their files change: `tools/hidden.zig` finds skin that lies deep under clothes, which would come

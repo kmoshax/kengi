@@ -62,7 +62,8 @@ fn matchOf(init: std.process.Init, build: Build, wanted: Wishes) ![]const []cons
     try build.game.tell(&words);
 
     if (wanted.mode == .check) {
-        const problems = try disk.path("{s}/problems", .{build.game.made});
+        // What is played again may lie among the problems.
+        const problems = try disk.path("{s}/{s}", .{ build.game.made, if (wanted.asks("--again")) "again" else "problems" });
         try disk.empty(problems);
         const turns = try disk.path("{s}/kengi-turns", .{init.environ_map.get("TMPDIR") orelse "/tmp"});
         try words.appendSlice(disk.arena, &.{ "--problems", problems, "--turns", turns });

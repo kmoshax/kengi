@@ -4,6 +4,8 @@ const scene = @import("scene");
 const Host = @import("host").Host;
 const level = @import("level.zig");
 const Options = @import("options.zig").Options;
+const Past = @import("past.zig").Past;
+const sumOf = @import("past.zig").sumOf;
 
 /// Nanoseconds from one tick to the next.
 const step = std.time.ns_per_s / net.rate;
@@ -24,6 +26,11 @@ pub const Match = struct {
     all_ticks: i96 = 0,
     /// Of the world after each tick. Two matches with the same sum were the same from the beginning to the end.
     sum: u64 = 0,
+
+    /// For a check that keeps what goes wrong.
+    past: ?*Past = null,
+    /// Whether a moment that is played again went the same way as then, once that is known.
+    goes_as_then: ?bool = null,
 
     options: Options,
     /// Holds the map of the level that is played.
@@ -50,12 +57,16 @@ pub const Match = struct {
         self.server.tick_count = @intFromFloat(options.clock * net.rate);
         options.makeWorse(&self.server.wire);
         self.server.addBots(options.bots);
+        if (options.moment) |moment| try moment.begin(&self.server);
+        const is_first_time = options.moment == null;
+        if (options.mode == .check and is_first_time and options.problems.len > 0) self.past = try .create(gpa);
         self.next = clock.now();
     }
 
     pub fn end(self: *Match) void {
         self.over.store(true, .release);
         if (self.thread) |thread| thread.join();
+        if (self.past) |past| past.destroy();
         self.server.deinit();
         self.host.deinit();
         self.level.deinit();
@@ -94,7 +105,11 @@ pub const Match = struct {
         self.next += step;
         self.host.refresh();
         self.server.tick();
+        if (self.past) |past| past.remember(&self.server);
         const shared = self.host.shared;
+        if (self.options.moment) |moment| {
+            if (self.server.tick_count == moment.about.seen) self.goes_as_then = sumOf(shared) == moment.about.sum;
+        }
         self.sum = std.hash.Wyhash.hash(self.sum, shared.kept[0..shared.kept_len]);
         if (self.host.shared.leaves_level != 0) self.goToNextLevel() catch |reason| {
             std.log.err("cannot go to the next level: {t}", .{reason});

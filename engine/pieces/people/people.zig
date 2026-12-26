@@ -11,5 +11,6 @@ pub const Level = @import("levels.zig").Level;
 pub const Around = @import("gaze.zig").Around;
 pub const Sight = @import("gaze.zig").Sight;
 pub const Body = @import("body.zig").Body;
+pub const Stance = @import("body.zig").Stance;
 pub const Company = @import("company.zig").Company;
 pub const Pile = @import("limp.zig").Pile;

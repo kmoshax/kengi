@@ -102,6 +102,9 @@ pub const Search = struct {
     }
 };
 
+/// All that has to be known about a route to find the same one again.
+pub const Trace = extern struct { start: u32 = Link.nowhere, goal: u32 = Link.nowhere, at: u32 = 0, hopeless: u32 = Link.nowhere };
+
 pub const Route = struct {
     spots: std.ArrayList(u32) = .empty,
     /// Which of them comes next.
@@ -115,6 +118,13 @@ pub const Route = struct {
     const arrived = 0.35;
     /// So many spots ahead somebody looks for a straight way.
     const ahead = 4;
+
+    pub fn trace(self: *const Route) Trace {
+        const hopeless = self.hopeless orelse Link.nowhere;
+        const spots = self.spots.items;
+        if (spots.len == 0) return .{ .hopeless = hopeless };
+        return .{ .start = spots[0], .goal = spots[spots.len - 1], .at = @intCast(self.at), .hopeless = hopeless };
+    }
 
     pub fn isHopeless(self: *const Route, goal: u32) bool {
         return self.hopeless != null and self.hopeless.? == goal;

@@ -11,6 +11,7 @@ const Watch = @import("watch").Watch;
 const png = @import("images").png;
 const Pen = @import("pen.zig").Pen;
 const cameraFor = @import("companion.zig").cameraFor;
+const leaveEye = @import("companion.zig").leaveEye;
 const V3 = math.V3;
 
 /// How far away the camera stands, in metres.
@@ -81,6 +82,7 @@ pub const Evidence = struct {
         const watch = renderer.watch;
         renderer.watch = null;
         defer renderer.watch = watch;
+        leaveEye(shared);
         try renderer.draw((try renderer.wait()).?, camera, shared, time);
         return renderer.picture(self.gpa);
     }
@@ -94,14 +96,14 @@ pub const Evidence = struct {
             }
 
             var name: [512]u8 = undefined;
-            try png.write(self.gpa, io, try fileOf(&name, folder, photo.fault.what), photo.pixels, width, height);
+            try png.write(self.gpa, io, try fileOf(&name, folder, photo.fault.what, "png"), photo.pixels, width, height);
         }
     }
 };
 
 /// "a hand jumps" is in a-hand-jumps.png.
-pub fn fileOf(buffer: []u8, folder: []const u8, what: []const u8) ![]const u8 {
-    const path = try std.fmt.bufPrint(buffer, "{s}/{s}.png", .{ folder, what });
+pub fn fileOf(buffer: []u8, folder: []const u8, what: []const u8, ending: []const u8) ![]const u8 {
+    const path = try std.fmt.bufPrint(buffer, "{s}/{s}.{s}", .{ folder, what, ending });
     std.mem.replaceScalar(u8, path[folder.len..], ' ', '-');
     return path;
 }

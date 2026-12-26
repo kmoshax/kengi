@@ -71,10 +71,22 @@ pub const PartOfWorld = struct {
         return .{ .world = engine.current.others };
     }
 
+    /// Entities say where everything is, but not what sleeps, what lies on what, and where exactly.
+    pub const Memory = struct { bodies: Bodies, members: [things.most]Member };
+
     pub fn begin(_: bool) void {
         bodies = .{};
         members = @splat(.{});
         walkers = .{};
+    }
+
+    pub fn remember() Memory {
+        return .{ .bodies = bodies, .members = members };
+    }
+
+    pub fn recall(memory: Memory) void {
+        bodies = memory.bodies;
+        members = memory.members;
     }
 
     /// Gives how fast that moves which somebody pushes.

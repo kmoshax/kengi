@@ -52,6 +52,7 @@ pub const scanOf = @import("native/materials.zig").scanOf;
 pub const brightnessOf = @import("native/materials.zig").brightnessOf;
 pub const shared = &work.shared;
 pub const Change = @import("bridge").Change;
+pub const max_players = @import("bridge").max_players;
 pub const isGuess = work.isGuess;
 pub const current = &work.current;
 pub const now = &work.now;

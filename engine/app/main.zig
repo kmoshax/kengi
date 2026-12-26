@@ -28,6 +28,7 @@ fn run(init: std.process.Init, gpa: std.mem.Allocator) !u8 {
         std.debug.print("{s}", .{help});
         return mistake;
     };
+    options.readMoment(arena, init.io) catch return mistake;
     var files: Files = try .init(arena, gpa, init.io, &options);
     defer files.free();
 

@@ -26,6 +26,20 @@ const mul = rotation.mul;
 const back = rotation.back;
 const splat = math.splat;
 
+/// What a body remembers from one picture to the next, so that another one can go on as it does. Hair and cloth find their way back by
+/// themselves, and whoever lies falls again.
+pub const Stance = struct {
+    feet: V3,
+    yaw: f32,
+    hips: V3,
+    arms_moved: std.EnumArray(Side, V3),
+    clock: f32,
+    gait: Gait,
+    motion: Motion,
+    gaze: Gaze,
+    face: Face,
+};
+
 /// Moving further than this in one picture is being placed somewhere else.
 const longest_step = 2;
 
@@ -66,6 +80,17 @@ pub const Body = struct {
         var self: Body = .{ .model = model, .gaze = .init(key), .sway = try .init(gpa, model.link_count), .joints = joints };
         @memcpy(self.places[0..model.rest.len], model.rest);
         return self;
+    }
+
+    pub fn stance(self: *const Body) Stance {
+        var result: Stance = undefined;
+        inline for (@typeInfo(Stance).@"struct".field_names) |name| @field(result, name) = @field(self, name);
+        return result;
+    }
+
+    pub fn take(self: *Body, other: Stance) void {
+        inline for (@typeInfo(Stance).@"struct".field_names) |name| @field(self, name) = @field(other, name);
+        self.examination = .{};
     }
 
     pub fn free(self: *Body, gpa: std.mem.Allocator) void {

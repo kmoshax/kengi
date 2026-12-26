@@ -15,6 +15,8 @@ extern fn kengi_explore(finding: *Finding, together: paths.Together) void;
 extern fn kengi_forget_ways(finding: *Finding) void;
 extern fn kengi_go_on(finding: *Finding) void;
 extern fn kengi_step(finding: *Finding, who: usize, from: *const [3]f32, to: *const [3]f32, found: *paths.Step) bool;
+extern fn kengi_remember_ways(finding: *const Finding, traces: [*]paths.Trace, count: usize) void;
+extern fn kengi_recall_ways(finding: *Finding, traces: [*]const paths.Trace, count: usize) void;
 extern fn kengi_somewhere(finding: *Finding, number: u64, found: *[3]f32) bool;
 
 /// What the game said about its people.
@@ -36,7 +38,24 @@ pub fn begin(size: Place, stair: f64, leap: f64, climbs: anytype) void {
     @memcpy(ladder[0..name.len], name);
 }
 
+/// From the program before this one, until all ways are known.
+var recalled: ?PartOfWorld.Memory = null;
+
 pub const PartOfWorld = struct {
+    /// Where everybody is on their way.
+    pub const Memory = [engine.max_players]paths.Trace;
+
+    pub fn remember() Memory {
+        var memory: Memory = recalled orelse @splat(.{});
+        if (known()) |all| kengi_remember_ways(all, &memory, memory.len);
+        return memory;
+    }
+
+    pub fn recall(memory: Memory) void {
+        recalled = memory;
+        goOnAsBefore();
+    }
+
     pub fn begin(_: bool) void {
         forget();
         const shared = engine.shared.*;
@@ -110,12 +129,20 @@ fn explore(wanted: *Finding) void {
 fn finish() void {
     if (finder) |thread| thread.join();
     finder = null;
+    goOnAsBefore();
+}
+
+fn goOnAsBefore() void {
+    const memory = recalled orelse return;
+    kengi_recall_ways(known() orelse return, &memory, memory.len);
+    recalled = null;
 }
 
 fn forget() void {
     finish();
     if (finding) |old| kengi_forget_ways(old);
     finding = null;
+    recalled = null;
 }
 
 /// Two of the computer's threads are left to the match and its picture.
