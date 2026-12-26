@@ -52,7 +52,7 @@ fn posed(pose: []const u8, camera_yaw: f32) DrawBody {
             body.velocity = math.aim(body.yaw, 0) * splat(6);
         },
         .hold => {},
-        .bend => body.bent = 1,
+        .bend => body.eyes = 0.9,
         .fall => body.grounded = false,
         .lie => body.limp = true,
     }
@@ -62,7 +62,8 @@ fn posed(pose: []const u8, camera_yaw: f32) DrawBody {
 fn holdStick(shared: *Shared, body: *DrawBody) void {
     const ahead = math.aim(body.yaw, 0);
     const right = math.cross(ahead, .{ 0, 1, 0 });
-    const begin = @as(V3, body.feet) + V3{ 0, 1.41 - 0.6 * body.bent, 0 } + right * splat(0.13);
+    const eyes = if (body.eyes > 0) body.eyes else 1.65;
+    const begin = @as(V3, body.feet) + V3{ 0, eyes - 0.24, 0 } + right * splat(0.13);
     body.held = begin;
     body.held_yaw = body.yaw;
     body.right_hand = .{ .is_closed = true, .place = .{ 0, 0, 0.22 }, .thick = 0.05 };

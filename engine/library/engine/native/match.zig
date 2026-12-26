@@ -7,6 +7,7 @@ const At = @import("things.zig").At;
 const between = @import("blend.zig").between;
 const drawing = @import("drawing.zig");
 const Drift = @import("drift.zig").Drift;
+const Ears = @import("heard.zig").Ears;
 const Input = @import("input").Input;
 const keys = @import("keys.zig");
 const materials = @import("materials.zig");
@@ -320,8 +321,18 @@ fn shownNow(comptime Known: type, slot: usize) Place(Known) {
     const earlier = &before.pool(Known).places[slot];
     const later = &work.now.pool(Known).places[slot];
     var place = placeBetween(Known, earlier, later, shared.blend, shared.clock_ahead);
-    if (place.isThere()) drift.move(Known, &place, slot, shared.clock_ahead);
+    if (!place.isThere()) return place;
+
+    drift.move(Known, &place, slot, shared.clock_ahead);
+    earsOf(Known).hear(&place.data, shared.clock_ahead);
     return place;
+}
+
+fn earsOf(comptime Known: type) *Ears(Known) {
+    const kept = struct {
+        var ears: Ears(Known) = .{};
+    };
+    return &kept.ears;
 }
 
 /// Whoever comes or goes on the way does so at its end.

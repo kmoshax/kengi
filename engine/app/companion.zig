@@ -22,12 +22,6 @@ pub fn cameraFor(shared: *Shared, at: V3, distance: f32) Camera {
     return cameraFrom(best, at, best_free);
 }
 
-/// Whoever looks from outside sees neither what lies over the picture of the player nor what the game does to it.
-pub fn leaveEye(shared: *Shared) void {
-    shared.overlay.clear();
-    shared.lens = .{};
-}
-
 fn cameraFrom(side: usize, at: V3, free: f32) Camera {
     const yaw = yawOf(side);
     return .{ .position = at - math.aim(yaw, pitch) * splat(free * 0.9), .yaw = yaw, .pitch = pitch };

@@ -10,7 +10,9 @@ const strikeReach = 96 * unit
 const strikeHarm = 60
 const strikeTime = 0.62s
 /// When it lands, after the gun was drawn back.
-const strikeLands = 0.17s
+const strikeLands = 0.25s
+/// Until then it is drawn back.
+const strikeTurns = 0.11s
 
 /// Whoever stands too near for a bullet is struck with the gun itself.
 struct Strike {
@@ -39,8 +41,8 @@ struct Strike {
     }
 
     /// From 0 to 1 while the gun is drawn back, and while its end goes ahead.
-    drawn: float => smooth(ramp(age, from: 0s, to: 0.1s)) * (1 - ramp(age, from: 0.1s, to: strikeLands))
-    swung: float => ramp(age, from: 0.1s, to: strikeLands) * (1 - smooth(ramp(age, from: 0.26s, to: strikeTime)))
+    drawn: float => smooth(ramp(age, from: 0s, to: strikeTurns)) * (1 - ramp(age, from: strikeTurns, to: strikeLands))
+    swung: float => ramp(age, from: strikeTurns, to: strikeLands) * (1 - smooth(ramp(age, from: strikeLands + 0.08s, to: strikeTime)))
 
     /// A long gun comes around with its stock ahead, and a pistol from above.
     fn turn(_ look: Look, isPistol: bool) -> Look {

@@ -255,6 +255,16 @@ pub const Shared = extern struct {
         inline for (comptime std.meta.fieldNames(Shares)) |name| @field(self.pieces, name).clear();
     }
 
+    /// Whoever looks from elsewhere sees neither what lies over the picture of the player, nor what the game does to it, nor what is only
+    /// drawn before their eyes.
+    pub fn leaveEye(self: *Shared) void {
+        self.overlay.clear();
+        self.lens = .{};
+        inline for (comptime std.meta.fieldNames(Shares)) |name| {
+            if (@hasDecl(@FieldType(Shares, name), "leaveEye")) @field(self.pieces, name).leaveEye();
+        }
+    }
+
     pub fn movingThings(self: *const Shared) []const physics.TurnedBox {
         return self.things[0..@min(self.thing_count, max_things)];
     }

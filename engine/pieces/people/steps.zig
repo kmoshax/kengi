@@ -27,6 +27,8 @@ const last_choice = 0.7;
 const waiting = 0.85;
 /// How fast a foot comes down at most, in metres per second.
 const quickest_fall = 8;
+/// How fast it goes up and along the ground at most.
+const quickest_swing = 16;
 /// From the ankle to the ball of the foot, and how high the ankle is above the ground at least.
 pub const ball = 0.12;
 /// How far the heel is behind it.
@@ -258,14 +260,19 @@ pub const Steps = struct {
         const lift = std.math.lerp(0.06, 0.24, pace.run) * flatness + @min(0.06, @abs(rise) * 0.3);
 
         if (foot.waits) foot.at += pace.velocity * splat(dt);
-        foot.at += (goal - foot.at) * splat(nearer);
+        const way = (goal - foot.at) * splat(nearer);
+        // Whoever had to wait is far behind, and still gets there on a way that one can see.
+        const is_late = flat(way) > quickest_swing * dt;
+        foot.at += if (is_late) way * splat(quickest_swing * dt / flat(way)) else way;
         foot.at[1] = from[1] + rise * risen + lift * @sin(std.math.pow(f32, part, 0.8) * std.math.pi);
         self.raise(foot, body, world, 1 - part, dt);
-        foot.at[1] = @max(foot.at[1], height_before - quickest_fall * dt);
+        const reaches = height_before + quickest_swing * dt;
+        const still_rises = foot.at[1] > reaches;
+        foot.at[1] = std.math.clamp(foot.at[1], height_before - quickest_fall * dt, reaches);
         foot.yaw = foot.lifted.yaw + shortest(goal_yaw - foot.lifted.yaw) * gone;
-        foot.swing = part;
+        foot.swing = if (is_late) @min(part, waiting) else part;
         foot.edge += (ball - foot.edge) * (1 - @exp(-dt * 20));
-        if (part == 1 and foot.at[1] < goal[1] + 0.02) foot.land(world, body);
+        if (part == 1 and !is_late and !still_rises and foot.at[1] < goal[1] + 0.02) foot.land(world, body);
     }
 
     /// Over an edge the foot goes up quickly, but not at once. Shortly before it stands, less and less of that is left.
@@ -485,7 +492,8 @@ fn kneeOf(leg: V3, ahead: V3) V3 {
 
 /// How far above the ground a foot comes at most, in metres, so that there is room for the bent leg between it and the hip.
 fn highestFoot(body: *const Body) f32 {
-    return limbs.length(body, Side.left.leg()) * body.model.scale * 0.55;
+    const hips = limbs.length(body, Side.left.leg()) + body.gait.bow.hips(body.model)[1];
+    return hips * body.model.scale * 0.55;
 }
 
 fn onGround(world: anytype, body: *const Body, at: V3) V3 {

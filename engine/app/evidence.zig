@@ -11,7 +11,6 @@ const Watch = @import("watch").Watch;
 const png = @import("images").png;
 const Pen = @import("pen.zig").Pen;
 const cameraFor = @import("companion.zig").cameraFor;
-const leaveEye = @import("companion.zig").leaveEye;
 const V3 = math.V3;
 
 /// How far away the camera stands, in metres.
@@ -51,7 +50,8 @@ pub const Evidence = struct {
     pub fn lookClosely(self: *Evidence, watch: *Watch, renderer: *Renderer, shared: *Shared, time: f32) !void {
         for (watch.faults()) |*fault| {
             if (!self.isMissing(watch, fault, .from_close_by)) continue;
-            const camera = cameraFor(shared, fault.at, distance);
+            // Nobody else sees the arms before the eye of the player.
+            const camera = if (shared.pieces.people.isBeforeEye(fault.who)) null else cameraFor(shared, fault.at, distance);
             try self.keep(.{ .fault = fault.*, .camera = camera, .pixels = try self.photograph(renderer, shared, camera, time) });
         }
     }
@@ -78,12 +78,12 @@ pub const Evidence = struct {
     }
 
     /// The same moment once more, from another place. Nothing moves, so nobody has to watch.
-    fn photograph(self: *Evidence, renderer: *Renderer, shared: *Shared, camera: Camera, time: f32) ![]u8 {
+    fn photograph(self: *Evidence, renderer: *Renderer, shared: *Shared, camera: ?Camera, time: f32) ![]u8 {
         const watch = renderer.watch;
         renderer.watch = null;
         defer renderer.watch = watch;
-        leaveEye(shared);
-        try renderer.draw((try renderer.wait()).?, camera, shared, time);
+        if (camera != null) shared.leaveEye();
+        try renderer.draw((try renderer.wait()).?, camera orelse shared.camera, shared, time);
         return renderer.picture(self.gpa);
     }
 

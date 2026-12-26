@@ -4,7 +4,9 @@ const math = @import("math");
 const DrawBody = @import("share.zig").DrawBody;
 const Grasp = @import("grasp.zig").Grasp;
 const Grip = @import("share.zig").Grip;
+const Model = @import("model.zig").Model;
 const Body = @import("body.zig").Body;
+const bow = @import("bow.zig");
 const Climb = @import("climb.zig").Climb;
 const Bone = @import("parts.zig").Bone;
 const limbs = @import("limbs.zig");
@@ -41,10 +43,13 @@ pub fn armOf(side: Side) Arm {
     return if (side == .left) left else right;
 }
 
+/// Whatever pushes somebody, they keep on their feet and their hands on what they hold. In radians.
+const most_pushed = 0.35;
+
 /// Everything here follows what the game says a little later, so that nothing snaps.
 pub const Gait = struct {
     steps: Steps = .{},
-    bent: f32 = 0,
+    bow: bow.Bow = .{},
     airborne: f32 = 0,
     /// How far each hand is at what it holds, from 0 to 1.
     holding: std.EnumArray(Side, f32) = .initFill(0),
@@ -59,6 +64,7 @@ pub const Gait = struct {
     falls: f32 = 0,
 
     pub fn walk(self: *Gait, body: *Body, look: DrawBody, world: anytype, dt: f32) void {
+        self.bow.follow(body.model, look, dt);
         self.approach(look, body.yaw, dt);
         self.steps.walk(body, look, world, dt);
         const step = self.nextStep(body);
@@ -71,10 +77,10 @@ pub const Gait = struct {
         self.moveHips(body, step);
     }
 
-    /// Whoever appears is bent already, and holds what they hold.
-    pub fn arrive(self: *Gait, look: DrawBody) void {
+    /// Whoever appears is as small already as they make themself, and holds what they hold.
+    pub fn arrive(self: *Gait, model: *const Model, look: DrawBody) void {
         self.steps.forget();
-        self.bent = look.bent;
+        self.bow.arrive(model, look);
         self.climb.amount = asNumber(look.climbs);
         self.airborne = asNumber(isInAir(look));
         for (std.enums.values(Side)) |side| self.holding.set(side, asNumber(isHolding(look, side)));
@@ -87,7 +93,6 @@ pub const Gait = struct {
 
     fn approach(self: *Gait, look: DrawBody, yaw: f32, dt: f32) void {
         const facing = ry(-yaw);
-        self.bent += (look.bent - self.bent) * (1 - @exp(-dt * 12));
         self.airborne += (asNumber(isInAir(look)) - self.airborne) * (1 - @exp(-dt * 12));
         for (std.enums.values(Side)) |side| {
             const amount = self.holding.getPtr(side);
@@ -95,9 +100,10 @@ pub const Gait = struct {
         }
         self.held.follow(look, yaw);
 
-        const push = rotation.turn(facing, look.push);
-        self.lean.aside.follow(push[0] * 0.5, dt);
-        self.lean.back.follow(push[2] * 0.5, dt);
+        const push = rotation.turn(facing, look.push) * splat(0.5);
+        const pushed = push * splat(@min(1, most_pushed / @max(math.length(push), 1e-6)));
+        self.lean.aside.follow(pushed[0], dt);
+        self.lean.back.follow(pushed[2], dt);
 
         const has_landed = look.grounded and self.falls > 0;
         if (has_landed) self.landing.speed += @min(self.falls, 8) * 0.55;
@@ -114,7 +120,6 @@ pub const Gait = struct {
         /// 0 when walking, 1 when running.
         run: f32,
         forward: f32,
-        squat: f32,
         breath: f32,
         /// How far the hips are turned from the chest.
         twist: f32,
@@ -130,7 +135,6 @@ pub const Gait = struct {
             .amount = amount,
             .run = pace.run,
             .forward = self.steps.forward(body),
-            .squat = self.bent * 0.95 + self.airborne * 0.2,
             .breath = @sin(body.clock * 1.7),
             .twist = steps_twist + self.steps.turned(body) * 0.5 - self.steps.sideways(body) * 0.25,
         };
@@ -159,21 +163,21 @@ pub const Gait = struct {
         // On a ladder only the head goes where they look, and nobody looks through their own back.
         const back_pitch = pitch * (1 - beside_ladder);
         const head_yaw = @sin(rotation.shortest(look.yaw - body.yaw)) * beside_ladder;
-        const lean = 0.04 * step.amount + 0.16 * step.run * step.amount * step.forward + 0.30 * self.bent + self.landing.at * 1.2;
+        const lean = 0.04 * step.amount + 0.16 * step.run * step.amount * step.forward + self.bow.lean() + self.landing.at * 1.2;
         const drift = @sin(body.clock * 0.6) * 0.015;
 
         // The chest turns against the hips, so that shoulders and head stay where they look.
-        // Whoever holds something with both hands brings the left shoulder forward.
-        const aside = 0.5 * self.holdingWithBoth() * (1 - beside_ladder);
+        // Whoever points ahead with something in both hands brings the left shoulder forward.
+        const aside = 0.5 * self.holdingWithBoth() * self.held.pointsAhead() * (1 - beside_ladder);
         const against = ry(-step.twist * 0.75 - aside * 0.5);
         const pushed = mul(rz(-self.lean.aside.at), rx(self.lean.back.at));
 
-        body.turnBone(.spine, mul(mul(against, pushed), rx(-lean * 0.6 + back_pitch * 0.25 + step.breath * 0.008)));
-        body.turnBone(.chest, mul(mul(against, pushed), rx(-lean * 0.4 + back_pitch * 0.25 + step.breath * 0.012)));
+        body.turnBone(.spine, mul(mul(against, pushed), rx(-lean * bow.by_spine + back_pitch * 0.25 + step.breath * 0.008)));
+        body.turnBone(.chest, mul(mul(against, pushed), rx(-lean * (1 - bow.by_spine) + back_pitch * 0.25 + step.breath * 0.012)));
         const steady = mul(ry(step.twist * 0.25 + aside * 0.5), back(pushed));
         const side, const up = body.gaze.head;
-        body.turnBone(.neck, mul(mul(steady, ry(side * 0.4 + head_yaw * 0.4)), rx(lean * 0.5 + pitch * 0.2 + up * 0.4)));
-        body.turnBone(.head, mul(ry(aside * 0.5 + side * 0.6 + head_yaw * 0.6), rx(lean * 0.5 + pitch * 0.3 + up * 0.6 + drift)));
+        body.turnBone(.neck, mul(mul(steady, ry(side * 0.4 + head_yaw * 0.4)), rx(lean * bow.by_neck + pitch * 0.2 + up * 0.4)));
+        body.turnBone(.head, mul(ry(aside * 0.5 + side * 0.6 + head_yaw * 0.6), rx(lean * (1 - bow.by_neck) + pitch * 0.3 + up * 0.6 + drift)));
     }
 
     /// The hips carry everything. In a walk they are highest over the standing leg, in a run lowest.
@@ -181,12 +185,12 @@ pub const Gait = struct {
         const model = body.model;
         const over_left_foot = step.phase - self.steps.pace.ground_part * std.math.pi;
         const bob = @cos(over_left_foot * 2) * std.math.lerp(0.012, -0.035, step.run) * step.amount;
-        const bend = 1 - @cos(step.squat) + 0.012 + 0.03 * step.run * step.amount;
+        const bend = 0.02 * self.airborne + 0.012 + 0.03 * step.run * step.amount;
 
         const aside = -@cos(over_left_foot) * 0.02 * step.amount * (1 - step.run * 0.5);
         const height = model.legs * (bob - bend) - self.landing.at / model.scale;
         const from_ladder = 0.08 / model.scale * self.climb.amount;
-        body.hips = .{ aside * model.legs, height, from_ladder };
+        body.hips = V3{ aside * model.legs, height, from_ladder } + self.bow.hips(model);
 
         const sway = rz(@cos(over_left_foot) * 0.03 * step.amount);
         body.turnBone(.hips, mul(ry(step.twist), sway));
@@ -339,6 +343,11 @@ const Held = struct {
         self.along = rotation.ofAngles(.{ .yaw = look.held_yaw - yaw, .pitch = look.held_pitch, .roll = look.held_roll });
         if (look.right_hand.is_closed) self.right_hand = look.right_hand;
         if (look.left_hand.is_closed) self.left_hand = look.left_hand;
+    }
+
+    /// From 0 to 1.
+    fn pointsAhead(self: Held) f32 {
+        return @max(0, -rotation.turn(self.along, .{ 0, 0, -1 })[2]);
     }
 
     /// The left palm is under what goes along, and the right one more to its side. Around a handle both come from behind.

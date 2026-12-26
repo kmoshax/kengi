@@ -13,6 +13,17 @@ pub const Share = extern struct {
         self.shown_count = 0;
     }
 
+    /// Before somebody looks from elsewhere.
+    pub fn leaveEye(self: *Share) void {
+        var kept: u32 = 0;
+        for (self.list()) |one| {
+            if (one.is_in_front) continue;
+            self.shown[kept] = one;
+            kept += 1;
+        }
+        self.shown_count = kept;
+    }
+
     pub fn list(self: *const Share) []const Shown {
         return self.shown[0..@min(self.shown_count, max_shown)];
     }

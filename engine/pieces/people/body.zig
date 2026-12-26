@@ -149,7 +149,7 @@ pub const Body = struct {
     fn arrive(self: *Body, look: DrawBody) void {
         self.sway.settled = false;
         self.arms_moved = .initFill(@splat(0));
-        self.gait.arrive(look);
+        self.gait.arrive(self.model, look);
         self.motion.has_places = false;
         self.examination = .{};
     }
@@ -199,6 +199,15 @@ pub const Body = struct {
     pub fn eyes(self: *const Body) V3 {
         const head = self.places[self.model.node(.head).?];
         return self.toWorld(head.p + rotation.turn(head.q, self.model.sees_from));
+    }
+
+    /// Between the ears, in the world.
+    pub fn middleOfHead(self: *const Body) V3 {
+        const head = self.places[self.model.node(.head).?];
+        const rest = self.model.rest[self.model.node(.head).?];
+        // At rest they look along -z.
+        const to_eyes = rotation.turn(rest.q, self.model.sees_from) * V3{ 1, 1, 0 };
+        return self.toWorld(head.p + rotation.turn(mul(head.q, back(rest.q)), to_eyes));
     }
 
     /// Of the hips, in the world.

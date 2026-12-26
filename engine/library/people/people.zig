@@ -20,7 +20,7 @@ pub fn drawPerson(person: anytype) void {
         .pitch = @floatCast(person.look.pitch),
         .velocity = near(person.velocity),
         .grounded = person.grounded,
-        .bent = part(person.bent),
+        .eyes = @floatCast(person.eyes orelse 0),
         .limp = person.limp,
         .push = near(person.pushed),
     };
@@ -105,8 +105,4 @@ fn gripOf(grip: anytype) Grip {
 
 fn near(place: @Vector(3, f64)) [3]f32 {
     return @as(math.V3, @floatCast(place));
-}
-
-fn part(value: f64) f32 {
-    return @floatCast(std.math.clamp(value, 0, 1));
 }

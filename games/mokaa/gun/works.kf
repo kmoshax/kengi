@@ -47,24 +47,25 @@ pub struct Working {
         if let knob = works.knob { right = between(right, works.held(knob + (0m, 0.05m, 0m) * turned, back), taken) }
     }
 
-    /// One round after another goes in from below. `reach` is how far the hand has left the pump for it.
-    fn feed(_ works: Works, _ done: float, reach: float) {
+    /// One round after another goes in from below. `reach` is how far the hand has left the pump for it, and `pouch` where the next ones are,
+    /// seen from where they go in.
+    fn feed(_ works: Works, _ done: float, reach: float, pouch: vec3<m>) {
         let come = ramp(done, from: 0.08, to: 0.42) - ramp(done, from: 0.64, to: 1)
         let pressed = ramp(done, from: 0.44, to: 0.6) - ramp(done, from: 0.64, to: 0.8)
-        fed = (-0.1, -0.24, -0.2)m * (1 - come) + (0, 0.012, 0.05)m * pressed
+        fed = pouch * (1 - come) + (0, 0.012, 0.05)m * pressed
         seesRounds = done < 0.6 && reach > 0.6
         left = between(left, people.Grip(works.hold + fed, thick: 0.03m, tips: 1), reach)
     }
 
     /// The left hand takes the old magazine away and brings a new one, or it presses rounds in from above.
-    fn load(_ works: Works, _ done: float) {
+    fn load(_ works: Works, _ done: float, pouch: vec3<m>) {
         if works.magazine != null {
-            fed = (-0.08, -0.28, -0.22)m * during(done, 0.2, 0.34, 0.42, 0.58)
+            fed = pouch * during(done, 0.2, 0.34, 0.42, 0.58)
         } else {
             let above = ramp(done, from: 0.2, to: 0.42)
             let over = ramp(done, from: 0.32, to: 0.48)
             let pressed = ramp(done, from: 0.5, to: 0.58)
-            fed = (mix(-0.16m, to: 0m, over), mix(-0.28m, to: 0.07m, above) - pressed * 0.07m, mix(-0.08m, to: 0m, above))
+            fed = (mix(pouch.x, to: 0m, over), mix(pouch.y, to: 0.07m, above) - pressed * 0.07m, mix(pouch.z, to: 0m, above))
             seesRounds = done > 0.2 && done < 0.62
         }
         let place = works.hold + fed
@@ -74,14 +75,15 @@ pub struct Working {
 }
 
 /// `loading` is how much of it is over, from 0 to 1, and nothing while nobody loads. `age` is that of the last shot, and `reach` says how far
-/// the hands have gone from holding to loading.
-pub fn workingOf(_ make: Make, loading: float?, age: s, isEmpty: bool, reach: float) -> Working {
+/// the hands have gone from holding to loading. The next rounds are at `pouch`, or below the picture for whoever sees only the arms.
+pub fn workingOf(_ make: Make, loading: float?, age: s, isEmpty: bool, reach: float, pouch: vec3<m>?) -> Working {
     let works = make.works
+    let next = (pouch ?? works.hold - (0.1, 0.28, 0.2)m) - works.hold
     var now = Working(right: make.right, left: make.left)
     if works.pump != null {
         now.back = during(age / 1s, 0.17, 0.28, 0.34, 0.47)
         now.left = under(make.left.place - (0m, 0m, works.travel * now.back))
-        if reach > 0 { now.feed(works, loading ?? 1, reach) }
+        if reach > 0 { now.feed(works, loading ?? 1, reach, pouch: next) }
         return now
     }
 
@@ -92,7 +94,7 @@ pub fn workingOf(_ make: Make, loading: float?, age: s, isEmpty: bool, reach: fl
         if works.staysOpen && isEmpty { now.back = 1 }
         return now
     }
-    now.load(works, done)
+    now.load(works, done, pouch: next)
     if works.isTurned {
         now.workBolt(works, taken: during(done, 0, 0.06, 0.9, 1), open: during(done, 0.07, 0.2, 0.76, 0.87))
     } else if works.staysOpen && isEmpty {

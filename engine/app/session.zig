@@ -15,7 +15,6 @@ const Crowd = @import("bridge").Crowd;
 const Shared = @import("bridge").Shared;
 const Card = @import("card.zig").Card;
 const Companion = @import("companion.zig").Companion;
-const leaveEye = @import("companion.zig").leaveEye;
 const Company = @import("people").Company;
 const Evidence = @import("evidence.zig").Evidence;
 const Files = @import("files.zig").Files;
@@ -377,8 +376,9 @@ pub const Session = struct {
 
     /// Nothing when it looks through the eyes of the player.
     fn placeOfEye(self: *Session, look: Look) ?Camera {
-        if (self.companion) |*companion| if (companion.camera(self.players[0].host.shared)) |camera| {
-            leaveEye(self.players[0].host.shared);
+        const shared = self.players[0].host.shared;
+        if (self.companion) |*companion| if (companion.camera(shared)) |camera| {
+            shared.leaveEye();
             return camera;
         };
         var eye = look.eye orelse return null;

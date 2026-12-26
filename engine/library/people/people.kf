@@ -19,8 +19,8 @@ pub struct Person {
     pub grounded = true
     /// Which of the faces that its file has. After the last one comes the first again.
     pub face = 0
-    /// How far the knees are bent, from 0 to 1.
-    pub bent = 0.0
+    /// How high the eyes are above the feet. Back and knees bend for it. Nothing for somebody who stands upright.
+    pub eyes: m? = null
     /// Nothing holds it up any more: it falls, and lies wherever that ends.
     pub limp = false
     /// What pushes the upper body right now, and which way. A blow is about as long as 1.

@@ -10,8 +10,8 @@ pub struct Make {
     /// The two that an eye brings in line.
     rear: vec3<m>
     front: vec3<m>
-    right: people.Grip
-    left: people.Grip
+    pub right: people.Grip
+    pub left: people.Grip
     pub works: Works
     /// From the eye to the rear sight, for somebody who aims.
     relief: m = 0.2m
@@ -30,6 +30,19 @@ pub struct Make {
     /// How much room it needs in front of the eye.
     pub long: m => ahead + muzzle + 0.1m
 
+    /// How far it has to be raised in front of a wall, from 0 to 1, until it needs no more room than there is, whichever way it points.
+    pub fn raisedFor(room: m) -> float {
+        let part = ramp(room, from: 0m, to: long)
+        return min(1.0, angle((part, sqrt(1 - part * part))) / steepest)
+    }
+
+    /// A long gun comes in front of the chest and points up to the left. A pistol only points up.
+    pub fn raising(_ look: Look, _ part: float) -> Look {
+        if part == 0 { return look }
+
+        return Look(yaw: look.yaw + (isPistol ? 0rad : 1rad) * part, pitch: mix(look.pitch, to: steepest, part), roll: look.roll * (1 - part))
+    }
+
     pub fn draw(at: vec3<m>, facing: Look, _ now: Working, isInFront: bool = false) {
         shape.draw(at, facing, isInFront)
         works.bolt?.draw(at: at - facing.forward * works.travel * now.back, facing: facing.leaning(now.turned * 1.1rad), isInFront)
@@ -38,6 +51,9 @@ pub struct Make {
         if now.seesRounds { works.rounds?.draw(at: at + facing * (works.seat + now.fed), facing, isInFront) }
     }
 }
+
+/// How far a gun points up that has no room ahead.
+const steepest = 1.3rad
 
 /// The thin part of a stock, behind the trigger.
 fn neck(_ place: vec3<m>, trigger: vec3<m>) -> people.Grip => people.Grip(place, thick: 0.052m, stands: 0.35rad, pointsAt: trigger)

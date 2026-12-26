@@ -107,7 +107,7 @@ pub fn keepApart(_ velocity: vec3<m/s>, _ body: Box, past: Entity) -> vec3<m/s> 
 
         let way = flat.direction
         let toward = max(0m/s, -result.dot(way))
-        result += way * (toward * min(1, inside / 0.2m) + inside / 0.25s)
+        result += way * (toward * min(1, inside / 0.1m) + inside / 0.25s)
     }
     return result
 }

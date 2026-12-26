@@ -59,21 +59,24 @@ pub entity Player(max: 64) {
 
     sway = Sway()
     noises = Noises()
-    /// How much of the gun has no room, because a wall is near.
-    tight: m = 0
+    /// How far the gun is held up in front of the chest, because a wall leaves it no room ahead, from 0 to 1.
+    upright = 0.0
+    /// How far it has come up from the shoulder to the cheek, to aim or to shoot over what is in front of them, from 0 to 1.
+    atCheek = 0.0
     /// The gun comes up and leans over while it is loaded, so that the hands see what they do. From 0 to 1.
     lifted = 0.0
-    /// How far it is out of sight while the hands take another one, from 0 to 1.
+    /// How far it is out of sight while the hands take another one, from 0 to 1. For others it is down at the belt.
     hidden = 0.0
     /// How far it hangs over the shoulder, because both hands are on a ladder, from 0 to 1.
     slung = 0.0
     /// How far the gun is up at the eye, from 0 to 1. Whoever aims shoots more exactly and walks more slowly.
     pub raised = 0.0
     loose: float => 1 - raised * 0.85
-    /// Others see how it is held back in front of a wall. Before one's own eyes it has room anywhere.
-    back: m => isLocal ? 0m : tight
-    aim: Look => striking.turn(sway.late(sight().tilted(rise).leaning(lifted * make.works.lean - inHand.knock * 0.05rad), loose), make.isPistol)
-    rise: rad => kick * loose * 0.03rad - back / make.long * 0.6rad + lifted * 0.2rad - hidden * 0.4rad - raised * make.slope + inHand.knock * 0.035rad
+    ready: Look => striking.turn(sway.late(sight().tilted(rise).leaning(lifted * make.works.lean - seen.knock * 0.05rad), loose), make.isPistol)
+    /// Only others see that. Before one's own eyes it has room anywhere, and whoever strikes with it needs none.
+    atChest: float => isLocal ? 0 : upright * (1 - striking.swung)
+    aim: Look => make.raising(ready, atChest)
+    rise: rad => kick * loose * 0.03rad + lifted * 0.2rad - hidden * 0.4rad - raised * make.slope + seen.knock * 0.035rad
 
     /// Another one comes with the next life.
     main = full(.garand)
@@ -84,9 +87,12 @@ pub entity Player(max: 64) {
     /// What they struck last, and where.
     pub met: Moment<Shot>? = null
     pub inHand: Held => hasSide ? side : main
-    make: Make => makeOf(inHand.gun)
-    working: Working => workingOf(make, loading: inHand.done, age: min(lastShot, inHand.closed), isEmpty: inHand.rounds == 0, reach: lifted)
-    lastShot: s => shots.last?.what?.gun == inHand.gun ? shots.last?.age ?? 9s : 9s
+    /// The one before stays in sight until it is put away.
+    seesSide = false
+    seen: Held => seesSide ? side : main
+    make: Make => makeOf(seen.gun)
+    working: Working => workingOf(make, loading: seen.done, age: min(lastShot, seen.closed), isEmpty: seen.rounds == 0, reach: lifted, pouch: isLocal ? null : pouch())
+    lastShot: s => shots.last?.what?.gun == seen.gun ? shots.last?.age ?? 9s : 9s
     /// What the number keys said last.
     pub pick = 0
     /// Whether they still hold the key that opens doors.
@@ -132,9 +138,10 @@ pub entity Player(max: 64) {
             sway.follow(from: look, to: input.look, speed: isClimbing ? velocity.length : isGrounded ? flat.length : 0m/s, dt)
             walk(input, dt, past: self, pace: inHand.gun.pace * mix(1.0, to: 0.55, raised) * wading(feet))
             if velocity.y < -deadly { die(Fall()) }
-            tight = approach(tight, to: make.long - distanceToWall(eye, look.forward, reach: make.long), by: 5m/s * dt)
+            makeRoomForGun(dt)
             lifted = approach(lifted, to: inHand.isLoading ? 1 : 0, by: dt / 0.25s)
             hidden = approach(hidden, to: inHand.isComing || isClimbing ? 1 : 0, by: dt / 0.18s)
+            if !inHand.isComing { seesSide = hasSide }
             slung = approach(slung, to: isClimbing ? 1 : 0, by: dt / 0.25s)
             raised = approach(raised, to: input.holds(aimed) && canAim ? 1 : 0, by: dt / 0.17s)
             noises.follow(body, walked: sway.walked, inHand, isRaised: raised > 0, hasSide)
@@ -148,7 +155,16 @@ pub entity Player(max: 64) {
             if let miss = bullet { shoot(miss * mix(1.0, to: inHand.gun.steadied, raised)) }
         }
 
-        canAim: bool => !isClimbing && !inHand.isLoading && !throwing.isBusy && !striking.isBusy && !worksBolt && tight < 0.25m
+        /// Over a crate or a wall that is lower than the eyes it goes at the cheek. Where that is not enough, it points up.
+        fn makeRoomForGun(_ dt: s) {
+            let below = roomFrom(gunAt(cheek: 0))
+            let above = roomFrom(gunAt(cheek: 1))
+            let isOverCover = above > below
+            atCheek = approach(atCheek, to: isOverCover ? 1 : raised, by: dt / 0.15s)
+            upright = approach(upright, to: make.raisedFor(room: min(roomFrom(eye), max(below, above))), by: dt / 0.15s)
+        }
+
+        canAim: bool => !isClimbing && !inHand.isLoading && !throwing.isBusy && !striking.isBusy && !worksBolt && upright < 0.5
 
         /// The eye leaves the glass while the hand is at the bolt beside it.
         worksBolt: bool => inHand.gun.hasScope && lastShot > 0.2s && lastShot < 1.15s
@@ -199,6 +215,7 @@ pub entity Player(max: 64) {
         on update(input) {
             reads = input.holds(table)
             pick = input.choose(from: pick, of: team.guns.count)
+            if isTaken(home) { home = bestPlaceToStart() }
             if !rest.isOver { return }
 
             body = arrive()
@@ -213,6 +230,7 @@ pub entity Player(max: 64) {
         throwing = Throwing()
         striking = Strike()
         hasSide = false
+        seesSide = false
         shelter = after(1s)
         mind = Mind(trips: mind.trips)
 
@@ -226,9 +244,9 @@ pub entity Player(max: 64) {
         for attempt in 0..<16 {
             let place = startOnMap(deaths + attempt)
             let room = distanceToWall(place.position, -up, reach: 6m)
-            if room < 0.3m || room >= 6m || !hasRoom(place.position, Walker().size) { continue }
+            if room < 0.3m || room >= 6m || !hasRoom(place.position, Walker().size) || isTaken(place) { continue }
 
-            let far = min(farEnough, distanceToOthers(place.position))
+            let far = distanceToEnemies(place.position)
             if far <= farthest { continue }
             best = place
             farthest = far
@@ -236,15 +254,22 @@ pub entity Player(max: 64) {
         return best
     }
 
-    /// The nearest enemy, or a friend who stands right there.
-    fn distanceToOthers(_ place: vec3<m>) -> m {
+    fn distanceToEnemies(_ place: vec3<m>) -> m {
         var nearest = farEnough
         for player in Player.all {
-            if player == self || !player.isAlive { continue }
-            let far = (player.position - place).length
-            if player.team != team || far < wide * 2 { nearest = min(nearest, far) }
+            if player.isAlive && player.team != team { nearest = min(nearest, (player.position - place).length) }
         }
         return nearest
+    }
+
+    /// Whether somebody stands there or will start there. Of two who want the same place the first may have it.
+    fn isTaken(_ place: Place) -> bool {
+        for player in Player.all {
+            if player == self || !player.isAlive && player.slot > slot { continue }
+            let there = player.isAlive ? player.position : player.home.position
+            if (there - place.position).length < wide * 2 { return true }
+        }
+        return false
     }
 
     /// Maps for two teams have no places for anybody.
@@ -347,17 +372,17 @@ pub entity Player(max: 64) {
         throwing.hear(at: eye + look * throwing.hand())
         striking.hear(at: eye + look.forward * 0.5m)
         if let end = met { hearBlow(end.what, end.age, isMine: isLocal) }
-        if let dead = dead { hearFall(feet, 3s - dead.rest.left) }
+        if alive == null { hearFall(feet, fall?.age ?? 9s) }
         let hurt = blow?.age ?? return
         if isLocal && isFresh(hurt) { tell(struck, hurt) }
     }
 
     fn lookOut() {
         let part = ramp(raised, from: 0, to: 1)
-        let below = up * (ramp(hidden, from: 0, to: 1) * 0.35m - lifted * 0.03m + inHand.knock * 0.012m)
+        let below = up * (ramp(hidden, from: 0, to: 1) * 0.35m - lifted * 0.03m + seen.knock * 0.012m)
         let shock = shaken(eye)
-        let seen = sight().tilted(sin(clock / 1s * 47rad) * shock * 0.03rad).leaning(sin(clock / 1s * 39rad) * shock * 0.03rad)
-        Camera(eye, seen, view: mix(1.2rad, to: inHand.gun.view, part)).show()
+        let through = sight().tilted(sin(clock / 1s * 47rad) * shock * 0.03rad).leaning(sin(clock / 1s * 39rad) * shock * 0.03rad)
+        Camera(eye, through, view: mix(1.2rad, to: inHand.gun.view, part)).show()
         if isInGlass { return }
 
         let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below + striking.away(make.isPistol))
@@ -420,8 +445,7 @@ pub entity Player(max: 64) {
 
     fn drawPerson() {
         let push = (blow?.what ?? 0) * pushOf(blow?.age ?? 1s) - look.forward * kick * 0.5
-        // Before one's own eyes the arms are drawn as long as they have to be, but here they hang on a body.
-        let shoulder = eye + look.right * (make.isPistol ? 0.03m : 0.13m) - up * (make.isPistol ? 0.12m : 0.24m) + look * (striking.away(make.isPistol) * 0.55)
+        let begin = onBody()
         let isDead = alive == null
         people.Person(
             model: team.uniform,
@@ -430,23 +454,65 @@ pub entity Player(max: 64) {
             velocity,
             grounded: isGrounded,
             face: slot / 2,
-            bent: isCrouching ? 1 : 0,
+            eyes: height * eyes,
             limp: isDead,
             pushed: push,
-            holds: isDead ? null : holdsAt(shoulder + aim.forward * make.ahead),
+            holds: isDead ? null : holdsAt(begin),
             climbs: isDead ? null : body.rails(),
         ).draw()
         if isDead { return }
 
-        if slung > 0 { drawSlung(from: shoulder + aim.forward * make.ahead) } else { drawGun(at: shoulder + aim.forward * make.ahead) }
+        if slung > 0 { drawSlung(from: begin) } else { drawGun(at: begin) }
         drawInHand(eye, sight())
+    }
+
+    /// Before one's own eyes the arms are drawn as long as they have to be, but here they hang on a body.
+    fn onBody() -> vec3<m> => mix(mix(atShoulder(), to: chest(), atChest), to: atBelt(), smooth(hidden))
+
+    /// The right hand is there while it takes another one, whichever that is.
+    fn atBelt() -> vec3<m> {
+        return feet + up * (height * 0.6) + look.right * 0.2m + look.flat * 0.14m - aim * make.right.place
+    }
+
+    fn atShoulder() -> vec3<m> {
+        return gunAt(cheek: atCheek) + look * (striking.away(make.isPistol) * 0.55) + ready.forward * make.ahead
+    }
+
+    /// Where a gun is when it is ready. Pistols are held higher and nearly in the middle.
+    fn gunAt(cheek: float) -> vec3<m> {
+        if make.isPistol { return eye + look.right * 0.03m - up * mix(0.12m, to: 0.08m, cheek) }
+
+        return eye + look.right * mix(0.13m, to: 0.07m, cheek) - up * mix(0.24m, to: 0.12m, cheek)
+    }
+
+    /// How much room a gun has from there on the way that they look, once they had the time to raise it.
+    fn roomFrom(_ place: vec3<m>) -> m {
+        let nearer = max(0m, velocity.dot(look.forward) * 0.2s)
+        return distanceToWall(place, look.forward, reach: make.long + nearer) - nearer
+    }
+
+    /// Whoever makes themself small leans ahead.
+    fn chest() -> vec3<m> {
+        let stands = ramp(height * eyes, from: 0.9m, to: 1.56m)
+        let ahead = mix(0.24m, to: 0.18m, stands)
+        if make.isPistol { return eye + look.flat * ahead + look.right * 0.06m - up * 0.3m }
+
+        return eye + look.flat * ahead + look.right * 0.2m - up * mix(0.5m, to: 0.7m, stands)
+    }
+
+    /// The next rounds are on the belt. Seen from the gun: to the right, up and ahead of where it begins.
+    fn pouch() -> vec3<m> {
+        let way = feet + up * (height * 0.55) + look.flat * 0.2m - look.right * 0.12m - stock(onBody())
+        return (way.dot(aim.right), way.dot(aim.above), way.dot(aim.forward))
     }
 
     fn holdsAt(_ place: vec3<m>) -> people.Held {
         let begin = stock(place)
         let hand = eye + sight() * throwing.hand() - begin
         let away = people.Grip((hand.dot(aim.right), hand.dot(aim.above), hand.dot(aim.forward)), thick: 0.06m, stands: 1.4rad)
-        return people.Held(begin, along: aim, right: working.right, left: between(working.left, away, throwing.away))
+        let free = people.Grip(pouch(), thick: 0.05m)
+        let left = isLocal ? working.left : between(working.left, free, hidden)
+        return people.Held(begin, along: aim, right: working.right, left: between(left, away, throwing.away))
     }
 
     /// The gun is so near to the eye that only the picture in the glass is seen.
@@ -458,7 +524,7 @@ pub entity Player(max: 64) {
 
     /// Where the gun begins when it has room at that place.
     fn stock(_ place: vec3<m>) -> vec3<m> {
-        return place - aim.forward * (kick * loose * 0.06m + back * 0.45)
+        return place - aim.forward * (kick * loose * 0.06m)
     }
 
     fn drawGun(at: vec3<m>, isInFront: bool = false) {

@@ -82,9 +82,10 @@ pub fn shifted(value: anytype, right: @TypeOf(value), wrong: @TypeOf(value), par
     }
 }
 
-/// Whether it is this struct of our own library.
-fn isNamed(comptime T: type, comptime name: []const u8) bool {
-    return @typeInfo(T) == .@"struct" and @hasDecl(T, "kaf_name") and std.mem.eql(u8, T.kaf_name, name);
+/// Whether it is this struct of our own library, of whatever it may be, as in `Moment<Shot>`.
+pub fn isNamed(comptime T: type, comptime name: []const u8) bool {
+    if (@typeInfo(T) != .@"struct" or !@hasDecl(T, "kaf_name")) return false;
+    return std.mem.eql(u8, T.kaf_name, name) or std.mem.startsWith(u8, T.kaf_name, name ++ "<");
 }
 
 /// Whoever only looks around keeps the head upright on the way. What tumbles turns around any axis.

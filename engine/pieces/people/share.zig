@@ -17,6 +17,23 @@ pub const Share = extern struct {
         self.body_count = 0;
     }
 
+    /// Before somebody looks from elsewhere.
+    pub fn leaveEye(self: *Share) void {
+        var kept: u32 = 0;
+        for (self.shown()) |body| {
+            if (body.only_arms) continue;
+            self.bodies[kept] = body;
+            kept += 1;
+        }
+        self.body_count = kept;
+    }
+
+    /// Whether only the arms of whoever has this key are drawn, for themselves.
+    pub fn isBeforeEye(self: *const Share, key: u32) bool {
+        for (self.shown()) |body| if (body.key == key) return body.only_arms;
+        return false;
+    }
+
     pub fn shown(self: *const Share) []const DrawBody {
         return self.bodies[0..@min(self.body_count, max_bodies)];
     }
@@ -76,8 +93,8 @@ pub const DrawBody = extern struct {
     mood: u32 = 255,
     /// How much of `aa`, `ih`, `ou`, `ee` and `oh` the mouth shows while it talks. Whoever knows what is said decides that.
     mouth: [5]f32 = @splat(0),
-    /// How far the knees are bent, from 0 to 1.
-    bent: f32 = 0,
+    /// How high the eyes are above the feet, in metres. Back and knees bend for it. With 0 they stand upright.
+    eyes: f32 = 0,
     /// Something in one or both hands: where it begins, where it points, and what each hand closes around.
     held: [3]f32 = @splat(0),
     held_yaw: f32 = 0,

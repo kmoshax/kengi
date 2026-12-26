@@ -15,8 +15,8 @@ const rotation = math.rotation;
 const V3 = math.V3;
 const splat = math.splat;
 
-/// From the eyes of somebody to where nothing of their head can be any more.
-const widest_head = 0.25;
+/// From between the ears of somebody to where neither the head nor a helmet can be any more.
+const widest_head = 0.18;
 /// A picture that took longer says nothing about how something moves.
 const longest_picture = 0.05;
 /// In metres per second, for every bone of somebody who falls.
@@ -48,10 +48,12 @@ pub const Examination = struct {
             for (std.enums.values(Side)) |side| examiner.grip(side);
             return;
         }
-        examiner.tell("the picture is taken inside a head", widest_head - math.length(body.eyes() - eye), 0, body.eyes());
+        const head = body.middleOfHead();
+        examiner.tell("the picture is taken inside a head", widest_head - math.length(head - eye), 0, head);
         self.compareWithLast(examiner, dt);
 
         if (body.limp != null) return examiner.fallen(world);
+        examiner.eyes();
         for (std.enums.values(Side)) |side| {
             examiner.foot(world, side);
             examiner.knee(side);
@@ -211,8 +213,20 @@ const Examiner = struct {
 
     /// How far a point is behind the side of something, seen from the middle of the body.
     fn besides(self: Examiner, world: anytype, point: V3) f32 {
-        const face = Face.between(world, .{ self.body.feet[0], point[1], self.body.feet[2] }, point) orelse return 0;
-        return face.depthOf(point);
+        const feet = self.body.feet;
+        // A ray along the ground would meet the ground itself.
+        const height = @max(point[1], feet[1] + 0.03);
+        const beside: V3 = .{ point[0], height, point[2] };
+        const face = Face.between(world, .{ feet[0], height, feet[2] }, beside) orelse return 0;
+        return face.depthOf(beside);
+    }
+
+    /// Bullets hit whatever is where the game says, so a body that is taller could be seen where nobody can hit it.
+    fn eyes(self: Examiner) void {
+        const body = self.body;
+        if (self.look.eyes == 0 or !self.look.grounded or self.look.climbs or !body.gait.bow.isThere(body.model, self.look)) return;
+        const seen = body.eyes();
+        self.tell("the eyes are higher or lower than the game says", @abs(seen[1] - self.look.feet[1] - self.look.eyes), 0.25, seen);
     }
 
     fn knee(self: Examiner, side: Side) void {
