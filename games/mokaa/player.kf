@@ -103,10 +103,10 @@ entity Player(max: 64) {
         }
 
         /// Everybody stands still once the round is over.
-        fn atEase(_ input: Input) -> Input => Input(look: input.isBot ? look : input.look, move: 0, pick: pick)
+        fn atEase(_ input: Input) -> Input => Input(look: input.isBot ? look : input.look)
 
         fn act(_ input: Input, _ dt: s) {
-            pick = input.pick % team.guns.count
+            pick = input.choose(from: pick, of: team.guns.count)
             reads = input.holds(table)
             if input.holds(use) && !uses { send doorAhead()?.used(by: position) }
             uses = input.holds(use)
@@ -179,7 +179,7 @@ entity Player(max: 64) {
 
         on update(input) {
             reads = input.holds(table)
-            pick = input.pick % team.guns.count
+            pick = input.choose(from: pick, of: team.guns.count)
             if !rest.isOver { return }
 
             body = arrive()
@@ -321,7 +321,7 @@ entity Player(max: 64) {
         let below = up * (ramp(hidden, from: 0, to: 1) * 0.35m - lifted * 0.03m + inHand.knock * 0.012m)
         let shock = shaken(eye)
         let seen = sight().tilted(sin(clock / 1s * 47rad) * shock * 0.03rad).leaning(sin(clock / 1s * 39rad) * shock * 0.03rad)
-        camera(eye, seen, view: mix(1.2rad, to: inHand.gun.view, part))
+        Camera(eye, seen, view: mix(1.2rad, to: inHand.gun.view, part)).show()
         if isInGlass { return }
 
         let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below + striking.away(make.isPistol))
@@ -340,7 +340,7 @@ entity Player(max: 64) {
         let place = inFrontOfWalls(mix(begin, to: seat, part))
         let way = mix(eye + look.forward * 3m, to: body + up * 0.3m, part) - place
         let level: vec2<m> = (way.x, way.z)
-        camera(place, Look(yaw: angle((-way.z, -way.x)), pitch: angle((level.length, way.y))))
+        Camera(place, Look(yaw: angle((-way.z, -way.x)), pitch: angle((level.length, way.y)))).show()
         // Before that we would look out of the own head.
         if people.count > 0 && back > 0.5 { drawPerson() }
     }

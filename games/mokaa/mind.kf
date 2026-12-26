@@ -87,7 +87,7 @@ struct Mind {
         let far = target.length
 
         let move = towards(me.look, dangerNear(me) ?? step(me, foe, far))
-        var input = Input(look: turnedTo(me, toward: aimAt(me, target), dt), move, pick: choose(me))
+        var input = handsOf(me, turnedTo(me, toward: aimAt(me, target), dt), move)
         let isReady = clock - met > 0.2s + (1 - skill(me)) * 0.35s
         if isReady && isOnTarget(me, target) && pulls(me, far) { input.press(fire) }
         if far < strikeReach * 0.9 && (me.inHand.isLoading || !me.inHand.gun.isAutomatic) { input.press(strike) }
@@ -132,7 +132,7 @@ struct Mind {
 
     fn search(_ me: Player, dt: s) -> Input {
         if let throw = throwFor(me) {
-            var input = Input(look: turnedTo(me, toward: throw, dt), move: 0, pick: choose(me))
+            var input = handsOf(me, turnedTo(me, toward: throw, dt), 0)
             if me.throwing.isBusy ? me.throwing.held < 0.5s : me.look.forward.dot(throw.forward) > 0.99 { input.press(toss) }
             return input
         }
@@ -143,7 +143,7 @@ struct Mind {
         let door = shutDoor(me, way)
         let view = next?.look ?? (door == null ? watchful(me, way) : lookAlong((door?.position ?? me.eye) - me.eye))
 
-        var input = Input(look: turnedTo(me, toward: view, dt), move: towards(me.look, way), pick: choose(me))
+        var input = handsOf(me, turnedTo(me, toward: view, dt), towards(me.look, way))
         if door != null && !me.uses && me.doorAhead() == door { input.press(use) }
         if (next?.leaps ?? false) || isStuck(0.5s) { input.press(jump) }
         if me.inHand.rounds < me.inHand.gun.clip && clock - noticed > 2s { input.press(load) }
@@ -257,6 +257,13 @@ struct Mind {
     }
 
     /// The pistol is quicker than loading when somebody is near. Otherwise the number says what comes with the next life.
+    /// Everybody has a number key pressed, for the gun that is best now.
+    fn handsOf(_ me: Player, _ look: Look, _ move: vec2) -> Input {
+        var input = Input(look, leftStick: move)
+        input.press([numbers[choose(me)]])
+        return input
+    }
+
     fn choose(_ me: Player) -> int {
         let last = me.team.guns.count - 1
         let foe = enemy ?? return floor(chance(me.slot * 13 + me.deaths) * last)
@@ -287,7 +294,7 @@ fn safe(_ me: Player, _ way: vec3) -> vec3? {
 }
 
 /// Which keys lead there for somebody who looks another way.
-fn towards(_ look: Look, _ way: vec3) -> vec2 => (way.dot(look.right), way.dot(look.flat))
+fn towards(_ look: Look, _ way: vec3) -> vec2 => (way.direction.dot(look.right), way.direction.dot(look.flat))
 
 fn lookAlong(_ way: vec3<m>) -> Look {
     return Look(yaw: angle((-way.z, -way.x)), pitch: angle((alongGround(way).length, way.y)))

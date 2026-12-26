@@ -1,17 +1,25 @@
-/// What somebody does with the keyboard and the mouse.
+import math.*
+
+/// What somebody does with the keyboard, the mouse and a gamepad. What each key means is the game's own affair.
 pub struct Input {
+    /// Turned by the mouse while it is `held`, and by the right stick.
     pub look: Look
-    /// To the right and forward, each from -1 to 1.
-    pub move: vec2
-    /// The number key that was pressed last, or where the mouse wheel stands: 0 to 8.
-    pub pick: int
+    /// Right and forward, each from -1 to 1.
+    pub leftStick: vec2 = 0
+    pub rightStick: vec2 = 0
+    /// Where the mouse points while it is `free`: right and up from the middle of the picture, in halves of its height.
+    pub pointer: vec2 = 0
+    /// Steps of the mouse wheel since the last update, away from the player.
+    pub wheel: int = 0
     /// Nobody sits there. The engine presses keys without a plan, and the game may do something better instead.
     pub isBot = false
-    /// One bit for each key that is down.
-    keys: int = 0
+    keys = noKeys()
 
-    /// Where the player wants to go. It is flat, and as long as 1.
-    pub way: vec3 => (look.right * move.x + look.flat * move.y).direction
+    /// To the right and forward with W, A, S and D or the left stick. It is as long as 1 at most.
+    pub move: vec2 => atMostOne(leftStick + (between(.a, .d), between(.s, .w)))
+
+    /// The same along the ground, from where the player looks.
+    pub way: vec3 => look.right * move.x + look.flat * move.y
 
     /// Whether any of these is down.
     pub fn holds(_ wanted: [Key]) -> bool {
@@ -21,19 +29,44 @@ pub struct Input {
         return false
     }
 
+    /// Which of so many things is chosen by a number key or the mouse wheel, when it was the one at `from` before.
+    pub fn choose(from: int, of: int) -> int {
+        for i in 0..<min(of, numbers.count) {
+            if holds([numbers[i]]) { return i }
+        }
+        return (from - wheel % of + of) % of
+    }
+
     /// For whoever plays without a person at the keys.
     pub fn press(_ wanted: [Key]) {
         for key in wanted { keys = down(key, keys) }
     }
+
+    fn between(_ less: Key, _ more: Key) -> float => (holds([more]) ? 1 : 0) - (holds([less]) ? 1 : 0)
 }
 
-native fn isDown(_ key: Key, _ keys: int) -> bool
-native fn down(_ key: Key, _ keys: int) -> int
+fn atMostOne(_ wanted: vec2) -> vec2 => wanted.length > 1 ? wanted.direction : wanted
+
+/// The keys above the letters, from the left.
+pub const numbers: [Key] = [.one, .two, .three, .four, .five, .six, .seven, .eight, .nine, .zero]
+
+native struct Keys {}
+native fn noKeys() -> Keys
+native fn isDown(_ key: Key, _ keys: Keys) -> bool
+native fn down(_ key: Key, _ keys: Keys) -> Keys
 
 pub enum Key {
     leftMouse, rightMouse, middleMouse
-    space, tab, enter
+    space, tab, enter, backspace
     leftCtrl, leftShift, leftAlt
     up, down, left, right
     a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z
+    one, two, three, four, five, six, seven, eight, nine, zero
+    f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12
+    /// Of a gamepad: the four buttons under the right thumb by where they lie, the cross, what lies under the fingers, and the sticks
+    /// when they are pressed down.
+    padSouth, padEast, padWest, padNorth
+    padUp, padDown, padLeft, padRight
+    leftShoulder, rightShoulder, leftTrigger, rightTrigger
+    leftThumb, rightThumb, padStart, padBack
 }

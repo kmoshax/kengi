@@ -1,5 +1,6 @@
 //! What the engine's library does in Zig.
 const drawing = @import("native/drawing.zig");
+const keys = @import("native/keys.zig");
 const marked = @import("native/marked.zig");
 const things = @import("native/things.zig");
 const walls = @import("native/walls.zig");
@@ -14,8 +15,10 @@ pub const Any = things.Any;
 
 pub const clock = work.clock;
 pub const goToNextLevel = work.goToNextLevel;
-pub const isDown = @import("native/keys.zig").isDown;
-pub const down = @import("native/keys.zig").down;
+pub const Keys = keys.Keys;
+pub const noKeys = keys.noKeys;
+pub const isDown = keys.isDown;
+pub const down = keys.down;
 
 pub const slide = walls.slide;
 pub const hasRoom = walls.hasRoom;
@@ -30,7 +33,8 @@ pub const countLoose = marked.countLoose;
 pub const looseNamed = marked.looseNamed;
 pub const regionAround = marked.regionAround;
 
-pub const camera = drawing.camera;
+pub const seeFrom = drawing.seeFrom;
+pub const mouse = drawing.mouse;
 pub const box = drawing.box;
 pub const glow = drawing.glow;
 pub const flame = drawing.flame;

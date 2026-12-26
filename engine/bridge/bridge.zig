@@ -42,6 +42,8 @@ pub const Camera = extern struct {
     position: [3]f32 = .{ 0, 2, 6 },
     yaw: f32 = 0,
     pitch: f32 = 0,
+    /// Leaning to the left.
+    roll: f32 = 0,
     /// Top to bottom, in radians.
     view: f32 = 1.2,
 };
@@ -161,8 +163,9 @@ pub const Shared = extern struct {
     blend: f32,
     blend_others: f32,
     inputs: [max_players]input.Input,
-    /// One bit for each key that the game wanted to know about.
-    asked_keys: u64,
+    /// Those that the game wanted to know about.
+    asked_keys: input.Keys,
+    mouse: input.Mouse,
     camera: Camera,
     box_count: u32,
     thing_count: u32,

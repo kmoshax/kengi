@@ -1,4 +1,4 @@
-//! Playing in a window, with the keyboard and the mouse.
+//! Playing in a window, with the keyboard, the mouse or a gamepad.
 const std = @import("std");
 const net = @import("network");
 const Renderer = @import("renderer").Renderer;
@@ -19,7 +19,7 @@ const seconds = @import("time.zig").seconds;
 pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files, match: ?*Match, began: i96) !void {
     // The desktop knows the window by it.
     _ = c.SDL_SetAppMetadata(options.title(), null, options.title());
-    if (!c.SDL_Init(c.SDL_INIT_VIDEO)) return error.NoWindow;
+    if (!c.SDL_Init(c.SDL_INIT_VIDEO | c.SDL_INIT_GAMEPAD)) return error.NoWindow;
     defer c.SDL_Quit();
     const window = try openWindow(options.*);
     defer c.SDL_DestroyWindow(window);
@@ -45,7 +45,7 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files
     defer if (speakers) |opened| opened.close();
 
     var hands: Hands = .{ .window = window };
-    hands.hold(true);
+    hands.play(true);
     var title: Title = .{ .window = window, .name = options.title() };
     var beginning: Beginning = .{ .began = began };
     var last = began;
@@ -53,7 +53,10 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files
 
     while (true) {
         const ready = try renderer.wait();
-        switch (hands.read()) {
+        const time = net.realNow(io);
+        const dt = seconds(time - last);
+        last = time;
+        switch (hands.read(dt)) {
             .play => {},
             .resized => if (renderer.window) |*shown| {
                 shown.old = true;
@@ -61,9 +64,6 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files
             .leave => return,
         }
 
-        const time = net.realNow(io);
-        const dt = seconds(time - last);
-        last = time;
         if (start.step != .done) {
             try start.goOn();
             if (start.step == .done) {
@@ -83,7 +83,7 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files
         if (start.hasGame()) player.advance(if (plays) hands.input else .{}, dt);
         if (player.hasLost()) return error.NoConnection;
         if (plays) {
-            hands.view = player.host.shared.camera.view;
+            hands.follow(player.host.shared.mouse, player.host.shared.camera.view);
             hearing.show(player.host.shared.camera);
         }
 

@@ -1,0 +1,26 @@
+import math.*
+
+/// Where the picture is taken from. `on view` of whoever plays shows one.
+pub struct Camera {
+    pub eye: vec3<m>
+    pub look: Look
+    /// How much can be seen from top to bottom. The mouse turns slower when that is less.
+    pub view: rad = 1.2rad
+
+    /// The way from the eye through a place on the picture, such as `input.pointer`.
+    pub fn through(_ place: vec2) -> vec3 {
+        let far = tan(view / 2)
+        return (look.forward + look.right * place.x * far + look.above * place.y * far).direction
+    }
+
+    pub fn show() { seeFrom(eye, look, view) }
+}
+
+native fn seeFrom(_ eye: vec3<m>, _ look: Look, _ view: rad)
+
+/// Whom the mouse belongs to. While it is `held` it turns `input.look` and nobody sees it, and while it is `free` it is there for
+/// `input.pointer`.
+pub enum Mouse { held, free }
+
+/// For this picture. If nobody chooses, it is `held`.
+pub native fn mouse(_ mouse: Mouse)

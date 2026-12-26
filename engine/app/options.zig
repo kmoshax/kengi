@@ -35,8 +35,8 @@ pub const help =
     \\                                     gets a picture and times of its own after the match, such as a-2.png
     \\  --fly <metres per second>          with --eye, each flies ahead as soon as it is looked from
     \\  --turns <folder>                   for check, measure times while no other check with this folder draws
-    \\  --stand <yaw,pitch,number,key...>  for check, the first player stands still, looks there, has pressed this number key
-    \\                                     and presses the others once a second, such as left_mouse
+    \\  --stand <yaw,pitch,key...>         for check, the first player stands still, looks there and presses these keys once a
+    \\                                     second, such as two,left_mouse
     \\  --through <slot>                   for check, what this player sees. The first bot has slot 63, the next 62
     \\  --beside <slot>                    for check, go along with this player and look at them from outside
     \\  --turning <speed>                  every --eye and whoever stands turns left and right, so many radians a second
@@ -204,8 +204,7 @@ pub const Options = struct {
         var hands: Input = .{};
         hands.yaw = try std.fmt.parseFloat(f32, texts.first());
         hands.pitch = try std.fmt.parseFloat(f32, texts.next() orelse "0");
-        hands.pick = try std.fmt.parseInt(@TypeOf(hands.pick), texts.next() orelse "0", 10);
-        while (texts.next()) |key| hands.press(std.meta.stringToEnum(Key, key) orelse return error.UnknownOption);
+        while (texts.next()) |key| hands.keys.add(std.meta.stringToEnum(Key, key) orelse return error.UnknownOption);
         self.stand = hands;
     }
 

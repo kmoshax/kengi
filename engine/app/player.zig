@@ -19,6 +19,8 @@ pub const Player = struct {
     state: enum { nowhere, open, left, inside, joined } = .nowhere,
     /// Ticks of time that has passed and was not played yet, less than one.
     ahead: f32 = 0,
+    /// Steps of the mouse wheel that no tick has used yet.
+    wheel: i8 = 0,
     /// Of the picture that is drawn, in pixels.
     size: [2]f32,
     /// Somebody else, through whose eyes the picture is seen.
@@ -103,7 +105,13 @@ pub const Player = struct {
     fn play(self: *Player, input: Input, dt: f32) void {
         self.client.receive();
         self.ahead += @min(dt, 0.25) * net.rate * self.client.pace();
-        while (self.ahead >= 1) : (self.ahead -= 1) self.client.tick(input);
+        self.wheel +|= input.wheel;
+        while (self.ahead >= 1) : (self.ahead -= 1) {
+            var hands = input;
+            hands.wheel = self.wheel;
+            self.wheel = 0;
+            self.client.tick(hands);
+        }
         self.client.show(dt, self.ahead);
     }
 

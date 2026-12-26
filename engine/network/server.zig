@@ -336,6 +336,8 @@ const Player = struct {
         const place = self.used_input % net.kept;
         const arrived = self.numbers[place] == self.used_input;
         if (arrived) self.last = self.inputs[place] else self.missed += 1;
+        // Keys stay down when nothing new is known, but the wheel does not go on.
+        defer self.last.wheel = 0;
         return self.last;
     }
 };

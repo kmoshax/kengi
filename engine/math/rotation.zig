@@ -82,6 +82,12 @@ pub fn ofAngles(angles: Angles) Q {
     return mul(mul(ry(angles.yaw), rx(angles.pitch)), rz(angles.roll));
 }
 
+/// The way to the right, up and forward of whoever is turned like this.
+pub fn axesOf(angles: Angles) struct { V3, V3, V3 } {
+    const q = ofAngles(angles);
+    return .{ turn(q, .{ 1, 0, 0 }), turn(q, .{ 0, 1, 0 }), turn(q, .{ 0, 0, -1 }) };
+}
+
 pub fn toAngles(q: Q) Angles {
     const ahead = turn(q, .{ 0, 0, -1 });
     const pitch = std.math.asin(math.clamp(ahead[1], -1, 1));

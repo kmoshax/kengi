@@ -1,6 +1,8 @@
 //! What is in a packet: numbers in a fixed order.
 const std = @import("std");
+const math = @import("math");
 const Input = @import("input").Input;
+const Key = @import("input").Key;
 
 /// The first bytes of every packet.
 const magic = 0x31474e4b;
@@ -65,24 +67,28 @@ pub const Reader = struct {
 };
 
 pub fn putInput(writer: *Writer, input: Input) void {
-    for (input.move) |amount| writer.put(i8, @intFromFloat(std.math.clamp(amount, -1, 1) * 127));
     writer.put(u32, @bitCast(input.yaw));
     writer.put(u32, @bitCast(input.pitch));
-    writer.put(u64, input.keys);
-    writer.put(u8, input.pick);
+    for (input.left_stick ++ input.right_stick) |part| writer.put(i8, @intFromFloat(math.clamp(part, -1, 1) * 127));
+    for (input.pointer) |part| writer.put(i16, @intFromFloat(math.clamp(part, -4, 4) * 8191));
+    writer.put(i8, input.wheel);
     writer.put(u32, input.seen);
+
+    writer.put(u8, input.keys.count());
+    for (std.enums.values(Key)) |key| if (input.keys.has(key)) writer.put(u8, @backingInt(key));
 }
 
 pub fn takeInput(reader: *Reader) !Input {
-    var input: Input = .{};
-    for (&input.move) |*amount| amount.* = @max(-1, @as(f32, @floatFromInt(try reader.take(i8))) / 127);
-    input.yaw = @bitCast(try reader.take(u32));
-    input.pitch = @bitCast(try reader.take(u32));
+    var input: Input = .{ .yaw = @bitCast(try reader.take(u32)), .pitch = @bitCast(try reader.take(u32)) };
     if (!std.math.isFinite(input.yaw) or !std.math.isFinite(input.pitch) or @abs(input.yaw) > 1e6) return error.BadPacket;
-
-    input.keys = try reader.take(u64);
-    input.pick = @min(8, try reader.take(u8));
+    for ([_]*[2]f32{ &input.left_stick, &input.right_stick }) |stick| {
+        for (stick) |*part| part.* = @max(-1, @as(f32, @floatFromInt(try reader.take(i8))) / 127);
+    }
+    for (&input.pointer) |*part| part.* = @as(f32, @floatFromInt(try reader.take(i16))) / 8191;
+    input.wheel = try reader.take(i8);
     input.seen = try reader.take(u32);
+
+    for (0..try reader.take(u8)) |_| input.keys.add(std.enums.fromInt(Key, try reader.take(u8)) orelse return error.BadPacket);
     return input;
 }
 

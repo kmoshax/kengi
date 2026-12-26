@@ -16,7 +16,7 @@ entity Hiker(max: 64) {
 
     on view {
         if isLocal {
-            camera(eye, look)
+            Camera(eye, look).show()
             drawSky()
         } else if people.count > 0 {
             people.Person(model: people.Model(slot), feet, look, velocity, grounded: isGrounded).draw()

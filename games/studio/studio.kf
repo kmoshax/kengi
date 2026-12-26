@@ -59,6 +59,6 @@ entity Visitor(max: 32) {
     }
 
     on view {
-        if isLocal { camera(position + up * 0.75m, look) }
+        if isLocal { Camera(position + up * 0.75m, look).show() }
     }
 }

@@ -407,6 +407,6 @@ pub const Session = struct {
 /// Some things only happen when a key goes down.
 fn pressedAgain(hands: Input, time: f32) Input {
     var result = hands;
-    if (@mod(time, 1) > 0.9) result.keys = 0;
+    if (@mod(time, 1) > 0.9) result.keys = .{};
     return result;
 }

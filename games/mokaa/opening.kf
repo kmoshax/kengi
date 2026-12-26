@@ -118,7 +118,7 @@ struct Flight {
 
         let toward = mix(-from.direction, to: look.forward, smooth(ramp(landed, from: 0.35, to: 1)))
         let level: vec2 = (toward.x, toward.z)
-        camera(eye + from * (1 - landed), Look(yaw: angle((-toward.z, -toward.x)), pitch: angle((level.length, toward.y))))
+        Camera(eye + from * (1 - landed), Look(yaw: angle((-toward.z, -toward.x)), pitch: angle((level.length, toward.y)))).show()
         return isWhole ? 1 : 1 - ramp(gone, from: edge * 0.7, to: edge)
     }
 }

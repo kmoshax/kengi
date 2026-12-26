@@ -87,7 +87,7 @@ entity Walker(max: 64) {
 
     on view {
         // Whoever watches goes along beside the course, where all feet can be seen, also their own.
-        if isLocal { camera((position.x, 4.5m, 14.5m), Look(pitch: -0.33rad)) }
+        if isLocal { Camera((position.x, 4.5m, 14.5m), Look(pitch: -0.33rad)).show() }
 
         let shoulder = eye + look.right * 0.13m - up * 0.24m
         people.Person(

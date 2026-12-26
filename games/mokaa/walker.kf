@@ -66,7 +66,7 @@ struct Walker {
 
         let speed = (isCrouching ? run * bent : input.holds(quietly) ? stroll : run) * pace
         let jumps = isGrounded && input.holds(jump)
-        let moved = gain(isGrounded ? slowed(flat, dt) : flat, way: input.way, speed, part: (isGrounded ? grip : drift) * dt)
+        let moved = gain(isGrounded ? slowed(flat, dt) : flat, way: input.way.direction, speed * input.way.length, part: (isGrounded ? grip : drift) * dt)
         let apart = keepApart(moved, Box(center: position, size), past)
         let rise = jumps ? leap : velocity.y - gravity * dt
         let from = position.y

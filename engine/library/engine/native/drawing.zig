@@ -3,6 +3,7 @@ const std = @import("std");
 const math = @import("math");
 const gpu = @import("shaders");
 const Film = @import("bridge").Film;
+const Mouse = @import("input").Mouse;
 const Shared = @import("bridge").Shared;
 const anglesOf = @import("blend.zig").anglesOf;
 const work = @import("work.zig");
@@ -34,11 +35,25 @@ pub fn begin() void {
     shared.sky = .{ 0, 9, 0.1 };
     shared.ground = .{ 0.17, 0.16, 0.12 };
     shared.film = .natural;
+    shared.mouse = .held;
 }
 
-pub fn camera(eye: Vec3, look: anytype, view: f64) void {
+pub fn seeFrom(eye: Vec3, look: anytype, view: f64) void {
     const to = canvas() orelse return;
-    to.shared.camera = .{ .position = @as(math.V3, @floatCast(eye)), .yaw = @floatCast(look.yaw), .pitch = @floatCast(look.pitch), .view = @floatCast(view) };
+    to.shared.camera = .{
+        .position = @as(math.V3, @floatCast(eye)),
+        .yaw = @floatCast(look.yaw),
+        .pitch = @floatCast(look.pitch),
+        .roll = @floatCast(look.roll),
+        .view = @floatCast(view),
+    };
+}
+
+pub fn mouse(chosen: anytype) void {
+    const to = canvas() orelse return;
+    to.shared.mouse = switch (chosen) {
+        inline else => |known| @field(Mouse, @tagName(known)),
+    };
 }
 
 pub fn box(at: Vec3, size: Vec3, color: Vec3, facing: anytype) void {

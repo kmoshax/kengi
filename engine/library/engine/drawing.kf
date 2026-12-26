@@ -4,9 +4,6 @@ import math.*
 /// `rgb(0xff8000)` is orange.
 pub fn rgb(_ code: int) -> vec3 => (code >> 16 & 255, code >> 8 & 255, code & 255) / 255.0
 
-/// `view` is how much can be seen from top to bottom. The mouse turns slower when that is less.
-pub native fn camera(_ eye: vec3<m>, _ look: Look, view: rad = 1.2rad)
-
 pub native fn box(at: vec3<m>, size: vec3<m>, color: vec3, facing: Look = Look())
 
 /// A box that belongs to something larger. It is so far to the right, up and forward from where that is.

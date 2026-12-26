@@ -1,35 +1,58 @@
-//! What a player does with the keyboard and the mouse. What each key means is the game's own affair.
+//! What a player does with the keyboard, the mouse and a gamepad. What each key means is the game's own affair.
+const std = @import("std");
 
 pub const Input = extern struct {
-    /// x is right, y is forward, each from -1 to 1.
-    move: [2]f32 = @splat(0),
+    /// Where the player looks, up to `steepest` up and down. The mouse turns it while it is held, and the right stick.
     yaw: f32 = 0,
     pitch: f32 = 0,
-    /// One bit for each key that is down.
-    keys: u64 = 0,
-    /// The number key pressed last, or where the mouse wheel stands: 0 to 8.
-    pick: u8 = 0,
-    /// The server tick this player was looking at when pressing the keys. Zero means the current one.
-    seen: u32 = 0,
+    /// Each is right and forward, from -1 to 1.
+    left_stick: [2]f32 = @splat(0),
+    right_stick: [2]f32 = @splat(0),
+    /// Where the mouse points while it is free: right and up from the middle of the picture, in halves of its height.
+    pointer: [2]f32 = @splat(0),
+    /// Steps of the mouse wheel in this tick, away from the player.
+    wheel: i8 = 0,
     /// Nobody sits there. A game that knows better what to press may do it itself.
     is_bot: bool = false,
+    keys: Keys = .{},
+    /// The server tick this player was looking at when pressing the keys. Zero means the current one.
+    seen: u32 = 0,
+};
 
-    pub fn press(self: *Input, key: Key) void {
-        self.keys |= bitOf(key);
+pub const steepest = 1.5;
+
+/// Whom the mouse belongs to. While it is held it turns the look and nobody sees it, and while it is free it points at the picture.
+pub const Mouse = enum(u32) { held, free };
+
+/// Those that are down.
+pub const Keys = extern struct {
+    bits: [2]u64 = @splat(0),
+
+    pub fn add(self: *Keys, key: Key) void {
+        const number: u8 = @backingInt(key);
+        self.bits[number / 64] |= @as(u64, 1) << @truncate(number);
+    }
+
+    pub fn has(self: Keys, key: Key) bool {
+        const number: u8 = @backingInt(key);
+        return self.bits[number / 64] >> @truncate(number) & 1 != 0;
+    }
+
+    pub fn count(self: Keys) u8 {
+        return @popCount(self.bits[0]) + @popCount(self.bits[1]);
     }
 };
 
-pub fn bitOf(key: Key) u64 {
-    return @as(u64, 1) << @backingInt(key);
-}
+pub const key_count = std.enums.values(Key).len;
 
-pub const Key = enum(u6) {
+pub const Key = enum(u8) {
     left_mouse,
     right_mouse,
     middle_mouse,
     space,
     tab,
     enter,
+    backspace,
     left_ctrl,
     left_shift,
     left_alt,
@@ -63,4 +86,44 @@ pub const Key = enum(u6) {
     x,
     y,
     z,
+    one,
+    two,
+    three,
+    four,
+    five,
+    six,
+    seven,
+    eight,
+    nine,
+    zero,
+    f1,
+    f2,
+    f3,
+    f4,
+    f5,
+    f6,
+    f7,
+    f8,
+    f9,
+    f10,
+    f11,
+    f12,
+    /// The four buttons of a gamepad under the right thumb, by where they lie.
+    pad_south,
+    pad_east,
+    pad_west,
+    pad_north,
+    pad_up,
+    pad_down,
+    pad_left,
+    pad_right,
+    left_shoulder,
+    right_shoulder,
+    left_trigger,
+    right_trigger,
+    /// A stick that is pressed down.
+    left_thumb,
+    right_thumb,
+    pad_start,
+    pad_back,
 };

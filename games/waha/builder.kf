@@ -33,7 +33,7 @@ entity Builder(max: 64) {
     on update(input, dt) {
         move(input, dt)
 
-        chosen = input.pick
+        chosen = input.choose(from: chosen, of: choices.count)
         if !pause.isOver { return }
 
         let hit = aim ?? return
@@ -63,7 +63,7 @@ entity Builder(max: 64) {
 
     on view {
         if isLocal {
-            camera(eye, look)
+            Camera(eye, look).show()
             drawSky()
             drawHand()
             drawAim()

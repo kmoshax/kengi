@@ -37,15 +37,14 @@ pub const Pen = struct {
 
     /// Nothing for what is behind the camera.
     fn see(self: Pen, place: V3) ?Dot {
-        const forward = math.aim(self.camera.yaw, self.camera.pitch);
-        const right = math.normalize(math.cross(forward, .{ 0, 1, 0 }));
-        const up = math.cross(right, forward);
-        const way = place - @as(V3, self.camera.position);
+        const camera = self.camera;
+        const right, const up, const forward = math.rotation.axesOf(.{ .yaw = camera.yaw, .pitch = camera.pitch, .roll = camera.roll });
+        const way = place - @as(V3, camera.position);
         const depth = math.dot(way, forward);
         if (depth < 0.05) return null;
 
         const half: Dot = .{ @as(f32, @floatFromInt(self.width)) / 2, @as(f32, @floatFromInt(self.height)) / 2 };
-        const size = half[1] / (@tan(self.camera.view * 0.5) * depth);
+        const size = half[1] / (@tan(camera.view * 0.5) * depth);
         return .{ half[0] + math.dot(way, right) * size, half[1] - math.dot(way, up) * size };
     }
 

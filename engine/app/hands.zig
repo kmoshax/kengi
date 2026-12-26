@@ -1,77 +1,103 @@
+//! What the player presses, and where the mouse and the sticks go.
 const std = @import("std");
 const input = @import("input");
 const c = @import("vulkan").c;
+const pads = @import("pads.zig");
+const Pad = pads.Pad;
 
 /// Radians for each step of the mouse, for whoever sees as much as `usual_view`.
 const mouse_speed = 0.0022;
+/// Radians in a second, with the stick at its end.
+const stick_speed = 3.4;
 const usual_view = 1.2;
 
-/// What the player presses and where the mouse goes.
 pub const Hands = struct {
     window: *c.SDL_Window,
     input: input.Input = .{},
-    /// The mouse belongs to the game.
-    held: bool = false,
-    /// How much of the world can be seen from top to bottom, in radians.
+    /// Somebody plays, and is not busy with another window.
+    is_playing: bool = false,
+    /// What the game wants, and what it shows: how much of the world can be seen from top to bottom, in radians.
+    mouse: input.Mouse = .held,
     view: f32 = usual_view,
+    pad: Pad = .{},
 
-    pub fn hold(self: *Hands, on: bool) void {
-        self.held = on;
-        _ = c.SDL_SetWindowRelativeMouseMode(self.window, on);
-    }
-
-    /// Everything since the last picture.
-    pub fn read(self: *Hands) enum { play, resized, leave } {
+    /// `dt` is the time since the last picture.
+    pub fn read(self: *Hands, dt: f32) enum { play, resized, leave } {
         var resized = false;
+        self.input.wheel = 0;
         var event: c.SDL_Event = undefined;
         while (c.SDL_PollEvent(&event)) switch (event.type) {
             c.SDL_EVENT_QUIT => return .leave,
             c.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED => resized = true,
             c.SDL_EVENT_KEY_DOWN => if (event.key.key == c.SDLK_ESCAPE) {
                 // Once to let go of the mouse, twice to leave.
-                if (!self.held) return .leave;
-                self.hold(false);
+                if (!self.is_playing) return .leave;
+                self.play(false);
             },
-            c.SDL_EVENT_MOUSE_BUTTON_DOWN => if (!self.held) self.hold(true),
-            c.SDL_EVENT_WINDOW_FOCUS_LOST => self.hold(false),
-            c.SDL_EVENT_MOUSE_WHEEL => self.input.pick = nextPick(self.input.pick, event.wheel.integer_y),
-            c.SDL_EVENT_MOUSE_MOTION => if (self.held) {
-                self.input.yaw -= event.motion.xrel * self.turn();
-                self.input.pitch = std.math.clamp(self.input.pitch - event.motion.yrel * self.turn(), -1.5, 1.5);
-            },
+            c.SDL_EVENT_MOUSE_BUTTON_DOWN => self.play(true),
+            c.SDL_EVENT_WINDOW_FOCUS_LOST => self.play(false),
+            // A touchpad turns by small parts of a step, and SDL counts them together.
+            c.SDL_EVENT_MOUSE_WHEEL => self.input.wheel +|= @intCast(std.math.clamp(event.wheel.integer_y, -100, 100)),
+            c.SDL_EVENT_MOUSE_MOTION => if (self.isHeld()) self.turn(-event.motion.xrel * mouse_speed, -event.motion.yrel * mouse_speed),
+            c.SDL_EVENT_GAMEPAD_ADDED, c.SDL_EVENT_GAMEPAD_REMOVED => self.pad.change(),
             else => {},
         };
-        self.readKeys();
+        self.readAll(dt);
         return if (resized) .resized else .play;
     }
 
-    /// The same step of the mouse goes equally far over the picture, however near everything looks.
-    fn turn(self: Hands) f32 {
-        return mouse_speed * @tan(self.view / 2) / @tan(usual_view / 2.0);
+    pub fn play(self: *Hands, on: bool) void {
+        self.is_playing = on;
+        self.follow(self.mouse, self.view);
     }
 
-    /// A touchpad turns by small parts of a step, and SDL counts them together.
-    fn nextPick(pick: u8, steps: i32) u8 {
-        return @intCast(@mod(pick - steps, 9));
+    /// The game may change its mind with every picture.
+    pub fn follow(self: *Hands, mouse: input.Mouse, view: f32) void {
+        self.mouse = mouse;
+        self.view = view;
+        if (c.SDL_GetWindowRelativeMouseMode(self.window) != self.isHeld()) {
+            _ = c.SDL_SetWindowRelativeMouseMode(self.window, self.isHeld());
+        }
     }
 
-    fn readKeys(self: *Hands) void {
-        self.input.move = .{ 0, 0 };
-        self.input.keys = 0;
-        if (!self.held) return;
+    fn isHeld(self: *const Hands) bool {
+        return self.is_playing and self.mouse == .held;
+    }
+
+    /// The same step goes equally far over the picture, however near everything looks.
+    fn turn(self: *Hands, left: f32, up: f32) void {
+        const part = @tan(self.view / 2) / @tan(usual_view / 2.0);
+        self.input.yaw += left * part;
+        self.input.pitch = std.math.clamp(self.input.pitch + up * part, -input.steepest, input.steepest);
+    }
+
+    fn readAll(self: *Hands, dt: f32) void {
+        self.input.keys = .{};
+        self.input.left_stick = @splat(0);
+        self.input.right_stick = @splat(0);
+        if (!self.is_playing) return;
 
         const keys = c.SDL_GetKeyboardState(null);
-        const mouse = c.SDL_GetMouseState(null, null);
-        self.input.move = .{
-            between(keys, c.SDL_SCANCODE_A, c.SDL_SCANCODE_D),
-            between(keys, c.SDL_SCANCODE_S, c.SDL_SCANCODE_W),
-        };
+        var at: [2]f32 = undefined;
+        const buttons = c.SDL_GetMouseState(&at[0], &at[1]);
         for (std.enums.values(input.Key)) |key| {
-            if (isDown(key, keys, mouse)) self.input.press(key);
+            if (isDown(key, keys, buttons) or self.pad.isDown(key)) self.input.keys.add(key);
         }
-        for (0..9) |digit| {
-            if (keys[@as(usize, c.SDL_SCANCODE_1) + digit]) self.input.pick = @intCast(digit);
-        }
+
+        self.input.left_stick = self.pad.stick(.left);
+        self.input.right_stick = self.pad.stick(.right);
+        if (self.isHeld()) {
+            const aside, const up = self.input.right_stick;
+            self.turn(-aside * stick_speed * dt, up * stick_speed * dt);
+        } else self.input.pointer = self.onPicture(at);
+    }
+
+    fn onPicture(self: *const Hands, at: [2]f32) [2]f32 {
+        var wide: c_int = 0;
+        var high: c_int = 0;
+        if (!c.SDL_GetWindowSize(self.window, &wide, &high) or high == 0) return @splat(0);
+        const half: [2]f32 = .{ @as(f32, @floatFromInt(wide)) / 2, @as(f32, @floatFromInt(high)) / 2 };
+        return .{ (at[0] - half[0]) / half[1], (half[1] - at[1]) / half[1] };
     }
 
     fn isDown(key: input.Key, keys: anytype, mouse: c.SDL_MouseButtonFlags) bool {
@@ -83,7 +109,17 @@ pub const Hands = struct {
             .left_ctrl => keys[c.SDL_SCANCODE_LCTRL],
             .left_shift => keys[c.SDL_SCANCODE_LSHIFT],
             .left_alt => keys[c.SDL_SCANCODE_LALT],
-            inline else => |other| keys[@field(c, "SDL_SCANCODE_" ++ upperCase(@tagName(other)))],
+            .one => keys[c.SDL_SCANCODE_1],
+            .two => keys[c.SDL_SCANCODE_2],
+            .three => keys[c.SDL_SCANCODE_3],
+            .four => keys[c.SDL_SCANCODE_4],
+            .five => keys[c.SDL_SCANCODE_5],
+            .six => keys[c.SDL_SCANCODE_6],
+            .seven => keys[c.SDL_SCANCODE_7],
+            .eight => keys[c.SDL_SCANCODE_8],
+            .nine => keys[c.SDL_SCANCODE_9],
+            .zero => keys[c.SDL_SCANCODE_0],
+            inline else => |other| if (comptime pads.has(other)) false else keys[@field(c, "SDL_SCANCODE_" ++ upperCase(@tagName(other)))],
         };
     }
 
@@ -92,11 +128,5 @@ pub const Hands = struct {
         _ = comptime std.ascii.upperString(&out, text);
         const done = out;
         return &done;
-    }
-
-    /// -1 while only `less` is down, 1 while only `more` is.
-    fn between(keys: anytype, less: usize, more: usize) f32 {
-        if (keys[less] == keys[more]) return 0;
-        return if (keys[more]) 1 else -1;
     }
 };
