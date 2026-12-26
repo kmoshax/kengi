@@ -14,6 +14,7 @@ const Function = program.Function;
 const Local = program.Local;
 const Mentioned = @import("mentioned.zig").Mentioned;
 const Span = @import("../source.zig").Span;
+const Through = @import("failing.zig").Through;
 
 /// Its name is known from here to the end of the block.
 pub fn declare(body: *Body, written: *const tree.Function) Error!void {
@@ -37,6 +38,7 @@ pub fn declare(body: *Body, written: *const tree.Function) Error!void {
     const name = try body.declare(written.name, try body.plain(.nothing), false);
     name.function = function;
     function.around = try whatItUses(body, written);
+    function.through = try Through.ofAround(body, function.around.?, written.name.span);
     try functions.readSignature(checker, function, written);
     name.type = try functions.typeOf(checker, function);
     try functions.finish(checker, function);
@@ -98,6 +100,7 @@ fn inside(body: *Body, local: *const Local) Error!*Local {
         .span = local.span,
         .using = local.using,
         .is_only_called = local.is_only_called,
+        .hands_on = local.hands_on,
         .outside = true,
     });
 }

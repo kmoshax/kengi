@@ -17,14 +17,26 @@ const Function = program.Function;
 const Local = program.Local;
 const Scope = program.Scope;
 const Span = @import("../source.zig").Span;
+const Through = @import("failing.zig").Through;
 const Type = @import("types.zig").Type;
 
 /// `scope` already holds everything the function is given, also by the type it belongs to.
 pub fn functionOf(checker: *Checker, declared: Function.Declared, scope: Scope, owner: ?*const Type) Error!*Function {
+    return make(checker, declared, scope, owner, null);
+}
+
+/// The same function once more, for when what is lent to it fails.
+pub fn withThrough(checker: *Checker, usual: *const Function, through: Through) Error!*Function {
+    if (usual.around != null) return checker.fail(usual.scope, nameOf(usual).span, "what is lent to a function inside of another one cannot fail yet, so write this one outside", .{});
+    return make(checker, usual.declared, usual.scope, usual.owner, through);
+}
+
+fn make(checker: *Checker, declared: Function.Declared, scope: Scope, owner: ?*const Type, through: ?Through) Error!*Function {
     const place: *const anyopaque, const name = switch (declared) {
         inline else => |declaration| .{ declaration, declaration.name },
     };
-    const entry = try checker.functions_made.getOrPut(checker.arena, try checker.keyOf(place, owner, scope.given));
+    const key = try checker.keyOf(place, owner, scope.given, if (through) |known| known.receives else &.{});
+    const entry = try checker.functions_made.getOrPut(checker.arena, key);
     if (entry.found_existing) {
         const known = entry.value_ptr.*;
         return switch (known.progress) {
@@ -41,6 +53,7 @@ pub fn functionOf(checker: *Checker, declared: Function.Declared, scope: Scope, 
         .scope = scope,
         .progress = .started,
         .owner = owner,
+        .through = through,
     });
     entry.value_ptr.* = function;
     errdefer function.progress = .broken;
@@ -107,11 +120,12 @@ pub fn readSignature(checker: *Checker, function: *Function, written: *const tre
     function.waits = written.waits;
 
     const receives = try checker.arena.alloc(Function.Received, written.receives.len);
-    for (written.receives, receives) |field, *to| {
-        const type_ = if (field.type) |shown| try names.typeOf(checker, scope, shown) else blk: {
+    for (written.receives, receives, 0..) |field, *to, i| {
+        const usual = if (field.type) |shown| try names.typeOf(checker, scope, shown) else blk: {
             const value = field.value orelse return checker.fail(scope, field.name.span, "{s} needs a type here", .{field.name.text});
             break :blk (try constants.inScope(checker, scope, value, null)).type;
         };
+        const type_ = if (function.through == null or function.around != null) usual else function.through.?.receives[i];
         const is_lent = field.type != null and field.type.?.lent;
         // What `T` stands for may be a function too, but that is lent like anything else.
         const is_only_called = is_lent and field.type.?.is == .function and type_.is == .function;
@@ -122,6 +136,7 @@ pub fn readSignature(checker: *Checker, function: *Function, written: *const tre
             .span = field.name.span,
             .lent = is_lent and !is_only_called,
             .is_only_called = is_only_called,
+            .hands_on = type_ != usual,
             .using = try declarations.isUsed(checker, scope, &field, type_),
         });
         to.* = .{ .local = local, .default = field.value, .unnamed = field.unnamed };
@@ -133,19 +148,16 @@ pub fn readSignature(checker: *Checker, function: *Function, written: *const tre
 
 /// `=> value` shows what it gives. A block without a type gives nothing.
 fn readGives(checker: *Checker, function: *Function, written: ?*const tree.Type, body: ?tree.Body) Error!void {
-    if (written) |type_| {
-        function.gives = try names.typeOf(checker, function.scope, type_);
-        return;
-    }
-    const shows_type = body != null and body.? == .value;
+    const shows_type = written == null and body != null and body.? == .value;
     if (!shows_type) {
-        function.gives = try checker.types.of(.nothing);
+        const usual = if (written) |type_| try names.typeOf(checker, function.scope, type_) else try checker.types.of(.nothing);
+        function.gives = if (function.through) |*through| try through.gives(&checker.types, usual) else usual;
         return;
     }
 
     var inside = try enter(checker, function);
     const value = try values.settled(&inside, body.?.value, null);
-    function.gives = value.type;
+    function.gives = if (function.through) |*through| try through.gives(&checker.types, value.type) else value.type;
     function.body = .{ .statements = &.{}, .value = value };
 }
 

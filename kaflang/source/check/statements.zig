@@ -105,12 +105,15 @@ fn statement(body: *Body, written: tree.Statement) Error!code.Statement {
 
 fn atTheEnd(body: *Body, value: *const tree.Expr) Error!*const Expr {
     const stays = body.stays;
+    const failing = body.failing;
     const loops = body.loops;
     defer {
         body.stays = stays;
+        body.failing = failing;
         body.loops = loops;
     }
     body.stays = "what happens at the end";
+    body.failing = null;
     body.loops = 0;
     return values.done(body, value);
 }
@@ -221,7 +224,8 @@ fn itemTypes(body: *Body, type_: *const Type, loop: tree.For) Error![]const *con
 
 pub fn leaving(body: *Body, written: tree.Leave, span: Span) Error!code.Leave {
     const is_in_loop = body.loops > 0 and (written.how == .@"break" or written.how == .@"continue");
-    if (body.stays) |stays| if (!is_in_loop) return body.fail(span, "{s} cannot leave", .{stays});
+    const is_handed_on = written.how == .fail and body.failing != null;
+    if (body.stays) |stays| if (!is_in_loop and !is_handed_on) return body.fail(span, "{s} cannot leave", .{stays});
     switch (written.how) {
         .@"break", .@"continue" => {
             if (!is_in_loop) return body.fail(span, "there is no loop here", .{});
@@ -229,6 +233,10 @@ pub fn leaving(body: *Body, written: tree.Leave, span: Span) Error!code.Leave {
         },
         .@"return" => return .{ .@"return" = try returned(body, written.value, span) },
         .fail => {
+            if (body.failing) |handed_on| {
+                try handed_on.fails(body, span);
+                return .{ .fail = try values.settled(body, written.value.?, try interfaces.anyMistake(body.checker, body.scope, span)) };
+            }
             const gives = body.gives orelse return body.fail(span, "say what this function gives", .{});
             if (gives.is != .fails) return body.fail(span, "only a function that gives {f}! can fail", .{gives});
             const wanted = gives.is.fails.mistake orelse try interfaces.anyMistake(body.checker, body.scope, span);

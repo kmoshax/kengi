@@ -4,6 +4,7 @@ const tree = @import("../tree.zig");
 const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
 const changes = @import("changes.zig");
+const together = @import("together.zig");
 const waits = @import("waits.zig");
 const hiding = @import("hiding.zig");
 const interfaces = @import("interfaces.zig");
@@ -46,8 +47,8 @@ pub const Checker = struct {
     hidings: std.ArrayList(hiding.Hiding) = .empty,
     /// Every `wait`.
     waits: std.ArrayList(waits.Mark) = .empty,
-    /// What was found in each of those that `wait (a, b)` runs at the same time.
-    together: std.ArrayList(changes.Some) = .empty,
+    /// Every `wait (a, b)`.
+    together: std.ArrayList(together.Group) = .empty,
 
     pub const Imported = struct { file: *const Module.File, module: *const Module };
 
@@ -189,7 +190,7 @@ pub const Checker = struct {
     }
 
     /// The same for the same declaration and types.
-    pub fn keyOf(self: *Checker, declared: *const anyopaque, owner: ?*const Type, given: []const program.Given) error{OutOfMemory}![]const u8 {
+    pub fn keyOf(self: *Checker, declared: *const anyopaque, owner: ?*const Type, given: []const program.Given, types: []const *const Type) error{OutOfMemory}![]const u8 {
         var key: std.Io.Writer.Allocating = .init(self.arena);
         const out = &key.writer;
         out.print("{x} {x}", .{ @intFromPtr(declared), if (owner) |type_| @intFromPtr(type_) else 0 }) catch return error.OutOfMemory;
@@ -197,6 +198,7 @@ pub const Checker = struct {
             .type => |type_| out.print(" {x}", .{@intFromPtr(type_)}) catch return error.OutOfMemory,
             .number => |number| out.print(" #{d}", .{number}) catch return error.OutOfMemory,
         };
+        for (types) |type_| out.print(" !{x}", .{@intFromPtr(type_)}) catch return error.OutOfMemory;
         return key.written();
     }
 };

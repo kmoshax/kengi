@@ -1,5 +1,13 @@
 import shop.*
 
+/// The shop has another Paper, and the one in here is used before anybody has looked at it.
+pub fn widest() -> int => [Paper(1, high: 2), Paper(3, high: 4)].map(paper => paper.wide).largest() ?? 0
+
+struct Paper {
+    wide: int
+    high: int
+}
+
 /// A file has its own names. What people.kf calls `sold` and `total` is something else.
 pub fn dearest(_ shop: Shop) -> int {
     let sold = shop.sold.map(good => good.price).sorted(.descending, by: price => price)

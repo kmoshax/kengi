@@ -108,7 +108,7 @@ pub fn begin(w: *Writer, function: *const Function) Error!void {
         return w.print("(", .{});
     }
 
-    if (function.gives.is == .fails) try w.print("(switch (", .{});
+    if (saysInWords(function)) try w.print("(switch (", .{});
     if (function.owner) |owner| {
         try types.home(w, owner);
     } else try w.library(function.scope.module);
@@ -130,10 +130,15 @@ fn onlyWanted(w: *Writer, function: *const Function) Error!void {
     }
 }
 
-/// Native code says what went wrong in words, which become a `Failure`.
+/// Native code says what went wrong in words. What was lent to it says it by itself.
+fn saysInWords(function: *const Function) bool {
+    return function.native and function.gives.is == .fails and function.through == null;
+}
+
+/// The words become a `Failure`.
 pub fn end(w: *Writer, function: *const Function, type_: *const Type) Error!void {
     try w.print(")", .{});
-    if (!function.native or type_.is != .fails) return;
+    if (!saysInWords(function)) return;
 
     const number = w.helper();
     const any = types.anyMistake(w).is.interface;

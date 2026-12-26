@@ -5,6 +5,7 @@ const tree = @import("../tree.zig");
 const code = @import("code.zig");
 const Mistake = @import("../source.zig").Mistake;
 const Module = @import("modules.zig").Module;
+const Through = @import("failing.zig").Through;
 const Span = @import("../source.zig").Span;
 const Type = @import("types.zig").Type;
 
@@ -255,8 +256,12 @@ pub const Function = struct {
     is_unsure: bool = false,
     /// The same, unless a handler has called it. What a handler sends arrives when that has ended.
     sends: bool = false,
+    /// It runs what is lent to it several times at the same time.
+    runs_at_once: bool = false,
     /// Filled when it is written inside another one.
     around: ?Around = null,
+    /// Filled when what is lent to it fails.
+    through: ?Through = null,
 
     pub const Around = struct {
         /// What it uses from there, first what is there with `using`. It stands behind everything else that it receives.
@@ -300,6 +305,8 @@ pub const Local = struct {
     using: bool = false,
     /// A function that may use what is around it, because it is gone before that is: `contents: &fn()`.
     is_only_called: bool = false,
+    /// The same, and it fails, which nobody knows who calls it here.
+    hands_on: bool = false,
     /// It belongs to the function around the one that receives it.
     outside: bool = false,
     /// It is the name of a function that is written here.

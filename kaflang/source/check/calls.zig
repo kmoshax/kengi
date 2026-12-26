@@ -8,6 +8,7 @@ const close = @import("close.zig");
 const constants = @import("constants.zig");
 const contents = @import("contents.zig");
 const declarations = @import("declarations.zig");
+const failing = @import("failing.zig");
 const functions = @import("functions.zig");
 const generics = @import("generics.zig");
 const handlers = @import("handlers.zig");
@@ -216,9 +217,9 @@ fn onNested(body: *Body, function: *Function, given: Arguments, span: Span) Erro
 }
 
 /// `checked` has those that were looked at already, to find out which function this is.
-fn callOf(body: *Body, function: *Function, self: ?Self, places: []const Place, ordered: Ordered, checked: []const ?*const Expr, span: Span) Error!*const Expr {
+fn callOf(body: *Body, usual: *Function, self: ?Self, places: []const Place, ordered: Ordered, checked: []const ?*const Expr, span: Span) Error!*const Expr {
     const checker = body.checker;
-    const receives = function.receives[0..places.len];
+    const receives = usual.receives[0..places.len];
     const types = try checker.arena.alloc(*const Type, places.len);
     for (receives, types) |received, *type_| type_.* = received.local.type;
     try arguments.need(body, places, types, ordered);
@@ -229,21 +230,28 @@ fn callOf(body: *Body, function: *Function, self: ?Self, places: []const Place, 
     for (receives, ordered, checked, found) |received, argument, already, *to| {
         const type_ = received.local.type;
         const value = argument orelse {
-            to.* = try constants.inScope(checker, function.scope, received.default.?, type_);
+            to.* = try constants.inScope(checker, usual.scope, received.default.?, type_);
             continue;
         };
         const is_ready = already != null and isUsedAgain(already.?, received.local);
-        const fitting = if (is_ready) try tryFit(body, already.?, type_, value.value.span) else null;
+        const fitting = if (is_ready and failing.isLike(already.?.type, type_)) already else if (is_ready) try tryFit(body, already.?, type_, value.value.span) else null;
         to.* = fitting orelse try arguments.value(body, call_id, value, received.local);
     }
+    const through = try failing.Through.of(body, usual, found, span);
+    const is_known = !usual.native or usual.scope.module == checker.core;
+    if (through != null and !is_known) return body.fail(span, "{s} is written in Zig, and does not know what to do when this fails", .{usual.name});
+    const function = if (through) |fails| try functions.withThrough(checker, usual, fails) else usual;
     if (self) |of| try changes.need(body, of.value, call_id, function, of.span);
     try changes.needCall(body, function, span);
     const in_call: changes.Some = .{ .from = first, .to = checker.changes.items.len };
-    for (found) |given| if (contents.isWrittenHere(given)) {
-        try checker.contents.append(checker.arena, .{ .call = call_id, .in_call = in_call, .inside = given.is.function.changes });
+    for (found) |given| if (contents.isLent(given)) {
+        const inside = contents.whatIsWrittenHere(given);
+        try checker.contents.append(checker.arena, .{ .function = function, .by = body.function, .call = call_id, .in_call = in_call, .written_here = inside });
     };
     const all = try std.mem.concat(checker.arena, *const Expr, &.{ found, try nested.given(body, function, span) });
-    return body.expr(function.gives, .{ .call = .{ .function = function, .self = if (self) |of| of.value else null, .values = all } });
+    const value = try body.expr(function.gives, .{ .call = .{ .function = function, .self = if (self) |of| of.value else null, .values = all } });
+    const is_only_through = function.through != null and usual.gives.is != .fails and !failing.isSaid(all);
+    return if (is_only_through) failing.handOn(body, value, span) else value;
 }
 
 /// Whatever is lent has to say so with &, unless it is a function that is written there.
@@ -271,7 +279,9 @@ fn onFunctionValue(body: *Body, of: *const Expr, given: Arguments, span: Span) E
         to.* = try arguments.kept(body, argument, type_);
     }
     try changes.needAnyCall(body, span);
-    return body.expr(function.gives, .{ .call_value = .{ .of = of, .values = found } });
+    const value = try body.expr(function.gives, .{ .call_value = .{ .of = of, .values = found } });
+    const hands_on = of.is == .local and of.is.local.hands_on;
+    return if (hands_on) failing.handOn(body, value, span) else value;
 }
 
 /// `Circle(radius: 2)`
@@ -284,13 +294,13 @@ fn make(body: *Body, type_: *const Type, given: Arguments, span: Span) Error!*co
         },
         else => return body.fail(span, "{f} is not made this way", .{type_}),
     };
+    if (!structure.declared.native) try declarations.readyStruct(body.checker, structure);
     const is_own = structure.scope.module == body.scope.module;
     const fits = !structure.declared.native and given.len <= structure.fields.len;
     if (is_own and !fits) {
         if (names.hiddenBehind(body.scope, type_.name)) |hidden| return body.fail(span, "this cannot be made like that{f}", .{hidden});
     }
     if (structure.declared.native) return body.fail(span, "only its own library makes a {f}", .{type_});
-    try declarations.readyStruct(body.checker, structure);
 
     const found = try fields(body, structure.fields, given, span);
     if (structure.scope.module != body.scope.module) {

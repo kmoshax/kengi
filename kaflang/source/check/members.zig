@@ -178,6 +178,7 @@ pub fn coreStructs(checker: *Checker, type_: *const Type) Error![]const *const p
     const name: []const u8, const given: []const Given = switch (type_.is) {
         .text => .{ "Text", &.{} },
         .letter => .{ "Letter", &.{} },
+        .range => |item| .{ "Range", &.{.{ .name = "T", .is = .{ .type = item } }} },
         .list => |item| return ofList(checker, item),
         .array => |array| .{ "Array", &.{
             .{ .name = "T", .is = .{ .type = array.of } },

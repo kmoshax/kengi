@@ -12,6 +12,7 @@ const growing = @import("native/growing.zig");
 const show = @import("native/show.zig");
 const process = @import("native/process.zig");
 const things = @import("native/things.zig");
+const together_ = @import("native/together.zig");
 const turns = @import("native/turns.zig");
 const outside = @import("native/outside.zig");
 
@@ -22,6 +23,7 @@ pub const Letter = text.Letter;
 pub const Numeral = bytes.Numeral;
 pub const Function = function.Function;
 pub const Hidden = owning.Hidden;
+pub const Result = @import("native/result.zig").Result;
 
 pub const print = process.print;
 pub const start = process.start;
@@ -64,23 +66,13 @@ pub const send = things.send;
 pub const there = things.there;
 pub const inState = things.inState;
 pub const finishAll = turns.finishAll;
-pub const together = turns.together;
-pub const allGood = turns.allGood;
+pub const together = together_.together;
+pub const allGood = together_.allGood;
 
 /// For libraries that do something slow.
 pub const elsewhere = outside.elsewhere;
 pub const beside = outside.beside;
 pub const sleep = outside.sleep;
-
-/// What a function gives that may fail.
-pub fn Result(comptime Good: type, comptime Bad: type) type {
-    return union(enum) {
-        good: Good,
-        bad: Bad,
-
-        pub const is_result = true;
-    };
-}
 
 /// `0..<10` and `'a'..='z'`
 pub fn Range(comptime Item: type) type {
@@ -92,23 +84,29 @@ pub fn Range(comptime Item: type) type {
         const Self = @This();
         pub const is_range = true;
 
-        pub fn count(self: Self) Count {
-            const is_empty = if (self.reached) self.from > self.to else self.from >= self.to;
-            return .{ .now = self.from, .to = self.to, .reached = self.reached, .over = is_empty };
+        pub fn count(self: Self) i64 {
+            return @intCast(self.each().left);
         }
 
-        pub const Count = struct {
-            now: Item,
-            to: Item,
-            reached: bool,
-            over: bool,
+        pub fn contains(self: Self, item: Item) bool {
+            return item >= self.from and if (self.reached) item <= self.to else item < self.to;
+        }
 
-            pub fn next(self: *Count) ?Item {
-                if (self.over) return null;
-                const now = self.now;
-                const is_last = now == self.to or (!self.reached and now + 1 == self.to);
-                if (is_last) self.over = true else self.now += 1;
-                return now;
+        pub fn each(self: Self) Each {
+            const is_empty = if (self.reached) self.from > self.to else self.from >= self.to;
+            const way = @as(i128, self.to) - self.from;
+            return .{ .now = self.from, .left = if (is_empty) 0 else @intCast(way + @intFromBool(self.reached)) };
+        }
+
+        pub const Each = struct {
+            now: Item,
+            left: u64,
+
+            pub inline fn next(self: *Each) ?Item {
+                if (self.left == 0) return null;
+                self.left -= 1;
+                defer self.now +%= 1;
+                return self.now;
             }
         };
     };

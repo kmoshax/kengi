@@ -234,14 +234,16 @@ pub fn answered(body: *Body, of: *const Expr, name: tree.Name, given: []const tr
 fn together(body: *Body, parts: []const tree.Argument, span: Span) Error!*const Expr {
     const checker = body.checker;
     const asked = try checker.arena.alloc(*const Expr, parts.len);
+    const inside = try checker.arena.alloc(changes.Contents.Inside, parts.len);
     const types = try checker.arena.alloc(*const Type, parts.len);
-    for (parts, asked, types) |part, *function, *type_| {
+    for (parts, asked, inside, types) |part, *function, *its, *type_| {
         const waiting = try checker.new(tree.Expr{ .span = part.value.span, .is = .{ .wait = part.value } });
         const found = try values.innerFunction(body, .{ .inside = .{ .value = waiting }, .gives = null, .is_lent = true, .may_fail = true, .span = part.value.span });
-        try checker.together.append(checker.arena, found.is.function.changes);
+        its.* = .{ .changes = found.is.function.changes, .first_id = found.is.function.first_id };
         function.* = found;
         type_.* = found.type.is.function.gives;
     }
+    try checker.together.append(checker.arena, .{ .by = body.function, .parts = inside });
     return body.expr(try allOf(body, parts, types, span), .{ .together = asked });
 }
 

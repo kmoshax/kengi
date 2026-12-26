@@ -7,6 +7,7 @@ const changes = @import("changes.zig");
 const close = @import("close.zig");
 const constants = @import("constants.zig");
 const declarations = @import("declarations.zig");
+const failing = @import("failing.zig");
 const functions = @import("functions.zig");
 const handlers = @import("handlers.zig");
 const hiding = @import("hiding.zig");
@@ -72,8 +73,9 @@ fn rawAs(body: *Body, written: *const tree.Expr, wanted: ?*const Type, insists: 
     return raw(body, written, wanted);
 }
 
-/// A line that only does something. What it gives is dropped.
+/// A line that only does something. What it gives is dropped, so nothing has to stand in for it after a mistake.
 pub fn done(body: *Body, written: *const tree.Expr) Error!*const Expr {
+    if (written.is == .failed) return caught(body, written.is.failed, null, .dropped);
     return adapted(body, written, null);
 }
 
@@ -81,6 +83,7 @@ fn unfailing(body: *Body, value: *const Expr, span: Span) Error!*const Expr {
     if (value.type.is != .fails) return value;
     const seen = body.tries orelse return body.fail(span, "this may fail. Put try before it or catch after it", .{});
     seen.* = true;
+    if (body.failing) |handed_on| return handed_on.tries(body, value, span);
     if (body.stays) |stays| return body.fail(span, "{s} cannot leave", .{stays});
 
     const fails = value.type.is.fails;
@@ -172,7 +175,7 @@ fn understood(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Erro
         .wait => |inside| handlers.wait(body, inside, wanted, span),
         .choice => |choice| chosen(body, choice.condition, choice.yes, choice.no, wanted),
         .missing => |missing| orElse(body, missing.of, missing.then, wanted),
-        .failed => |failed| caught(body, failed.of, failed.mistake, failed.then, wanted),
+        .failed => |failed| caught(body, failed, wanted, .used),
         .function => |function| givenWanted(body, function.receives, function.body, wanted, span),
         .match => |match| matches.match(body, match, wanted, span),
         .leave => |leave| body.expr(try body.plain(.never), .{ .leave = try statements.leaving(body, leave, span) }),
@@ -585,7 +588,8 @@ fn orElse(body: *Body, of: *const tree.Expr, then: tree.Body, wanted: ?*const Ty
 }
 
 /// `a catch mistake { ... }`
-fn caught(body: *Body, of: *const tree.Expr, name: ?tree.Name, then: tree.Body, wanted: ?*const Type) Error!*const Expr {
+fn caught(body: *Body, failed: @FieldType(tree.Expr.Is, "failed"), wanted: ?*const Type, how: enum { used, dropped }) Error!*const Expr {
+    const of = failed.of;
     const before = body.tries;
     body.tries = null;
     defer body.tries = before;
@@ -596,9 +600,10 @@ fn caught(body: *Body, of: *const tree.Expr, name: ?tree.Name, then: tree.Body, 
     const fails = value.type.is.fails;
     const start = body.mark();
     defer body.leave(start);
-    const mistake = if (name) |written| try body.declare(written, fails.mistake orelse try interfaces.anyMistake(body.checker, body.scope, of.span), false) else null;
-    const instead = try alternative(body, then, fails.value, fails.value, of.span);
-    return body.expr(fails.value, .{ .failed = .{ .of = value, .mistake = mistake, .then = instead } });
+    const mistake = if (failed.mistake) |written| try body.declare(written, fails.mistake orelse try interfaces.anyMistake(body.checker, body.scope, of.span), false) else null;
+    const type_ = if (how == .used) fails.value else try body.plain(.nothing);
+    const instead = try alternative(body, failed.then, type_, type_, of.span);
+    return body.expr(type_, .{ .failed = .{ .of = value, .mistake = mistake, .then = instead } });
 }
 
 /// What happens instead: it leaves, or gives a value.
@@ -641,12 +646,9 @@ fn givenWanted(body: *Body, receives: []const tree.Name, inside: tree.Body, want
     return innerFunction(body, .{ .receives = receives, .types = function.receives, .inside = inside, .gives = gives, .helps = function.gives, .span = span });
 }
 
-/// Hands on what goes wrong, and is told what that can be.
+/// Whoever wrote it says elsewhere what happens when it fails.
 fn valueOrMistake(body: *Body, written: *const tree.Expr) Error!Block {
-    const value = try raw(body, written, null);
-    body.gives = value.type;
-    if (value.type.is != .fails) return .{ .statements = &.{}, .value = value };
-    return .{ .statements = &.{}, .value = try body.expr(value.type.is.fails.value, .{ .attempt = value }) };
+    return .{ .statements = &.{}, .value = try failing.handOn(body, try raw(body, written, null), written.span) };
 }
 
 pub const Inner = struct {
@@ -672,8 +674,11 @@ pub fn innerFunction(body: *Body, written: Inner) Error!*const Expr {
     if (receives.len != types.len) return body.fail(span, "wanted a function that receives {d}, found one that receives {d}", .{ types.len, receives.len });
 
     const first_change = body.checker.changes.items.len;
+    const first_id = body.checker.newId();
     var outside = body.*;
     var inner: Body.Inner = .{ .first_local = body.mark(), .is_lent = written.is_lent, .outside = body.inner };
+    var handed_on: failing.Failing = .{};
+    const has_to_fail = written.gives != null and written.gives.?.is == .fails;
     // It may be checked twice to find its type, and then everything inside of it is as well.
     if (inner.depth() > 12) return body.fail(span, "this is a function inside of too many others", .{});
 
@@ -681,7 +686,9 @@ pub fn innerFunction(body: *Body, written: Inner) Error!*const Expr {
     body.gives = written.gives;
     body.helps = written.helps;
     body.loops = 0;
-    body.tries = null;
+    // `try wait (a(), b())` stands before both.
+    if (!written.may_fail) body.tries = null;
+    body.failing = if (written.is_lent and !has_to_fail) &handed_on else null;
     body.waited = null;
     body.stays = if (written.is_contents) "the contents of a call" else null;
     defer {
@@ -701,16 +708,19 @@ pub fn innerFunction(body: *Body, written: Inner) Error!*const Expr {
         .block => |list| try statements.block(body, list),
     };
     const shown = body.gives orelse if (block.value) |value| value.type else try body.plain(.nothing);
-    const found = written.gives orelse shown;
-    const can_end_without = found.is != .nothing and !block.leaves and block.value == null;
+    const value_type = written.gives orelse shown;
+    const can_end_without = value_type.is != .nothing and !block.leaves and block.value == null;
     if (can_end_without) return body.fail(span, "this function can end without a value", .{});
 
+    const found = if (handed_on.with) |with| try failing.typeOf(&body.checker.types, value_type, with) else value_type;
     const type_ = try body.plain(.{ .function = .{ .receives = types, .gives = found } });
     return body.expr(type_, .{ .function = .{
         .receives = locals,
         .body = block,
         .uses = inner.uses.items,
         .is_lent = written.is_lent,
+        .says_failing = has_to_fail or handed_on.is_said,
         .changes = .{ .from = first_change, .to = body.checker.changes.items.len },
+        .first_id = first_id,
     } });
 }

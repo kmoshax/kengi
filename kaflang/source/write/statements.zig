@@ -231,7 +231,7 @@ fn counted(w: *Writer, range: *const Expr, local: *const Local, inside: code.Blo
     const number = w.helper();
     try w.print("{{\nvar range_{d} = ", .{number});
     try values.write(w, range);
-    try w.print(".count();\nwhile (range_{d}.next()) |", .{number});
+    try w.print(".each();\nwhile (range_{d}.next()) |", .{number});
     try w.name(local.name, local.id);
     try w.print("| {{\n", .{});
     try use(w, local);

@@ -2,7 +2,9 @@ const std = @import("std");
 const bytes_ = @import("bytes.zig");
 const owning = @import("owning.zig");
 const process = @import("process.zig");
+const result = @import("result.zig");
 const show = @import("show.zig");
+const together = @import("together.zig");
 const values = @import("values.zig");
 const Text = @import("text.zig").Text;
 
@@ -131,21 +133,59 @@ pub fn List(comptime Item: type) type {
             return last;
         }
 
-        pub fn contains(self: Self, wanted: Item) bool {
-            for (self.items) |item| if (values.equal(item, wanted)) return true;
-            return false;
+        pub fn insert(self: *Self, item: Item, at: i64) void {
+            const place: usize = @bitCast(at);
+            const later = self.items[place..].len;
+            self.append(item);
+            const moved = self.items[place..];
+            @memmove(moved[1..], moved[0..later]);
+            moved[0] = item;
         }
 
-        pub fn sorted(self: Self, order: anytype, by: anytype) Self {
-            var keys: List(@TypeOf(by).Gives) = .empty(self.items.len);
+        pub fn remove(self: *Self, at: i64) Item {
+            const place: usize = @bitCast(at);
+            const item = self.items[place];
+            @memmove(self.items[place .. self.items.len - 1], self.items[place + 1 ..]);
+            self.items.len -= 1;
+            return item;
+        }
+
+        pub fn mapTogether(self: Self, change: anytype, at_most: ?i64) together.Mapped(@TypeOf(change)) {
+            return together.map(self.items, change, at_most);
+        }
+
+        pub fn contains(self: Self, wanted: Item) bool {
+            return self.index(wanted) != null;
+        }
+
+        pub fn index(self: Self, wanted: Item) ?i64 {
+            for (self.items, 0..) |item, i| if (values.equal(item, wanted)) return @intCast(i);
+            return null;
+        }
+
+        pub fn sorted(self: Self, order: anytype, by: anytype) result.Through(Self, @TypeOf(by)) {
+            var keys: List(result.Good(@TypeOf(by).Gives)) = .empty(self.items.len);
             defer keys.drop();
-            for (self.items) |item| keys.append(by.run(.{item}));
+            for (self.items) |item| {
+                const key = by.run(.{item});
+                if (comptime result.mayFail(@TypeOf(key))) switch (key) {
+                    .good => |good| keys.append(good),
+                    .bad => |bad| return .{ .bad = bad },
+                } else keys.append(key);
+            }
 
             const places = keys.placesInOrder(order == .descending);
             defer process.giveBack(usize, places);
-            var result: Self = .empty(self.items.len);
-            for (places) |from| result.append(owning.lent(self.items[from]));
-            return result;
+            var found: Self = .empty(self.items.len);
+            for (places) |from| found.append(owning.lent(self.items[from]));
+            return result.good(result.Through(Self, @TypeOf(by)), found);
+        }
+
+        pub fn reversed(self: Self) Self {
+            var found: Self = .empty(self.items.len);
+            var left = self.items.len;
+            while (left > 0) : (left -= 1) found.append(owning.lent(self.items[left - 1]));
+            return found;
         }
 
         /// Of a list of numbers.

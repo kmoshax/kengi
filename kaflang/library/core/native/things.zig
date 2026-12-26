@@ -5,6 +5,7 @@ const owning = @import("owning.zig");
 const process = @import("process.zig");
 const show = @import("show.zig");
 const turns = @import("turns.zig");
+const mayFail = @import("result.zig").mayFail;
 const List = @import("list.zig").List;
 const Turn = turns.Turn;
 
@@ -296,7 +297,7 @@ fn Message(comptime Handler: type, comptime Given: type) type {
             const handler = if (@typeInfo(Handler) == .optional) self.handler orelse return owning.discard(self.given) else self.handler;
             var given_back = @call(.auto, handler, .{self.to} ++ self.given);
             defer owning.drop(&given_back);
-            if (comptime turns.mayFail(@TypeOf(given_back))) switch (given_back) {
+            if (comptime mayFail(@TypeOf(given_back))) switch (given_back) {
                 .good => {},
                 .bad => |why| {
                     var words = show.join(.{why});

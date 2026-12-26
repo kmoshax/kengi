@@ -56,11 +56,14 @@ const Formatter = struct {
     out: *std.Io.Writer,
     /// All that are open.
     brackets: std.ArrayList(Bracket) = .empty,
+    /// Every `if` and the like whose `{` is still to come.
+    heads: std.ArrayList(Head) = .empty,
     /// How far in the line begins that is being written.
     indent: usize = 0,
     has_line: bool = false,
 
     const Bracket = struct { line_indent: usize, has_commas: bool = false };
+    const Head = struct { line_indent: usize, depth: usize };
 
     fn run(self: *Formatter) Error!void {
         for (self.tokens, 0..) |token, i| {
@@ -76,11 +79,21 @@ const Formatter = struct {
     }
 
     fn remember(self: *Formatter, token: Token) error{OutOfMemory}!void {
-        if (spaces.opens(token)) try self.brackets.append(self.arena, .{ .line_indent = self.indent });
+        const has_head = token.role == .word or token.tag == .@"if" or token.tag == .@"while" or token.tag == .@"for";
+        if (has_head) try self.heads.append(self.arena, .{ .line_indent = self.indent, .depth = self.brackets.items.len });
+        if (spaces.opens(token)) try self.brackets.append(self.arena, .{ .line_indent = self.indentOf(token) });
         if (spaces.closes(token)) _ = self.brackets.pop();
 
         const is_in_list = token.tag == .@"," and self.brackets.items.len > 0;
         if (is_in_list) self.brackets.items[self.brackets.items.len - 1].has_commas = true;
+    }
+
+    /// What is inside of a bracket is further in than the line that it is on, but a long condition has several.
+    fn indentOf(self: *Formatter, bracket: Token) usize {
+        const head = self.heads.getLastOrNull() orelse return self.indent;
+        if (bracket.tag != .@"{" or head.depth != self.brackets.items.len) return self.indent;
+        _ = self.heads.pop();
+        return head.line_indent;
     }
 
     fn before(self: *const Formatter, i: usize) Token {

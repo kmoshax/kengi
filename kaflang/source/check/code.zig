@@ -166,8 +166,12 @@ pub const Expr = struct {
         uses: []const *Local,
         /// It looks at those where they are, and is gone before they are. Otherwise it has copies.
         is_lent: bool = false,
+        /// It fails, and a `try` or `fail` in it says so.
+        says_failing: bool = false,
         /// Whatever changes in it.
         changes: Some,
+        /// Whatever has a name in it has a larger number than this.
+        first_id: usize,
     };
 
     pub const Question = struct { asked: ?*const Expr, body: Block };

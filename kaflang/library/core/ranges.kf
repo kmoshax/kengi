@@ -1,0 +1,23 @@
+/// `0..<10` and `'a'..='z'`
+pub native struct Range<T> {
+    pub native count: int
+    pub isEmpty: bool => count == 0
+
+    pub native fn contains(_ item: T) -> bool
+
+    pub fn map<To>(_ change: &fn(T) -> To) -> [To] {
+        var changed: [To] = []
+        for item in self { changed.append(change(item)) }
+        return changed
+    }
+
+    pub fn filter(_ keep: &fn(T) -> bool) -> [T] {
+        var kept: [T] = []
+        for item in self {
+            if keep(item) { kept.append(item) }
+        }
+        return kept
+    }
+
+    pub fn reversed() -> [T] => map(item => item).reversed()
+}

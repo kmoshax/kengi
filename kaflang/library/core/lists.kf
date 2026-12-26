@@ -7,9 +7,21 @@ pub native struct List<T> {
     pub native fn append(&self, _ item: T)
     pub native fn removeLast(&self) -> T?
 
+    /// Puts it in front of what stands there now. At `count` it becomes the last one.
+    pub native fn insert(&self, _ item: T, at: int)
+    pub native fn remove(&self, at: int) -> T
+
     /// The first ones, or all when there are fewer.
     pub fn take(_ wanted: int) -> [T] => self[0..<min(wanted, count)]
     pub native fn contains(_ item: T) -> bool
+    pub native fn index(of: T) -> int?
+
+    pub fn find(_ fits: &fn(T) -> bool) -> T? {
+        for item in self {
+            if fits(item) { return item }
+        }
+        return null
+    }
 
     pub fn any(_ fits: &fn(T) -> bool) -> bool {
         for item in self {
@@ -18,14 +30,68 @@ pub native struct List<T> {
         return false
     }
 
+    pub fn all(_ fit: &fn(T) -> bool) -> bool {
+        for item in self {
+            if !fit(item) { return false }
+        }
+        return true
+    }
+
+    pub fn sum<Share: Number>(_ share: &fn(T) -> Share = item => item) -> Share {
+        var sum: Share = 0
+        for item in self { sum += share(item) }
+        return sum
+    }
+
+    /// The first one, when several are the same.
+    pub fn smallest<By: Ordered>(by: &fn(T) -> By = item => item) -> T? {
+        var found = first ?? return null
+        var least = by(found)
+        for item in self {
+            let next = by(item)
+            if next < least {
+                found = item
+                least = next
+            }
+        }
+        return found
+    }
+
+    pub fn largest<By: Ordered>(by: &fn(T) -> By = item => item) -> T? {
+        var found = first ?? return null
+        var most = by(found)
+        for item in self {
+            let next = by(item)
+            if next > most {
+                found = item
+                most = next
+            }
+        }
+        return found
+    }
+
     /// Those of the same place keep their order.
-    pub native fn sorted<By>(_ order: Order, by: &fn(T) -> By) -> [T]
+    pub native fn sorted<By: Ordered>(_ order: Order = .ascending, by: &fn(T) -> By = item => item) -> [T]
+    pub native fn reversed() -> [T]
+
+    /// All of them as one text, as `print` shows them.
+    pub fn joined(_ between: string = "") -> string {
+        var all = ""
+        for i in 0..<count {
+            if i > 0 { all += between }
+            all += "{self[i]}"
+        }
+        return all
+    }
 
     pub fn map<To>(_ change: &fn(T) -> To) -> [To] {
         var changed: [To] = []
         for item in self { changed.append(change(item)) }
         return changed
     }
+
+    /// `map` with several at work at the same time: as many as this computer has threads, or `atMost`. When one fails, no more begin.
+    pub native on mapTogether<To>(_ change: &fn(T) -> To, atMost: int? = null) -> [To]
 
     pub fn filter(_ keep: &fn(T) -> bool) -> [T] {
         var kept: [T] = []
@@ -45,5 +111,5 @@ pub native struct Map<K, V> {
     pub isEmpty: bool => count == 0
 
     pub native fn remove(&self, _ key: K) -> V?
-    pub native fn sorted<By>(_ order: Order, by: &fn(K, V) -> By) -> [(K, V)]
+    pub native fn sorted<By: Ordered>(_ order: Order = .ascending, by: &fn(K, V) -> By = (key, _) => key) -> [(K, V)]
 }

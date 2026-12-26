@@ -57,6 +57,18 @@ pub const Type = struct {
     }
 
     /// Whoever owns such a value gives its memory back.
+    /// Whether one of them can be smaller than another. Tuples are compared part by part, and `false` comes before `true`.
+    pub fn hasOrder(self: *const Type) bool {
+        return switch (self.is) {
+            .letter, .text, .boolean => true,
+            .number => |of| of.wide == 1,
+            .tuple => |parts| for (parts) |part| {
+                if (!part.type.hasOrder()) break false;
+            } else true,
+            else => false,
+        };
+    }
+
     pub fn holdsMemory(self: *const Type) bool {
         return switch (self.is) {
             .text, .list, .map, .function, .interface => true,

@@ -74,6 +74,8 @@ fn changeOrCall(reader: *Reader) Error!Statement.Is {
         .call, .@"try", .wait => true,
         else => false,
     };
+    const may_go_on = first.is == .minus or first.is == .lend;
+    if (!does_something and may_go_on) return reader.refuse(from, "this line does nothing. If it goes on with the one before, put this sign at the end of that");
     if (!does_something) return reader.refuse(from, "this line does nothing");
     return .{ .do = if (reader.follows(.@"catch")) try expressions.rest(reader, first) else first };
 }
@@ -91,9 +93,13 @@ const changes = std.StaticStringMap(ChangeSign).initComptime(.{
     .{ "^=", ChangeSign{ .with = .@"^" } },
 });
 
-/// A call that stands alone may have contents: `form { ... }`. Gives nothing when `first` cannot be called.
+/// A call that stands alone may have contents: `form { ... }`, also after `try` and `wait`. Gives nothing when `first` cannot be called.
 fn callWithContents(reader: *Reader, from: u32, first: *const Expr) Error!?*const Expr {
     const of, const values = switch (first.is) {
+        inline .@"try", .wait => |inside, mark| {
+            const whole = try callWithContents(reader, inside.span.from, inside) orelse return null;
+            return try expressions.node(reader, from, @unionInit(Expr.Is, @tagName(mark), whole));
+        },
         .call => |called| .{ called.of, called.values },
         .name, .member => .{ first, &.{} },
         else => return null,

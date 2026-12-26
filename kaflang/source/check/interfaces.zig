@@ -66,8 +66,20 @@ pub fn anyMistake(checker: *Checker, scope: Scope, span: Span) Error!*const Type
     return (try declarations.typeOfItem(checker, scope, declared, &.{}, span)).?;
 }
 
+/// The core library has only the names of these. Which types follow them shows, so nobody says it.
+const Ruled = enum { Number, Ordered, Data };
+
+/// Which of them it is.
+pub fn ruled(checker: *const Checker, interface: *const Interface) ?Ruled {
+    return if (interface.scope.module == checker.core) std.meta.stringToEnum(Ruled, interface.name) else null;
+}
+
 pub fn follows(checker: *Checker, type_: *const Type, interface: *Interface) Error!bool {
-    if (data.isMeantBy(checker, interface)) return try data.obstacleIn(checker, type_) == null;
+    if (ruled(checker, interface)) |rule| return switch (rule) {
+        .Number => type_.is == .number,
+        .Ordered => type_.hasOrder(),
+        .Data => try data.obstacleIn(checker, type_) == null,
+    };
     const followed: []const *Interface = switch (type_.is) {
         .interface => |itself| return itself == interface,
         .structure => |structure| blk: {
@@ -78,8 +90,6 @@ pub fn follows(checker: *Checker, type_: *const Type, interface: *Interface) Err
             try declarations.readyEnum(checker, enumeration);
             break :blk enumeration.follows;
         },
-        // The core library knows only its name.
-        .number => return interface.scope.module == checker.core and std.mem.eql(u8, interface.name, "Number"),
         else => return false,
     };
     return std.mem.indexOfScalar(*Interface, followed, interface) != null;

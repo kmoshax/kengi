@@ -5,7 +5,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 `examples/` holds small programs: `kaf run examples/words.kf DESIGN.md`.
 
 ## The look
-- Braces, four spaces, no semicolons, no brackets around conditions. A line ends where it ends, except inside `( )` and `[ ]`.
+- Braces, four spaces, no semicolons, no brackets around conditions. A line ends where it ends, except inside `( )` and `[ ]`, and
+  unless the next one begins with a sign that needs something before it, such as `||`, `??` or `+`.
 - What does something has brackets, and what is something has none: `print()`, but `area`, `clock` and `list.isEmpty`.
   `area => pi * radius * radius` in a type is worked out whenever it is read. A line that does nothing is a mistake.
 - `let` cannot change and `var` can. Types are written `name: Type`, and left out where the value shows them.
@@ -55,6 +56,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - Whoever receives a function says what happens with it. `change: &fn(T) -> To` is only lent: it can be called and lent on, but not kept. So
   what stands in `names.map(name => ...)`, or in the braces behind a call, looks at everything around it where that is, copies nothing, and
   may change it. `press: fn()` may be kept, so it has copies and changes nothing outside. Neither can `return` from the function around them.
+- What is lent is code of whoever calls. When it fails, the function it was lent to ends too, and hands that on without knowing about it:
+  `let prices = try words.map(word => try price(word))`. So `try` stands in both places where the reader leaves, and `map` is written once.
 - A function that is written right in the call has no other owner, so it is lent without a sign. One that has a name is lent like everything
   else: `names.map(&shout)`.
 - A function may stand inside another one, and is known from there to the end of the block. It sees what is around it as that is when it is
@@ -67,7 +70,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 | `T!`, `T!Mistake` | may fail, with any error or only these |
 | `fail notFound()` | leaves with an error. `return` always means success |
 | `try` | hands on the error of anything after it, as in `try a() + b()`. `catch why { ... }` handles it here and must leave, and `catch why => value` gives something else |
-| `wait` | stays for an answer from somebody else, and others may run meanwhile. One is enough for everything after it, like `try`. `wait (a(), b())` asks both at once, and fails when one of them does |
+| `wait` | stays for an answer from somebody else, and others may run meanwhile. One is enough for everything after it, like `try`. `wait (a(), b())` asks both at once, and fails when one of them does. `wait all.mapTogether(each => wait ask(each))` asks as many at once as the computer has threads, or `atMost`. What runs like that looks at everything around it, and changes nothing there |
 | `send` | does not stay, and there is no answer |
 
 - `on` is reached from outside, by a library, `send` or `wait`. `fn` is an ordinary call from inside.
@@ -114,6 +117,10 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   `top - 3 ..< top`. Something that receives one says `Range<int>`.
 - **Texts** hold code in `{ }`, and `\{` is a brace. `"""` begins a long one. A text has no `[0]` and no length of its own: `text.letters`
   or `text.bytes` says which is meant. `'a'` is one letter, and goes into a text by itself.
+- **Lists** answer the usual questions: `people.sorted(by: person => person.age)`, `prices.largest()`, `goods.sum(good => good.price)`,
+  `names.find(name => name.isEmpty)`, `names.joined(", ")`. A range can be asked too, as in `(0..<3).map(row => row * 2)`. What may be sorted
+  is `Ordered`: numbers, letters, texts, `bool`, and several of them side by side, so `by: person => (person.town, person.name)`. There is
+  no `reduce`, because a `for` with a `var` before it says the same and is read more easily.
 - `a + b` puts two lists one after another, as with texts, and `list += more` moves what is there only when there is no room behind it.
 - **Bytes:** `u32(size).bytes` and `points.bytes` are numbers as they stand in a file, the smallest byte first. `bytes.u32(at: 4)` reads one,
   and `let points: [vec3<f32>] = bytes.numbers(at: 80, count: 3)` many. The type always says how large they are in there.

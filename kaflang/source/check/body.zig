@@ -9,6 +9,7 @@ const Error = @import("checker.zig").Error;
 const Expr = @import("code.zig").Expr;
 const Local = program.Local;
 const Scope = program.Scope;
+const Failing = @import("failing.zig").Failing;
 const Span = @import("../source.zig").Span;
 const Type = @import("types.zig").Type;
 
@@ -32,6 +33,8 @@ pub const Body = struct {
     loops: usize = 0,
     /// Set after a `try`, which hands on whatever fails. It is told when something may.
     tries: ?*bool = null,
+    /// Set in a function that is only lent. What fails there goes to whoever called the one that it was lent to.
+    failing: ?*Failing = null,
     /// What cannot leave the function, in words, while inside of it.
     stays: ?[]const u8 = null,
     inner: ?*Inner = null,

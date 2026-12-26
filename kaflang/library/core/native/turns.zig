@@ -5,7 +5,6 @@ const program = @import("root");
 const Stack = @import("stack.zig").Stack;
 const moments = @import("moments.zig");
 const outside = @import("outside.zig");
-const owning = @import("owning.zig");
 const process = @import("process.zig");
 const things = @import("things.zig");
 const Moment = moments.Moment;
@@ -206,95 +205,4 @@ fn begin() callconv(.c) noreturn {
 /// For whoever watches the memory. Everybody has finished.
 pub fn end() void {
     while (idle.next()) |worker| giveBack(worker);
-}
-
-/// Runs each of the functions, all at the same time, and gives what each of them gives.
-pub fn together(functions: anytype) Answers(@TypeOf(functions)) {
-    var answers: Answers(@TypeOf(functions)) = undefined;
-    if (!is_slow) {
-        inline for (functions, 0..) |function, i| answers[i] = function.run(.{});
-        return answers;
-    }
-
-    // What Zig knows already has no place that somebody else could look at.
-    var all: @Tuple(@typeInfo(@TypeOf(functions)).@"struct".field_types) = functions;
-    var left: usize = functions.len;
-    var helps: [functions.len]Help = undefined;
-    inline for (&helps, functions, 0..) |*help, function, i| {
-        help.* = .{ .of = now, .left = &left, .run = Running(@TypeOf(function)).run, .function = @ptrCast(&all[i]), .answer = @ptrCast(&answers[i]) };
-        ready.add(&help.turn);
-    }
-    stay();
-    return answers;
-}
-
-/// A tuple of what they give.
-fn Answers(comptime Functions: type) type {
-    const functions = @typeInfo(Functions).@"struct".field_types;
-    var types: [functions.len]type = undefined;
-    for (functions, &types) |Function, *Answer| Answer.* = Function.Gives;
-    return @Tuple(&types);
-}
-
-fn Running(comptime Function: type) type {
-    return struct {
-        fn run(function: *const anyopaque, answer: *anyopaque) void {
-            const known: *const Function = @ptrCast(@alignCast(function));
-            const place: *Function.Gives = @ptrCast(@alignCast(answer));
-            place.* = known.run(.{});
-        }
-    };
-}
-
-/// One of several things that somebody waits for at the same time.
-const Help = struct {
-    turn: Turn = .{ .take = take },
-    of: *Worker,
-    left: *usize,
-    run: *const fn (*const anyopaque, *anyopaque) void,
-    function: *const anyopaque,
-    answer: *anyopaque,
-
-    fn take(turn: *Turn) void {
-        const self: *Help = @fieldParentPtr("turn", turn);
-        const helper = now;
-        const helped = self.of;
-        helper.next_helper = helped.helpers;
-        helped.helpers = helper;
-        helper.knows = if (helped.knows) |known| moments.join(known) else moments.begin();
-
-        self.run(self.function, self.answer);
-
-        moments.finish(helper.knows.?);
-        helper.knows = null;
-        var place = &helped.helpers;
-        while (place.*.? != helper) place = &place.*.?.next_helper;
-        place.* = helper.next_helper;
-
-        self.left.* -= 1;
-        if (self.left.* == 0) ready.add(&helped.turn);
-    }
-};
-
-/// All values side by side, or the first mistake. `Whole` is a tuple, nothing, or one of these that may fail.
-pub fn allGood(comptime Whole: type, answers: anytype) Whole {
-    const may_fail = comptime mayFail(Whole);
-    const Good = if (may_fail) @FieldType(Whole, "good") else Whole;
-    var all = answers;
-    var good: Good = undefined;
-    inline for (&all, 0..) |*answer, i| {
-        const may_be_bad = comptime mayFail(@TypeOf(answer.*));
-        if (may_be_bad and answer.* == .bad) {
-            const why = owning.take(&answer.bad);
-            owning.drop(&all);
-            return .{ .bad = why };
-        }
-        if (Good != void) good[i] = if (may_be_bad) answer.good else answer.*;
-    }
-    return if (may_fail) .{ .good = good } else good;
-}
-
-/// Whether it is what a function gives that may fail.
-pub fn mayFail(comptime Given: type) bool {
-    return @typeInfo(Given) == .@"union" and @hasDecl(Given, "is_result");
 }

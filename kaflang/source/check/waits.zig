@@ -2,6 +2,7 @@
 //! be at work. Who waits is only known when all bodies are.
 const changes = @import("changes.zig");
 const program = @import("program.zig");
+const together = @import("together.zig");
 const Checker = @import("checker.zig").Checker;
 const Function = program.Function;
 const Needed = changes.Needed;
@@ -14,7 +15,7 @@ pub const Mark = struct { scope: Scope, span: Span, is_needed: bool = false };
 pub fn checkAll(checker: *Checker) error{OutOfMemory}!void {
     for (checker.changes.items) |needed| if (needed.place == null) try checkMark(checker, needed);
     for (checker.waits.items) |mark| if (!mark.is_needed) try checker.mistakes.add(mark.scope.file.source, mark.span, "nothing here waits", .{});
-    for (checker.together.items) |some| try checkTogether(checker, some);
+    try together.checkAll(checker);
     for (checker.program.functions.items) |function| if (function.declared == .value) try checkValue(checker, function);
 }
 
@@ -46,15 +47,6 @@ fn isSlow(needed: Needed) bool {
 fn keeperOf(checker: *const Checker) ?*const program.Kind {
     for (checker.program.kinds.items) |kind| if (kind.declared.native) return kind;
     return null;
-}
-
-/// All of them run at the same time.
-fn checkTogether(checker: *Checker, some: changes.Some) error{OutOfMemory}!void {
-    for (some.of(checker)) |needed| {
-        const place = needed.place orelse continue;
-        const root = changes.rootOf(place) orelse continue;
-        if (needed.happens()) try add(checker, needed, "the others run at the same time, so nothing in here can change {s}", .{root.name});
-    }
 }
 
 /// `area => width * height` looks like a field.

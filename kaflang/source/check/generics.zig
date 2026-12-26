@@ -80,7 +80,7 @@ const Search = struct {
             .function => |function| if (type_.is == .function) {
                 if (function.receives.len != type_.is.function.receives.len) return;
                 for (function.receives, type_.is.function.receives) |received, inside| try self.compare(received, inside);
-                if (function.gives) |gives| try self.compare(gives, type_.is.function.gives);
+                if (function.gives) |gives| try self.compare(gives, givenWell(written, type_.is.function.gives));
             },
         }
     }
@@ -134,10 +134,26 @@ const Search = struct {
         if (given.is_contents and written.is != .function) try contents.needPlace(self.body, null, value.span);
         try contents.needNoSign(self.body, value);
         if (value.is == .function and written.is == .function) return self.lookInside(written, value);
+        if (contents.lentBefore(self.body, value)) |local| {
+            try self.compare(written, local.type);
+            return null;
+        }
         const inside = if (value.is == .lend) value.is.lend else value;
         const actual = try values.adapted(self.body, inside, try self.hopedFor(written));
         if (actual.type.is != .null) try self.compare(written, actual.type);
         return if (value.is == .lend) null else actual;
+    }
+
+    /// `by: &fn(T) -> By = item => item` is understood where it is written, and not where the call is.
+    fn lookAtDefaults(self: *Search, receives: []const tree.Field, ordered: []const ?*const tree.Argument) Error!void {
+        for (receives, ordered) |field, argument| {
+            const value = if (argument == null) field.value orelse continue else continue;
+            var apart: Body = .{ .checker = self.body.checker, .scope = try self.scopeSoFar() };
+            const around = self.body;
+            self.body = &apart;
+            defer self.body = around;
+            _ = try self.look(field, &.{ .name = null, .value = value });
+        }
     }
 
     /// What a function gives shows once it is known what it receives.
@@ -153,10 +169,16 @@ const Search = struct {
         const function = value.is.function;
         const helps = if (wanted.gives) |gives| try self.hopedFor(gives) else null;
         const found = try values.innerFunction(self.body, .{ .receives = function.receives, .types = receives, .inside = function.body, .gives = null, .helps = helps, .is_lent = written.lent, .span = value.span });
-        if (wanted.gives) |gives| try self.compare(gives, found.type.is.function.gives);
+        if (wanted.gives) |gives| try self.compare(gives, givenWell(written, found.type.is.function.gives));
         return found;
     }
 };
+
+/// What is lent may also fail, which has nothing to do with what `T` is.
+fn givenWell(function: *const tree.Type, gives: *const Type) *const Type {
+    const says_nothing = function.lent and function.is.function.gives.?.fails == .never;
+    return if (says_nothing and gives.is == .fails) gives.is.fails.value else gives;
+}
 
 /// Whether one of the names in it stands for something that is not known.
 fn mentions(generics: []const tree.Generic, known: []const ?Is, written: *const tree.Type) bool {
@@ -260,6 +282,7 @@ fn search(
             if (is_next and value.* == null) value.* = try searching.look(field, given);
         }
     }
+    try searching.lookAtDefaults(function.receives, ordered);
 
     const own = try arena.alloc(Given, found.len);
     for (function.generics, found, hoped, own) |generic, is, hope, *to| {

@@ -161,7 +161,7 @@ fn operationOf(reader: *Reader, level: usize) Error!*const Expr {
 
 /// The sign between two values, if one stands here.
 pub fn atOperator(reader: *const Reader) ?Operator {
-    if (!reader.sameLine()) return null;
+    if (!reader.goesOn()) return null;
 
     // `>>` is not a sign of its own, because of `[string: Ring<Ring<int>>]`.
     const is_shift = reader.at(.@">") and reader.next().tag == .@">" and reader.nextTouches();

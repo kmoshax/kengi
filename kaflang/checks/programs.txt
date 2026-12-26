@@ -1203,9 +1203,8 @@ fn main() -> void! {
     let d, e = try wait (load("a").trimmed(), load("b"))
 }
 -- 17:27 it would wait for itself, and never end
+-- 34:11 this may fail. Put try before it or catch after it
 -- 40:37 Bank has no on missing
--- 41:26 this may fail. Put try before it or catch after it
--- 26:43 this may fail. Put try before it or catch after it
 -- 12:14 read takes time, so write wait before it
 -- 20:20 this is worked out before anything begins, so it cannot wait
 -- 28:15 load takes time, so write wait before it
@@ -1468,8 +1467,8 @@ fn main() {}
 -- 36:21 this takes no contents. For that, the last thing it receives has to be a fn()
 -- 37:17 this takes no contents. For that, the last thing it receives has to be a fn()
 -- 52:18 the contents of a call cannot leave
--- 56:28 the contents of a call cannot leave
--- 57:18 the contents of a call cannot leave
+-- 56:5 this may fail. Put try before it or catch after it
+-- 57:5 this may fail. Put try before it or catch after it
 -- 61:35 the contents of a call cannot leave
 -- 64:18 only a thing has something that is reached from outside
 -- 69:29 other is a part of this, so it cannot change now
@@ -1719,3 +1718,98 @@ fn main() {
 -- 8:13 pence is only counted whole
 -- 9:26 300 does not fit into u8<pence>
 -- 11:16 this number is too big
+
+== what runs several times at once changes nothing around it
+import time.*
+
+fn ask(_ n: int) -> int {
+    wait sleep(0.1s)
+    return n
+}
+
+fn both(change: &fn(int)) {
+    wait (ask(1), ask(2))
+    let one = () => change(1)
+    each(&change)
+}
+
+fn each(change: &fn(int)) {
+    wait (asked(&change), asked(&change))
+}
+
+fn asked(change: &fn(int)) => change(wait ask(1))
+
+fn once(change: &fn(int)) => wait (asked(&change), ask(2))
+
+fn main() {
+    var sum = 0
+    var words: [string] = []
+    wait both(n => { sum += n })
+    wait once(n => { sum += n })
+    let all = wait [1, 2].mapTogether(n => {
+        var own = wait ask(n)
+        own += 1
+        words.append("{own}")
+        return own
+    })
+    let more = wait [1, 2].mapTogether(n => ask(n))
+    [1, 2].mapTogether(n => n)
+}
+-- 10:21 change is only lent, so nothing can keep it
+-- 20:30 some of these give nothing, so they cannot stand beside those that do
+-- 11:5 each takes time, so write wait before it
+-- 33:45 ask takes time, so write wait before it
+-- 34:5 mapTogether takes time, so write wait before it
+-- 25:22 both runs this several times at the same time, so nothing in here can change sum
+-- 30:15 mapTogether runs this several times at the same time, so nothing in here can change words
+
+== what fails in a function that is lent
+fn number(_ word: string) -> int! => word.toInt() ?? fail Failure(word)
+
+fn twice(_ change: &fn(int) -> int) -> int {
+    defer change(3)
+    return change(1) + change(2)
+}
+
+fn main() {
+    let a = ["a"].map(word => try number(word))
+    let b = ["a"].map(word => number(word))
+    let c = try ["a"].map(word => try number(word))
+    let d = twice(n => n) catch _ => 1
+    let e = try twice(n => n)
+    let f = twice(n => try number("{n}")) catch _ => 1
+}
+-- 9:13 this may fail. Put try before it or catch after it
+-- 10:31 this may fail. Put try before it or catch after it
+-- 11:13 try hands a mistake on, so this function has to give void!
+-- 12:13 this never fails
+-- 13:13 nothing here may fail
+-- 4:11 what happens at the end cannot leave
+
+== a line that begins with a sign which may begin a value
+fn main() {
+    let a = 3
+        + 4
+    let b = a
+        - 4
+    let c = a
+        & 3
+}
+-- 5:9 this line does nothing. If it goes on with the one before, put this sign at the end of that
+
+== what has no order
+struct A { x: int }
+
+fn main() {
+    print([A(1), A(2)].sorted(by: a => a))
+    print([A(1), A(2)].largest())
+    let corner: vec2 = (1, 2)
+    print(min(corner, corner))
+    print([A(1), A(2)].sum())
+    print(A(1) < A(2))
+}
+-- 4:11 A has no order
+-- 5:11 A has no order
+-- 7:11 vec2 has no order
+-- 8:11 A is no Number
+-- 9:11 A has no <

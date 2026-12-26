@@ -114,11 +114,7 @@ fn equal(body: *Body, operator: Operator, left: *const Expr, right: *const Expr,
 
 fn ordered(body: *Body, operator: Operator, left: *const Expr, right: *const Expr, right_span: Span, span: Span) Error!*const Expr {
     const same = try alike(body, left, right, right_span, span);
-    switch (same[0].type.is) {
-        .letter, .text => {},
-        .number => |number| if (number.wide > 1) return body.fail(span, "{f} has no order", .{same[0].type}),
-        else => return body.fail(span, "{f} has no order", .{same[0].type}),
-    }
+    if (!same[0].type.hasOrder()) return body.fail(span, "{f} has no order", .{same[0].type});
     return body.expr(try body.plain(.boolean), .{ .two = .{ .operator = operator, .left = same[0], .right = same[1] } });
 }
 

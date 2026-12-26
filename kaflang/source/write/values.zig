@@ -521,7 +521,8 @@ fn operation(w: *Writer, value: *const Expr) Error!void {
     const left = value.is.two.left;
     const right = value.is.two.right;
     const is_whole = left.type.is == .number and left.type.is.number.whole;
-    const is_simple = isOneNumber(left.type) or left.type.is == .letter or left.type.is == .boolean;
+    const is_counted = isOneNumber(left.type) or left.type.is == .letter;
+    const is_simple = is_counted or left.type.is == .boolean;
     const home = if (is_simple) null else try homes.open(w, value, &.{ .{ .value = left }, .{ .value = right } });
     switch (value.is.two.operator) {
         .@"&&" => try between(w, left, "and", right),
@@ -535,13 +536,13 @@ fn operation(w: *Writer, value: *const Expr) Error!void {
         .@"%" => try called(w, "@mod", left, right),
         .@"<<" => try called(w, "core.shiftLeft", left, right),
         .@">>" => try called(w, "core.shiftRight", left, right),
-        .@"<" => if (is_simple) try between(w, left, "<", right) else try called(w, "core.before", left, right),
-        .@">" => if (is_simple) try between(w, left, ">", right) else try called(w, "core.before", right, left),
-        .@"<=" => if (is_simple) try between(w, left, "<=", right) else {
+        .@"<" => if (is_counted) try between(w, left, "<", right) else try called(w, "core.before", left, right),
+        .@">" => if (is_counted) try between(w, left, ">", right) else try called(w, "core.before", right, left),
+        .@"<=" => if (is_counted) try between(w, left, "<=", right) else {
             try w.print("!", .{});
             try called(w, "core.before", right, left);
         },
-        .@">=" => if (is_simple) try between(w, left, ">=", right) else {
+        .@">=" => if (is_counted) try between(w, left, ">=", right) else {
             try w.print("!", .{});
             try called(w, "core.before", left, right);
         },
@@ -651,9 +652,10 @@ fn attempt(w: *Writer, inside: *const Expr) Error!void {
 /// Whoever handles a mistake owns it, also without giving it a name.
 fn caught(w: *Writer, failed: @FieldType(Expr.Is, "failed"), type_: *const Type) Error!void {
     const number = w.helper();
+    const is_dropped = type_.is == .nothing and failed.of.type.is.fails.value.is != .nothing;
     try w.print("(switch (", .{});
     try kept(w, failed.of);
-    try w.print(") {{ .good => |good_{d}| good_{d}, .bad => |", .{ number, number });
+    try w.print(") {{ .good => |good_{d}| {s}(good_{d}), .bad => |", .{ number, if (is_dropped) "core.discard" else "", number });
     if (failed.mistake) |mistake| {
         try w.print("shared_{d}| ", .{mistake.id});
         try statements.withOwn(w, mistake, failed.then, type_);

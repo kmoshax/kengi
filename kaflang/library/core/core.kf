@@ -13,6 +13,10 @@ pub enum Order {
     descending
 }
 
+/// Everything of which one can be smaller than another: numbers, letters, texts, `false` and `true`, and what stands side by side of them,
+/// such as `(town, name)`.
+pub interface Ordered {}
+
 /// Everything that can be written down and read again: numbers, texts, and what is made only of them. Nobody has to say it. A struct that is
 /// written in Zig can.
 pub interface Data {}
@@ -22,5 +26,5 @@ pub const pi = 3.141592653589793
 /// Writes one line.
 pub native fn print<T>(_ value: T)
 
-pub fn min<T>(_ a: T, _ b: T) -> T => a < b ? a : b
-pub fn max<T>(_ a: T, _ b: T) -> T => a > b ? a : b
+pub fn min<T: Ordered>(_ a: T, _ b: T) -> T => a < b ? a : b
+pub fn max<T: Ordered>(_ a: T, _ b: T) -> T => a > b ? a : b

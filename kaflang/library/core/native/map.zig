@@ -1,6 +1,7 @@
 const std = @import("std");
 const owning = @import("owning.zig");
 const process = @import("process.zig");
+const result = @import("result.zig");
 const values = @import("values.zig");
 const List = @import("list.zig").List;
 
@@ -116,16 +117,19 @@ pub fn Map(comptime Key: type, comptime Value: type) type {
             return old.value;
         }
 
-        pub fn sorted(self: Self, order: anytype, by: anytype) List(Pair) {
-            var sorted_by: List(@TypeOf(by).Gives) = .empty(self.table.count());
-            defer sorted_by.drop();
-            for (self.keys(), self.held()) |key, value| sorted_by.append(by.run(.{ key, value }));
+        pub fn sorted(self: Self, order: anytype, by: anytype) result.Through(List(Pair), @TypeOf(by)) {
+            var pairs: List(Pair) = .empty(self.table.count());
+            defer process.giveBack(Pair, pairs.items);
+            for (self.keys(), self.held()) |key, value| pairs.append(.{ owning.lent(key), owning.lent(value) });
+            return pairs.sorted(order, struct {
+                by: @TypeOf(by),
 
-            const places = sorted_by.placesInOrder(order == .descending);
-            defer process.giveBack(usize, places);
-            var result: List(Pair) = .empty(places.len);
-            for (places) |from| result.append(.{ owning.lent(self.keys()[from]), owning.lent(self.held()[from]) });
-            return result;
+                pub const Gives = @TypeOf(by).Gives;
+
+                pub fn run(this: @This(), given: struct { Pair }) Gives {
+                    return this.by.run(.{ given[0][0], given[0][1] });
+                }
+            }{ .by = by });
         }
     };
 }

@@ -97,7 +97,7 @@ pub fn typeOfItem(checker: *Checker, scope: Scope, declared: Module.Declared, gi
     const inside: Scope = .{ .module = declared.module, .file = declared.file, .given = given };
     try fillGiven(checker, scope, inside, generics, given, span);
 
-    const key = try checker.keyOf(declared.item, null, given);
+    const key = try checker.keyOf(declared.item, null, given, &.{});
     if (checker.types_made.get(key)) |known| return known;
 
     const made = switch (declared.item.is) {
@@ -159,7 +159,8 @@ pub fn fillGiven(checker: *Checker, scope: Scope, inside: Scope, generics: []con
 }
 
 fn notFollowed(checker: *Checker, scope: Scope, type_: *const Type, promised: *const Type, span: Span) Error {
-    if (data.isMeantBy(checker, promised.is.interface)) {
+    if (interfaces.ruled(checker, promised.is.interface) == .Ordered) return checker.fail(scope, span, "{f} has no order", .{type_});
+    if (interfaces.ruled(checker, promised.is.interface) == .Data) {
         const obstacle = (try data.obstacleIn(checker, type_)).?;
         if (obstacle.where.len > 0) return checker.fail(scope, span, "{f} is no {f}, because its {s} is a {f}", .{ type_, promised, obstacle.where, obstacle.type });
     }

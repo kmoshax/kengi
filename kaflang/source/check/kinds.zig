@@ -17,7 +17,7 @@ const things = @import("things.zig");
 const Type = @import("types.zig").Type;
 
 pub fn typeOf(checker: *Checker, declared: Module.Declared) Error!*const Type {
-    const key = try checker.keyOf(declared.item, null, &.{});
+    const key = try checker.keyOf(declared.item, null, &.{}, &.{});
     if (checker.types_made.get(key)) |known| return known;
 
     const written = &declared.item.is.kind;

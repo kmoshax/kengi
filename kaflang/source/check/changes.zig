@@ -12,6 +12,7 @@ const Local = program.Local;
 const Scope = program.Scope;
 const Span = @import("../source.zig").Span;
 const Type = @import("types.zig").Type;
+const together = @import("together.zig");
 const waits = @import("waits.zig");
 
 /// Somebody changes a place, or calls a function on it that may do so.
@@ -211,11 +212,22 @@ pub const Some = struct {
     }
 };
 
-/// The contents of a call run while it does.
-pub const Contents = struct { call: usize, in_call: Some, inside: Some };
+/// A function that is lent to a call, and runs while that does.
+pub const Contents = struct {
+    function: *const Function,
+    by: ?*Function,
+    call: usize,
+    in_call: Some,
+    /// Missing when it was lent to the function around it as well.
+    written_here: ?Inside,
+
+    /// Whatever has a name in there has a larger number than `first_id`.
+    pub const Inside = struct { changes: Some, first_id: usize };
+};
 
 pub fn checkAll(checker: *Checker) error{OutOfMemory}!void {
     findWhatFunctionsDo(checker);
+    together.findWhoRunsAtOnce(checker);
     for (checker.watched.items) |watched| try checkWatched(checker, watched);
     for (checker.changes.items, 0..) |needed, i| if (needed.place != null and needed.happens()) {
         try checkPlace(checker, needed);
@@ -367,11 +379,12 @@ fn checkLentOnce(checker: *Checker, earlier: []const Needed, needed: Needed) err
 
 /// What is lent to a call belongs to it alone, until it ends.
 fn checkContents(checker: *Checker, contents: Contents) error{OutOfMemory}!void {
+    const inside = contents.written_here orelse return;
     for (contents.in_call.of(checker)) |lent| {
         // A thing is not lent. It only changes itself, also from here.
         const is_lent = lent.call == contents.call and lent.place != null and !lent.place.?.type.isThing();
         if (!is_lent or !lent.happens()) continue;
-        for (contents.inside.of(checker)) |needed| {
+        for (inside.changes.of(checker)) |needed| {
             const is_both = needed.place != null and needed.happens() and overlap(lent.place.?, needed.place.?);
             if (!is_both) continue;
             const name = rootOf(needed.place.?).?.name;

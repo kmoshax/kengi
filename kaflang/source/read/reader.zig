@@ -58,9 +58,18 @@ pub const Reader = struct {
         return std.mem.indexOfScalar(Tag, tags, self.now().tag) != null;
     }
 
-    /// Like `at`, but not when a new line began.
+    /// Like `at`, but not when something new began.
     pub fn follows(self: *const Reader, tag: Tag) bool {
-        return self.at(tag) and self.sameLine();
+        return self.at(tag) and self.goesOn();
+    }
+
+    /// A line also goes on when the next one begins with what needs something before it. `-` and `&` may begin a value.
+    pub fn goesOn(self: *const Reader) bool {
+        return self.sameLine() or switch (self.now().tag) {
+            .@"||", .@"&&", .@"??", .@"?", .@"catch", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=" => true,
+            .@"+", .@"*", .@"/", .@"%", .@"|", .@"^", .@"+%", .@"-%", .@"*%", .@"<<" => true,
+            else => false,
+        };
     }
 
     pub fn sameLine(self: *const Reader) bool {

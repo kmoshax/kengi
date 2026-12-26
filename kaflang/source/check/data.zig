@@ -1,6 +1,7 @@
 //! What can be written down and read again somewhere else: numbers, texts, and everything that is made only of them.
 const std = @import("std");
 const declarations = @import("declarations.zig");
+const interfaces = @import("interfaces.zig");
 const program = @import("program.zig");
 const Checker = @import("checker.zig").Checker;
 const Error = @import("checker.zig").Error;
@@ -8,11 +9,6 @@ const Type = @import("types.zig").Type;
 
 /// What keeps a type from being data: `where` leads to it, and is empty when it is the type itself.
 pub const Obstacle = struct { where: []const u8, type: *const Type };
-
-/// The core library knows only the name of the interface.
-pub fn isMeantBy(checker: *const Checker, interface: *const program.Interface) bool {
-    return interface.scope.module == checker.core and std.mem.eql(u8, interface.name, "Data");
-}
 
 /// Nothing when it is data. Whoever writes the program is told which types are read, because their usual values are needed then.
 pub fn obstacleIn(checker: *Checker, type_: *const Type) Error!?Obstacle {
@@ -46,7 +42,7 @@ const Looking = struct {
 
     fn inStruct(self: *Looking, structure: *program.Struct, where: []const u8) Error!?Obstacle {
         try declarations.readyStruct(self.checker, structure);
-        for (structure.follows) |followed| if (isMeantBy(self.checker, followed)) return null;
+        for (structure.follows) |followed| if (interfaces.ruled(self.checker, followed) == .Data) return null;
         if (structure.declared.native) return .{ .where = where, .type = structure.type };
 
         structure.is_data = true;

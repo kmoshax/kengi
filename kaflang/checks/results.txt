@@ -3241,3 +3241,340 @@ fn main() {
 -- 0.009 true 9000 900 (0.009, 0.07, 0.0001)
 -- true true 0.018 false
 -- 100 54455743865555250
+
+== what fails in a function that is lent goes through the one that it is lent to
+fn number(_ word: string) -> int! => word.toInt() ?? fail Failure("{word} is no number")
+
+struct TooBig: Error {
+    size: int
+    message: string => "{size} is too big"
+}
+
+fn small(_ size: int) -> int!TooBig {
+    if size > 9 { fail TooBig(size) }
+    return size
+}
+
+fn all(words: [string]) -> [int]! => try words.map(word => try number(word))
+
+fn same(words: [string]) -> [int]! => try words.map(&number)
+
+fn smallOnes(sizes: [int]) -> [int]!TooBig => try sizes.map(&small)
+
+fn each(_ count: int, contents: &fn(int)) {
+    for i in 0..<count { contents(i) }
+}
+
+fn twice(contents: &fn(int)) {
+    each(2, &contents)
+    each(1, i => contents(i + 10))
+}
+
+fn mixed(words: [string]) -> int! {
+    var sum = 0
+    try twice(i => {
+        let more = try small(try number(words[0]))
+        if more == 7 { fail Failure("seven") }
+        sum += more + i
+    })
+    return sum
+}
+
+fn counted(contents: &fn()) -> int {
+    contents()
+    return 3
+}
+
+fn braces(word: string) -> int! {
+    try counted { print(try number(word)) }
+    return 1
+}
+
+fn said<T>(_ why: Error, _ then: T) -> T {
+    print(why.message)
+    return then
+}
+
+fn show(_ found: int!) => print(found catch why => -1)
+
+fn main() {
+    print(all(["1", "2"]) catch why => [])
+    print(all(["1", "zwei"]) catch why => said(why, []))
+    print(same(["3", "vier"]) catch why => said(why, []))
+    print(smallOnes([1, 12]) catch why => said(why, []))
+    for word in ["3", "x", "12", "7"] { print(mixed([word]) catch why => said(why, 0)) }
+    print(braces("5") catch why => 0)
+    print(braces("fünf") catch why => said(why, 0))
+    let any = ["1", "z"].any(word => try number(word) == 1) catch _ => false
+    print(any)
+    print(["b", "a"].filter(word => word > "a"))
+}
+-- [1, 2]
+-- zwei is no number
+-- []
+-- vier is no number
+-- []
+-- 12 is too big
+-- []
+-- 20
+-- x is no number
+-- 0
+-- 12 is too big
+-- 0
+-- seven
+-- 0
+-- 5
+-- 1
+-- fünf is no number
+-- 0
+-- true
+-- ["b"]
+-- copies of values with memory: 4
+
+== lists and ranges
+unit m
+
+struct Good {
+    name: string
+    price: int
+    long: m
+}
+
+fn main() {
+    let goods = [Good("tea", price: 3, long: 2.5m), Good("bread", price: 1, long: 1m), Good("milk", price: 2, long: 0.5m)]
+    print(goods.sorted(by: good => good.price).map(good => good.name).joined(", "))
+    print(goods.sum(good => good.price))
+    print(goods.sum(good => good.long))
+    print([3, 1, 2].sorted())
+    print([3, 1, 2].sorted(.descending))
+    print([3, 1, 2].sum())
+    print([0.5m, 2m].sum())
+    print((0..<5).map(i => i * i))
+    print((0..<5).filter(i => i % 2 == 0).reversed())
+    print("{('a'..='e').reversed().joined()} {(0..<3).count} {(0..=3).contains(3)} {(5..<3).isEmpty}")
+    print(["", "a", "b"].joined(","))
+    print("{goods.find(good => good.price < 3)?.name ?? "none"} {["a", "b"].index(of: "b")} {["a"].index(of: "c")}")
+    print("{[1, 2].all(n => n > 0)} {[1, 2].all(n => n > 1)}")
+    var words = ["one", "two {1 + 1}", "three"]
+    words.insert("zero {0}", at: 0)
+    words.insert("last", at: 4)
+    print(words)
+    let gone = words.remove(at: 2)
+    print("{gone} {words} {words.remove(at: 3)} {words}")
+    let points: [vec2] = [(1, 2), (3, 4)]
+    print(points.sum())
+    let stock = ["tea": 3, "bread": 1]
+    print(stock.sorted(.ascending, by: (_, count) => count))
+    let none: [int] = []
+    print("{none.sum()} {none.joined("-").isEmpty} {none.sorted()}")
+}
+-- bread, milk, tea
+-- 6
+-- 4
+-- [1, 2, 3]
+-- [3, 2, 1]
+-- 6
+-- 2.5
+-- [0, 1, 4, 9, 16]
+-- [4, 2, 0]
+-- edcba 3 true true
+-- ,a,b
+-- bread 1 null
+-- true false
+-- ["zero 0", "one", "two 2", "three", "last"]
+-- two 2 ["zero 0", "one", "three", "last"] last ["zero 0", "one", "three"]
+-- (4, 6)
+-- [("bread", 1), ("tea", 3)]
+-- 0 true []
+-- copies of values with memory: 4
+
+== several at work at the same time
+import time.*
+
+fn slow(_ n: int) -> int! {
+    wait sleep(0.02s)
+    if n % 5 == 4 { fail Failure("{n} is bad") }
+    return n * n
+}
+
+fn quick(_ n: int) -> string {
+    wait sleep(0.01s)
+    return "number {n}"
+}
+
+fn main() -> void! {
+    let began = now
+    let all = (0..<32).map(i => i)
+    print(wait all.mapTogether(n => wait quick(n), atMost: 8))
+    let took = now - began
+    print("{took > 0.03s} {took < 0.25s}")
+    print(try wait [1, 2, 3].mapTogether(n => try wait slow(n)))
+    print(try wait [1, 2, 3].mapTogether(n => try wait slow(n)))
+    print(wait all.mapTogether(n => try wait slow(n)) catch why => [why.message.letters.count])
+    let none: [int] = []
+    print(wait none.mapTogether(n => wait quick(n)))
+    var sum = 0
+    let _all = wait all.mapTogether(n => {
+        let next = n + 1
+        var other = next
+        other += 1
+        return "{wait quick(other)}{sum}"
+    })
+    sum = 3
+    print(sum)
+}
+-- ["number 0", "number 1", "number 2", "number 3", "number 4", "number 5", "number 6", "number 7", "number 8", "number 9", "number 10", "number 11", "number 12", "number 13", "number 14", "number 15", "number 16", "number 17", "number 18", "number 19", "number 20", "number 21", "number 22", "number 23", "number 24", "number 25", "number 26", "number 27", "number 28", "number 29", "number 30", "number 31"]
+-- true true
+-- [1, 4, 9]
+-- [1, 4, 9]
+-- [8]
+-- []
+-- 3
+-- copies of values with memory: 1
+
+== one try stands before all that run at once, and nobody needs a value that a line drops
+import time.*
+
+fn slow(_ n: int) -> string! {
+    wait sleep(0.001s)
+    if n > 5 { fail Failure("{n} is too much") }
+    return "  {n} "
+}
+
+fn both() -> string! {
+    let a, b = try wait (slow(1).trimmed(), slow(2).trimmed() + "!")
+    return a + b
+}
+
+fn neither() -> string! {
+    let a, _b = try wait (slow(8).trimmed(), slow(2).trimmed() + "!")
+    return a
+}
+
+fn main() {
+    print(wait both() catch why => why.message)
+    wait dropped()
+    print(wait neither() catch why => why.message)
+}
+
+fn dropped() {
+    wait both() catch why => print(why.message)
+    wait neither() catch why => print(why.message)
+    wait neither() catch why {
+        print("again {why.message}")
+    }
+    wait [1, 9].mapTogether(n => try wait slow(n)) catch why { print(why.message) }
+}
+-- 12!
+-- 8 is too much
+-- again 8 is too much
+-- 9 is too much
+-- 8 is too much
+-- copies of values with memory: 6
+
+== sorted by what may fail
+struct Person {
+    name: string
+    age: int
+}
+
+fn main() {
+    let people = [Person("anna {1}", age: 3), Person("bob {2}", age: 2)]
+    print(people.sorted(.ascending, by: person => person.age).map(person => person.name))
+    more(["ccc", "a", "bb"], ages: ["a": 2, "bb": 1]) catch why { print(why.message) }
+    print(["ccc", "a", "x"].sorted(by: name => try aged(name)) catch _ => [])
+}
+
+fn aged(_ name: string) -> int! => name == "x" ? try age() : name.letters.count
+
+fn age() -> int! { fail Failure("no age") }
+
+fn more(names: [string], ages: [string: int]) -> void! {
+    print(try names.sorted(by: name => try aged(name)))
+    print(ages.sorted())
+    print(try ages.sorted(.descending, by: (name, _) => try aged(name)))
+    print(try ages.sorted(.descending, by: (name, _) => try aged(name == "bb" ? "x" : name)))
+}
+-- ["bob 2", "anna 1"]
+-- ["a", "bb", "ccc"]
+-- [("a", 2), ("bb", 1)]
+-- [("bb", 1), ("a", 2)]
+-- no age
+-- []
+-- copies of values with memory: 2
+
+== a line that begins with a sign
+fn isGood(a: int, b: int) -> bool {
+    return a == 1
+        || b == 2
+        && a > 3
+        || a
+        == b
+}
+
+fn main() {
+    let word = "a".toInt()
+        ?? 3
+    let long = isGood(1, b: 2)
+        ? "yes"
+        : "no"
+    let negative = 3
+    let sum = word
+        + negative
+        * 2
+    print("{word} {long} {sum}")
+    if isGood(3, b: 4)
+        || long == "yes" {
+            print("in")
+        }
+    match sum {
+        9 => print("nine")
+        else => print("else")
+    }
+}
+
+fn more(words: [string]) -> int {
+    for word in words
+        .filter(word => {
+            if word.isEmpty { return false }
+            return true
+        }) {
+        print(word)
+    }
+    while words.count > 3
+        && words.any(word => word == "b") {
+        return 2
+    }
+    if words.isEmpty { return 0 } else if words.count > 1
+        || words.count < 1 {
+        return 1
+    }
+    return 3
+}
+-- 3 yes 9
+-- in
+-- nine
+
+== the smallest, the largest, and what has an order
+struct A {
+    x: int
+    name: string
+}
+
+fn main() {
+    let all = [A(3, name: "three {3}"), A(1, name: "one"), A(4, name: "four"), A(1, name: "last one {1}")]
+    print("{all.smallest(by: a => a.x)?.name ?? ""} {all.largest(by: a => a.x)?.name ?? ""} {[2.5, 7, 1].largest()}")
+    print("{all.largest(by: a => a.name)?.x ?? 0} {["b", "a"].smallest()}")
+    print("{(1, "b") < (1, "a")} {false < true} {true <= false} {(2, 1) >= (2, 1)}")
+    print([(2, "x"), (1, "z"), (1, "y")].sorted())
+    print([true, false].smallest())
+    let none: [int] = []
+    print(none.smallest())
+}
+-- one four 7
+-- 3 a
+-- false true false true
+-- [(1, "y"), (1, "z"), (2, "x")]
+-- false
+-- null
+-- copies of values with memory: 6

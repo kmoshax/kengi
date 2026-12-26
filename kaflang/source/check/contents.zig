@@ -4,6 +4,7 @@
 const std = @import("std");
 const tree = @import("../tree.zig");
 const changes = @import("changes.zig");
+const failing = @import("failing.zig");
 const program = @import("program.zig");
 const values = @import("values.zig");
 const Body = @import("body.zig").Body;
@@ -42,12 +43,24 @@ pub fn lent(body: *Body, given: *const tree.Argument, type_: *const Type) Error!
 
     const inside = written.is.lend;
     try needNoSign(body, written);
-    if (inside.is == .name) if (body.known(inside.is.name.text)) |local| if (local.is_only_called) {
+    if (lentBefore(body, written)) |local| {
         const same = try onlyCalled(body, local, inside.span);
         try changes.needContents(body, written.span);
-        return @import("fit.zig").fit(body, same, type_, written.span);
-    };
-    return values.settled(body, inside, type_);
+        return fitting(body, same, type_, written.span);
+    }
+    return fitting(body, try values.adapted(body, inside, type_), type_, inside.span);
+}
+
+/// `&change`, where `change` was only lent to this function too.
+pub fn lentBefore(body: *const Body, written: *const tree.Expr) ?*Local {
+    if (written.is != .lend or written.is.lend.is != .name) return null;
+    const local = body.known(written.is.lend.is.name.text) orelse return null;
+    return if (local.is_only_called) local else null;
+}
+
+/// It may also fail, and then the function that it is lent to hands that on.
+fn fitting(body: *Body, function: *const Expr, type_: *const Type, span: Span) Error!*const Expr {
+    return if (failing.isLike(function.type, type_)) function else @import("fit.zig").fit(body, function, type_, span);
 }
 
 /// `map(&(n => n * 2))` would say something that is always so.
@@ -77,6 +90,15 @@ fn writtenHere(body: *Body, given: *const tree.Argument, wanted: @FieldType(Type
 
 pub fn isWrittenHere(value: *const Expr) bool {
     return value.is == .function and value.is.function.is_lent;
+}
+
+/// Whether it runs while the call does that it is given to, and nobody keeps it.
+pub fn isLent(value: *const Expr) bool {
+    return isWrittenHere(value) or (value.is == .local and value.is.local.is_only_called);
+}
+
+pub fn whatIsWrittenHere(value: *const Expr) ?changes.Contents.Inside {
+    return if (isWrittenHere(value)) .{ .changes = value.is.function.changes, .first_id = value.is.function.first_id } else null;
 }
 
 /// Something that was lent, to call it or to lend it on.
