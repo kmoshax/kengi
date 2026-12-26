@@ -10,18 +10,20 @@ fn addPatch(_ source: Source, _ ours: &Converted, _ patch: Patch, _ at: vec3<u>)
     let places = points.map(point => placeHere(point.place + at))
     if ours.replaced.any(one => one.hides(patch.paint, places)) { return }
 
-    if patch.isCurved { addNet(source, &ours, flattened(points, wide: patch.wide), patch.paint, at) }
+    let isSolid = source.original.paints[patch.paint].stopsPlayers
+    if patch.isCurved { addNet(source, &ours, flattened(points, wide: patch.wide), patch.paint, at, isSolid) }
     if patch.isFlat { addSurface(source, &ours, cornersOf(points, at), source.original.indicesOf(patch), patch.paint) }
 }
 
+/// Some levels call the paint of their ground not solid, and people start on it all the same.
 fn addGrounds(_ source: Source, _ ours: &Converted) {
-    for ground in groundNets(source.original.grounds) { addNet(source, &ours, ground.net, ground.paint, 0) }
+    for ground in groundNets(source.original.grounds) { addNet(source, &ours, ground.net, ground.paint, 0, isSolid: true) }
 }
 
-fn addNet(_ source: Source, _ ours: &Converted, _ net: Net, _ paint: int, _ at: vec3<u>) {
+fn addNet(_ source: Source, _ ours: &Converted, _ net: Net, _ paint: int, _ at: vec3<u>, isSolid: bool) {
     let corners = cornersOf(net.points, at)
     addSurface(source, &ours, corners, net.triangles, paint)
-    if source.original.paints[paint].stopsPlayers { addCrust(ours.level, corners, net.cells, stuffIn(source, paint)) }
+    if isSolid { addCrust(ours.level, corners, net.cells, stuffIn(source, paint)) }
 }
 
 /// Where a part of the original is here, when it stands at `at`.
