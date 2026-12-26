@@ -3,15 +3,15 @@
 //! - number 6 has one line through all four numbers, and 16 steps along it. It is best when they change together
 //! - number 5 has a line through the colours and another one through the fourth number, with 4 steps on each
 //! - number 4 has 8 steps on one of the two lines, whichever needs them more, but its ends are less exact
+//! All 16 pixels are worked on at once.
 const std = @import("std");
 const hot = @import("hot");
 const Picture = @import("picture.zig").Picture;
 const squares = @import("squares.zig");
 
+/// One number of every pixel in a square.
+const Row = @Vector(16, f32);
 const Color = @Vector(4, f32);
-const Square = [16]Color;
-/// How far along a line each pixel is.
-const Steps = [16]u4;
 
 pub const pack = hot.function("bc7.pack", packNow);
 
@@ -20,115 +20,166 @@ fn packNow(picture: Picture, out: []u8) void {
 }
 
 fn packSquare(pixels: squares.Square) [squares.bytes]u8 {
-    var square: Square = undefined;
-    var colors: Square = undefined;
-    var lowest: f32 = 255;
-    var highest: f32 = 0;
-    for (pixels, &square, &colors) |pixel, *all, *color| {
-        all.* = @floatFromInt(@as(@Vector(4, u8), pixel));
-        color.* = all.* * Color{ 1, 1, 1, 0 };
-        lowest = @min(lowest, all.*[3]);
-        highest = @max(highest, all.*[3]);
-    }
-
-    const together: Together = .init(square);
+    const numbers = rowsOf(pixels);
+    const together: Together = .init(numbers);
+    var least = together.line.miss(numbers);
     var best = together.bits();
-    var least = together.line.miss(square);
-    const fourth_changes = highest - lowest > 2;
-    if (fourth_changes) inline for (.{ evenly, colors_finer, fourth_finer }) |way| {
-        const apart: Apart(way) = .init(square, colors, lowest, highest);
-        const miss = apart.miss(square);
-        if (miss < least) {
-            least = miss;
-            best = apart.bits();
+
+    const fourth_changes = @reduce(.Max, numbers[3]) - @reduce(.Min, numbers[3]) > 2;
+    if (fourth_changes) {
+        const colors = Through(3).init(numbers[0..3].*);
+        const fourth = Through(1).init(numbers[3..4].*);
+        inline for (.{ evenly, colors_finer, fourth_finer }) |way| {
+            const apart: Apart(way) = .init(numbers, colors, fourth);
+            const miss = apart.miss(numbers);
+            if (miss < least) {
+                least = miss;
+                best = apart.bits();
+            }
         }
-    };
+    }
     return @bitCast(std.mem.nativeToLittle(u128, best));
 }
 
-/// Two ends, and what each pixel takes from them.
-fn Line(comptime last_step: u4) type {
+fn rowsOf(pixels: squares.Square) [4]Row {
+    const bytes: @Vector(64, u8) = @bitCast(pixels);
+    var rows: [4]Row = undefined;
+    for (&rows, std.simd.deinterlace(4, bytes)) |*row, of_one| row.* = @floatFromInt(of_one);
+    return rows;
+}
+
+/// A line between two ends, along the way in which so many numbers differ most.
+fn Through(comptime count: usize) type {
     return struct {
-        from: Color,
-        to: Color,
-        steps: Steps,
+        from: End,
+        to: End,
+
+        const End = @Vector(count, f32);
+
+        fn init(numbers: [count]Row) @This() {
+            @setFloatMode(.optimized);
+            var middle: End = undefined;
+            var off: [count]Row = undefined;
+            var distance: Row = @splat(0);
+            inline for (0..count) |i| {
+                middle[i] = @reduce(.Add, numbers[i]) / 16;
+                off[i] = numbers[i] - all(middle[i]);
+                distance += off[i] * off[i];
+            }
+
+            const farthest = std.simd.firstIndexOfValue(distance, @reduce(.Max, distance)).?;
+            var axis: End = undefined;
+            inline for (0..count) |i| axis[i] = @as([16]f32, off[i])[farthest];
+            axis = turnedToMost(off, axis);
+
+            var along: Row = @splat(0);
+            inline for (0..count) |i| along += off[i] * all(axis[i]);
+            const low = @min(0, @reduce(.Min, along));
+            const high = @max(0, @reduce(.Max, along));
+            return .{ .from = inRange(middle + axis * splat(low)), .to = inRange(middle + axis * splat(high)) };
+        }
+
+        /// Each round turns the axis further to where the numbers differ most.
+        fn turnedToMost(off: [count]Row, first: End) End {
+            @setFloatMode(.optimized);
+            var changes_with: [count]End = undefined;
+            inline for (0..count) |i| inline for (i..count) |k| {
+                const both = @reduce(.Add, off[i] * off[k]);
+                changes_with[i][k] = both;
+                changes_with[k][i] = both;
+            };
+
+            var axis = first;
+            for (0..3) |_| {
+                var next: End = @splat(0);
+                inline for (0..count) |i| next += changes_with[i] * splat(axis[i]);
+                const length = @sqrt(@reduce(.Add, next * next));
+                if (length == 0) break;
+                axis = next / splat(length);
+            }
+            return axis;
+        }
+
+        fn splat(number: f32) End {
+            return @splat(number);
+        }
+    };
+}
+
+/// Two ends, and how many steps from the first one each pixel is.
+fn Line(comptime count: usize, comptime last_step: comptime_int) type {
+    return struct {
+        from: End,
+        to: End,
+        steps: Row,
 
         const Self = @This();
+        const End = @Vector(count, f32);
 
-        fn at(from: Color, to: Color, square: Square) Self {
+        fn at(from: End, to: End, numbers: [count]Row) Self {
+            @setFloatMode(.optimized);
             const way = to - from;
-            const length = @max(1, dot(way, way));
-            const scaled = way * splat(@as(f32, last_step) / length);
+            const length = @max(1, @reduce(.Add, way * way));
+            const scaled = way * @as(End, @splat(last_step / length));
 
-            var self: Self = .{ .from = from, .to = to, .steps = undefined };
-            for (square, &self.steps) |color, *step| {
-                step.* = @intFromFloat(std.math.clamp(dot(color - from, scaled) + 0.5, 0, @as(f32, last_step)));
-            }
-            return self;
+            var along: Row = @splat(0.5);
+            inline for (0..count) |i| along += (numbers[i] - all(from[i])) * all(scaled[i]);
+            return .{ .from = from, .to = to, .steps = @floor(@min(@max(along, all(0)), all(last_step))) };
         }
 
         /// The ends that fit best when the steps stay what they are (least squares).
-        fn betterEnds(self: Self, square: Square) struct { Color, Color } {
-            var from_from: f32 = 0;
-            var from_to: f32 = 0;
-            var to_to: f32 = 0;
-            var from_sum: Color = splat(0);
-            var to_sum: Color = splat(0);
-            for (square, self.steps) |color, step| {
-                const share = part(step);
-                from_from += (1 - share) * (1 - share);
-                from_to += (1 - share) * share;
-                to_to += share * share;
-                from_sum += color * splat(1 - share);
-                to_sum += color * splat(share);
-            }
+        fn betterEnds(self: Self, numbers: [count]Row) struct { End, End } {
+            @setFloatMode(.optimized);
+            const to_share = self.steps * all(1.0 / @as(f32, last_step));
+            const from_share = all(1) - to_share;
+            const from_from = @reduce(.Add, from_share * from_share);
+            const from_to = @reduce(.Add, from_share * to_share);
+            const to_to = @reduce(.Add, to_share * to_share);
             const both = from_from * to_to - from_to * from_to;
             if (both < 1e-3) return .{ self.from, self.to };
-            return .{
-                inRange((from_sum * splat(to_to) - to_sum * splat(from_to)) / splat(both)),
-                inRange((to_sum * splat(from_from) - from_sum * splat(from_to)) / splat(both)),
-            };
-        }
 
-        fn along(self: Self, step: u4) Color {
-            return self.from + (self.to - self.from) * splat(part(step));
-        }
-
-        fn miss(self: Self, square: Square) f32 {
-            var sum: f32 = 0;
-            for (square, self.steps) |color, step| {
-                const off = color - self.along(step);
-                sum += dot(off, off);
+            var from: End = undefined;
+            var to: End = undefined;
+            inline for (0..count) |i| {
+                const from_sum = @reduce(.Add, numbers[i] * from_share);
+                const to_sum = @reduce(.Add, numbers[i] * to_share);
+                from[i] = (from_sum * to_to - to_sum * from_to) / both;
+                to[i] = (to_sum * from_from - from_sum * from_to) / both;
             }
-            return sum;
+            return .{ inRange(from), inRange(to) };
+        }
+
+        fn miss(self: Self, numbers: [count]Row) f32 {
+            @setFloatMode(.optimized);
+            const share = self.steps * all(1.0 / @as(f32, last_step));
+            var sum: Row = @splat(0);
+            inline for (0..count) |i| {
+                const off = numbers[i] - all(self.from[i]) - all(self.to[i] - self.from[i]) * share;
+                sum += off * off;
+            }
+            return @reduce(.Add, sum);
         }
 
         /// The first step has one bit less than the others, so the line may have to run the other way.
         fn turned(self: Self) Self {
             if (self.steps[0] <= last_step / 2) return self;
-            var other: Self = .{ .from = self.to, .to = self.from, .steps = undefined };
-            for (self.steps, &other.steps) |step, *new| new.* = last_step - step;
-            return other;
-        }
-
-        fn part(step: u4) f32 {
-            return @as(f32, @floatFromInt(step)) / @as(f32, last_step);
+            return .{ .from = self.to, .to = self.from, .steps = all(last_step) - self.steps };
         }
     };
 }
 
 const Together = struct {
-    line: Line(15),
+    line: Line(4, 15),
 
-    fn init(square: Square) Together {
-        const first = lineThrough(square);
-        const from, const to = Line(15).at(first.from, first.to, square).betterEnds(square);
-        return .{ .line = Line(15).at(End.nearest(from).color(), End.nearest(to).color(), square).turned() };
+    fn init(numbers: [4]Row) Together {
+        const first: Through(4) = .init(numbers);
+        const from, const to = Line(4, 15).at(first.from, first.to, numbers).betterEnds(numbers);
+        return .{ .line = Line(4, 15).at(StoredEnd.nearest(from).color(), StoredEnd.nearest(to).color(), numbers).turned() };
     }
 
     fn bits(self: Together) u128 {
-        const from: End = .nearest(self.line.from);
-        const to: End = .nearest(self.line.to);
+        const from: StoredEnd = .nearest(self.line.from);
+        const to: StoredEnd = .nearest(self.line.to);
         var out: Bits = .{};
         out.put(u7, 1 << 6);
         for (0..4) |channel| {
@@ -157,31 +208,25 @@ const fourth_finer: Way = .{ .number = 4, .color_bits = 5, .fourth_bits = 6, .la
 
 fn Apart(comptime way: Way) type {
     return struct {
-        colors: Line(way.last_color_step),
-        fourth: Line(way.last_fourth_step),
+        colors: Line(3, way.last_color_step),
+        fourth: Line(1, way.last_fourth_step),
 
         const Self = @This();
 
-        fn init(square: Square, colors: Square, lowest: f32, highest: f32) Self {
-            const first = lineThrough(colors);
-            const from, const to = Line(way.last_color_step).at(first.from, first.to, colors).betterEnds(colors);
-
-            var fourths: Square = undefined;
-            for (square, &fourths) |all, *fourth| fourth.* = all * Color{ 0, 0, 0, 1 };
-            const low, const high = Line(way.last_fourth_step).at(.{ 0, 0, 0, lowest }, .{ 0, 0, 0, highest }, fourths).betterEnds(fourths);
+        fn init(numbers: [4]Row, colors: Through(3), fourth: Through(1)) Self {
             return .{
-                .colors = Line(way.last_color_step).at(kept(from, way.color_bits), kept(to, way.color_bits), colors).turned(),
-                .fourth = Line(way.last_fourth_step).at(kept(low, way.fourth_bits), kept(high, way.fourth_bits), fourths).turned(),
+                .colors = along(3, way.last_color_step, way.color_bits, colors, numbers[0..3].*),
+                .fourth = along(1, way.last_fourth_step, way.fourth_bits, fourth, numbers[3..4].*),
             };
         }
 
-        fn miss(self: Self, square: Square) f32 {
-            var sum: f32 = 0;
-            for (square, self.colors.steps, self.fourth.steps) |all, color_step, fourth_step| {
-                const off = all - self.colors.along(color_step) - self.fourth.along(fourth_step);
-                sum += dot(off, off);
-            }
-            return sum;
+        fn along(comptime count: usize, comptime last_step: u4, comptime bit_count: u4, first: Through(count), numbers: [count]Row) Line(count, last_step) {
+            const from, const to = Line(count, last_step).at(first.from, first.to, numbers).betterEnds(numbers);
+            return Line(count, last_step).at(kept(from, bit_count), kept(to, bit_count), numbers).turned();
+        }
+
+        fn miss(self: Self, numbers: [4]Row) f32 {
+            return self.colors.miss(numbers[0..3].*) + self.fourth.miss(numbers[3..4].*);
         }
 
         fn bits(self: Self) u128 {
@@ -191,8 +236,8 @@ fn Apart(comptime way: Way) type {
             out.put(u2, nothing_swapped);
             if (way.number == 4) out.put(u1, @intFromBool(way.last_color_step > way.last_fourth_step));
 
-            inline for (0..3) |channel| for ([_]Color{ self.colors.from, self.colors.to }) |end| out.putFirst(way.color_bits, end[channel]);
-            for ([_]Color{ self.fourth.from, self.fourth.to }) |end| out.putFirst(way.fourth_bits, end[3]);
+            inline for (0..3) |channel| for ([_]@Vector(3, f32){ self.colors.from, self.colors.to }) |end| out.putFirst(way.color_bits, end[channel]);
+            for ([_]f32{ self.fourth.from[0], self.fourth.to[0] }) |end| out.putFirst(way.fourth_bits, end);
 
             // The line with fewer steps comes first.
             if (way.last_color_step <= way.last_fourth_step) out.putSteps(way.last_color_step, self.colors.steps);
@@ -203,10 +248,12 @@ fn Apart(comptime way: Way) type {
     };
 }
 
-/// What is left of a color with so many bits for each number. The highest ones are used again to fill up the rest.
-fn kept(color: Color, comptime bit_count: u4) Color {
+/// What is left of numbers with so many bits for each. The highest ones are used again to fill up the rest.
+fn kept(numbers: anytype, comptime bit_count: u4) @TypeOf(numbers) {
+    const Numbers = @TypeOf(numbers);
+    const Whole = @Vector(@typeInfo(Numbers).vector.len, u8);
     const most: f32 = (1 << bit_count) - 1;
-    const stored: @Vector(4, u8) = @intFromFloat(@round(color * splat(most / 255)));
+    const stored: Whole = @intFromFloat(@round(numbers * @as(Numbers, @splat(most / 255))));
     if (bit_count == 8) return @floatFromInt(stored);
     return @floatFromInt(stored << @splat(8 - bit_count) | stored >> @splat(2 * bit_count - 8));
 }
@@ -226,78 +273,48 @@ const Bits = struct {
     }
 
     /// The first step has one bit less than the others.
-    fn putSteps(self: *Bits, comptime last_step: u4, steps: Steps) void {
-        const Step = std.math.IntFittingRange(0, last_step);
-        self.put(@Int(.unsigned, @bitSizeOf(Step) - 1), @intCast(steps[0]));
-        for (steps[1..]) |step| self.put(Step, @intCast(step));
+    fn putSteps(self: *Bits, comptime last_step: comptime_int, steps: Row) void {
+        const bit_count = @bitSizeOf(std.math.IntFittingRange(0, last_step));
+        const places = std.simd.iota(u6, 16) * @as(@Vector(16, u6), @splat(bit_count));
+        const whole: @Vector(16, u32) = @intFromFloat(steps);
+        const together = @reduce(.Or, @as(@Vector(16, u64), whole) << places);
+        self.put(@Int(.unsigned, bit_count - 1), @intCast(together & last_step));
+        self.put(@Int(.unsigned, 15 * bit_count), @truncate(together >> bit_count));
     }
 };
 
 /// One end of the line of number 6: 7 bits for each channel, and a lowest bit that all four share.
-const End = struct {
+const StoredEnd = struct {
     channels: [4]u7,
     lowest: u1,
 
-    fn nearest(wanted: Color) End {
+    fn nearest(wanted: Color) StoredEnd {
         const even = withLowest(wanted, 0);
         const odd = withLowest(wanted, 1);
         return if (even.miss(wanted) <= odd.miss(wanted)) even else odd;
     }
 
-    fn withLowest(wanted: Color, lowest: u1) End {
-        const halves = @round((wanted - splat(lowest)) / splat(2));
-        const inside = @min(@max(halves, splat(0)), splat(127));
+    fn withLowest(wanted: Color, lowest: u1) StoredEnd {
+        const halves = @round((wanted - @as(Color, @splat(lowest))) / @as(Color, @splat(2)));
+        const inside = @min(@max(halves, @as(Color, @splat(0))), @as(Color, @splat(127)));
         return .{ .channels = @as(@Vector(4, u7), @intFromFloat(inside)), .lowest = lowest };
     }
 
-    fn color(self: End) Color {
+    fn color(self: StoredEnd) Color {
         const halves: Color = @floatFromInt(@as(@Vector(4, u7), self.channels));
-        return halves * splat(2) + splat(self.lowest);
+        return halves * @as(Color, @splat(2)) + @as(Color, @splat(self.lowest));
     }
 
-    fn miss(self: End, wanted: Color) f32 {
+    fn miss(self: StoredEnd, wanted: Color) f32 {
         const off = self.color() - wanted;
-        return dot(off, off);
+        return @reduce(.Add, off * off);
     }
 };
 
-/// Along the way in which the colors differ most.
-fn lineThrough(square: Square) struct { from: Color, to: Color } {
-    var middle: Color = splat(0);
-    for (square) |color| middle += color / splat(16);
-
-    var axis: Color = splat(0);
-    for (square) |color| {
-        if (dot(color - middle, color - middle) > dot(axis, axis)) axis = color - middle;
-    }
-
-    // Each round turns the axis further to where the colors differ most.
-    for (0..3) |_| {
-        var next: Color = splat(0);
-        for (square) |color| next += (color - middle) * splat(dot(color - middle, axis));
-        const length = @sqrt(dot(next, next));
-        if (length == 0) break;
-        axis = next / splat(length);
-    }
-
-    var low: f32 = 0;
-    var high: f32 = 0;
-    for (square) |color| {
-        const along = dot(color - middle, axis);
-        low = @min(low, along);
-        high = @max(high, along);
-    }
-    return .{ .from = inRange(middle + axis * splat(low)), .to = inRange(middle + axis * splat(high)) };
+fn inRange(numbers: anytype) @TypeOf(numbers) {
+    return @min(@max(numbers, @as(@TypeOf(numbers), @splat(0))), @as(@TypeOf(numbers), @splat(255)));
 }
 
-fn inRange(color: Color) Color {
-    return @min(@max(color, splat(0)), splat(255));
-}
-
-fn splat(number: f32) Color {
+fn all(number: f32) Row {
     return @splat(number);
-}
-
-fn dot(a: Color, b: Color) f32 {
-    return @reduce(.Add, a * b);
 }

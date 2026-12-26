@@ -4,6 +4,7 @@ const shaders = @import("shaders");
 const vk = @import("vulkan");
 const Kept = @import("kept").Kept;
 const Compiled = @import("compiled.zig").Compiled;
+const spirv = @import("spirv.zig");
 const c = vk.c;
 const device = vk.device;
 
@@ -27,7 +28,7 @@ pub const solid_formats = [_]c.VkFormat{
 /// What clear things are drawn to: light, and how they moved.
 pub const clear_formats = [_]c.VkFormat{ hdr_format, moved_format };
 
-const MakeError = @typeInfo(@typeInfo(@TypeOf(vk.check)).@"fn".return_type.?).error_union.error_set || std.Io.Cancelable;
+const MakeError = @typeInfo(@typeInfo(@TypeOf(vk.check)).@"fn".return_type.?).error_union.error_set || std.Io.Cancelable || error{ NoShaders, OutOfMemory };
 
 /// One pipeline for each of the `ways`, all made from one file of shaders. When it changes, new ones are made beside the pictures
 /// that go on, and are used as soon as they are done.
@@ -43,6 +44,8 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
         /// When the newest shaders were compiled, and what was put into them.
         compiled: i96 = 0,
         constants: Constants = undefined,
+        /// The same, before those were left out that these shaders do not read.
+        wanted: ?Constants = null,
 
         /// Whoever is still drawing with them may finish.
         pub fn free(self: Self, gpu: *vk.Gpu) void {
@@ -85,20 +88,23 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
             const about = std.Io.Dir.cwd().statFile(workshop.io, path, .{}) catch |reason| return if (is_first) reason else {};
 
             const compiled = about.mtime.nanoseconds;
-            const is_current = compiled == self.compiled and std.meta.eql(workshop.constants, self.constants);
-            if (is_current) return;
+            const is_same_file = compiled == self.compiled;
+            if (is_same_file and std.meta.eql(self.wanted, workshop.constants)) return;
 
             const code = try std.Io.Dir.cwd().readFileAllocOptions(workshop.io, path, workshop.gpa, .unlimited, .@"4", null);
             errdefer workshop.gpa.free(code);
-            if (!isComplete(code)) {
-                if (is_first) return error.NoShaders;
+            // Somebody may still be writing it.
+            const constants = workshop.constants.readBy(code) catch |reason| {
+                if (is_first) return reason;
                 workshop.gpa.free(code);
                 return;
-            }
+            };
+            self.wanted = workshop.constants;
+            if (is_same_file and std.meta.eql(constants, self.constants)) return workshop.gpa.free(code);
 
-            self.making = try .start(workshop, code);
             self.compiled = compiled;
-            self.constants = workshop.constants;
+            self.constants = constants;
+            self.making = try .start(workshop, constants, code);
         }
 
         /// The compiler of the driver may take as long as many pictures.
@@ -109,10 +115,11 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
             is_done: std.atomic.Value(bool) = .init(false),
             result: MakeError!All = undefined,
 
-            fn start(workshop: *const Workshop, code: []align(4) const u8) !*Making {
+            fn start(workshop: *const Workshop, constants: Constants, code: []align(4) const u8) !*Making {
                 const self = try workshop.gpa.create(Making);
                 errdefer workshop.gpa.destroy(self);
                 self.* = .{ .workshop = workshop.*, .code = code, .work = undefined };
+                self.workshop.constants = constants;
                 self.work = try workshop.io.concurrent(run, .{self});
                 return self;
             }
@@ -132,14 +139,12 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
 
         /// All of them at the same time.
         fn make(workshop: *const Workshop, code: []align(4) const u8) MakeError!All {
-            const module = try workshop.load(code);
-            defer workshop.unload(module);
             const compiled: Compiled = try .open(workshop.kept, workshop.gpu, code, workshop.constants);
             defer compiled.close(workshop.gpu);
 
             var results: std.EnumArray(Way, MakeError!c.VkPipeline) = .initFill(null);
             var group: std.Io.Group = .init;
-            inline for (comptime std.enums.values(Way)) |way| group.async(workshop.io, Maker(way).makeInto, .{ workshop, module, compiled.cache, results.getPtr(way) });
+            inline for (comptime std.enums.values(Way)) |way| group.async(workshop.io, Maker(way).makeInto, .{ workshop, code, compiled.cache, results.getPtr(way) });
             try group.await(workshop.io);
 
             var all: All = .initFill(null);
@@ -155,8 +160,8 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
 
         fn Maker(comptime way: Way) type {
             return struct {
-                fn makeInto(workshop: *const Workshop, module: c.VkShaderModule, cache: c.VkPipelineCache, result: *MakeError!c.VkPipeline) void {
-                    result.* = workshop.make(module, cache, @field(ways, @tagName(way)));
+                fn makeInto(workshop: *const Workshop, code: []align(4) const u8, cache: c.VkPipelineCache, result: *MakeError!c.VkPipeline) void {
+                    result.* = workshop.make(code, cache, @field(ways, @tagName(way)));
                 }
             };
         }
@@ -165,11 +170,6 @@ pub fn Pipelines(comptime file: []const u8, comptime ways: anytype) type {
             for (all.values) |pipeline| gpu.leave(.{ .pipeline = pipeline });
         }
     };
-}
-
-fn isComplete(code: []const u8) bool {
-    const spirv = 0x07230203;
-    return code.len >= 20 and code.len % 4 == 0 and std.mem.readInt(u32, code[0..4], .little) == spirv;
 }
 
 /// What stays the same while a pipeline is in use. The driver leaves out all code that this makes needless, so a game pays only
@@ -187,12 +187,29 @@ pub const Constants = extern struct {
         break :made all;
     };
 
+    /// Without those that a file of shaders never reads, so that it is not made again because of them.
+    fn readBy(self: Constants, code: []align(4) const u8) !Constants {
+        const is_read = try spirv.constantsIn(code);
+        var left = self;
+        const numbers: *[entries.len]u32 = @ptrCast(&left);
+        for (numbers, 0..) |*number, place| {
+            if (!is_read.isSet(place)) number.* = 0;
+        }
+        return left;
+    }
+
     fn describe(self: *const Constants) c.VkSpecializationInfo {
         return .{ .mapEntryCount = entries.len, .pMapEntries = &entries, .dataSize = @sizeOf(Constants), .pData = self };
     }
 };
 
-pub const Computing = struct { shader: [*:0]const u8 };
+pub const Computing = struct {
+    shader: [*:0]const u8,
+
+    fn entries(self: Computing) [1][]const u8 {
+        return .{std.mem.span(self.shader)};
+    }
+};
 
 /// Something solid does not light itself: its pixels are `Told`, and light comes later, once for each pixel of the picture.
 pub const Drawing = struct {
@@ -214,6 +231,10 @@ pub const Drawing = struct {
     hides_itself: bool = false,
     /// Which sides of a triangle are drawn is chosen while drawing.
     picks_sides: bool = false,
+
+    fn entries(self: Drawing) [2][]const u8 {
+        return .{ std.mem.span(self.vertex), std.mem.span(self.pixel orelse self.vertex) };
+    }
 };
 
 /// How many files of shaders are being made into pipelines, and for how many of them there are no old ones to draw with.
@@ -223,7 +244,7 @@ pub const Progress = struct {
     missing: u32 = 0,
 
     pub fn share(self: Progress) f32 {
-        return 1 - @as(f32, @floatFromInt(self.making)) / @as(f32, @floatFromInt(@max(1, self.all)));
+        return 1 - @as(f32, @floatFromInt(self.missing)) / @as(f32, @floatFromInt(@max(1, self.all)));
     }
 };
 
@@ -239,12 +260,14 @@ pub const Workshop = struct {
     progress: *Progress,
     constants: Constants,
 
-    fn load(self: *const Workshop, code: []align(4) const u8) MakeError!c.VkShaderModule {
+    fn load(self: *const Workshop, file: []align(4) const u8, entries: []const []const u8) MakeError!c.VkShaderModule {
+        const code = try spirv.only(self.gpa, file, entries);
+        defer self.gpa.free(code);
         var module: c.VkShaderModule = null;
         try vk.check(device.CreateShaderModule(self.gpu.device, &.{
             .sType = c.VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-            .codeSize = code.len,
-            .pCode = @ptrCast(code.ptr),
+            .codeSize = code.len * @sizeOf(u32),
+            .pCode = code.ptr,
         }, null, &module));
         return module;
     }
@@ -253,7 +276,9 @@ pub const Workshop = struct {
         device.DestroyShaderModule(self.gpu.device, module, null);
     }
 
-    fn make(self: *const Workshop, module: c.VkShaderModule, cache: c.VkPipelineCache, way: anytype) MakeError!c.VkPipeline {
+    fn make(self: *const Workshop, file: []align(4) const u8, cache: c.VkPipelineCache, way: anytype) MakeError!c.VkPipeline {
+        const module = try self.load(file, &way.entries());
+        defer self.unload(module);
         return switch (@TypeOf(way)) {
             Computing => self.computing(module, cache, way),
             Drawing => self.drawing(module, cache, way),

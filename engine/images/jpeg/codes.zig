@@ -3,7 +3,9 @@ const Bits = @import("bits.zig").Bits;
 
 const longest = 16;
 /// Codes up to this long are looked up at once.
-const quick_bits = 9;
+const quick_bits = 11;
+/// So many bits are stepped over at once, at most.
+const step_bits = 12;
 
 /// Which bits stand for which byte. What comes often has a short code (Huffman).
 pub const Codes = struct {
@@ -70,5 +72,50 @@ pub const Codes = struct {
             return self.bytes[self.place[length] + code - self.first[length]];
         }
         return error.BrokenJpeg;
+    }
+
+    /// For whoever does not want to know the waves of a square. Each step goes over all codes that end within the next bits, together with
+    /// the numbers that belong to them.
+    pub const Steps = struct {
+        all: [1 << step_bits]Step,
+
+        const Step = struct {
+            /// None when the next code needs more bits than that.
+            bits: u8 = 0,
+            waves: u8 = 0,
+            /// Nothing more comes in this square.
+            is_last: bool = false,
+        };
+
+        pub fn of(codes: *const Codes) Steps {
+            var self: Steps = undefined;
+            for (&self.all, 0..) |*step, ahead| step.* = codes.stepOver(@intCast(ahead));
+            return self;
+        }
+
+        /// Fills the bits first, so that a code and its number can follow.
+        pub fn next(self: *const Steps, bits: *Bits) Step {
+            if (bits.count < 32) bits.fill();
+            return self.all[bits.peek(step_bits)];
+        }
+    };
+
+    fn stepOver(self: *const Codes, ahead: u32) Steps.Step {
+        const mask = (1 << step_bits) - 1;
+        var step: Steps.Step = .{};
+        while (step.bits < step_bits) {
+            const quick = self.quick[(ahead << @intCast(step.bits) & mask) >> (step_bits - quick_bits)];
+            const size = quick.byte & 15;
+            const zeros = quick.byte >> 4;
+            const is_last = quick.byte == 0;
+            const is_known = quick.length > 0 and (size > 0 or zeros == 15 or is_last);
+            if (!is_known or step.bits + quick.length + size > step_bits) return step;
+
+            step.bits += quick.length + size;
+            step.is_last = is_last;
+            if (is_last) return step;
+            step.waves += zeros + 1;
+        }
+        return step;
     }
 };

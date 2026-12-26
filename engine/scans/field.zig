@@ -51,30 +51,37 @@ pub const Field = struct {
         }
         for (weights) |*weight| weight.* /= sum;
 
-        const line = try gpa.alloc(f32, @max(self.width, self.height));
-        defer gpa.free(line);
-        for (0..self.height) |y| blurLine(self.values[y * self.width ..], 1, line[0..self.width], weights);
-        for (0..self.width) |x| blurLine(self.values[x..], self.width, line[0..self.height], weights);
+        try self.join(gpa, reach, Middle{ .weights = weights });
     }
 
     /// Every pixel becomes the highest or the lowest of those in a square that goes so far to each side.
-    pub fn spread(self: Field, gpa: std.mem.Allocator, reach: usize, which: enum { highest, lowest }) !void {
-        const line = try gpa.alloc(f32, @max(self.width, self.height));
-        defer gpa.free(line);
-        const is_highest = which == .highest;
-        for (0..self.height) |y| spreadLine(self.values[y * self.width ..], 1, line[0..self.width], reach, is_highest);
-        for (0..self.width) |x| spreadLine(self.values[x..], self.width, line[0..self.height], reach, is_highest);
+    pub fn spread(self: Field, gpa: std.mem.Allocator, reach: usize, comptime which: enum { highest, lowest }) !void {
+        try self.join(gpa, reach, if (which == .highest) Highest{} else Lowest{});
     }
 
-    fn spreadLine(values: []f32, step: usize, line: []f32, reach: usize, is_highest: bool) void {
-        for (line, 0..) |*to, i| to.* = values[i * step];
-        for (0..line.len) |i| {
-            var best = line[i];
-            for (0..2 * reach + 1) |k| {
-                const other = line[(i + line.len + k - @min(reach, line.len)) % line.len];
-                best = if (is_highest) @max(best, other) else @min(best, other);
+    /// Joins every pixel with those beside it, and then with those above and below it, up to `reach` pixels away. Whole rows are
+    /// joined with whole rows, because a processor does that eight numbers at a time.
+    fn join(self: Field, gpa: std.mem.Allocator, reach: usize, way: anytype) !void {
+        const longer = try gpa.alloc(f32, self.width + 2 * reach);
+        defer gpa.free(longer);
+        for (0..self.height) |y| {
+            const pixels = self.row(y);
+            for (longer, 0..) |*to, i| to.* = pixels[(i + reach * (self.width - 1)) % self.width];
+            way.begin(pixels, longer[reach..][0..self.width]);
+            for (1..reach + 1) |away| way.add(pixels, longer[reach - away ..][0..self.width], longer[reach + away ..][0..self.width], away);
+        }
+
+        const before: Field = try .init(gpa, self.width, self.height);
+        defer before.free(gpa);
+        @memcpy(before.values, self.values);
+        for (0..self.height) |y| {
+            const pixels = self.row(y);
+            way.begin(pixels, before.row(y));
+            for (1..reach + 1) |away| {
+                const above = before.row((y + away * (self.height - 1)) % self.height);
+                const below = before.row((y + away) % self.height);
+                way.add(pixels, above, below, away);
             }
-            values[i * step] = best;
         }
     }
 
@@ -104,16 +111,37 @@ pub const Field = struct {
             };
         }
     }
+};
 
-    fn blurLine(values: []f32, step: usize, line: []f32, weights: []const f32) void {
-        for (line, 0..) |*to, i| to.* = values[i * step];
-        const reach = weights.len - 1;
-        for (0..line.len) |i| {
-            var sum = line[i] * weights[0];
-            for (weights[1..], 1..) |weight, away| {
-                sum += weight * (line[(i + line.len * reach - away) % line.len] + line[(i + away) % line.len]);
-            }
-            values[i * step] = sum;
-        }
+const Middle = struct {
+    weights: []const f32,
+
+    fn begin(self: Middle, sums: []f32, own: []const f32) void {
+        for (sums, own) |*sum, value| sum.* = value * self.weights[0];
+    }
+
+    fn add(self: Middle, sums: []f32, before: []const f32, after: []const f32, away: usize) void {
+        const weight = self.weights[away];
+        for (sums, before, after) |*sum, one, other| sum.* += weight * (one + other);
+    }
+};
+
+const Highest = struct {
+    fn begin(_: Highest, best: []f32, own: []const f32) void {
+        @memcpy(best, own);
+    }
+
+    fn add(_: Highest, best: []f32, before: []const f32, after: []const f32, _: usize) void {
+        for (best, before, after) |*value, one, other| value.* = @max(value.*, one, other);
+    }
+};
+
+const Lowest = struct {
+    fn begin(_: Lowest, best: []f32, own: []const f32) void {
+        @memcpy(best, own);
+    }
+
+    fn add(_: Lowest, best: []f32, before: []const f32, after: []const f32, _: usize) void {
+        for (best, before, after) |*value, one, other| value.* = @min(value.*, one, other);
     }
 };

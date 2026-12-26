@@ -8,6 +8,7 @@ pub const panic = @import("hot").panic;
 comptime {
     _ = foam.make;
     _ = images.read;
+    _ = images.readEighth;
     _ = images.bc5.pack;
     _ = images.bc7.pack;
     _ = images.Texture.make;

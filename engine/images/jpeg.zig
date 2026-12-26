@@ -5,10 +5,12 @@ const Bits = @import("jpeg/bits.zig").Bits;
 const Codes = @import("jpeg/codes.zig").Codes;
 const Pass = @import("jpeg/pass.zig").Pass;
 const Plane = @import("jpeg/plane.zig").Plane;
+const Detail = @import("jpeg/plane.zig").Detail;
 const Picture = @import("picture.zig").Picture;
+const Size = @import("picture.zig").Size;
 const largest_side = @import("picture.zig").largest_side;
 
-const begin_mark = "\xff\xd8";
+pub const begin_mark = "\xff\xd8";
 const most_planes = 3;
 /// More than any program writes. A damaged file could ask for a million.
 const most_passes = 200;
@@ -35,19 +37,75 @@ const Mark = enum(u8) {
     }
 };
 
-pub fn read(gpa: std.mem.Allocator, file: []const u8) !Picture {
-    if (!std.mem.startsWith(u8, file, begin_mark)) return error.NotAJpeg;
-
+pub fn read(gpa: std.mem.Allocator, file: []const u8, detail: Detail) !Picture {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
-    var reader: Reader = .{ .arena = arena.allocator(), .rest = file[begin_mark.len..] };
+    var reader: Reader = .{ .arena = arena.allocator(), .parts = .of(file), .detail = detail };
     while (try reader.readPart()) {}
     return reader.finish(gpa);
 }
 
+/// Looks no further than it has to.
+pub fn sizeOf(file: []const u8) !Size {
+    var parts: Parts = .of(file);
+    while (true) switch (try parts.nextMark()) {
+        .begin => {},
+        .end => return error.BrokenJpeg,
+        .baseline, .extended, .progressive => return (try Shape.read(try parts.takeBody())).size,
+        else => _ = try parts.takeBody(),
+    };
+}
+
+const Parts = struct {
+    rest: []const u8,
+
+    fn of(file: []const u8) Parts {
+        return .{ .rest = file[begin_mark.len..] };
+    }
+
+    fn nextMark(self: *Parts) !Mark {
+        while (true) {
+            const before = std.mem.findScalar(u8, self.rest, 0xff) orelse return error.BrokenJpeg;
+            const at = std.mem.findNonePos(u8, self.rest, before, "\xff") orelse return error.BrokenJpeg;
+            const mark = self.rest[at];
+            self.rest = self.rest[at + 1 ..];
+            // Zero stands for a brightness that looked like a mark, and the others are left over from a pass.
+            const is_inside_pass = mark == 0 or (mark >= 0xd0 and mark <= 0xd7);
+            if (!is_inside_pass) return @fromBackingInt(mark);
+        }
+    }
+
+    fn takeBody(self: *Parts) ![]const u8 {
+        const size = try number(self.rest, 0);
+        if (size < 2 or size > self.rest.len) return error.BrokenJpeg;
+        defer self.rest = self.rest[size..];
+        return self.rest[2..size];
+    }
+};
+
+const Shape = struct {
+    size: Size,
+    /// What is known about each plane.
+    planes: []const [3]u8,
+
+    fn read(bytes: []const u8) !Shape {
+        if (bytes.len < 6) return error.BrokenJpeg;
+        if (bytes[0] != 8) return error.UnknownKindOfJpeg;
+        const size: Size = .{ .width = try number(bytes, 3), .height = try number(bytes, 1) };
+        if (size.width == 0 or size.height == 0) return error.BrokenJpeg;
+        if (size.width > largest_side or size.height > largest_side) return error.PictureTooLarge;
+
+        const count = bytes[5];
+        if (count != 1 and count != most_planes) return error.UnknownKindOfJpeg;
+        if (bytes.len < 6 + @as(usize, count) * 3) return error.BrokenJpeg;
+        return .{ .size = size, .planes = std.mem.bytesAsSlice([3]u8, bytes[6..][0 .. @as(usize, count) * 3]) };
+    }
+};
+
 const Reader = struct {
     arena: std.mem.Allocator,
-    rest: []const u8,
+    parts: Parts,
+    detail: Detail,
 
     width: u32 = 0,
     height: u32 = 0,
@@ -65,12 +123,12 @@ const Reader = struct {
 
     /// False after the last one.
     fn readPart(self: *Reader) !bool {
-        const mark = try self.nextMark();
+        const mark = try self.parts.nextMark();
         if (mark.isUnknownWay()) return error.UnknownKindOfJpeg;
         if (mark == .end) return false;
         if (mark == .begin) return true;
 
-        const body = try self.takeBody();
+        const body = try self.parts.takeBody();
         switch (mark) {
             .baseline, .extended, .progressive => try self.readShape(body, mark == .progressive),
             .codes => try self.readCodes(body),
@@ -83,40 +141,15 @@ const Reader = struct {
         return true;
     }
 
-    fn nextMark(self: *Reader) !Mark {
-        while (true) {
-            const before = std.mem.findScalar(u8, self.rest, 0xff) orelse return error.BrokenJpeg;
-            const at = std.mem.findNonePos(u8, self.rest, before, "\xff") orelse return error.BrokenJpeg;
-            const mark = self.rest[at];
-            self.rest = self.rest[at + 1 ..];
-            // Zero stands for a brightness that looked like a mark, and the others are left over from a pass.
-            const is_inside_pass = mark == 0 or (mark >= 0xd0 and mark <= 0xd7);
-            if (!is_inside_pass) return @fromBackingInt(mark);
-        }
-    }
-
-    fn takeBody(self: *Reader) ![]const u8 {
-        const size = try number(self.rest, 0);
-        if (size < 2 or size > self.rest.len) return error.BrokenJpeg;
-        defer self.rest = self.rest[size..];
-        return self.rest[2..size];
-    }
-
     fn readShape(self: *Reader, bytes: []const u8, is_progressive: bool) !void {
-        if (self.planes.len > 0 or bytes.len < 6) return error.BrokenJpeg;
-        if (bytes[0] != 8) return error.UnknownKindOfJpeg;
-        self.height = try number(bytes, 1);
-        self.width = try number(bytes, 3);
-        if (self.width == 0 or self.height == 0) return error.BrokenJpeg;
-        if (self.width > largest_side or self.height > largest_side) return error.PictureTooLarge;
+        if (self.planes.len > 0) return error.BrokenJpeg;
+        const shape: Shape = try .read(bytes);
+        const planes = try self.arena.alloc(Plane, shape.planes.len);
+        for (planes, shape.planes) |*plane, *about| plane.* = try .describe(about);
+        try Plane.layOut(self.arena, planes, shape.size.width, shape.size.height, self.detail);
 
-        const count = bytes[5];
-        if (count != 1 and count != most_planes) return error.UnknownKindOfJpeg;
-        if (bytes.len < 6 + @as(usize, count) * 3) return error.BrokenJpeg;
-
-        const planes = try self.arena.alloc(Plane, count);
-        for (planes, 0..) |*plane, i| plane.* = try .describe(bytes[6 + i * 3 ..][0..3]);
-        try Plane.layOut(self.arena, planes, self.width, self.height);
+        self.width = shape.size.width;
+        self.height = shape.size.height;
         self.planes = planes;
         self.is_progressive = is_progressive;
     }
@@ -158,7 +191,7 @@ const Reader = struct {
         self.passes += 1;
         if (self.planes.len == 0 or self.passes > most_passes) return error.BrokenJpeg;
 
-        var pass: Pass = .{ .bits = .{ .bytes = self.rest }, .restarts = self.restarts, .is_progressive = self.is_progressive };
+        var pass: Pass = .{ .bits = .{ .bytes = self.parts.rest }, .restarts = self.restarts, .is_progressive = self.is_progressive };
         if (bytes.len < 1 or bytes[0] == 0 or bytes[0] > self.planes.len) return error.BrokenJpeg;
         const count = bytes[0];
         if (bytes.len < 4 + @as(usize, count) * 2) return error.BrokenJpeg;
@@ -178,45 +211,77 @@ const Reader = struct {
             });
         }
         try pass.choose(bytes[1 + @as(usize, count) * 2 ..][0..3]);
+        if (self.detail == .eighth) {
+            const brings_averages = pass.from == 0;
+            if (!brings_averages) return;
+            if (!self.is_progressive) try self.stepOverWaves(pass.parts[0..count]);
+        }
 
         try pass.read(self.width, self.height);
-        self.rest = pass.bits.unread();
+        self.parts.rest = pass.bits.unread();
+    }
+
+    fn stepOverWaves(self: *Reader, parts: []Pass.Part) !void {
+        for (parts) |*part| {
+            const steps = try self.arena.create(Codes.Steps);
+            steps.* = .of(part.other orelse return error.BrokenJpeg);
+            part.steps = steps;
+        }
     }
 
     fn finish(self: *Reader, gpa: std.mem.Allocator) !Picture {
         if (self.planes.len == 0) return error.BrokenJpeg;
         for (self.planes) |*plane| try plane.finish(self.arena);
+        self.width = self.detail.of(self.width);
+        self.height = self.detail.of(self.height);
 
         const picture: Picture = try .init(gpa, self.width, self.height);
         errdefer picture.free(gpa);
 
         const lines = try self.arena.alloc(f32, @as(usize, self.width) * self.planes.len);
         for (0..self.height) |y| {
-            for (self.planes, 0..) |*plane, i| plane.writeRow(y, lines[i * self.width ..][0..self.width]);
-            self.paint(lines, picture.pixels[y * self.width ..][0..self.width]);
+            for (self.planes, 0..) |*plane, i| try plane.writeRow(self.arena, y, lines[i * self.width ..][0..self.width]);
+            const row = picture.pixels[y * self.width ..][0..self.width];
+            const at_once = 16;
+            const together = row.len / at_once * at_once;
+            var x: usize = 0;
+            while (x < together) : (x += at_once) row[x..][0..at_once].* = self.colors(at_once, lines, x);
+            while (x < row.len) : (x += 1) row[x..][0..1].* = self.colors(1, lines, x);
         }
         return picture;
     }
 
-    fn paint(self: *const Reader, lines: []const f32, row: [][4]u8) void {
-        const width = row.len;
+    /// Of so many pixels in a row, from the one at `x` on.
+    fn colors(self: *const Reader, comptime count: usize, lines: []const f32, x: usize) [count][4]u8 {
+        const Numbers = @Vector(count, f32);
+        const first: Numbers = lines[x..][0..count].*;
+        const solid: @Vector(count, u8) = @splat(255);
         if (self.planes.len == 1) {
-            for (row, lines) |*pixel, light| pixel.* = .{ byte(light), byte(light), byte(light), 255 };
-            return;
+            const gray = bytesOf(first);
+            return @bitCast(std.simd.interlace(.{ gray, gray, gray, solid }));
         }
-        for (row, lines[0..width], lines[width..][0..width], lines[width * 2 ..][0..width]) |*pixel, first, second, third| {
-            pixel.* = if (self.is_rgb) .{ byte(first), byte(second), byte(third), 255 } else colorOf(first, second - 128, third - 128);
-        }
+
+        const second: Numbers = lines[self.width + x ..][0..count].*;
+        const third: Numbers = lines[2 * self.width + x ..][0..count].*;
+        if (self.is_rgb) return @bitCast(std.simd.interlace(.{ bytesOf(first), bytesOf(second), bytesOf(third), solid }));
+
+        // Brightness, and how much bluer and redder it is than gray.
+        const bluer = second - all(Numbers, 128);
+        const redder = third - all(Numbers, 128);
+        const red = first + all(Numbers, 1.402) * redder;
+        const green = first - all(Numbers, 0.344136) * bluer - all(Numbers, 0.714136) * redder;
+        const blue = first + all(Numbers, 1.772) * bluer;
+        return @bitCast(std.simd.interlace(.{ bytesOf(red), bytesOf(green), bytesOf(blue), solid }));
     }
 };
 
-/// From brightness, and how much bluer and redder it is than gray.
-fn colorOf(light: f32, bluer: f32, redder: f32) [4]u8 {
-    return .{ byte(light + 1.402 * redder), byte(light - 0.344136 * bluer - 0.714136 * redder), byte(light + 1.772 * bluer), 255 };
+fn bytesOf(numbers: anytype) @Vector(@typeInfo(@TypeOf(numbers)).vector.len, u8) {
+    const Numbers = @TypeOf(numbers);
+    return @intFromFloat(@min(@max(numbers + all(Numbers, 0.5), all(Numbers, 0)), all(Numbers, 255)));
 }
 
-fn byte(value: f32) u8 {
-    return @intFromFloat(std.math.clamp(value + 0.5, 0, 255));
+fn all(comptime Numbers: type, value: f32) Numbers {
+    return @splat(value);
 }
 
 fn number(bytes: []const u8, at: usize) !u16 {

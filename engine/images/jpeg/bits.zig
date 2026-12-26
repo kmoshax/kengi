@@ -1,3 +1,5 @@
+const std = @import("std");
+
 /// Reads the bits of one pass, the highest of each byte first.
 pub const Bits = struct {
     bytes: []const u8,
@@ -9,6 +11,10 @@ pub const Bits = struct {
 
     /// Takes as many bytes as there is room for. They end at the next mark.
     pub fn fill(self: *Bits) void {
+        if (self.at + 8 <= self.bytes.len) {
+            const ahead = std.mem.readInt(u64, self.bytes[self.at..][0..8], .big);
+            if (!hasFullByte(ahead)) return self.takeWhole(ahead);
+        }
         while (self.count <= 56 and self.at < self.bytes.len) {
             const byte = self.bytes[self.at];
             if (byte == 0xff) {
@@ -20,6 +26,22 @@ pub const Bits = struct {
             self.held |= @as(u64, byte) << @intCast(56 - self.count);
             self.count += 8;
         }
+    }
+
+    /// Only a byte with all bits can be a mark or belong to one.
+    fn hasFullByte(eight: u64) bool {
+        const lowest_bits = 0x0101010101010101;
+        const highest_bits = 0x8080808080808080;
+        return (~eight -% lowest_bits) & eight & highest_bits != 0;
+    }
+
+    fn takeWhole(self: *Bits, ahead: u64) void {
+        const room = (64 - self.count) / 8;
+        if (room == 0) return;
+        const unwanted: u6 = @intCast(64 - room * 8);
+        self.held |= (ahead >> unwanted << unwanted) >> @intCast(self.count);
+        self.count += room * 8;
+        self.at += room;
     }
 
     /// Zeros where there is nothing left. Taking those is a mistake.

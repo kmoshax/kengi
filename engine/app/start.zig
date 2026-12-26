@@ -124,8 +124,8 @@ pub const Start = struct {
     pub fn tellWhatIsMissing(self: *const Start) error{NeverStarts} {
         const renderer = self.renderer;
         std.log.err("the start stopped at {t}: pipelines {}, scans {}, pieces {}, pictures {}, match {}, sound {}, player {}", .{
-            self.step,                     renderer.progress.making == 0, renderer.scans.areShown(), renderer.are_all_begun,
-            self.files.arePicturesTaken(), self.isMatchThere(),           self.has_hearing,          self.player.sees(),
+            self.step,                     renderer.progress.missing == 0, renderer.scans.areShown(), renderer.are_all_begun,
+            self.files.arePicturesTaken(), self.isMatchThere(),            self.has_hearing,          self.player.sees(),
         });
         return error.NeverStarts;
     }
@@ -186,6 +186,8 @@ pub const Beginning = struct {
     world: i96 = 0,
     last: i96 = 0,
     longest_pause: i96 = 0,
+    /// When everything was as fine as it gets. Only `check` waits for that.
+    finest: ?i96 = null,
 
     /// A picture with nothing on it does not count as the first one.
     pub fn sawPicture(self: *Beginning, now: i96, is_empty: bool) void {
@@ -208,5 +210,7 @@ pub const Beginning = struct {
         try out.print("start: something to see after {d:.2} s, the world after {d:.2} s, longest pause between pictures {d:.3} s\n", .{
             seconds(first), seconds(self.world), seconds(self.longest_pause),
         });
+        const finest = self.finest orelse return;
+        if (finest > self.world) try out.print("start: as good as it gets after {d:.2} s, which takes so long only once\n", .{seconds(finest)});
     }
 };

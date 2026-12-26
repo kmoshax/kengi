@@ -31,7 +31,14 @@ pub const Pass = struct {
     nothing_for: u32 = 0,
 
     /// One plane, and its tables: for the first wave, which is the average, and for all others.
-    pub const Part = struct { plane: *Plane, first: ?*const Codes, other: ?*const Codes, average: i32 = 0 };
+    pub const Part = struct {
+        plane: *Plane,
+        first: ?*const Codes,
+        other: ?*const Codes,
+        /// Only there when nobody wants to know the other waves.
+        steps: ?*const Codes.Steps = null,
+        average: i32 = 0,
+    };
 
     pub fn add(self: *Pass, part: Part) void {
         self.parts[self.part_count] = part;
@@ -88,25 +95,26 @@ pub const Pass = struct {
     }
 
     fn readSquare(self: *Pass, part: *Part, x: usize, y: usize) !void {
-        const square = part.plane.square(x, y);
-        if (!self.is_progressive) {
-            try self.readAverage(part, square);
-            return self.readWaves(part, square, 1);
+        if (self.from == 0) {
+            const average = part.plane.average(x, y);
+            try if (self.is_better) self.improveAverage(average) else self.readAverage(part, average);
+            if (self.is_progressive) return;
+            if (part.steps) |steps| return self.skipWaves(part, steps);
         }
-        if (self.from == 0) return if (self.is_better) self.improveAverage(square) else self.readAverage(part, square);
-        return if (self.is_better) self.improveWaves(part, square) else self.readWaves(part, square, self.from);
+        const square = part.plane.square(x, y);
+        return if (self.is_better) self.improveWaves(part, square) else self.readWaves(part, square, @max(1, self.from));
     }
 
     /// Stored as its difference from the square before.
-    fn readAverage(self: *Pass, part: *Part, square: *Square) !void {
+    fn readAverage(self: *Pass, part: *Part, average: *i16) !void {
         const size = try part.first.?.next(&self.bits);
         if (size > 15) return error.BrokenJpeg;
         part.average +%= try self.signed(@intCast(size));
-        square[0] = std.math.lossyCast(i16, @as(i64, part.average) << self.lowest_bit);
+        average.* = std.math.lossyCast(i16, @as(i64, part.average) << self.lowest_bit);
     }
 
-    fn improveAverage(self: *Pass, square: *Square) !void {
-        if (try self.bits.takeOne()) square[0] |= self.step();
+    fn improveAverage(self: *Pass, average: *i16) !void {
+        if (try self.bits.takeOne()) average.* |= self.step();
     }
 
     fn step(self: *const Pass) i16 {
@@ -133,6 +141,27 @@ pub const Pass = struct {
             square[order[wave]] = std.math.lossyCast(i16, try self.signed(size) << self.lowest_bit);
             wave += 1;
         }
+    }
+
+    /// A square with all of its waves ends without a code for that, so what is found behind it belongs to the next one.
+    fn skipWaves(self: *Pass, part: *Part, steps: *const Codes.Steps) !void {
+        var wave: usize = 1;
+        while (wave < side * side) {
+            const ahead = steps.next(&self.bits);
+            const after = wave + ahead.waves + @intFromBool(ahead.is_last);
+            if (ahead.bits > 0 and after <= side * side) {
+                try self.bits.skip(@intCast(ahead.bits));
+                if (ahead.is_last) return;
+                wave = after;
+                continue;
+            }
+
+            const code = try part.other.?.next(&self.bits);
+            if (code == 0) return;
+            try self.bits.skip(@intCast(code & 15));
+            wave += (code >> 4) + 1;
+        }
+        if (wave > side * side) return error.BrokenJpeg;
     }
 
     /// Nothing more comes in this square, and in a progressive file maybe in many after it.

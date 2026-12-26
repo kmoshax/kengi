@@ -42,7 +42,7 @@ pub fn cutMap(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, opti
     const ways = try gpa.alloc(cutting.Way, materials.len);
     defer gpa.free(ways);
     for (materials, ways) |material, *way| way.* = wayOf(material, map.list(.scans), shelfOf(gpa, io, options));
-    return cutting.cut(arena, gpa, map, ways);
+    return cutting.cut(arena, map, ways, try .read(arena, gpa, io, map));
 }
 
 fn wayOf(material: shaders.Material, scans: []const Scan, shelf: ?Shelf) cutting.Way {

@@ -1,7 +1,8 @@
 const std = @import("std");
 const Picture = @import("picture.zig").Picture;
+const Size = @import("picture.zig").Size;
 
-const signature = "\x89PNG\r\n\x1a\n";
+pub const signature = "\x89PNG\r\n\x1a\n";
 const largest_side = @import("picture.zig").largest_side;
 
 const Kind = enum(u8) { gray = 0, color = 2, palette = 3, gray_alpha = 4, color_alpha = 6 };
@@ -64,9 +65,15 @@ const Palette = struct {
     }
 };
 
-pub fn read(gpa: std.mem.Allocator, file: []const u8) !Picture {
-    if (!std.mem.startsWith(u8, file, signature)) return error.NotAPng;
+/// The header is always the first part, and before it stand its length and its name.
+pub fn sizeOf(file: []const u8) !Size {
+    const before = signature.len + 4 + "IHDR".len;
+    if (file.len < before) return error.BrokenPng;
+    const header: Header = try .read(file[before..]);
+    return .{ .width = header.width, .height = header.height };
+}
 
+pub fn read(gpa: std.mem.Allocator, file: []const u8) !Picture {
     var header: ?Header = null;
     var palette: Palette = .{};
     var squeezed: std.ArrayList(u8) = .empty;
@@ -106,8 +113,8 @@ fn unpack(gpa: std.mem.Allocator, header: Header, palette: Palette, squeezed: []
     errdefer picture.free(gpa);
 
     for (0..header.height) |y| {
-        const filter = try inflate.reader.takeByte();
-        try inflate.reader.readSliceAll(line);
+        const filter = inflate.reader.takeByte() catch return error.BrokenPng;
+        inflate.reader.readSliceAll(line) catch return error.BrokenPng;
         try undoFilter(filter, line, above, header.pixelBytes());
 
         const row = picture.pixels[y * header.width ..][0..header.width];

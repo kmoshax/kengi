@@ -5,7 +5,8 @@ const scene = @import("scene");
 const shaders = @import("shaders");
 const layout = @import("map").layout;
 const Clusters = @import("clusters.zig").Clusters;
-const Kinds = @import("kinds.zig").Kinds;
+pub const Kinds = @import("kinds.zig").Kinds;
+pub const thin = @import("kinds.zig").thin;
 const Tree = @import("tree.zig").Tree;
 
 /// How a part is drawn. What has holes needs its pictures for that, and through what is clear one sees the rest.
@@ -28,8 +29,7 @@ pub const Cut = struct {
 /// `ways` says it for each material. The result lives in `arena`.
 pub const cut = hot.function("map.cut", cutNow);
 
-fn cutNow(arena: std.mem.Allocator, gpa: std.mem.Allocator, file: scene.Map, ways: []const Way) error{OutOfMemory}!Cut {
-    const kinds: Kinds = try .read(arena, gpa, file);
+fn cutNow(arena: std.mem.Allocator, file: scene.Map, ways: []const Way, kinds: Kinds) error{OutOfMemory}!Cut {
     const clusters: Clusters = try .cut(arena, file, ways, kinds);
     const tree: Tree = try .build(arena, file, ways, kinds);
     return .{

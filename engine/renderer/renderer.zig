@@ -275,9 +275,14 @@ pub const Renderer = struct {
         self.is_hidden = true;
     }
 
-    /// Whether nothing is missing from the picture any more.
+    /// Whether nothing is missing from the picture any more. Some of it may still be made better beside the pictures.
     pub fn isComplete(self: *const Renderer) bool {
-        return self.canDrawWorld() and self.progress.making == 0 and self.scans.areShown() and self.are_all_begun;
+        return self.canDrawWorld() and self.progress.missing == 0 and self.scans.areShown() and self.are_all_begun;
+    }
+
+    /// Whether it will not get any better by itself.
+    pub fn isFinest(self: *const Renderer) bool {
+        return self.isComplete() and self.progress.making == 0 and self.scans.areFinest();
     }
 
     /// How much of what the world needs is there, from 0 to 1.

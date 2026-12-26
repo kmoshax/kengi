@@ -14,6 +14,7 @@ const softened = @import("soft.zig").softened;
 const Bumps = @import("bumps.zig").Bumps;
 const files = @import("packed.zig");
 const Picture = images.Picture;
+const Size = images.Size;
 
 /// The pictures that a scan can have. Each is a file of that name.
 pub const Kind = enum {
@@ -38,9 +39,26 @@ const widest_seam = 0.06;
 
 const endings = [_][]const u8{ "jpg", "png" };
 
-/// Whole files, with their heads. The caller frees them.
-pub fn make(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, stamp: u64) ![]const u8 {
-    const pictures = try readAll(gpa, io, folder);
+/// How much of a scan is made.
+pub const Care = enum {
+    /// Whatever is large lacks its largest levels. They take a second, and all others hardly any time.
+    rough,
+    whole,
+};
+
+/// So many levels are missing in an eighth of a picture.
+const missing_in_eighth = 3;
+/// Pixels along the shorter side of what is large.
+const large = 1024;
+
+/// A whole file, with its head. The caller frees it.
+pub fn make(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, stamp: u64, care: Care) ![]const u8 {
+    const about = try about_file.read(gpa, io, folder);
+    const size = try sizeOf(gpa, io, folder);
+    const is_quick = about.painted != null or @min(size.width, size.height) < large;
+    const is_whole = care == .whole or is_quick;
+
+    const pictures = try readAll(gpa, io, folder, is_whole);
     defer for (pictures.values) |picture| if (picture) |known| known.free(gpa);
 
     const color = pictures.get(.color) orelse return complain(folder, .color, error.FileNotFound);
@@ -49,8 +67,16 @@ pub fn make(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, stamp: u64) 
         if (other.width != color.width or other.height != color.height) return complain(folder, kind, error.NotAsLargeAsTheColor);
     }
 
-    const about = try about_file.read(gpa, io, folder);
-    return pack(gpa, &pictures, about, stamp) catch |reason| return complain(folder, .color, reason);
+    var head = headOf(&pictures, size, about, stamp);
+    if (!is_whole) head.missing = missing_in_eighth;
+    return pack(gpa, &pictures, about, head) catch |reason| return complain(folder, .color, reason);
+}
+
+fn sizeOf(gpa: std.mem.Allocator, io: std.Io, folder: []const u8) !Size {
+    const file = fileOf(gpa, io, folder, .color) catch |reason| return complain(folder, .color, reason);
+    const known = file orelse return complain(folder, .color, error.FileNotFound);
+    defer gpa.free(known);
+    return images.sizeOf(known) catch |reason| return complain(folder, .color, reason);
 }
 
 /// Looks at every pixel many times. All pictures have the same size, and one of them is the colour. The caller frees the result.
@@ -58,10 +84,9 @@ pub const pack = hot.function("scans.pack", packNow);
 
 const Mistake = error{ OutOfMemory, OnlyOneOfCoverGlassAndSecond };
 
-fn packNow(gpa: std.mem.Allocator, pictures: *const Pictures, about: About, stamp: u64) Mistake![]const u8 {
-    const color = pictures.get(.color).?;
-    var head = headOf(pictures, color, about, stamp);
-    const all = try gpa.alloc(u8, @sizeOf(files.Head) + head.size());
+fn packNow(gpa: std.mem.Allocator, pictures: *const Pictures, about: About, known: files.Head) Mistake![]const u8 {
+    var head = known;
+    const all = try gpa.alloc(u8, @sizeOf(files.Head) + head.madeSize());
     errdefer gpa.free(all);
     const parts = all[@sizeOf(files.Head)..];
     const size = parts.len / head.part_count;
@@ -70,11 +95,12 @@ fn packNow(gpa: std.mem.Allocator, pictures: *const Pictures, about: About, stam
     return all;
 }
 
-fn headOf(pictures: *const Pictures, color: Picture, about: About, stamp: u64) files.Head {
+/// All but the average, which is known at the end.
+fn headOf(pictures: *const Pictures, size: Size, about: About, stamp: u64) files.Head {
     var head: files.Head = .{
-        .width = color.width,
-        .height = color.height,
-        .levels = levelsOf(color),
+        .width = size.width,
+        .height = size.height,
+        .levels = levelsOf(size),
         .stamp = stamp,
         .average = undefined,
         .has_holes = @intFromBool(pictures.get(.cover) != null),
@@ -128,8 +154,8 @@ fn packPainted(gpa: std.mem.Allocator, pictures: *const Pictures, painted: Paint
 }
 
 /// Down to the size of one packed square.
-fn levelsOf(picture: Picture) u32 {
-    const longest = @max(picture.width, picture.height);
+fn levelsOf(size: Size) u32 {
+    const longest = @max(size.width, size.height);
     return @max(1, std.math.log2_int(u32, longest) -| 1);
 }
 
@@ -162,11 +188,11 @@ pub fn has(io: std.Io, folder: []const u8, kind: Kind) bool {
     return false;
 }
 
-fn readAll(gpa: std.mem.Allocator, io: std.Io, folder: []const u8) !Pictures {
+fn readAll(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, is_whole: bool) !Pictures {
     var results: std.EnumArray(Kind, anyerror!?Picture) = .initFill(null);
     var group: std.Io.Group = .init;
     defer group.cancel(io);
-    for (std.enums.values(Kind)) |kind| group.async(io, readInto, .{ gpa, io, folder, kind, results.getPtr(kind) });
+    for (std.enums.values(Kind)) |kind| group.async(io, readInto, .{ gpa, io, folder, kind, is_whole, results.getPtr(kind) });
     try group.await(io);
 
     var pictures: Pictures = .initFill(null);
@@ -179,21 +205,26 @@ fn readAll(gpa: std.mem.Allocator, io: std.Io, folder: []const u8) !Pictures {
     return reason;
 }
 
-fn readInto(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, kind: Kind, result: *anyerror!?Picture) void {
-    result.* = readOne(gpa, io, folder, kind);
+fn readInto(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, kind: Kind, is_whole: bool, result: *anyerror!?Picture) void {
+    result.* = readOne(gpa, io, folder, kind, is_whole);
 }
 
-/// Nothing when there is no such file.
-fn readOne(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, kind: Kind) !?Picture {
+/// Nothing when there is no such picture.
+fn readOne(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, kind: Kind, is_whole: bool) !?Picture {
+    const file = try fileOf(gpa, io, folder, kind) orelse return null;
+    defer gpa.free(file);
+    return try if (is_whole) images.read(gpa, file) else images.readEighth(gpa, file);
+}
+
+/// The caller frees it.
+fn fileOf(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, kind: Kind) !?[]const u8 {
     for (endings) |ending| {
-        const path = try std.fmt.allocPrint(gpa, "{s}/{t}.{s}", .{ folder, kind, ending });
-        defer gpa.free(path);
-        const file = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited) catch |reason| switch (reason) {
+        var name: [512]u8 = undefined;
+        const path = try std.fmt.bufPrint(&name, "{s}/{t}.{s}", .{ folder, kind, ending });
+        return std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited) catch |reason| switch (reason) {
             error.FileNotFound => continue,
             else => return reason,
         };
-        defer gpa.free(file);
-        return try images.read(gpa, file);
     }
     return null;
 }

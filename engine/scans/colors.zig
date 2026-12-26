@@ -28,9 +28,11 @@ pub const Colors = struct {
         }
         if (has_holes) spreadColors(levels);
 
+        const shown_of = try allShown(gpa);
+        defer gpa.free(shown_of);
         var rest = out;
         for (levels) |level| {
-            const shown = try level.picture(gpa, {}, look);
+            const shown = try level.picture(gpa, shown_of, look);
             defer shown.free(gpa);
             const size = images.packedSize(level.width, level.height);
             images.bc7.pack(shown, rest[0..size]);
@@ -126,8 +128,8 @@ fn spreadColors(levels: []const Level) void {
 }
 
 /// How the numbers are written into a picture of 8 bits.
-fn look(_: void, pixel: Pixel, _: usize) [4]u8 {
-    return .{ shownAs(pixel[0]), shownAs(pixel[1]), shownAs(pixel[2]), @intCast((@as(u32, pixel[3]) + 128) / 257) };
+fn look(shown_of: ShownOf, pixel: Pixel, _: usize) [4]u8 {
+    return .{ shown_of[pixel[0]], shown_of[pixel[1]], shown_of[pixel[2]], @intCast((@as(u32, pixel[3]) + 128) / 257) };
 }
 
 /// Pictures hold colours as a screen shows them. Only light can be added up.
@@ -142,29 +144,18 @@ fn lightOf(shown: f32) f32 {
     return if (shown <= 0.04045) shown / 12.92 else std.math.pow(f32, (shown + 0.055) / 1.055, 2.4);
 }
 
-/// The number of a screen that is nearest to a light.
-pub fn shownAs(light: u16) u8 {
-    var shown = darkest_shown[light >> 8];
-    while (light > brightest_light[shown]) shown += 1;
-    return shown;
-}
+/// For every light the number of a screen that is nearest to it.
+pub const ShownOf = *const [most + 1]u8;
 
-/// The most light that each number of a screen stands for.
-const brightest_light: [256]u16 = made: {
-    var table: [256]u16 = undefined;
-    for (table[0..255], light_of[0..255], light_of[1..]) |*brightest, light, next| brightest.* = (@as(u32, light) + next) / 2;
-    table[255] = most;
-    break :made table;
-};
-
-/// Where to begin to look, for each 256 lights. A table for every light would take the compiler half a minute.
-const darkest_shown: [256]u8 = made: {
-    @setEvalBranchQuota(10_000);
-    var table: [256]u8 = undefined;
-    var shown: usize = 0;
-    for (&table, 0..) |*darkest, step| {
-        while (step * 256 > brightest_light[shown]) shown += 1;
-        darkest.* = shown;
+/// The compiler would need half a minute for it, and a program a few millionths of a second. The caller frees it.
+pub fn allShown(gpa: std.mem.Allocator) !ShownOf {
+    const table = try gpa.create([most + 1]u8);
+    var first: usize = 0;
+    for (light_of[0..255], light_of[1..], 0..) |light, next, shown| {
+        const end = (@as(usize, light) + next) / 2 + 1;
+        @memset(table[first..end], @intCast(shown));
+        first = end;
     }
-    break :made table;
-};
+    @memset(table[first..], 255);
+    return table;
+}

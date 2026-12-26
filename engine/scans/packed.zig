@@ -57,7 +57,8 @@ pub const Head = extern struct {
     /// A painted picture has panes of glass somewhere, and there is so much light behind them.
     has_glass: u32 = 0,
     shining: f32 = 0,
-    unused: u32 = 0,
+    /// So many of the largest levels are still to be made. The size is that of the whole.
+    missing: u32 = 0,
     /// The scan under a painted picture, and the one under its second thing.
     over: Name = nobody,
     second: Name = nobody,
@@ -78,15 +79,20 @@ pub const Head = extern struct {
         return head;
     }
 
-    /// Of all parts, in bytes.
+    /// Of all parts with all their levels, in bytes.
     pub fn size(self: Head) usize {
         return sizeOf(self.width, self.height, self.levels) * self.part_count;
+    }
+
+    /// Of what is made of it.
+    pub fn madeSize(self: Head) usize {
+        return self.withoutLargest(self.missing).size();
     }
 };
 
 pub const Packed = struct {
     head: Head,
-    /// Every level of the first part, the largest first, and then those of the next.
+    /// Every level of the first part that is made, the largest first, and then those of the next.
     bytes: []const u8,
 
     pub fn part(self: Packed, wanted: Part) []const u8 {
@@ -94,9 +100,9 @@ pub const Packed = struct {
         return self.bytes[@backingInt(wanted) * size ..][0..size];
     }
 
-    /// It is a part of this one, and freed with it.
+    /// What is missing anyway counts too. It is a part of this one, and freed with it.
     pub fn withoutLargest(self: Packed, wanted: u32) Smaller {
-        return .{ .head = self.head.withoutLargest(wanted), .of = self };
+        return .{ .head = self.head.withoutLargest(@max(wanted, self.head.missing)), .of = self };
     }
 
     pub const Smaller = struct {
@@ -125,7 +131,7 @@ pub const Packed = struct {
     fn headOf(all: []const u8) ?Head {
         if (all.len < @sizeOf(Head)) return null;
         const head = std.mem.bytesToValue(Head, all[0..@sizeOf(Head)]);
-        const is_whole = head.version == Head.current and all.len == @sizeOf(Head) + head.size();
+        const is_whole = head.version == Head.current and all.len == @sizeOf(Head) + head.madeSize();
         return if (is_whole) head else null;
     }
 

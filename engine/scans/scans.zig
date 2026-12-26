@@ -19,7 +19,8 @@ pub const Shelf = struct {
     pictures: []const u8,
     made: []const u8,
 
-    /// Makes what is missing or older than its pictures, also the scans that lie under painted ones. A mistake is told with its file.
+    /// Makes what is missing or older than its pictures, also the scans that lie under painted ones. Large ones are rough until somebody
+    /// calls `finish`. A mistake is told with its file.
     pub fn prepare(self: *const Shelf, names: []const []const u8) !void {
         try self.prepareAll(names);
 
@@ -42,6 +43,11 @@ pub const Shelf = struct {
             std.log.err("{s} lies under a painted picture, but is painted itself", .{name});
             return error.PaintedOverPainted;
         }
+    }
+
+    /// Makes the levels that are still missing.
+    pub fn finish(self: *const Shelf, name: []const u8) !void {
+        _ = try self.makeOne(name, .whole);
     }
 
     fn isAmong(names: []const []const u8, wanted: []const u8) bool {
@@ -73,21 +79,24 @@ pub const Shelf = struct {
     }
 
     fn prepareInto(self: *const Shelf, name: []const u8, result: *anyerror!bool) void {
-        result.* = self.prepareOne(name);
+        result.* = self.makeOne(name, .rough);
     }
 
     /// Whether there was something to do.
-    fn prepareOne(self: *const Shelf, name: []const u8) !bool {
+    fn makeOne(self: *const Shelf, name: []const u8, care: making.Care) !bool {
         const stamp = self.stampOf(name) orelse {
             std.log.err("there is no scanned material {s} in {s}", .{ name, self.pictures });
             return error.NoSuchScan;
         };
         var place: Path = undefined;
         const path = try self.madePath(&place, name);
-        if (Packed.readHead(self.io, path)) |head| if (head.stamp == stamp) return false;
+        if (Packed.readHead(self.io, path)) |head| {
+            const is_enough = care == .rough or head.missing == 0;
+            if (head.stamp == stamp and is_enough) return false;
+        }
 
         var folder: Path = undefined;
-        const bytes = try making.make(self.gpa, self.io, try std.fmt.bufPrint(&folder, "{s}/{s}", .{ self.pictures, name }), stamp);
+        const bytes = try making.make(self.gpa, self.io, try std.fmt.bufPrint(&folder, "{s}/{s}", .{ self.pictures, name }), stamp, care);
         defer self.gpa.free(bytes);
 
         // Whoever reads it at the same time finds the old one or the new one, and never a half.

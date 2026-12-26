@@ -2,5 +2,6 @@
 pub const panic = @import("hot").panic;
 
 comptime {
+    _ = @import("map_cutting").thin;
     _ = @import("map_cutting").cut;
 }

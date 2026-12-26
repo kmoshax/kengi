@@ -208,6 +208,18 @@ pub const Session = struct {
             if (wants) try self.addTo(&sheet);
         }
         if (path.len > 0) try sheet.save(self.io, path);
+        try self.waitForFinest();
+    }
+
+    /// People play while materials become finer. Here every picture has to be as good as the next one.
+    fn waitForFinest(self: *Session) !void {
+        const renderer = &self.renderer.?;
+        while (!renderer.isFinest()) {
+            const ready = (try renderer.wait()).?;
+            self.players[0].advance(.{}, 0);
+            try self.players[0].draw(renderer, ready, null, self.opened_in);
+            self.beginning.finest = net.realNow(self.io) - self.beginning.began;
+        }
     }
 
     fn addTo(self: *Session, sheet: *Sheet) !void {

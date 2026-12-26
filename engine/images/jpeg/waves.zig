@@ -32,6 +32,12 @@ pub fn add(square: *const plane.Square, factors: *const Factors, out: []u8, acro
     }
 }
 
+/// Of all pixels of a square, from its first wave.
+pub fn average(first: i16, factors: *const Factors) u8 {
+    const flat = @as(f32, @floatFromInt(first)) * factors[0][0] / side;
+    return @intFromFloat(std.math.clamp(flat + 128.5, 0, 255));
+}
+
 /// Half the height of a wave that is so many sixteenths of a half turn on.
 fn wave(comptime sixteenths: comptime_int) Line {
     return @splat(@cos(std.math.pi * @as(comptime_float, sixteenths) / 16.0) / 2.0);

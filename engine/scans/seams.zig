@@ -45,6 +45,14 @@ fn withoutSpots(gpa: std.mem.Allocator, seams: Field, wide: f32) !void {
 fn lightOf(pixel: [4]u8) f32 {
     const weights = [3]f32{ 0.2126, 0.7152, 0.0722 };
     var sum: f32 = 0;
-    for (weights, pixel[0..3]) |weight, part| sum += weight * std.math.pow(f32, @as(f32, @floatFromInt(part)) / 255, 2.2);
+    for (weights, pixel[0..3]) |weight, part| sum += weight * bright[part];
     return std.math.cbrt(sum);
 }
+
+/// How much light each number of a screen is.
+const bright: [256]f32 = made: {
+    @setEvalBranchQuota(100_000);
+    var table: [256]f32 = undefined;
+    for (&table, 0..) |*light, shown| light.* = std.math.pow(f32, @as(f32, shown) / 255, 2.2);
+    break :made table;
+};
