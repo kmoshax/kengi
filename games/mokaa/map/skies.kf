@@ -29,13 +29,33 @@ entity Sky(max: 1) {
 fn kindOfWeather(_ number: int) -> Weather {
     let sun = placeOnMap("sun", 0)?.look ?? Look()
     let luck = chance(floor(sun.yaw / 0.01rad) * 31 + floor(sun.pitch / 0.01rad) * 7 + number * 5)
-    return luck < 0.4 ? fair
-        : luck < 0.55 ? gray
-        : luck < 0.67 ? drizzle
-        : luck < 0.8 ? rainy
-        : luck < 0.88 ? storm
-        : luck < 0.96 ? snowy
+    return isWinter() ? inWinter(luck) : inSummer(luck)
+}
+
+fn inSummer(_ luck: float) -> Weather {
+    return luck < 0.45 ? fair
+        : luck < 0.62 ? gray
+        : luck < 0.76 ? drizzle
+        : luck < 0.91 ? rainy
+        : storm
+}
+
+fn inWinter(_ luck: float) -> Weather {
+    return luck < 0.3 ? fair
+        : luck < 0.5 ? gray
+        : luck < 0.85 ? snowy
         : blizzard
+}
+
+/// It only snows where snow lies already, or a beach in summer would get white.
+fn isWinter() -> bool {
+    var white = 0
+    let starts = countOnMap("allies")
+    for number in 0..<starts {
+        let start = placeOnMap("allies", number) ?? continue
+        if firstWall(start.position, -up, 6m)?.stuff == .snow { white += 1 }
+    }
+    return white * 2 > starts
 }
 
 fn hearRain(from: vec3<m>) {
