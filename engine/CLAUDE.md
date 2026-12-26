@@ -12,6 +12,7 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | `hot` | the border around what LLVM compiles into fast parts. The files in it say what is hot. Everything else is compiled in seconds by Zig's own backend |
 | `scene` | `.kengi` files. `authoring/` writes them from levels made as TypeScript |
 | `physics` | moves boxes and sends rays through a world, and lets bodies fall, push each other and hang together (`Bodies`). It asks each part of the world two questions, `near` and `distance`, and knows none of them |
+| `paths` | finds every way on foot through a map by walking it, with its jumps, drops and ladders, and the shortest one between two places |
 | `pieces/map` | a map from a file, drawn as triangles |
 | `pieces/people` | people: their skeleton, faces, hair and clothes, and how they move. `limp.zig` gives whoever nothing holds up to physics |
 | `pieces/blocks` | a world of blocks |
@@ -32,9 +33,12 @@ name in the list `pieces`, and the renderer and the shaders get it from there. I
 
 A game pays only for the pieces that it uses: their code is left out while the pipelines are made.
 
+A `.kengi` file also has `loose` parts, such as doors, which the game moves and draws as shapes, and `regions` with a name, such as ladders.
+A game finds both by their names, in `library/engine/space.kf`.
+
 Two programs run: the engine, and the game. They share the memory in `bridge`, so the game can be replaced while the match goes on.
 
-`library/` is what games written in kaflang can import: `engine`, `people`, `blocks` and `physics`. Each has `.kf` files, which say what there is,
+`library/` is what games written in kaflang can import: `engine`, `people`, `blocks`, `physics`, `paths` and others, each in its folder. Each has `.kf` files, which say what there is,
 and a Zig file for what is `native`. `library/engine/native/match.zig` is where a game program begins, and `written.zig` makes the bytes
 that go to other computers and to the next program. A library that puts something into the world has a `PartOfWorld`: see `native/walls.zig`.
 
@@ -61,6 +65,7 @@ see them, because the server and the client both ask the world of that tick (`wo
 - `--release` lets LLVM compile the engine as one, and the game with it, which takes minutes. Use it to play in earnest, to measure times,
   and to give the game to somebody. Without it `play` runs a game compiled for quick changes, whose updates take twice as long.
 - No large tables worked out while compiling: they cost everybody time in every build.
+- `--beside <number>` goes along with somebody and films them from outside, and `--through <number>` looks through their eyes.
 - `--film 9x0.06 --picture a.png` puts nine pictures, 0.06 seconds apart, on one sheet. Use it for everything that moves.
 - The game's Zig file is `.made/game.zig`. Read it when Zig has something to say about a library.
 - `tools/shaders.zig` turns every `layout.zig` into Slang while building, and `scene/authoring/layout.ts` reads the one in `shaders`.

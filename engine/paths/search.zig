@@ -3,6 +3,7 @@ const std = @import("std");
 const math = @import("math");
 const paths = @import("paths.zig");
 const Feet = @import("feet.zig").Feet;
+const Way = @import("feet.zig").Way;
 const Paths = paths.Paths;
 const Spot = paths.Spot;
 const Link = paths.Link;
@@ -10,8 +11,9 @@ const Step = paths.Step;
 const flat = paths.flat;
 const V3 = math.V3;
 
-/// A jump takes as long as so many metres.
+/// A jump takes as long as so many metres more, and a ladder that long for each of its own.
 const leap_cost = 2;
+const climb_cost = 1;
 /// Every direction in which a spot has no way out makes it so much longer, so nobody goes along walls and edges without need.
 const crowded_cost = 0.06;
 
@@ -70,7 +72,12 @@ pub const Search = struct {
             for (spot.links) |link| {
                 if (link.to == Link.nowhere) continue;
                 const far = math.length(@as(V3, spots[link.to].place) - @as(V3, spot.place));
-                const cost = next.cost + far * (1 + crowded) + @as(f32, if (link.leaps) leap_cost else 0);
+                const harder: f32 = switch (link.way) {
+                    .walks => 0,
+                    .leaps => leap_cost,
+                    .climbs => far * climb_cost,
+                };
+                const cost = next.cost + far * (1 + crowded) + harder;
                 try self.reach(gpa, spots, link, next.spot, cost, goal);
             }
         }
@@ -146,11 +153,11 @@ pub const Route = struct {
     pub fn next(self: *const Route, known: *const Paths, from: V3) Step {
         const spots = self.spots.items;
         const place = placeOf(known, spots[self.at]);
-        const leaps = self.at > 0 and self.leapsTo(known, self.at);
+        const way = if (self.at > 0) self.wayTo(known, self.at) else .walks;
         return .{
-            .place = if (leaps) place else self.straightAhead(known, from) orelse place,
+            .place = if (way == .walks) self.straightAhead(known, from) orelse place else place,
             .left = flat(place - from) + @as(f32, @floatFromInt(spots.len - 1 - self.at)) * Feet.apart,
-            .leaps = leaps,
+            .leaps = way == .leaps,
         };
     }
 
@@ -159,16 +166,16 @@ pub const Route = struct {
         var best: ?V3 = null;
         for (self.at + 1..@min(self.at + 1 + ahead, self.spots.items.len)) |number| {
             const place = placeOf(known, self.spots.items[number]);
-            if (self.leapsTo(known, number) or !known.feet.canWalk(from, place)) break;
+            if (self.wayTo(known, number) != .walks or !known.feet.canWalk(from, place)) break;
             best = place;
         }
         return best;
     }
 
-    fn leapsTo(self: *const Route, known: *const Paths, number: usize) bool {
+    fn wayTo(self: *const Route, known: *const Paths, number: usize) Way {
         const from = &known.spots.items[self.spots.items[number - 1]];
-        for (from.links) |link| if (link.to == self.spots.items[number]) return link.leaps;
-        return false;
+        for (from.links) |link| if (link.to == self.spots.items[number]) return link.way;
+        return .walks;
     }
 
     fn placeOf(known: *const Paths, spot: u32) V3 {

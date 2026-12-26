@@ -8,6 +8,8 @@ overlay Display {
     passing = Passing()
     scores = Scores()
     opening = Opening()
+    closing = Closing()
+    hint = Hint()
 
     on view(dt) {
         opening.draw(Pane(), own(), dt)
@@ -19,15 +21,23 @@ overlay Display {
         for player in Player.all {
             if !player.isLocal { continue }
 
+            if resultOfRound() != null {
+                scores.draw(Pane(), player, dt)
+                closing.draw(Pane(), player)
+                continue
+            }
+
             let below = Pane().faded(to: 1 - scores.shown.value)
             if opening.isOver {
                 sight.draw(below, player, dt)
+                hint.draw(below, player, dt)
                 drawDanger(below, player)
             }
             instrument.draw(below, player, landed: opening.landed, dt)
             passing.draw(below, player, dt)
             drawNews(below)
             if opening.isOver { scores.draw(Pane(), player, dt) }
+            closing.draw(Pane(), player)
         }
     }
 }

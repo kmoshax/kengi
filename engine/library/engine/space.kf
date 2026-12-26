@@ -133,6 +133,46 @@ pub fn placeOnMap(_ name: string, _ number: int) -> Place? {
 pub native fn countOnMap(_ name: string) -> int
 native fn markedOnMap(_ name: string, _ number: int) -> (vec3<m>, rad, rad)?
 
+/// A part of the map that nobody bumps into and nobody sees until the game puts it somewhere: a door, a gate, a lift.
+pub struct Loose {
+    /// Its middle, as the map was made.
+    pub position: vec3<m>
+    pub facing: Look
+    pub size: vec3<m>
+    /// What it turns around, so far to the right, up and forward from its middle.
+    pub hinge: vec3<m>
+    shape: Shape
+
+    /// Its middle is there. Anywhere else than in `on view` it does nothing.
+    pub fn draw(at: vec3<m>, _ facing: Look) {
+        shape.draw(at: at - facing.above * size.y / 2, facing)
+    }
+}
+
+/// One of those with this name, or nothing when there are not so many.
+pub fn looseOnMap(_ name: string, _ number: int) -> Loose? {
+    let position, yaw, size, hinge, shape = looseNamed(name, number) ?? return null
+    return Loose(position, Look(yaw: yaw), size, hinge, Shape(number: shape))
+}
+
+pub native fn countLoose(_ name: string) -> int
+native fn looseNamed(_ name: string, _ number: int) -> (vec3<m>, rad, vec3<m>, vec3<m>, int)?
+
+/// Where the map wants something else to be possible, such as climbing. `facing` is where whoever does it looks.
+pub struct Region {
+    pub center: vec3<m>
+    pub size: vec3<m>
+    pub facing: Look
+}
+
+/// The one with this name that holds a place.
+pub fn regionAt(_ name: string, _ place: vec3<m>) -> Region? {
+    let center, size, yaw = regionAround(name, place) ?? return null
+    return Region(center, size, Look(yaw: yaw))
+}
+
+native fn regionAround(_ name: string, _ place: vec3<m>) -> (vec3<m>, vec3<m>, rad)?
+
 /// Hills from 0 to 1, always the same for the same point. One is about as wide as 1. Each further of at most 8 octaves puts hills on
 /// them that are half as wide and half as high, and turned to the side, so that nothing lies in rows.
 pub native fn noise(_ point: vec3, octaves: int = 1) -> float

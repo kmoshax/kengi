@@ -5,6 +5,7 @@ const DrawBody = @import("share.zig").DrawBody;
 const Grasp = @import("grasp.zig").Grasp;
 const Grip = @import("share.zig").Grip;
 const Body = @import("body.zig").Body;
+const Climb = @import("climb.zig").Climb;
 const Bone = @import("parts.zig").Bone;
 const limbs = @import("limbs.zig");
 const Side = @import("steps.zig").Side;
@@ -48,6 +49,7 @@ pub const Gait = struct {
     holding: f32 = 0,
     /// Seen from the feet. It is kept while the hands let go.
     bar: Bar = .{},
+    climb: Climb = .{},
 
     /// How far the knees give way after a jump, in metres.
     landing: Spring = .{ .stiffness = 13, .damping = 0.9 },
@@ -55,10 +57,8 @@ pub const Gait = struct {
     lean: struct { aside: Spring = .{ .stiffness = 15, .damping = 0.5 }, back: Spring = .{ .stiffness = 15, .damping = 0.5 } } = .{},
     falls: f32 = 0,
 
-    const Bar = struct { begin: V3 = @splat(0), along: rotation.Q = rotation.none, right_hand: Grip = .{}, left_hand: Grip = .{} };
-
     pub fn walk(self: *Gait, body: *Body, look: DrawBody, world: anytype, dt: f32) void {
-        self.approach(look, dt);
+        self.approach(look, body.yaw, dt);
         self.steps.walk(body, look, world, dt);
         const step = self.nextStep(body);
 
@@ -74,16 +74,17 @@ pub const Gait = struct {
     pub fn arrive(self: *Gait, look: DrawBody) void {
         self.steps.forget();
         self.bent = look.bent;
-        self.airborne = asNumber(!look.grounded);
-        self.holding = asNumber(look.holds_bar);
+        self.climb.amount = asNumber(look.climbs);
+        self.airborne = asNumber(isInAir(look));
+        self.holding = asNumber(isHolding(look));
     }
 
-    fn approach(self: *Gait, look: DrawBody, dt: f32) void {
-        const facing = ry(-look.yaw);
+    fn approach(self: *Gait, look: DrawBody, yaw: f32, dt: f32) void {
+        const facing = ry(-yaw);
         self.bent += (look.bent - self.bent) * (1 - @exp(-dt * 12));
-        self.airborne += (asNumber(!look.grounded) - self.airborne) * (1 - @exp(-dt * 12));
-        self.holding += (asNumber(look.holds_bar) - self.holding) * (1 - @exp(-dt * 10));
-        if (look.holds_bar) self.bar = barOf(look);
+        self.airborne += (asNumber(isInAir(look)) - self.airborne) * (1 - @exp(-dt * 12));
+        self.holding += (asNumber(isHolding(look)) - self.holding) * (1 - @exp(-dt * 10));
+        if (look.holds_bar) self.bar = barOf(look, yaw);
 
         const push = rotation.turn(facing, look.push);
         self.lean.aside.follow(push[0] * 0.5, dt);
@@ -91,7 +92,7 @@ pub const Gait = struct {
 
         const has_landed = look.grounded and self.falls > 0;
         if (has_landed) self.landing.speed += @min(self.falls, 8) * 0.55;
-        self.falls = if (look.grounded) 0 else @max(0, -look.velocity[1]);
+        self.falls = if (!isInAir(look)) 0 else @max(0, -look.velocity[1]);
         self.landing.follow(0, dt);
     }
 
@@ -144,21 +145,25 @@ pub const Gait = struct {
 
     fn moveBack(self: *const Gait, body: *Body, look: DrawBody, step: Step) void {
         const pitch = math.clamp(look.pitch, -1.2, 1.2);
+        const beside_ladder = self.climb.amount;
+        // On a ladder only the head goes where they look, and nobody looks through their own back.
+        const back_pitch = pitch * (1 - beside_ladder);
+        const head_yaw = @sin(rotation.shortest(look.yaw - body.yaw)) * beside_ladder;
         const lean = 0.04 * step.amount + 0.16 * step.run * step.amount * step.forward + 0.30 * self.bent + self.landing.at * 1.2;
         const drift = @sin(body.clock * 0.6) * 0.015;
 
         // The chest turns against the hips, so that shoulders and head stay where they look.
         // Whoever holds something brings the left shoulder forward.
-        const aside = 0.5 * self.holding;
+        const aside = 0.5 * self.holding * (1 - beside_ladder);
         const against = ry(-step.twist * 0.75 - aside * 0.5);
         const pushed = mul(rz(-self.lean.aside.at), rx(self.lean.back.at));
 
-        body.turnBone(.spine, mul(mul(against, pushed), rx(-lean * 0.6 + pitch * 0.25 + step.breath * 0.008)));
-        body.turnBone(.chest, mul(mul(against, pushed), rx(-lean * 0.4 + pitch * 0.25 + step.breath * 0.012)));
+        body.turnBone(.spine, mul(mul(against, pushed), rx(-lean * 0.6 + back_pitch * 0.25 + step.breath * 0.008)));
+        body.turnBone(.chest, mul(mul(against, pushed), rx(-lean * 0.4 + back_pitch * 0.25 + step.breath * 0.012)));
         const steady = mul(ry(step.twist * 0.25 + aside * 0.5), back(pushed));
         const side, const up = body.gaze.head;
-        body.turnBone(.neck, mul(mul(steady, ry(side * 0.4)), rx(lean * 0.5 + pitch * 0.2 + up * 0.4)));
-        body.turnBone(.head, mul(ry(aside * 0.5 + side * 0.6), rx(lean * 0.5 + pitch * 0.3 + up * 0.6 + drift)));
+        body.turnBone(.neck, mul(mul(steady, ry(side * 0.4 + head_yaw * 0.4)), rx(lean * 0.5 + pitch * 0.2 + up * 0.4)));
+        body.turnBone(.head, mul(ry(aside * 0.5 + side * 0.6 + head_yaw * 0.6), rx(lean * 0.5 + pitch * 0.3 + up * 0.6 + drift)));
     }
 
     /// The hips carry everything. In a walk they are highest over the standing leg, in a run lowest.
@@ -170,7 +175,8 @@ pub const Gait = struct {
 
         const aside = -@cos(over_left_foot) * 0.02 * step.amount * (1 - step.run * 0.5);
         const height = model.legs * (bob - bend) - self.landing.at / model.scale;
-        body.hips = .{ aside * model.legs, height, 0 };
+        const from_ladder = 0.08 / model.scale * self.climb.amount;
+        body.hips = .{ aside * model.legs, height, from_ladder };
 
         const sway = rz(@cos(over_left_foot) * 0.03 * step.amount);
         body.turnBone(.hips, mul(ry(step.twist), sway));
@@ -192,14 +198,14 @@ pub const Gait = struct {
         self.steps.reach(body, dt);
         if (self.holding <= 0.01) return;
 
-        for ([_]Arm{ right, left }) |arm| self.hold(body, arm, self.graspWithin(body, arm.side), elbowOf(arm.side));
+        for ([_]Arm{ right, left }) |arm| self.hold(body, arm, self.graspWithin(body, arm.side), self.elbowOf(arm.side));
     }
 
     /// Nobody sees where these arms begin. So the hands come first, then the elbows, and the shoulders are wherever that ends.
     pub fn raiseArms(self: *Gait, body: *Body, look: DrawBody) void {
         const turned = rx(look.pitch);
         self.holding = 1;
-        self.bar = barOf(look);
+        if (look.holds_bar) self.bar = barOf(look, look.yaw);
         body.hips = @splat(0);
         body.arms_moved = .initFill(@splat(0));
         body.turnBone(.hips, turned);
@@ -251,21 +257,66 @@ pub const Gait = struct {
     }
 
     /// Where it points to. The right one stays beside whatever ends at the shoulder.
-    fn elbowOf(side: Side) V3 {
-        return if (side == .right) .{ 1.1, -0.75, 0.2 } else .{ -0.45, -1, 0 };
+    fn elbowOf(self: *const Gait, side: Side) V3 {
+        const beside_bar: V3 = if (side == .right) .{ 1.1, -0.75, 0.2 } else .{ -0.45, -1, 0 };
+        const beside_ladder: V3 = .{ -side.sign() * 0.8, -1, 0.2 };
+        return beside_bar + (beside_ladder - beside_bar) * splat(self.climb.amount);
     }
 
     /// Where a hand is that belongs to a whole body. A short arm holds something long further back.
     pub fn graspWithin(self: *const Gait, body: *const Body, side: Side) Grasp {
         var grasp = self.graspOf(body, side);
         const ahead = rotation.turn(self.bar.along, .{ 0, 0, -1 });
-        grasp.middle -= ahead * splat(beyond(body, armOf(side).limb, grasp.wrist(body), ahead));
+        const too_far = beyond(body, armOf(side).limb, grasp.wrist(body), ahead);
+        grasp.middle -= ahead * splat(too_far * (1 - self.climb.amount));
+        // Whoever stands over the end of a ladder only stretches a hand toward it.
+        if (self.climb.amount > 0) grasp.middle -= outOfReach(body, armOf(side).limb, grasp.wrist(body));
         return grasp;
     }
 
-    /// The left palm is under what goes along, and the right one more to its side. Around a handle both come from behind.
     pub fn graspOf(self: *const Gait, body: *const Body, side: Side) Grasp {
-        const grip = if (side == .right) self.bar.right_hand else self.bar.left_hand;
+        const on_bar = self.bar.graspOf(body, side);
+        if (self.climb.amount == 0) return on_bar;
+
+        const on_ladder = self.rails(body).graspOf(body, side);
+        var grasp = on_bar.toward(on_ladder, self.climb.amount);
+        grasp.middle += (on_ladder.middle - on_bar.middle) * splat(self.climb.amount);
+        grasp.radius += (on_ladder.radius - on_bar.radius) * self.climb.amount;
+        grasp.tips *= 1 - self.climb.amount;
+        if (self.climb.amount > 0.3) grasp.points_at = null;
+        return grasp;
+    }
+
+    /// The ladder as something that both hands hold.
+    fn rails(self: *const Gait, body: *const Body) Bar {
+        const ladder = self.climb.ladder;
+        return .{
+            .begin = rotation.turn(ry(-body.yaw), @as(V3, ladder.middle) - body.feet),
+            .along = ry(ladder.yaw - body.yaw),
+            .right_hand = self.climb.gripOf(.right, body.feet[1]),
+            .left_hand = self.climb.gripOf(.left, body.feet[1]),
+        };
+    }
+};
+
+fn isInAir(look: DrawBody) bool {
+    return !look.grounded and !look.climbs;
+}
+
+fn isHolding(look: DrawBody) bool {
+    return look.holds_bar or look.climbs;
+}
+
+/// Something long in both hands, seen from the body.
+const Bar = struct {
+    begin: V3 = @splat(0),
+    along: rotation.Q = rotation.none,
+    right_hand: Grip = .{},
+    left_hand: Grip = .{},
+
+    /// The left palm is under what goes along, and the right one more to its side. Around a handle both come from behind.
+    fn graspOf(self: Bar, body: *const Body, side: Side) Grasp {
+        const grip = if (side == .right) self.right_hand else self.left_hand;
         const lying: Holding = if (side == .right) across else below;
         const standing: Holding = .{
             .facing = .{ side.sign() * 0.92, 0, 0.38 },
@@ -282,7 +333,7 @@ pub const Gait = struct {
         for (&thumb, lying.thumb, standing.thumb) |*way, one, other| way.* = one * splat(1 - upright) + other * splat(upright);
 
         const metre = 1 / body.model.scale;
-        const turned = self.bar.along;
+        const turned = self.along;
         var grasp: Grasp = .init(
             side,
             self.placeOn(body, grip.place),
@@ -309,9 +360,9 @@ pub const Gait = struct {
     }
 
     /// Something that is so far to the right, up and ahead of where the bar begins.
-    fn placeOn(self: *const Gait, body: *const Body, away: [3]f32) V3 {
+    fn placeOn(self: Bar, body: *const Body, away: [3]f32) V3 {
         const place: V3 = .{ away[0], away[1], -away[2] };
-        return (self.bar.begin + rotation.turn(self.bar.along, place)) / splat(body.model.scale);
+        return (self.begin + rotation.turn(self.along, place)) / splat(body.model.scale);
     }
 };
 
@@ -328,11 +379,11 @@ const across: Holding = .{
     .thumb = .{ .{ 0.1, 0.9, 0.4 }, .{ 0.7, 0.55, 0.35 }, .{ 0.95, -0.1, 0.3 } },
 };
 
-/// Seen from the body.
-fn barOf(look: DrawBody) Gait.Bar {
+/// Seen from a body that is turned to `yaw`.
+fn barOf(look: DrawBody, yaw: f32) Bar {
     return .{
-        .begin = rotation.turn(ry(-look.yaw), @as(V3, look.bar) - @as(V3, look.feet)),
-        .along = rotation.ofAngles(.{ .yaw = look.bar_yaw - look.yaw, .pitch = look.bar_pitch, .roll = look.bar_roll }),
+        .begin = rotation.turn(ry(-yaw), @as(V3, look.bar) - @as(V3, look.feet)),
+        .along = rotation.ofAngles(.{ .yaw = look.bar_yaw - yaw, .pitch = look.bar_pitch, .roll = look.bar_roll }),
         .right_hand = look.right_hand,
         .left_hand = look.left_hand,
     };
@@ -349,6 +400,13 @@ fn beyond(body: *const Body, arm: limbs.Limb, wrist: V3, ahead: V3) f32 {
     const aside = math.length(from_shoulder - ahead * splat(along));
     const reach = limbs.length(body, arm) * 0.98;
     return @max(0, along - @sqrt(@max(0, reach * reach - aside * aside)));
+}
+
+/// What is missing on the way from the shoulder.
+fn outOfReach(body: *const Body, arm: limbs.Limb, wrist: V3) V3 {
+    const way = wrist - body.places[body.model.node(arm.upper).?].p;
+    const reach = limbs.length(body, arm) * 0.98;
+    return way * splat(@max(0, 1 - reach / math.length(way)));
 }
 
 /// Follows something, swings a little past it, and comes to rest there.

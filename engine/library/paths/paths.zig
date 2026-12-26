@@ -2,7 +2,7 @@
 const std = @import("std");
 const engine = @import("engine");
 const paths = @import("paths");
-const Solids = @import("scene").Solids;
+const Region = @import("scene").Region;
 
 /// The game calculates with twice as many digits.
 const Place = @Vector(3, f64);
@@ -10,7 +10,7 @@ const Place = @Vector(3, f64);
 /// Ways, and all that they are made of.
 const Finding = opaque {};
 
-extern fn kengi_begin_ways(map: *const Solids, stride: *const paths.Stride, starts: [*]const [3]f32, count: usize) ?*Finding;
+extern fn kengi_begin_ways(looking: *const paths.Looking) ?*Finding;
 extern fn kengi_explore(finding: *Finding, together: paths.Together) void;
 extern fn kengi_forget_ways(finding: *Finding) void;
 extern fn kengi_go_on(finding: *Finding) void;
@@ -19,6 +19,8 @@ extern fn kengi_somewhere(finding: *Finding, number: u64, found: *[3]f32) bool;
 
 /// What the game said about its people.
 var stride: ?paths.Stride = null;
+/// The name of the regions where they climb.
+var ladder: [12]u8 = @splat(0);
 
 /// Nothing where no bot can be.
 var finding: ?*Finding = null;
@@ -26,9 +28,12 @@ var finding: ?*Finding = null;
 var finder: ?std.Thread = null;
 var is_done: std.atomic.Value(bool) = .init(false);
 
-pub fn begin(size: Place, stair: f64, leap: f64) void {
+pub fn begin(size: Place, stair: f64, leap: f64, climbs: anytype) void {
     if (stride != null) @panic("a game has the ways of only one kind of people");
     stride = .{ .size = single(size), .stair = @floatCast(stair), .leap = @floatCast(leap) };
+    const name = climbs.slice();
+    if (name.len > ladder.len) @panic("a name on the map has at most 12 letters");
+    @memcpy(ladder[0..name.len], name);
 }
 
 pub const PartOfWorld = struct {
@@ -68,12 +73,32 @@ fn look(wanted: paths.Stride) !void {
     const shared = engine.shared.*;
     var starts: [shared.places.len][3]f32 = undefined;
     for (shared.places[0..shared.place_count], starts[0..shared.place_count]) |place, *start| start.* = place.position;
-    const begun = kengi_begin_ways(&shared.map(), &wanted, &starts, shared.place_count) orelse return error.OutOfMemory;
+    var ladders: [shared.regions.len]Region = undefined;
+    const looking: paths.Looking = .{
+        .map = shared.map(),
+        .stride = wanted,
+        .ladders = &ladders,
+        .ladder_count = findLadders(&ladders),
+        .starts = &starts,
+        .start_count = shared.place_count,
+    };
+    const begun = kengi_begin_ways(&looking) orelse return error.OutOfMemory;
     errdefer kengi_forget_ways(begun);
 
     is_done.store(false, .monotonic);
     finder = try .spawn(.{}, explore, .{begun});
     finding = begun;
+}
+
+fn findLadders(found: []Region) usize {
+    const shared = engine.shared.*;
+    var count: usize = 0;
+    for (shared.regions[0..shared.region_count]) |region| {
+        if (!std.mem.eql(u8, &region.name, &ladder)) continue;
+        found[count] = region;
+        count += 1;
+    }
+    return count;
 }
 
 fn explore(wanted: *Finding) void {

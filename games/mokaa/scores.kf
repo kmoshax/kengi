@@ -11,16 +11,18 @@ struct Scores {
     shown = Spring()
 
     fn draw(_ pane: Pane, _ player: Player, _ dt: s) {
-        shown.follow(player.reads ? 1 : 0, half: 0.045s, dt: dt)
+        let result = resultOfRound()
+        let isWanted = player.reads || (result?.age ?? 0s) > 1.4s
+        shown.follow(isWanted ? 1 : 0, half: 0.045s, dt: dt)
         let part = clamp(shown.value, 0, 1)
         if part < 0.01 { return }
 
-        lens(exposure: 1 - part * 0.4, blur: part * 0.7, color: 1 - part * 0.45)
+        if result == null { lens(exposure: 1 - part * 0.4, blur: part * 0.7, color: 1 - part * 0.45) }
         // A white sky stays white with less light, so it needs a tone over it as well.
         pane.box(0, size: (halfWidth * 2, 1), soot, strength: part * 0.7)
         let sheet = pane.moved(by: (0, (1 - part) * -0.012)).faded(to: part)
-        drawTeam(sheet.moved(by: (-half - 0.05, 0.4)), .allies, "Allies")
-        drawTeam(sheet.moved(by: (0.05, 0.4)), .axis, "Axis")
+        drawTeam(sheet.moved(by: (-half - 0.05, 0.4)), .allies, result?.what == .allies ? "Allies win" : "Allies")
+        drawTeam(sheet.moved(by: (0.05, 0.4)), .axis, result?.what == .axis ? "Axis win" : "Axis")
     }
 
     fn drawTeam(_ pane: Pane, _ team: Team, _ title: string) {

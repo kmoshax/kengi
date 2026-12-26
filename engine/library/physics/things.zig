@@ -60,6 +60,7 @@ pub const Thing = struct {
     size: V3,
     velocity: V3,
     spin: V3,
+    is_fixed: bool,
 
     /// How fast a place on it goes.
     pub fn velocityAt(self: *const Thing, place: V3) V3 {
@@ -74,17 +75,19 @@ pub const Thing = struct {
         return self.position + rotation.turn(turned, @min(@max(inside, -half), half));
     }
 
-    fn isBetween(self: *const Thing, low: V3, high: V3) bool {
-        const nearest = @min(@max(self.position, low), high);
-        return math.length(self.position - nearest) <= math.length(self.size) * 0.5;
-    }
-
     fn box(self: *const Thing) TurnedBox {
         var made: TurnedBox = .init(self.position, rotation.ofAngles(self.facing), self.size);
         made.key = self.key;
+        made.is_fixed = self.is_fixed;
         return made;
     }
 };
+
+/// Whether something of that size, however it is turned, may reach into there.
+fn mayTouch(position: V3, size: V3, low: V3, high: V3) bool {
+    const nearest = @min(@max(position, low), high);
+    return math.length(position - nearest) <= math.length(size) * 0.5;
+}
 
 /// All of them, as a part of the world.
 pub const Things = struct {
@@ -93,13 +96,17 @@ pub const Things = struct {
     /// What was found last. It stays until somebody asks again.
     var boxes: [most]TurnedBox = undefined;
 
-    fn all(self: Things, room: *[most]Thing) []const Thing {
+    const everywhere: V3 = @splat(std.math.inf(f32));
+
+    /// Those that may reach into there.
+    fn between(self: Things, low: V3, high: V3, room: *[most]Thing) []const Thing {
         var count: usize = 0;
         inline for (sorts) |sort| {
             for (&self.world.pool(sort.Known).places, 0..) |*place, slot| {
                 const is_itself = std.meta.eql(engine.current.who, self.world.pool(sort.Known).at(slot));
                 if (!place.isThere() or is_itself) continue;
                 const body = &@field(place.data, sort.field);
+                if (!mayTouch(@floatCast(body.position), @floatCast(body.size), low, high)) continue;
                 room[count] = .{
                     .index = sort.first + slot,
                     .life = place.life,
@@ -109,6 +116,7 @@ pub const Things = struct {
                     .size = @floatCast(body.size),
                     .velocity = @floatCast(body.velocity),
                     .spin = @floatCast(body.spin),
+                    .is_fixed = body.isFixed,
                 };
                 count += 1;
             }
@@ -118,23 +126,20 @@ pub const Things = struct {
 
     pub fn near(self: Things, low: V3, high: V3, found: *physics.Near) void {
         var room: [most]Thing = undefined;
-        var count: usize = 0;
-        for (self.all(&room)) |*thing| {
-            if (!thing.isBetween(low, high)) continue;
-            boxes[count] = thing.box();
-            count += 1;
-        }
-        const around: physics.TurnedBoxes = .{ .list = boxes[0..count] };
+        const things = self.between(low, high, &room);
+        for (things, boxes[0..things.len]) |*thing, *box| box.* = thing.box();
+        const around: physics.TurnedBoxes = .{ .list = boxes[0..things.len] };
         around.near(low, high, found);
     }
 
     pub fn distance(self: Things, from: V3, direction: V3, reach: f32) ?f32 {
         var room: [most]Thing = undefined;
         var nearest = reach;
-        for (self.all(&room)) |*thing| {
+        const end = from + direction * splat(reach);
+        for (self.between(@min(from, end), @max(from, end), &room)) |*thing| {
             const along = math.dot(thing.position - from, direction);
             const passes_at = from + direction * splat(math.clamp(along, 0, reach));
-            if (!thing.isBetween(passes_at, passes_at)) continue;
+            if (!mayTouch(thing.position, thing.size, passes_at, passes_at)) continue;
 
             const box = thing.box();
             const alone: physics.TurnedBoxes = .{ .list = (&box)[0..1] };
@@ -149,7 +154,7 @@ pub const Things = struct {
         const place = by.to + direction * splat(lean);
         var room: [most]Thing = undefined;
         var count: usize = 0;
-        for (self.all(&room)) |thing| {
+        for (self.between(place - size, place + size, &room)) |thing| {
             if (count == touched.len) break;
             const box = thing.box();
             var found: physics.Near = .{};
@@ -164,13 +169,12 @@ pub const Things = struct {
 
     /// What somebody stands on with those feet.
     pub fn below(self: Things, feet: V3) ?Thing {
-        const steps_over = 0.25;
+        const size: V3 = .{ 0.3, 0.25, 0.3 };
         var room: [most]Thing = undefined;
-        for (self.all(&room)) |thing| {
+        for (self.between(feet - size, feet + size, &room)) |thing| {
             const box = thing.box();
             var found: physics.Near = .{};
             const alone: physics.TurnedBoxes = .{ .list = (&box)[0..1] };
-            const size: V3 = .{ 0.3, steps_over, 0.3 };
             alone.near(feet - size, feet + size, &found);
             if (found.touches(feet, size)) return thing;
         }
@@ -180,7 +184,7 @@ pub const Things = struct {
     /// For the engine.
     pub fn copyTo(self: Things, room: []TurnedBox) usize {
         var known: [most]Thing = undefined;
-        const things = self.all(&known);
+        const things = self.between(-everywhere, everywhere, &known);
         const count = @min(things.len, room.len);
         for (things[0..count], room[0..count]) |*thing, *box| box.* = thing.box();
         return count;

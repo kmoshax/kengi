@@ -11,6 +11,8 @@ pub const TurnedBox = extern struct {
     low: [3]f32,
     /// Tells it apart from others.
     key: u32 = 0,
+    /// Nothing moves it but the game.
+    is_fixed: bool = false,
     high: [3]f32,
     planes: [6]physics.Plane,
 

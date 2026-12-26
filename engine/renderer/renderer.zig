@@ -156,6 +156,7 @@ pub const Renderer = struct {
     begun: [piece_names.len]bool = @splat(false),
     are_all_begun: bool = false,
     has_world: bool = false,
+    is_hidden: bool = false,
     /// Whether everything can be drawn that is not a piece.
     are_basics_made: bool = false,
     progress: drawing.Progress = .{},
@@ -268,7 +269,13 @@ pub const Renderer = struct {
         }
         try self.scans.change(self.gpa, world.shelf, world.scans);
         self.has_world = true;
+        self.is_hidden = false;
         self.are_all_begun = false;
+    }
+
+    /// The game leaves this world, and speaks of the next one before that can be shown. Until then only what lies over the picture is drawn.
+    pub fn hide(self: *Renderer) void {
+        self.is_hidden = true;
     }
 
     /// Whether nothing is missing from the picture any more.
@@ -279,13 +286,13 @@ pub const Renderer = struct {
     /// How much of what the world needs is there, from 0 to 1.
     pub fn share(self: *const Renderer) f32 {
         const made = self.progress.share();
-        const shown = if (self.has_world) self.scans.share() else 0;
+        const shown = if (self.has_world and !self.is_hidden) self.scans.share() else 0;
         return made * 0.6 + shown * 0.4;
     }
 
     /// Some of its pieces may still be missing.
     fn canDrawWorld(self: *const Renderer) bool {
-        return self.has_world and self.are_basics_made;
+        return self.has_world and !self.is_hidden and self.are_basics_made;
     }
 
     /// Returns when all of them are made.

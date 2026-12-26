@@ -46,6 +46,27 @@ export function boxOf(level: Bsp, brush: Brush, planeOf: (plane: number) => Plan
   return { frame: lying(subtract(middle, [0, size[1] / 2, 0]), up, ahead.one.normal), middle, size };
 }
 
+/** Around all of them along the axes, looking along where it is thinner. */
+export function boxAround(level: Bsp, brushes: Brush[], planeOf: (plane: number) => Plane): Box {
+  const low: Vector3 = [Infinity, Infinity, Infinity];
+  const high: Vector3 = [-Infinity, -Infinity, -Infinity];
+  for (const brush of brushes) {
+    for (const { normal, far } of level.sides.slice(brush.firstSide, brush.firstSide + brush.sides).map(side => planeOf(side.plane))) {
+      const axis = normal.findIndex(value => Math.abs(value) > 0.9999);
+      if (axis < 0) continue;
+      if (normal[axis]! > 0) high[axis] = Math.max(high[axis]!, far);
+      else low[axis] = Math.min(low[axis]!, -far);
+    }
+  }
+
+  const middle = low.map((value, axis) => (value + high[axis]!) / 2) as Vector3;
+  const [x, y, z] = subtract(high, low);
+  const looksAlongX = x! < z!;
+  const ahead: Vector3 = looksAlongX ? [1, 0, 0] : [0, 0, -1];
+  const size: Vector3 = looksAlongX ? [z!, y!, x!] : [x!, y!, z!];
+  return { frame: lying(subtract(middle, [0, y! / 2, 0]), [0, 1, 0], ahead), middle, size };
+}
+
 function deepOf({ one, other }: Pair): number {
   return one.far + other.far;
 }

@@ -24,6 +24,10 @@ const Pipelines = drawing.Pipelines("shapes", .{
 pub const Piece = struct {
     /// Whatever a game can show. They must live as long as this does.
     files: []const scene.Map = &.{},
+    /// Has the loose parts of the map, which come after all files.
+    level: ?scene.Map = null,
+    /// So many scans of shapes and people come before those that the map names.
+    scans_before: usize = 0,
     /// Its files are still being read. What it is drawn with can already be made ready.
     is_expected: bool = false,
     pipelines: Pipelines = .{},
@@ -36,11 +40,21 @@ pub const Piece = struct {
     gpa: std.mem.Allocator = undefined,
 
     pub fn isUsed(self: *const Piece, _: *const Shared) bool {
-        return self.is_expected or self.files.len > 0;
+        const has_loose = if (self.level) |level| level.list(.loose).len > 0 else false;
+        return self.is_expected or self.files.len > 0 or has_loose;
     }
 
     pub fn refresh(self: *Piece, workshop: *const drawing.Workshop) !void {
         try self.pipelines.refresh(workshop);
+    }
+
+    /// Everything else is the same in every world.
+    pub fn change(self: *Piece, gpu: *vk.Gpu, new: Piece) void {
+        if (self.shelf) |*shelf| {
+            shelf.free(gpu);
+            self.memory.free(self.gpa);
+        }
+        self.* = .{ .files = new.files, .level = new.level, .scans_before = new.scans_before, .pipelines = self.pipelines };
     }
 
     pub fn free(self: *Piece, gpu: *vk.Gpu) void {
@@ -52,7 +66,7 @@ pub const Piece = struct {
 
     pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
         if (self.shelf == null) {
-            self.shelf = try .init(shot.gpa, shot.gpu, self.files);
+            self.shelf = try .init(shot.gpa, shot.gpu, self.files, self.level, self.scans_before);
             self.gpa = shot.gpa;
         }
         const shown = shot.shared.pieces.shapes.list();

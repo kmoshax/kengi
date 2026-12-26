@@ -26,6 +26,8 @@ pub struct Person {
     /// What pushes the upper body right now, and which way. A blow is about as long as 1.
     pub pushed: vec3 = 0
     pub holds: Bar? = null
+    /// While somebody is on it, their hands are too, and not on what they hold.
+    pub climbs: Ladder? = null
 
     /// Anywhere else than in `on view` it does nothing.
     pub fn draw() {
@@ -42,6 +44,7 @@ pub struct Arms {
     pub eye: vec3<m>
     pub look: Look
     pub holds: Bar
+    pub climbs: Ladder? = null
     pub face = 0
 
     /// Anywhere else than in `on view` it does nothing.
@@ -56,6 +59,18 @@ pub struct Bar {
     pub along: Look
     pub right: Grip
     pub left: Grip
+}
+
+/// Hands go along its two rails, and feet from rung to rung.
+pub struct Ladder {
+    /// Between the rails and the two ends.
+    pub middle: vec3<m>
+    /// Where whoever climbs it looks.
+    pub facing: Look
+    pub wide: m
+    pub long: m
+    /// From one rung to the next.
+    pub gap: m = 30cm
 }
 
 /// Where a hand closes around something.

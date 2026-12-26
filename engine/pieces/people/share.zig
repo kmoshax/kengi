@@ -45,6 +45,19 @@ pub const Grip = extern struct {
     points: bool = false,
 };
 
+/// What somebody climbs.
+pub const Ladder = extern struct {
+    /// Between its two rails and its two ends.
+    middle: [3]f32 = @splat(0),
+    /// Where a climber looks.
+    yaw: f32 = 0,
+    wide: f32 = 0.45,
+    /// From its lower to its upper end.
+    long: f32 = 0,
+    /// From one rung to the next.
+    gap: f32 = 0.3,
+};
+
 /// One character to draw. The engine moves its bones, hair and face.
 pub const DrawBody = extern struct {
     /// Or the eye of somebody of whom only the arms are drawn.
@@ -72,7 +85,10 @@ pub const DrawBody = extern struct {
     left_hand: Grip = .{},
     /// Something that pushes the upper body right now, and which way. A blow is about as long as 1.
     push: [3]f32 = @splat(0),
+    ladder: Ladder = .{},
     holds_bar: bool = false,
+    /// Hands and feet are on the ladder, and not on what it holds.
+    climbs: bool = false,
     grounded: bool = true,
     /// Nothing holds it up any more: it falls, and lies wherever that ends.
     limp: bool = false,

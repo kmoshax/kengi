@@ -37,6 +37,7 @@ pub const help =
     \\  --stand <yaw,pitch,number,key...>  for check, the first player stands still, looks there, has pressed this number key
     \\                                     and presses the others once a second, such as left_mouse
     \\  --through <slot>                   for check, what this player sees. The first bot has slot 63, the next 62
+    \\  --beside <slot>                    for check, go along with this player and look at them from outside
     \\  --turning <speed>                  every --eye and whoever stands turns left and right, so many radians a second
     \\  --film <n>x<seconds>               put that many pictures, so far apart, on one sheet
     \\  --opening <file>                   for check, a sheet of what is on the screen from the first moment until the world is there
@@ -50,7 +51,7 @@ pub const help =
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "kept", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "turning", "clock", "fly", "picture", "heard", "problems", "pose", "turns", "opening", "change", "through" };
+const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "kept", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "turning", "clock", "fly", "picture", "heard", "problems", "pose", "turns", "opening", "change", "through", "beside" };
 
 pub const Options = struct {
     mode: Mode,
@@ -107,6 +108,7 @@ pub const Options = struct {
     fly: f32 = 0,
     stand: ?Input = null,
     through: ?u32 = null,
+    beside: ?u32 = null,
     pose: []const u8 = "",
     turns: []const u8 = "",
     opening: []const u8 = "",

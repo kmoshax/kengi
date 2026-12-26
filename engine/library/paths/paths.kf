@@ -3,10 +3,10 @@
 import engine.*
 import math.*
 
-/// The ways of people who are so large, walk over so high a stair and jump so high. A game asks once, for a constant. They are found out
-/// when a match begins, on the server only, and until then none leads anywhere.
-pub fn paths(size: vec3<m>, stair: m, leap: m) -> Paths {
-    begin(size, stair, leap)
+/// The ways of people who are so large, walk over so high a stair and jump so high. In regions of the map that are called `climbs` they
+/// climb. A game asks once, for a constant. They are found out when a match begins, on the server only, and until then none leads anywhere.
+pub fn paths(size: vec3<m>, stair: m, leap: m, climbs: string = "") -> Paths {
+    begin(size, stair, leap, climbs)
     return Paths()
 }
 
@@ -30,6 +30,6 @@ pub struct Step {
     pub leaps: bool
 }
 
-native fn begin(_ size: vec3<m>, _ stair: m, _ leap: m)
+native fn begin(_ size: vec3<m>, _ stair: m, _ leap: m, _ climbs: string)
 native fn stepToward(_ goal: vec3<m>, _ from: vec3<m>, _ who: int) -> (vec3<m>, m, bool)?
 native fn somewhereOnFoot(_ number: int) -> vec3<m>?

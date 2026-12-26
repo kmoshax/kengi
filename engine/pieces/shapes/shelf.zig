@@ -17,15 +17,18 @@ pub const Shelf = struct {
     materials: vk.Buffer(shaders.Material),
     arena: std.heap.ArenaAllocator,
 
-    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, files: []const scene.Map) !Shelf {
+    /// Each file is one shape, and after them each loose part of the level.
+    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, files: []const scene.Map, level: ?scene.Map, scans_before: usize) !Shelf {
         var scratch: std.heap.ArenaAllocator = .init(gpa);
         defer scratch.deinit();
         var all: Everything = .{ .arena = scratch.allocator(), .scans = 0 };
 
         var arena: std.heap.ArenaAllocator = .init(gpa);
         errdefer arena.deinit();
-        const shapes = try arena.allocator().alloc([]const Portion, files.len);
-        for (files, shapes) |file, *portions| portions.* = try all.add(arena.allocator(), file);
+        const loose = if (level) |map| map.list(.loose) else &.{};
+        const shapes = try arena.allocator().alloc([]const Portion, files.len + loose.len);
+        for (files, shapes[0..files.len]) |file, *portions| portions.* = try all.addFile(arena.allocator(), file);
+        if (level) |map| try all.addLoose(arena.allocator(), map, scans_before, shapes[files.len..]);
 
         return .{
             .shapes = shapes,
@@ -51,30 +54,60 @@ const Everything = struct {
     /// How many scans the files so far have named.
     scans: usize,
 
-    fn add(self: *Everything, gpa: std.mem.Allocator, file: scene.Map) ![]const Portion {
-        const first_vertex: u32 = @intCast(self.vertices.items.len);
-        const first_index: u32 = @intCast(self.indices.items.len);
-        const first_material: u32 = @intCast(self.materials.items.len);
-
-        try self.vertices.appendSlice(self.arena, file.list(.vertices));
-        for (file.list(.indices)) |index| try self.indices.append(self.arena, first_vertex + index);
-        for (file.list(.material)) |material| try self.materials.append(self.arena, .{ .tint = material.tint, .kind = self.kindOf(material.kind) });
+    fn addFile(self: *Everything, gpa: std.mem.Allocator, file: scene.Map) ![]const Portion {
+        const first_material = try self.addMaterials(file, self.scans);
         self.scans += file.list(.scans).len;
+        return self.addParts(gpa, file, file.list(.parts), first_material);
+    }
 
-        const portions = try gpa.alloc(Portion, file.list(.parts).len);
-        for (portions, file.list(.parts)) |*portion, part| portion.* = .{
-            .first = first_index + part.first,
-            .count = part.count,
-            .material = first_material + part.material,
-            .ball = .around(file.list(.vertices), file.list(.indices)[part.first..][0..part.count]),
-        };
-        return portions;
+    /// Several of them may look alike.
+    fn addLoose(self: *Everything, gpa: std.mem.Allocator, level: scene.Map, scans_before: usize, shapes: [][]const Portion) !void {
+        const first_material = try self.addMaterials(level, scans_before);
+        const known = try self.arena.alloc(?[]const Portion, level.list(.kinds).len);
+        @memset(known, null);
+
+        for (level.list(.loose), shapes) |loose, *portions| {
+            const kind = level.list(.kinds)[loose.kind];
+            const parts = level.list(.parts)[kind.first..][0..kind.count];
+            portions.* = known[loose.kind] orelse try self.addParts(gpa, level, parts, first_material);
+            known[loose.kind] = portions.*;
+        }
     }
 
     /// The renderer lists the scans of all files after those that a game could name.
-    fn kindOf(self: *const Everything, kind: shaders.Surface) shaders.Surface {
-        const number = @backingInt(kind);
-        if (number < shaders.first_scan) return kind;
-        return @fromBackingInt(@intCast(number + max_scans + self.scans));
+    fn addMaterials(self: *Everything, file: scene.Map, scans_before: usize) !u32 {
+        const first = self.materials.items.len;
+        for (file.list(.material)) |material| {
+            const number = @backingInt(material.kind);
+            const kind = if (number < shaders.first_scan) number else number + max_scans + scans_before;
+            try self.materials.append(self.arena, .{ .tint = material.tint, .kind = @fromBackingInt(@intCast(kind)) });
+        }
+        return @intCast(first);
+    }
+
+    /// Only the corners between their first and their last one.
+    fn addParts(self: *Everything, gpa: std.mem.Allocator, file: scene.Map, parts: []const scene.Part, first_material: u32) ![]const Portion {
+        const vertices = file.list(.vertices);
+        var first: u32 = @intCast(vertices.len);
+        var end: u32 = 0;
+        for (parts) |part| for (file.list(.indices)[part.first..][0..part.count]) |corner| {
+            first = @min(first, corner);
+            end = @max(end, corner + 1);
+        };
+        const first_vertex: u32 = @intCast(self.vertices.items.len);
+        if (first < end) try self.vertices.appendSlice(self.arena, vertices[first..end]);
+
+        const portions = try gpa.alloc(Portion, parts.len);
+        for (portions, parts) |*portion, part| {
+            const indices = file.list(.indices)[part.first..][0..part.count];
+            portion.* = .{
+                .first = @intCast(self.indices.items.len),
+                .count = part.count,
+                .material = first_material + part.material,
+                .ball = .around(vertices, indices),
+            };
+            for (indices) |corner| try self.indices.append(self.arena, first_vertex + corner - first);
+        }
+        return portions;
     }
 };

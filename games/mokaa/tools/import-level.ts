@@ -9,11 +9,12 @@ import { Pack } from "../../../engine/scene/authoring/pack.ts";
 import type { Frame } from "../../../engine/scene/authoring/thing.ts";
 import { add, cross, dot, scale, subtract, unit, type Vector3 } from "../../../engine/scene/authoring/vectors.ts";
 import { bankOf } from "./bank.ts";
-import { readBsp, type Brush, type Entity, type Model, type Prop, type Side, type Surface } from "./bsp.ts";
+import { parseVector, readBsp, type Brush, type Entity, type Model, type Prop, type Side, type Surface } from "./bsp.ts";
 import { trianglesOf, type Net, type Point } from "./cells.ts";
 import { addCrust } from "./crust.ts";
 import type { Colours } from "./colours.ts";
 import { flatten } from "./curve.ts";
+import { laddersOf } from "./ladders.ts";
 import { greeneryOf, GROWN, isPlant, UNITS } from "./greenery.ts";
 import { netsOf } from "./ground.ts";
 import { isLeafyWall, leafyWallsOf, postsBetween } from "./leafy-walls.ts";
@@ -22,7 +23,7 @@ import { Packs, plain } from "./packs.ts";
 import type { Paintings } from "./paint.ts";
 import { shapeOf, type Shape } from "./shape.ts";
 import { tuftsBeside, type Triangle } from "./tufts.ts";
-import { isReplaced, thingFor, thingForBox, type Replaced } from "./things.ts";
+import { doorFor, isReplaced, thingFor, thingForBox, type Replaced } from "./things.ts";
 import { watersOf } from "./water.ts";
 
 const [game, input, measured, painted, output] = process.argv.slice(2);
@@ -79,6 +80,7 @@ const skippedProps = new Set<string>();
 const lawns: Triangle[] = [];
 const replaced: Replaced[] = [];
 const copies = new Copies();
+let doorCount = 0;
 
 importModels();
 importGrounds();
@@ -89,6 +91,7 @@ writeParts();
 copies.write(pack);
 importEntities();
 for (const water of watersOf(level, toMetres)) pack.add("waters", water);
+for (const ladder of laddersOf(level, planeOf)) pack.add("regions", ladder);
 
 const size = await pack.write(output);
 report(output, size);
@@ -104,8 +107,28 @@ function importModels(): void {
   );
   level.models.forEach((model, i) => {
     const { classname = "", origin } = owners.get(i) ?? {};
-    if (!ONLY_REGIONS.test(classname)) importModel(model, parseVector(origin));
+    const turns = classname === "func_rotatingdoor" && importDoor(model, parseVector(origin));
+    if (!turns && !ONLY_REGIONS.test(classname)) importModel(model, parseVector(origin));
   });
+}
+
+/** The game opens and shuts it. Gives false for a gate that stays where it is. */
+function importDoor(model: Model, origin: Vector3): boolean {
+  const brushes = level.brushes.slice(model.firstBrush, model.firstBrush + model.brushes);
+  const door = doorFor(level, brushes, plane => planeOf(plane, origin), doorCount);
+  if (!door) return false;
+
+  const hinge = toMetres(origin);
+  const isOnLeft = dot(subtract(hinge, door.box.middle), door.frame.right) < 0;
+  const frame = isOnLeft ? door.frame : turnedAround(door.frame);
+  const stuff = stuffOf(brushes.flatMap(brush => level.sides.slice(brush.firstSide, brush.firstSide + brush.sides)));
+  copies.loosen({ name: "door", thing: door.thing, frame, size: door.box.size, hinge, stuff });
+  doorCount++;
+  return true;
+}
+
+function turnedAround({ at, right, up, ahead }: Frame): Frame {
+  return { at, right: scale(right, -1), up, ahead: scale(ahead, -1) };
 }
 
 function importModel(model: Model, origin: Vector3): void {
@@ -393,10 +416,6 @@ function report(path: string, size: number): void {
     `${(size / 1e6).toFixed(1)} MB`,
   ];
   console.log(`${path}: ${parts.join(", ")}`);
-}
-
-function parseVector(text = "0 0 0"): Vector3 {
-  return text.split(/\s+/).map(Number) as Vector3;
 }
 
 /** z is up there, y is up here. */

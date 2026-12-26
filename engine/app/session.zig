@@ -12,6 +12,7 @@ const Beginning = @import("start.zig").Beginning;
 const Blind = @import("blind.zig").Blind;
 const Camera = @import("bridge").Camera;
 const Card = @import("card.zig").Card;
+const Companion = @import("companion.zig").Companion;
 const Evidence = @import("evidence.zig").Evidence;
 const Files = @import("files.zig").Files;
 const Hearing = @import("hearing.zig").Hearing;
@@ -65,6 +66,7 @@ pub const Session = struct {
     opened_in: f32 = 0,
     watch: Watch = .{},
     evidence: Evidence,
+    companion: ?Companion,
     things: Things,
 
     /// Where the first player looked from in the last picture, and how fast that moved, when it could be told.
@@ -93,6 +95,7 @@ pub const Session = struct {
             .card = null,
             .beginning = .{ .began = began },
             .evidence = .{ .gpa = gpa },
+            .companion = if (options.beside) |slot| .{ .slot = slot } else null,
             .things = .{ .gpa = gpa },
         };
         const hearing = try gpa.create(Hearing);
@@ -309,7 +312,8 @@ pub const Session = struct {
     }
 
     /// Nothing when it looks through the eyes of the player.
-    fn placeOfEye(self: *const Session, look: Look) ?Camera {
+    fn placeOfEye(self: *Session, look: Look) ?Camera {
+        if (self.companion) |*companion| if (companion.camera(self.players[0].host.shared)) |camera| return camera;
         var eye = look.eye orelse return null;
         const way = self.options.fly * (self.time() - self.look_began);
         eye.position = @as(V3, eye.position) + math.aim(eye.yaw, 0) * math.splat(way);

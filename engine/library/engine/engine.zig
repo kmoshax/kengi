@@ -26,6 +26,9 @@ pub const noise = walls.noise;
 
 pub const countOnMap = marked.countOnMap;
 pub const markedOnMap = marked.markedOnMap;
+pub const countLoose = marked.countLoose;
+pub const looseNamed = marked.looseNamed;
+pub const regionAround = marked.regionAround;
 
 pub const camera = drawing.camera;
 pub const box = drawing.box;

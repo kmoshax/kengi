@@ -26,7 +26,7 @@ pub const Things = struct {
     seen: std.AutoHashMapUnmanaged(u32, Seen) = .empty,
 
     /// One of its corners, because that also moves when it only turns.
-    const Seen = struct { corner: V3, home: V3, way: f32 = 0, seconds: f32 = 0 };
+    const Seen = struct { corner: V3, home: V3, depth: f32, way: f32 = 0, seconds: f32 = 0 };
 
     pub fn free(self: *Things) void {
         self.seen.deinit(self.gpa);
@@ -41,11 +41,14 @@ pub const Things = struct {
         for (shared.movingThings()) |*thing| {
             const examiner: Examiner = .{ .thing = thing, .shared = shared, .watch = watch };
             if (!examiner.hasPlace()) continue;
-            examiner.inWalls();
 
             const corner = thing.corners()[0];
+            const depth = examiner.depthInWalls();
             const known = try self.seen.getOrPut(self.gpa, thing.key);
-            if (known.found_existing) examiner.follow(known.value_ptr, corner, dt) else known.value_ptr.* = .{ .corner = corner, .home = corner };
+            if (known.found_existing) examiner.follow(known.value_ptr, corner, dt) else known.value_ptr.* = .{ .corner = corner, .home = corner, .depth = depth };
+
+            // Whoever made the level may have hung it into a wall.
+            examiner.tell("a thing is inside a wall", if (thing.is_fixed) depth - known.value_ptr.depth else depth, 0.06);
         }
     }
 };
@@ -76,14 +79,14 @@ const Examiner = struct {
     }
 
     /// Nothing solid is between the middle and a corner.
-    fn inWalls(self: Examiner) void {
+    fn depthInWalls(self: Examiner) f32 {
         const middle = self.thing.middle();
         var deep: f32 = 0;
         for (self.thing.corners()) |corner| {
             const far = math.length(corner - middle);
             deep = @max(deep, far - self.shared.rayToWhatStays(middle, math.normalize(corner - middle), far));
         }
-        self.tell("a thing is inside a wall", deep, 0.06);
+        return deep;
     }
 
     fn follow(self: Examiner, seen: *Things.Seen, corner: V3, dt: f32) void {
@@ -94,7 +97,7 @@ const Examiner = struct {
         if (moved < longest_jump) self.tell("a thing jumps", moved - fastest * dt, 0.06);
 
         const has_left = math.length(corner - seen.home) > home_reach;
-        if (has_left) seen.* = .{ .corner = corner, .home = corner };
+        if (has_left) seen.* = .{ .corner = corner, .home = corner, .depth = seen.depth };
         if (seen.seconds > patience) self.tell("a thing never lies still", seen.way / seen.seconds, 0.05);
     }
 };

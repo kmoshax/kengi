@@ -28,8 +28,11 @@ pub const Kinds = struct {
         var reader: Reader = .{ .arena = arena, .gpa = gpa, .map = map };
         try reader.vertices.appendSlice(arena, map.list(.vertices));
         const all = try arena.alloc([]const Portion, map.list(.kinds).len);
-        for (all, map.list(.kinds)) |*portions, kind| {
-            portions.* = if (kind.count == 0) &.{} else try reader.read(map.list(.parts)[kind.first..][0..kind.count]);
+        @memset(all, &.{});
+        for (map.list(.copies)) |copy| {
+            const kind = map.list(.kinds)[copy.kind];
+            const is_new = kind.count > 0 and all[copy.kind].len == 0;
+            if (is_new) all[copy.kind] = try reader.read(map.list(.parts)[kind.first..][0..kind.count]);
         }
         return .{ .all = all, .indices = reader.indices.items, .vertices = reader.vertices.items };
     }

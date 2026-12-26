@@ -27,6 +27,8 @@ struct Noises {
         let number = floor(walked / footstep)
         if number != strides && body.isGrounded {
             deeds.add(Deed(.step, stuffUnder(body.feet), force: body.flat.length / run))
+        } else if number != strides && body.isClimbing {
+            deeds.add(Deed(.step, .wood, force: 0.6))
         }
         strides = number
 

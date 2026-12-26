@@ -43,6 +43,11 @@ pub fn rz(a: f32) Q {
     return about(.{ 0, 0, 1 }, a);
 }
 
+/// The short way round to an angle.
+pub fn shortest(angle: f32) f32 {
+    return @mod(angle + std.math.pi, 2 * std.math.pi) - std.math.pi;
+}
+
 /// The shortest turn from one direction to another. Both have length 1.
 pub fn between(a: V3, b: V3) Q {
     const alike = math.dot(a, b);

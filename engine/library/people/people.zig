@@ -25,6 +25,7 @@ pub fn drawPerson(person: anytype) void {
         .push = near(person.pushed),
     };
     if (person.holds) |bar| give(&body, bar);
+    if (person.climbs) |ladder| climb(&body, ladder);
     show(body);
 }
 
@@ -40,6 +41,7 @@ pub fn drawArms(arms: anytype) void {
         .only_arms = true,
     };
     give(&body, arms.holds);
+    if (arms.climbs) |ladder| climb(&body, ladder);
     show(body);
 }
 
@@ -77,6 +79,17 @@ fn give(body: *DrawBody, bar: anytype) void {
     body.bar_roll = @floatCast(bar.along.roll);
     body.right_hand = gripOf(bar.right);
     body.left_hand = gripOf(bar.left);
+}
+
+fn climb(body: *DrawBody, ladder: anytype) void {
+    body.climbs = true;
+    body.ladder = .{
+        .middle = near(ladder.middle),
+        .yaw = @floatCast(ladder.facing.yaw),
+        .wide = @floatCast(ladder.wide),
+        .long = @floatCast(ladder.long),
+        .gap = @floatCast(ladder.gap),
+    };
 }
 
 fn gripOf(grip: anytype) Grip {

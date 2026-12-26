@@ -9,8 +9,8 @@ const Fault = @import("watch").Fault;
 const Watch = @import("watch").Watch;
 const png = @import("images").png;
 const Pen = @import("pen.zig").Pen;
+const cameraFor = @import("companion.zig").cameraFor;
 const V3 = math.V3;
-const splat = math.splat;
 
 /// How far away the camera stands, in metres.
 const distance = 2.2;
@@ -46,7 +46,7 @@ pub const Evidence = struct {
     pub fn collect(self: *Evidence, watch: *Watch, renderer: *Renderer, shared: *Shared, time: f32) !void {
         for (watch.faults()) |*fault| {
             if (!self.isMissing(watch, fault)) continue;
-            const camera = placeCamera(shared, fault.at);
+            const camera = cameraFor(shared, fault.at, distance);
             const photo: Photo = .{ .fault = fault.*, .camera = camera, .pixels = try self.photograph(renderer, shared, camera, time) };
             if (self.photoOf(fault)) |old| {
                 self.gpa.free(old.pixels);
@@ -88,21 +88,4 @@ pub fn fileOf(buffer: []u8, folder: []const u8, what: []const u8) ![]const u8 {
     const path = try std.fmt.bufPrint(buffer, "{s}/{s}.png", .{ folder, what });
     std.mem.replaceScalar(u8, path[folder.len..], ' ', '-');
     return path;
-}
-
-/// Where nothing stands between the camera and that place.
-fn placeCamera(shared: *Shared, at: V3) Camera {
-    const side_count = 8;
-    const pitch = -0.2;
-    var best: Camera = .{};
-    var best_free: f32 = -1;
-    for (0..side_count) |side| {
-        const yaw = @as(f32, @floatFromInt(side)) * 2 * std.math.pi / side_count;
-        const back = -math.aim(yaw, pitch);
-        const free = shared.ray(at + back * splat(0.1), back, distance);
-        if (free <= best_free) continue;
-        best_free = free;
-        best = .{ .position = at + back * splat(free * 0.9), .yaw = yaw, .pitch = pitch };
-    }
-    return best;
 }

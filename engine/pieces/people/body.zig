@@ -78,6 +78,8 @@ pub const Body = struct {
     pub fn step(self: *Body, look: DrawBody, around: Around, world: anytype, pile: *Pile, seconds: f32) void {
         const dt = @min(seconds, 0.1);
         self.somebody = self.model.somebody(look.somebody);
+        self.gait.climb.follow(look, dt);
+        self.yaw = if (look.only_arms) look.yaw else self.gait.climb.facing(look.yaw);
         if (look.only_arms) return self.raiseArms(look, pile, dt);
         const has_a_pose = self.motion.has_places;
         if (!look.limp) self.rise(pile);
@@ -86,7 +88,6 @@ pub const Body = struct {
         const feet: V3 = look.feet;
         if (!has_a_pose or math.length(feet - self.feet) > longest_step) self.arrive(look);
         self.feet = feet;
-        self.yaw = look.yaw;
         self.clock += dt;
 
         if (self.limp) |*limp| {
@@ -112,7 +113,6 @@ pub const Body = struct {
         // Whoever gets a whole body again appears anew.
         self.vanish(pile);
         self.feet = look.feet;
-        self.yaw = look.yaw;
         self.clock += dt;
         for (self.model.parts.nodes, 0..) |node, i| self.turns[i] = node.rotation;
         self.gait.raiseArms(self, look);

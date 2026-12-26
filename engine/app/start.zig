@@ -112,6 +112,7 @@ pub const Start = struct {
         const file = try level.named(self.clock.io, self.options.map, name);
         try self.files.expectLevel(file.whole());
         self.player.leave();
+        self.renderer.hide();
         self.player.host.shared.level = file;
         self.player.host.shared.loaded = 0;
         try self.following.start(self.files);

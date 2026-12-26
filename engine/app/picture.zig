@@ -34,7 +34,7 @@ pub fn worldOf(gpa: std.mem.Allocator, io: std.Io, options: Options) World {
         .pieces = .{
             .map = .{ .file = options.world, .scans_before = scansBeforeMap(options) },
             .people = .{ .models = options.models, .scans_before = scansBeforePeople(options) },
-            .shapes = .{ .files = options.shape_files },
+            .shapes = .{ .files = options.shape_files, .level = options.world, .scans_before = scansBeforeMap(options) },
         },
     };
 }

@@ -55,6 +55,8 @@ entity Player(max: 64) {
     lifted = 0.0
     /// How far it is out of sight while the hands take another one, from 0 to 1.
     hidden = 0.0
+    /// How far it hangs over the shoulder, because both hands are on a ladder, from 0 to 1.
+    slung = 0.0
     /// How far the gun is up at the eye, from 0 to 1. Whoever aims shoots more exactly and walks more slowly.
     raised = 0.0
     loose: float => 1 - raised * 0.85
@@ -74,6 +76,8 @@ entity Player(max: 64) {
     lastShot: s => shots.last?.what?.gun == inHand.gun ? shots.last?.age ?? 9s : 9s
     /// What the number keys said last.
     pick = 0
+    /// Whether they still hold the key that opens doors.
+    uses = false
     /// Whether they look at the table of scores.
     reads = false
     /// Nobody can hurt them before they have seen where they are, unless they shoot first.
@@ -92,30 +96,36 @@ entity Player(max: 64) {
         health = 100
 
         on update(input, dt) {
-            act(input.isBot ? mind.play(self, dt) : input, dt)
+            act(resultOfRound() != null ? atEase(input) : input.isBot ? mind.play(self, dt) : input, dt)
         }
+
+        /// Everybody stands still once the round is over.
+        fn atEase(_ input: Input) -> Input => Input(look: input.isBot ? look : input.look, move: 0, pick: pick)
 
         fn act(_ input: Input, _ dt: s) {
             pick = input.pick % team.guns.count
             reads = input.holds(table)
+            if input.holds(use) && !uses { send doorAhead()?.used(by: position) }
+            uses = input.holds(use)
             changeHands(wantsSide: pick == team.guns.count - 1)
-            sway.follow(from: look, to: input.look, speed: isGrounded ? flat.length : 0m/s, dt)
+            sway.follow(from: look, to: input.look, speed: isClimbing ? velocity.length : isGrounded ? flat.length : 0m/s, dt)
             walk(input, dt, past: self, pace: inHand.gun.pace * mix(1.0, to: 0.55, raised) * wading(feet))
             if velocity.y < -deadly { die(Fall()) }
             tight = approach(tight, to: make.long - distanceToWall(eye, look.forward, reach: make.long), by: 5m/s * dt)
             lifted = approach(lifted, to: inHand.isLoading ? 1 : 0, by: dt / 0.25s)
-            hidden = approach(hidden, to: inHand.isComing ? 1 : 0, by: dt / 0.18s)
+            hidden = approach(hidden, to: inHand.isComing || isClimbing ? 1 : 0, by: dt / 0.18s)
+            slung = approach(slung, to: isClimbing ? 1 : 0, by: dt / 0.25s)
             raised = approach(raised, to: input.holds(aimed) && canAim ? 1 : 0, by: dt / 0.17s)
             noises.follow(body, walked: sway.walked, inHand, isRaised: raised > 0, hasSide)
-            if let burnt = throwing.use(isPressed: input.holds(toss) && !inHand.isLoading && !inHand.isComing) { throwGrenade(burnt) }
-            let isPulled = input.holds(fire) && !throwing.isBusy
+            if let burnt = throwing.use(isPressed: input.holds(toss) && !isClimbing && !inHand.isLoading && !inHand.isComing) { throwGrenade(burnt) }
+            let isPulled = input.holds(fire) && !throwing.isBusy && !isClimbing
             let wantsLoad = input.holds(load) && !throwing.isBusy
             let speed = flat.length / run
             let bullet = hasSide ? side.use(isPulled, wantsLoad, speed, dt) : main.use(isPulled, wantsLoad, speed, dt)
             if let miss = bullet { shoot(miss * mix(1.0, to: inHand.gun.steadied, raised)) }
         }
 
-        canAim: bool => !inHand.isLoading && !throwing.isBusy && !worksBolt && tight < 0.25m
+        canAim: bool => !isClimbing && !inHand.isLoading && !throwing.isBusy && !worksBolt && tight < 0.25m
 
         /// The eye leaves the glass while the hand is at the bolt beside it.
         worksBolt: bool => inHand.gun.hasScope && lastShot > 0.2s && lastShot < 1.15s
@@ -129,7 +139,7 @@ entity Player(max: 64) {
         }
 
         on hurt(damage: int, along: vec3, from: Player?, gun: Gun?) {
-            if !shelter.isOver { return }
+            if !shelter.isOver || resultOfRound() != null { return }
 
             health -= damage
             blow = now(along)
@@ -206,6 +216,9 @@ entity Player(max: 64) {
         }
     }
 
+    /// The one that they look at and that a hand can reach.
+    fn doorAhead() -> Door? => ray(eye, look.forward, reach: 1.8m, past: self)?.entity as? Door
+
     /// Gives whether it hit somebody.
     fn sendBullet(_ way: vec3, isFirst: bool, _ wasFelt: bool) -> bool {
         let hit = ray(eye, way, reach: 200m, past: self)
@@ -213,7 +226,8 @@ entity Player(max: 64) {
         let crate = hit?.entity as? Crate
         let dive = target == null ? still.distance(from: eye, along: way, reach: hit?.distance ?? 200m) : null
         let end = eye + way * (dive ?? hit?.distance ?? 200m)
-        let stuff = dive != null ? Stuff.water : crate == null ? hit?.stuff ?? .unknown : .wood
+        let isWooden = crate != null || hit?.entity as? Door != null
+        let stuff = dive != null ? Stuff.water : isWooden ? .wood : hit?.stuff ?? .unknown
         let out = dive != null ? up : hit?.out ?? -way
         let spot = target?.spotOf(eye, way) ?? .chest
         shots.add(Shot(inHand.gun, from: eye, place: end, out, stuff, victim: target, spot, isAimed: raised > 0.5, isFirst, isFelt: target != null && !wasFelt))
@@ -274,7 +288,7 @@ entity Player(max: 64) {
         let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below)
         drawGun(at: place, isInFront: true)
         drawInHand(eye, sight(), isInFront: true)
-        if people.count > 0 { people.Arms(model: team.uniform, eye, look: sight(), holds: holdsAt(place), face: slot / 2).draw() }
+        if people.count > 0 { people.Arms(model: team.uniform, eye, look: sight(), holds: holdsAt(place), climbs: body.rails(), face: slot / 2).draw() }
     }
 
     /// Whoever has died sees from above how they fall, and past themself who did it. The bullet pushes them that way.
@@ -344,10 +358,11 @@ entity Player(max: 64) {
             limp: isDead,
             pushed: push,
             holds: isDead ? null : holdsAt(shoulder + aim.forward * make.ahead),
+            climbs: isDead ? null : body.rails(),
         ).draw()
         if isDead { return }
 
-        drawGun(at: shoulder + aim.forward * make.ahead)
+        if slung > 0 { drawSlung(from: shoulder + aim.forward * make.ahead) } else { drawGun(at: shoulder + aim.forward * make.ahead) }
         drawInHand(eye, sight())
     }
 
@@ -375,6 +390,16 @@ entity Player(max: 64) {
         make.draw(at: begin, facing: aim, working, isInFront)
         let end = inFrontOfWalls(begin + aim.forward * make.muzzle)
         for shot in shots.all() { drawShot(shot.what, shot.age, from: end) }
+    }
+
+    /// On its way to the back, or there.
+    fn drawSlung(from: vec3<m>) {
+        let wall = Look(yaw: ladder?.facing?.yaw ?? look.yaw)
+        let onBack = feet + up * 0.78m + wall.right * 0.16m - wall.forward * 0.27m
+        let part = ramp(slung, from: 0, to: 1)
+        let turn = wall.yaw - aim.yaw
+        let facing = Look(yaw: aim.yaw + angle((cos(turn), sin(turn))) * part, pitch: mix(aim.pitch, to: 1.4rad, part))
+        make.draw(at: mix(stock(from), to: onBack, part), facing, working)
     }
 
     fn inFrontOfWalls(place: vec3<m>) -> vec3<m> {

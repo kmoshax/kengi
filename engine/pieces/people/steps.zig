@@ -5,12 +5,14 @@ const math = @import("math");
 const physics = @import("physics");
 const DrawBody = @import("share.zig").DrawBody;
 const Body = @import("body.zig").Body;
+const Climb = @import("climb.zig").Climb;
 const limbs = @import("limbs.zig");
 const rotation = math.rotation;
 const V3 = math.V3;
 const mul = rotation.mul;
 const rx = rotation.rx;
 const ry = rotation.ry;
+const shortest = rotation.shortest;
 const splat = math.splat;
 
 const full_turn = 2 * std.math.pi;
@@ -37,6 +39,8 @@ const Foot = struct {
 
     /// How far it is on its way to the next place, from 0 to 1. Nothing while it stands.
     swing: ?f32 = null,
+    /// How high the place is that it goes to. Another stair than it thought does not make it jump.
+    goes_to: ?f32 = null,
     /// How much higher than usual it goes, over what is in its way.
     raised: f32 = 0,
     /// How much of its time on the ground is over, from 0 to 1.
@@ -45,6 +49,7 @@ const Foot = struct {
 
     fn lift(self: *Foot) void {
         self.swing = 0;
+        self.goes_to = null;
         self.lifted = .{ .at = self.at, .yaw = self.yaw };
     }
 
@@ -69,10 +74,12 @@ pub const Pace = struct {
     /// Which part of that time a foot is on the ground.
     ground_part: f32 = 0.6,
 
-    fn of(velocity: V3, leg: f32) Pace {
+    /// `rise` is how fast the ground goes up or down. The steeper it is, the shorter and quicker are the steps.
+    fn of(velocity: V3, rise: f32, leg: f32) Pace {
         const speed = flat(velocity);
         const run = math.clamp((speed - 2) / 3, 0, 1);
-        const cycle = leg * (std.math.lerp(1.1, 1.65, @min(1, speed / 2)) + 1.8 * run);
+        const steepness = @min(1, @abs(rise) / @max(speed, 1));
+        const cycle = leg * (std.math.lerp(1.1, 1.65, @min(1, speed / 2)) + 1.8 * run) / (1 + 0.8 * steepness);
         return .{
             .velocity = .{ velocity[0], 0, velocity[2] },
             .speed = speed,
@@ -140,16 +147,18 @@ pub const Steps = struct {
     pub fn walk(self: *Steps, body: *const Body, look: DrawBody, world: anytype, dt: f32) void {
         const leg = limbs.length(body, Side.left.leg()) * body.model.scale;
         const soon = 1 - @exp(-dt * 14);
-        self.pace = .of(self.pace.velocity + (@as(V3, look.velocity) - self.pace.velocity) * splat(soon), leg);
+        self.pace = .of(self.pace.velocity + (@as(V3, look.velocity) - self.pace.velocity) * splat(soon), self.rise, leg);
 
         const moved = body.feet - (self.body_was_at orelse self.appear(body, world));
         self.body_was_at = body.feet;
         if (dt > 0) self.rise += (moved[1] / dt - self.rise) * soon;
-        if (look.grounded) {
+        if (look.climbs) {
+            self.climb(body, dt);
+        } else if (look.grounded) {
             if (self.is_in_air) self.touchDown(body, world);
             self.step(body, world, dt);
         } else self.hang(body, world, moved, dt);
-        self.is_in_air = !look.grounded;
+        self.is_in_air = !look.grounded or look.climbs;
         for (sides) |side| self.roll(self.feet.getPtr(side), dt);
     }
 
@@ -209,7 +218,10 @@ pub const Steps = struct {
 
         const gone = part * part * (3 - 2 * part);
         const from = foot.lifted.at;
-        const rise = goal[1] - from[1];
+        const expected = foot.goes_to orelse goal[1];
+        const goes_to = expected + (goal[1] - expected) * (1 - @exp(-dt * 20 / @max(0.15, 1 - part)));
+        foot.goes_to = goes_to;
+        const rise = goes_to - from[1];
         // Up a stair the foot rises first, and down a stair it sinks last.
         const risen = if (rise > 0) @sin(@min(1, part * 1.7) * full_turn / 4) else 1 - @cos(@max(0, part * 1.4 - 0.4) * full_turn / 4);
         const flatness = 1 - 0.6 * @min(1, @abs(rise) / 0.3);
@@ -232,11 +244,17 @@ pub const Steps = struct {
         foot.at[1] += foot.raised * @min(1, swing_left * 8);
     }
 
-    /// High enough for what is under the foot, and for what it is about to be over.
+    /// High enough for what is under the foot, and for what it is about to be over, if that comes sooner than the body rises.
     fn clearHeight(self: *const Steps, body: *const Body, world: anytype, at: V3, swing_left: f32) f32 {
-        const soon = at + self.pace.velocity * splat(0.18 * swing_left);
-        const here = groundUnder(world, body, at) orelse return at[1];
-        return @max(here, groundUnder(world, body, soon) orelse here) + 0.03 * @sin(swing_left * std.math.pi);
+        const level = @max(body.feet[1], at[1]);
+        const here = groundNear(world, level, at) orelse return at[1];
+        var highest_ground = here;
+        for ([_]f32{ 0.09, 0.18 }) |time| {
+            const soon = time * swing_left;
+            const ground = groundNear(world, level, at + self.pace.velocity * splat(soon)) orelse continue;
+            highest_ground = @max(highest_ground, ground - @max(0, self.rise) * soon);
+        }
+        return highest_ground + 0.03 * @sin(swing_left * std.math.pi);
     }
 
     /// Where the foot has to come down so that the body passes over it.
@@ -247,11 +265,12 @@ pub const Steps = struct {
 
         const time_left = swing_left * pace.swingTime();
         const way = pace.velocity * splat(time_left + 0.42 * pace.groundTime());
-        const lowest_place = body.feet[1] + self.rise * time_left - self.deepest(body);
+        const level = body.feet[1] + self.rise * time_left;
         // Down steep stairs steps are shorter, because no leg reaches further.
         for ([_]f32{ 1, 0.75, 0.5, 0.25 }) |part| {
-            const place = onGround(world, body, here + way * splat(part));
-            if (place[1] >= lowest_place) return place;
+            var place = here + way * splat(part);
+            place[1] = groundNear(world, level, place) orelse level;
+            if (place[1] >= level - self.deepest(body)) return place;
         }
         return onGround(world, body, here);
     }
@@ -284,6 +303,19 @@ pub const Steps = struct {
             foot.at += (goal - foot.at) * splat(1 - @exp(-dt * 11));
             self.raise(foot, body, world, 0.5, dt);
             foot.yaw = self.homeYaw(body, side);
+            foot.lift();
+        }
+    }
+
+    /// From rung to rung, with the toes a little outward, so that the knees have room beside the ladder.
+    fn climb(self: *Steps, body: *const Body, dt: f32) void {
+        const on_ladder = body.gait.climb;
+        const soon = 1 - @exp(-dt * 20);
+        for (sides) |side| {
+            const foot = self.feet.getPtr(side);
+            foot.at += (on_ladder.footAt(side, body.feet[1], ball) - foot.at) * splat(soon);
+            foot.yaw += shortest(on_ladder.ladder.yaw + side.sign() * 0.45 - foot.yaw) * soon;
+            foot.slope += -foot.slope * soon;
             foot.lift();
         }
     }
@@ -393,7 +425,12 @@ fn onGround(world: anytype, body: *const Body, at: V3) V3 {
 
 /// Nothing over a hole, and nothing inside of a wall.
 pub fn groundUnder(world: anytype, body: *const Body, at: V3) ?f32 {
-    const above = V3{ at[0], body.feet[1] + highest, at[2] };
+    return groundNear(world, body.feet[1], at);
+}
+
+/// Where somebody who stands at that level would find it.
+fn groundNear(world: anytype, level: f32, at: V3) ?f32 {
+    const above = V3{ at[0], level + highest, at[2] };
     const far = physics.ray(world, above, .{ 0, -1, 0 }, highest + lowest);
     const is_something = far > 1e-3 and far < highest + lowest;
     return if (is_something) above[1] - far else null;
@@ -424,9 +461,4 @@ fn groundAhead(world: anytype, body: *const Body, at: V3, yaw: f32, ahead: f32) 
 
 fn flat(way: V3) f32 {
     return @sqrt(way[0] * way[0] + way[2] * way[2]);
-}
-
-/// The short way round.
-fn shortest(angle: f32) f32 {
-    return @mod(angle + std.math.pi, full_turn) - std.math.pi;
 }

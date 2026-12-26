@@ -4,6 +4,7 @@
 //! A file starts with "KENGI002" and the number of sections. Then comes for each its name, place and size, and the mark of its items.
 const std = @import("std");
 const gpu = @import("shaders");
+const math = @import("math");
 const physics = @import("physics");
 pub const solids = @import("solids.zig");
 pub const Solids = solids.Solids;
@@ -23,6 +24,8 @@ pub const Map = File(struct {
     places: Place,
     lamps: Lamp,
     waters: Water,
+    loose: Loose,
+    regions: Region,
 });
 
 /// Triangles that share a material.
@@ -98,6 +101,38 @@ pub const Water = extern struct {
     }
 };
 
+/// A part of the map that the game moves itself, such as a door. It has a kind of its own, whose middle is at its ground, and it is
+/// solid where the game says so.
+pub const Loose = extern struct {
+    name: [12]u8,
+    /// Its middle, and how it is turned as the map was made.
+    position: [3]f32,
+    yaw: f32,
+    size: [3]f32,
+    /// What it turns around, seen from its middle.
+    hinge: [3]f32,
+    kind: u32,
+    stuff: physics.Stuff,
+
+    fn isFine(self: *const Loose, kinds: []const Kind) bool {
+        return self.kind < kinds.len and kinds[self.kind].count > 0;
+    }
+};
+
+/// Everything in a box, where the game wants something else to be possible, such as climbing. Whoever is ahead looks to its `yaw`.
+pub const Region = extern struct {
+    name: [12]u8,
+    middle: [3]f32,
+    size: [3]f32,
+    yaw: f32,
+
+    pub fn holds(self: *const Region, place: math.V3) bool {
+        const back = math.rotation.back(math.rotation.ofAngles(.{ .yaw = self.yaw }));
+        const away = @abs(math.rotation.turn(back, place - @as(math.V3, self.middle)));
+        return @reduce(.And, away <= @as(math.V3, self.size) * math.splat(0.5));
+    }
+};
+
 /// Files may come from anywhere, so every number that points somewhere is looked at once, here.
 pub fn readMap(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Map {
     const map = try Map.read(gpa, io, path);
@@ -131,6 +166,9 @@ pub fn readMap(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Map {
     const own = ownParts(map).len;
     for (kinds) |kind| {
         if (kind.count > 0 and (kind.first < own or !within(kind.first, kind.count, map.list(.parts).len))) return error.BrokenFile;
+    }
+    for (map.list(.loose)) |*loose| {
+        if (!loose.isFine(kinds)) return error.BrokenFile;
     }
     var drawn: usize = 0;
     for (map.list(.copies)) |copy| {

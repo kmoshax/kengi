@@ -1,5 +1,6 @@
 import engine.*
 import math.*
+import people
 
 /// The original game counts in these: its people are 94 tall.
 const unit = 1.8m / 94
@@ -21,6 +22,10 @@ const leapHeight = 56 * unit
 /// Nobody lives through a fall this fast, from 30 m or off the end of the world.
 const deadly = 25m/s
 
+/// How fast somebody climbs a ladder, and jumps off it.
+const ascent = 2.4m/s
+const pushOff = 2.5m/s
+
 /// Below this speed whoever stops slows down as if they were this fast.
 const slowest = 100 * unit / 1s
 /// How much of their speed they lose in a second.
@@ -35,6 +40,7 @@ struct Walker {
     velocity: vec3<m/s> = 0
     look = Look()
     isGrounded = false
+    isClimbing = false
     height: m = tall
     /// How far the body, and how far the eyes, still have to rise. Nobody is lifted by a stair at once.
     climb = Climb()
@@ -50,6 +56,12 @@ struct Walker {
     /// `pace` is how much of their speed whoever carries something has left.
     fn walk(input: Input, dt: s, past: Entity, pace: float) {
         look = input.look
+        if let ladder = ladderFor(input) {
+            climbOn(ladder, input, dt)
+            return
+        }
+        if isClimbing && input.holds(jump) { velocity = (up - (ladder?.facing?.forward ?? 0)) * pushOff }
+        isClimbing = false
         stand(input.holds(crouch) ? low : tall)
 
         let speed = (isCrouching ? run * bent : input.holds(quietly) ? stroll : run) * pace
@@ -63,6 +75,51 @@ struct Walker {
 
         climb.follow(rise: wasGrounded && isGrounded ? position.y - from : 0m, dt)
         dip *= exp(-dt / 0.07s)
+    }
+
+    ladder: Region? => regionAt("ladder", feet)
+
+    /// The ladder itself is where its region ends. That begins below its lowest rung, and is a little wider and higher.
+    fn rails() -> people.Ladder? {
+        let near = (isClimbing ? ladder : null) ?? return null
+        let middle = near.center + near.facing.forward * near.size.z / 2 - up * 0.15m
+        return people.Ladder(middle, near.facing, wide: near.size.x - 0.24m, long: near.size.y)
+    }
+
+    /// Nobody holds on who jumps, or who only walks past its foot.
+    fn ladderFor(_ input: Input) -> Region? {
+        let near = ladder ?? return null
+        let walksAgainst = input.way.dot(near.facing.forward) > 0.3
+        return !input.holds(jump) && (!isGrounded || walksAgainst) ? near : null
+    }
+
+    /// Forward leads up, or down for whoever looks down, and back leads down. To the sides and at the upper end they step off wherever
+    /// there is a floor.
+    fn climbOn(_ near: Region, _ input: Input, _ dt: s) {
+        stand(tall)
+        isClimbing = true
+        let ahead = near.facing.forward
+        let wanted = input.way.dot(ahead)
+        let looksDown = look.pitch < -0.6rad && !isGrounded
+        let way = abs(wanted) < 0.1 ? 0 : wanted > 0 && !looksDown ? 1 : -1
+        let beside = (near.center - position).dot(near.facing.right)
+        let toMiddle = near.facing.right * clamp(beside / 0.2s, -1m/s, 1m/s)
+        let isAtTop = near.center.y + near.size.y / 2 - feet.y < 0.4m
+        let isLeaving = !looksDown && (isAtTop || wanted < 0.7) && hasFloor(input.way)
+        let speed = isLeaving ? input.way * 2.5m/s + up * 0.5m/s : up * way * ascent + toMiddle + ahead * 0.5m/s
+
+        position, velocity, isGrounded = slide(position, speed, dt, size, step: stair)
+        climb.follow(rise: 0m, dt)
+        dip *= exp(-dt / 0.07s)
+    }
+
+    /// Nearly as high as the feet are now, one step that way. They may slide along a wall on the way there.
+    fn hasFloor(_ way: vec3) -> bool {
+        if way.length < 0.5 { return false }
+
+        let raised = position + up * 0.4m
+        let there, gone, touches = slide(raised, way * 0.8m/s, 1s, size, step: 0m)
+        return (there - raised).length > 0.3m && distanceToWall(there, -up, reach: height / 2 + 0.9m) < height / 2 + 0.9m
     }
 
     /// The feet stay where they are. Under something low, or beside a wall that leans, nobody gets up.

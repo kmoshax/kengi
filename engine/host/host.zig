@@ -62,20 +62,26 @@ pub const Host = struct {
         const solids = map.list(.solids);
         const planes = map.list(.faces);
         const places = map.list(.places);
-        const waters = map.list(.waters);
-        if (solids.len > shared.solids.len or planes.len > shared.planes.len or waters.len > shared.waters.len) return error.MapTooBig;
+        if (solids.len > shared.solids.len or planes.len > shared.planes.len) return error.MapTooBig;
         const place_count = @min(places.len, shared.places.len);
 
         @memcpy(shared.solids[0..solids.len], solids);
         @memcpy(shared.planes[0..planes.len], planes);
         @memcpy(shared.places[0..place_count], places[0..place_count]);
-        @memcpy(shared.waters[0..waters.len], waters);
         shared.solid_count = @intCast(solids.len);
         shared.solid_group_count = @intCast(pack.solids.arrange(shared.solids[0..solids.len], &shared.solid_groups));
         shared.plane_count = @intCast(planes.len);
         shared.place_count = @intCast(place_count);
-        shared.water_count = @intCast(waters.len);
+        shared.water_count = try copyAll(&shared.waters, map.list(.waters));
+        shared.loose_count = try copyAll(&shared.loose, map.list(.loose));
+        shared.region_count = try copyAll(&shared.regions, map.list(.regions));
         try givePlants(shared, map);
+    }
+
+    fn copyAll(room: anytype, all: []const @TypeOf(room[0])) !u32 {
+        if (all.len > room.len) return error.MapTooBig;
+        @memcpy(room[0..all.len], all);
+        return @intCast(all.len);
     }
 
     /// What has no shape in the file is for the game to grow.

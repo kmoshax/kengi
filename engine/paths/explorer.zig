@@ -82,7 +82,7 @@ fn writeDown(known: *Paths, tried: *Tries, spot: usize) !void {
         const to = old orelse try known.add(arrival.place);
         if (to == spot) continue;
         tried.is_doubtful[direction] = old != null;
-        known.spots.items[spot].links[direction] = .{ .to = to, .leaps = arrival.leaps };
+        known.spots.items[spot].links[direction] = .{ .to = to, .way = arrival.way };
     }
 }
 

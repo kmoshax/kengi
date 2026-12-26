@@ -95,3 +95,7 @@ function parseEntities(text: string): Entity[] {
     return Object.fromEntries([...pairs].map(pair => [pair[1]!, pair[2]!]));
   });
 }
+
+export function parseVector(text = "0 0 0"): Vector3 {
+  return text.split(/\s+/).map(Number) as Vector3;
+}

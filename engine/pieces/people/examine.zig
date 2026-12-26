@@ -158,7 +158,7 @@ const Examiner = struct {
     fn foot(self: Examiner, world: anytype, side: Side) void {
         const body = self.body;
         const ankle = self.bone(side.leg().end);
-        const stands = self.look.grounded and body.gait.steps.feet.get(side).swing == null;
+        const stands = self.look.grounded and !self.look.climbs and body.gait.steps.feet.get(side).swing == null;
         if (stands) self.tell("a standing foot is not where it was put down", math.length(ankle - body.gait.steps.ankle(body, side)), 0.06, ankle);
 
         const node = body.model.node(side.leg().end).?;
@@ -210,7 +210,7 @@ const Examiner = struct {
     fn grip(self: Examiner, side: Side) void {
         const body = self.body;
         const at = self.bone(gait.armOf(side).limb.end);
-        if (!self.look.holds_bar or body.gait.holding < 0.99) return;
+        if (!(self.look.holds_bar or self.look.climbs) or body.gait.holding < 0.99) return;
         const wanted = body.toWorld((if (self.look.only_arms) body.gait.graspOf(body, side) else body.gait.graspWithin(body, side)).wrist(body));
         self.tell("a hand does not reach what it holds", math.length(at - wanted), 0.05, at);
     }

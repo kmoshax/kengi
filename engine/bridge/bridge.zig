@@ -19,7 +19,7 @@ pub const Change = @import("ledger.zig").Change;
 
 pub const max_players = 64;
 pub const max_boxes = 131_072;
-pub const max_message = 128 * 1024;
+pub const max_message = 192 * 1024;
 pub const max_solids = 131_072;
 /// That a map can have.
 pub const max_plants = 16384;
@@ -230,6 +230,10 @@ pub const Shared = extern struct {
     places: [256]pack.Place,
     water_count: u32,
     waters: [64]pack.Water,
+    loose_count: u32,
+    loose: [128]pack.Loose,
+    region_count: u32,
+    regions: [64]pack.Region,
     plants: [max_plants]Plant,
     /// What the game says about each piece of the world, by its name in the list. Zeros where it says nothing.
     pieces: Shares,

@@ -3,6 +3,7 @@
 const std = @import("std");
 const math = @import("math");
 const paths = @import("paths");
+const Region = @import("scene").Region;
 const Solids = @import("scene").Solids;
 
 /// `walls.zig` has already looked at what it asks, so a mistake in here is said in short.
@@ -20,7 +21,7 @@ const Finding = struct {
     ways: paths.Paths,
     starts: []const [3]f32,
 
-    fn begin(map: Solids, stride: paths.Stride, starts: []const [3]f32) !*Finding {
+    fn begin(map: Solids, ladders: []const Region, stride: paths.Stride, starts: []const [3]f32) !*Finding {
         const self = try gpa.create(Finding);
         errdefer gpa.destroy(self);
         self.* = .{ .memory = .init(gpa), .ways = undefined, .starts = undefined };
@@ -33,7 +34,7 @@ const Finding = struct {
             .groups = try arena.dupe(@TypeOf(map.groups[0]), map.groups),
         };
         self.starts = try arena.dupe([3]f32, starts);
-        self.ways = .init(gpa, own, stride);
+        self.ways = .init(gpa, own, try arena.dupe(Region, ladders), stride);
         return self;
     }
 
@@ -47,8 +48,8 @@ const Finding = struct {
 const gpa = std.heap.smp_allocator;
 
 /// To look for all ways that lead away from these places. Nothing when there is no memory for it.
-export fn kengi_begin_ways(map: *const Solids, stride: *const paths.Stride, starts: [*]const [3]f32, count: usize) ?*Finding {
-    return Finding.begin(map.*, stride.*, starts[0..count]) catch null;
+export fn kengi_begin_ways(looking: *const paths.Looking) ?*Finding {
+    return Finding.begin(looking.map, looking.ladders[0..looking.ladder_count], looking.stride, looking.starts[0..looking.start_count]) catch null;
 }
 
 /// Takes a second or so, and nobody may ask for a way before the end. What was found until there was no memory left is still good.

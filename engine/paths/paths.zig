@@ -2,6 +2,7 @@
 //! from wherever that leads. So stairs, doors, jumps and drops need no rules of their own.
 const std = @import("std");
 const math = @import("math");
+const Region = @import("scene").Region;
 const Solids = @import("scene").Solids;
 const explorer = @import("explorer.zig");
 const Feet = @import("feet.zig").Feet;
@@ -11,6 +12,7 @@ const V3 = math.V3;
 
 pub const Stride = @import("feet.zig").Stride;
 pub const Together = explorer.Together;
+const Way = @import("feet.zig").Way;
 
 /// More of them than this are not looked for.
 pub const most_spots = 150_000;
@@ -24,7 +26,7 @@ const furthest_asker = 2.5;
 /// Where one can go from a spot in one direction.
 pub const Link = struct {
     to: u32 = nowhere,
-    leaps: bool = false,
+    way: Way = .walks,
 
     pub const nowhere = std.math.maxInt(u32);
 };
@@ -42,6 +44,16 @@ pub const Spot = struct {
 /// What is asked next: where to go now, whether only a jump leads there, and how long the whole way still is.
 pub const Step = extern struct { place: [3]f32, left: f32, leaps: bool };
 
+/// All that is needed to find ways.
+pub const Looking = struct {
+    map: Solids,
+    stride: Stride,
+    ladders: [*]const Region,
+    ladder_count: usize,
+    starts: [*]const [3]f32,
+    start_count: usize,
+};
+
 pub const Paths = struct {
     gpa: std.mem.Allocator,
     feet: Feet,
@@ -57,8 +69,9 @@ pub const Paths = struct {
 
     const Column = struct { x: i32, z: i32 };
 
-    pub fn init(gpa: std.mem.Allocator, map: Solids, stride: Stride) Paths {
-        return .{ .gpa = gpa, .feet = .{ .map = map, .stride = stride } };
+    /// The ladders stay where they are for as long as this is used, as the map does.
+    pub fn init(gpa: std.mem.Allocator, map: Solids, ladders: []const Region, stride: Stride) Paths {
+        return .{ .gpa = gpa, .feet = .{ .map = map, .ladders = ladders, .stride = stride } };
     }
 
     pub fn free(self: *Paths) void {

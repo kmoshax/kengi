@@ -8,7 +8,7 @@ import { evenRows, windowOf, type Form } from "../things/windows.ts";
 import * as lamps from "../things/lamps.ts";
 import * as looks from "../things/looks.ts";
 import * as wire from "../things/wire.ts";
-import { boxOf, isInside, type Box, type Plane } from "./boxes.ts";
+import { boxAround, boxOf, isInside, type Box, type Plane } from "./boxes.ts";
 import type { Brush, Bsp } from "./bsp.ts";
 import { FURNISHINGS } from "./furnishings.ts";
 
@@ -116,13 +116,25 @@ const FOR_BOXES: Kind[] = [
   },
   { ...DOOR, pictures: /door_offwhite2/, make: (size, variant) => doors.panelDoor(size, looks.CREAM_PAINT, doors.PAINTED, variant) },
   { ...DOOR, pictures: /door_rorng2$/, make: (size, variant) => doors.panelDoor(size, looks.RED_PAINT, doors.PAINTED, variant) },
-  { ...DOOR, pictures: /interior_door2$/, make: (size, variant) => doors.panelDoor(size, looks.OAK, doors.TWO, variant) },
+  {
+    ...DOOR,
+    pictures: /interior_door[12]$|doubledoor2a$|jh_door1$/,
+    make: (size, variant) => doors.panelDoor(size, looks.OAK, doors.TWO, variant),
+  },
+  { ...DOOR, pictures: /snodoor3$/i, make: (size, variant) => doors.panelDoor(size, looks.GREEN_PAINT, doors.PAINTED, variant) },
   { ...DOOR, pictures: /frenchdoor_wood1$/, make: (size, variant) => doors.panelDoor(size, looks.STAINED_PINE, doors.GLAZED, variant) },
   { ...DOOR, pictures: /mohtest\/door5$/, make: (size, variant) => doors.panelDoor(size, looks.CREAM_PAINT, doors.GLAZED, variant) },
-  { ...DOOR, pictures: /bunkerdoor[234]a?$/, make: (size, variant) => doors.steelDoor(size, looks.GREY_STEEL, variant) },
+  { ...DOOR, pictures: /bunker_?door[234]a?$/, make: (size, variant) => doors.steelDoor(size, looks.GREY_STEEL, variant) },
   { ...SHUTTER, pictures: /shutter_set2$/, make: (size, variant) => doors.shutter(size, looks.FADED_PAINT, variant) },
   { ...SHUTTER, pictures: /shutter_w$/, make: (size, variant) => doors.shutter(size, looks.GREY_PINE, variant) },
   { ...SHUTTER, pictures: /general_structure\/shutter$/, make: (size, variant) => doors.shutter(size, looks.GREEN_PAINT, variant) },
+];
+
+/** What a part that turns is, when no single box of it is one of the doors above. Wider ones are gates that no hand moves. */
+const WIDEST_DOOR = 2.6;
+const DOORS_OF_MANY: Pick<Kind, "pictures" | "make">[] = [
+  { pictures: /bunker|iron|steel|metal/, make: (size, variant) => doors.steelDoor(size, looks.GREY_STEEL, variant) },
+  { pictures: /./, make: (size, variant) => doors.plankDoor(size, looks.GREY_PINE, variant) },
 ];
 
 const made = new Map<string, Thing>();
@@ -156,6 +168,30 @@ export function thingForBox(level: Bsp, brush: Brush, planeOf: (plane: number) =
   const size = box.size.map(value => Math.round(value * 100) / 100) as Vector3;
   const thing = once(`${kind.pictures} ${size} ${count % VARIANTS}`, () => kind.make(size, count % VARIANTS));
   return { thing, frame: box.frame, box, shaders };
+}
+
+/** Something that turns in the original, made of all these brushes. */
+export function doorFor(
+  level: Bsp,
+  brushes: Brush[],
+  planeOf: (plane: number) => Plane,
+  count: number,
+): Omit<Replaced, "shaders"> | undefined {
+  for (const brush of brushes) {
+    const known = thingForBox(level, brush, planeOf, count);
+    if (known) return known;
+  }
+
+  const box = boxAround(level, brushes, planeOf);
+  if (box.size[0] > WIDEST_DOOR) return undefined;
+  const names = brushes.flatMap(brush => level.sides.slice(brush.firstSide, brush.firstSide + brush.sides)).map(nameOf(level));
+  const { pictures, make } = DOORS_OF_MANY.find(({ pictures }) => names.some(name => pictures.test(name)))!;
+  const size: Vector3 = [box.size[0], box.size[1], Math.max(box.size[2], 0.05)];
+  return { thing: once(`${pictures} ${size} ${count % VARIANTS}`, () => make(size, count % VARIANTS)), frame: box.frame, box };
+}
+
+function nameOf(level: Bsp): (side: { shader: number }) => string {
+  return ({ shader }) => level.shaders[shader]!.name;
 }
 
 /** Whether something of the original is a side of the box that was replaced. */

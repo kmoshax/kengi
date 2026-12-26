@@ -3,7 +3,7 @@ import math.*
 import paths.*
 
 /// How soldiers get through a level.
-const ways = paths(size: (wide, tall, wide), stair: stair, leap: leapHeight)
+const ways = paths(size: (wide, tall, wide), stair: stair, leap: leapHeight, climbs: "ladder")
 
 /// Farther than this nobody makes out an enemy.
 const sight = 90m
@@ -28,7 +28,7 @@ struct Mind {
     fn play(_ me: Player, dt: s) -> Input {
         look(me)
         listen(me)
-        let foe = enemy ?? return search(me, dt)
+        let foe = (me.isClimbing ? null : enemy) ?? return search(me, dt)
         return fight(me, foe, dt)
     }
 
@@ -139,8 +139,11 @@ struct Mind {
         let danger = dangerNear(me)
         let next = danger == null ? wayOn(me) : null
         let way = danger ?? next?.way ?? 0
+        let door = shutDoor(me, way)
+        let view = next?.look ?? (door == null ? watchful(me, way) : lookAlong((door?.position ?? me.eye) - me.eye))
 
-        var input = Input(look: turnedTo(me, toward: watchful(me, way), dt), move: towards(me.look, way), pick: choose(me))
+        var input = Input(look: turnedTo(me, toward: view, dt), move: towards(me.look, way), pick: choose(me))
+        if door != null && !me.uses && me.doorAhead() == door { input.press(use) }
         if (next?.leaps ?? false) || isStuck(0.5s) { input.press(jump) }
         if me.inHand.rounds < me.inHand.gun.clip && clock - noticed > 2s { input.press(load) }
         return input
@@ -159,9 +162,31 @@ struct Mind {
             noticed = min(noticed, clock - memory)
         }
 
-        let next = step ?? return null
+        // Nobody knows a way that begins in the middle of a ladder, but one begins at its foot.
+        let isOnLadder = me.isClimbing && !me.isGrounded
+        let next = step ?? return isOnLadder ? onLadder(me, 0, rise: -1m) : null
         let way = next.place - me.position
-        return Way(way: alongGround(way).direction, leaps: next.leaps)
+        let along = alongGround(way).direction
+        if isOnLadder { return onLadder(me, along, rise: way.y) }
+        return Way(way: along, leaps: next.leaps)
+    }
+
+    /// Up or down along it until the floor is near, and then off it.
+    fn onLadder(_ me: Player, _ along: vec3, rise: m) -> Way {
+        let wall = me.ladder?.facing ?? me.look
+        if abs(rise) < 0.6m { return Way(way: along.dot(wall.forward) < 0.7 ? along : -wall.forward, leaps: false) }
+        if rise > 0m { return Way(way: wall.forward, leaps: false, look: Look(yaw: wall.yaw, pitch: 0.5rad)) }
+
+        // Until they look down, forward would lead up again.
+        return Way(way: me.look.pitch < -0.7rad ? wall.forward : 0, leaps: false, look: Look(yaw: wall.yaw, pitch: -1rad))
+    }
+
+    /// The one that stands in the way there.
+    fn shutDoor(_ me: Player, _ way: vec3) -> Door? {
+        if way.length < 0.5 { return null }
+
+        let door = ray(me.position, way.direction, reach: 1.3m, past: me)?.entity as? Door
+        return door != null && (door?.isShut ?? false) ? door : null
     }
 
     /// Where enemies come from, or anywhere.
@@ -176,7 +201,7 @@ struct Mind {
 
     /// Whoever does not get on for a while tries something else.
     fn follow(_ me: Player) {
-        if me.flat.length > 0.8m/s { stopped = null } else if stopped == null { stopped = clock }
+        if me.velocity.length > 0.8m/s { stopped = null } else if stopped == null { stopped = clock }
     }
 
     fn isStuck(_ since: s) -> bool => clock - (stopped ?? clock) > since
@@ -242,6 +267,8 @@ struct Mind {
 struct Way {
     way: vec3
     leaps: bool
+    /// Only a ladder asks for one: whoever looks down climbs down.
+    look: Look? = null
 }
 
 /// Some are better soldiers than others, from 0 to 1.
