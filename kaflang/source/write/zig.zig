@@ -50,6 +50,7 @@ pub fn write(arena: std.mem.Allocator, program: *const Program, purpose: Purpose
 
     if (purpose == .watched) try w.print("pub const watches_memory = true;\n", .{});
     if (purpose == .elsewhere) try w.print("pub const tells_apart = true;\n", .{});
+    if (isSlow(program)) try w.print("pub const waits_for_something_slow = true;\n", .{});
 
     for (program.structs.items) |structure| try structure_(w, structure);
     for (program.enums.items) |enumeration| try enumeration_(w, enumeration);
@@ -65,6 +66,12 @@ pub fn write(arena: std.mem.Allocator, program: *const Program, purpose: Purpose
     try all.writer.writeAll(text.written());
     try lines.list(text.written(), &all.writer);
     return all.written();
+}
+
+/// Whether it uses a `native on`.
+fn isSlow(program: *const Program) bool {
+    for (program.functions.items) |function| if (function.native and function.waits) return true;
+    return false;
 }
 
 /// Those that have a Zig file of their own. Every program needs the core.
@@ -235,6 +242,8 @@ fn main(w: *Writer) Error!void {
         try w.print(");\n", .{});
     }
 
+    // The constants stay until everybody has finished.
+    try w.print("defer core.finishAll();\n", .{});
     const may_fail = function.gives.is == .fails;
     if (may_fail) try w.print("switch (", .{});
     try calls.begin(w, function);

@@ -22,6 +22,60 @@ fn hasOwnWay(comptime Value: type) bool {
     return @hasDecl(Value, "copied");
 }
 
+/// Whether there can be a thing in it, or something that nobody can look into.
+pub fn mayHoldThings(comptime Value: type) bool {
+    return comptime mayHoldThingsBeside(Value, &.{});
+}
+
+/// A type may hold a list of itself, so nobody looks into the same one twice.
+fn mayHoldThingsBeside(comptime Value: type, comptime seen: []const type) bool {
+    for (seen) |Known| if (Known == Value) return false;
+    const now = seen ++ [_]type{Value};
+    return switch (@typeInfo(Value)) {
+        .@"struct" => |info| {
+            if (Value == Hidden or @hasDecl(Value, "is_thing")) return true;
+            if (@hasDecl(Value, "Inside")) return mayHoldThingsBeside(Value.Inside, now);
+            for (info.field_types) |Field| if (mayHoldThingsBeside(Field, now)) return true;
+            return false;
+        },
+        .@"union" => |info| {
+            if (info.tag_type == null) return false;
+            for (info.field_types) |Field| if (mayHoldThingsBeside(Field, now)) return true;
+            return false;
+        },
+        inline .optional, .array => |info| mayHoldThingsBeside(info.child, now),
+        else => false,
+    };
+}
+
+/// Whether one of the things in it was removed, as far as anybody can tell.
+pub fn holdsWhatIsGone(value: anytype) bool {
+    const Value = @TypeOf(value);
+    if (comptime !mayHoldThings(Value)) return false;
+    if (Value == Hidden) return value.value != null;
+    switch (@typeInfo(Value)) {
+        .@"struct" => |info| {
+            if (@hasDecl(Value, "is_thing")) return !value.at.isThere();
+            if (@hasDecl(Value, "is_map")) return anyIsGone(value.keys()) or anyIsGone(value.held());
+            if (@hasDecl(Value, "is_list")) return anyIsGone(value.items);
+            inline for (info.field_names) |name| if (holdsWhatIsGone(@field(value, name))) return true;
+        },
+        .@"union" => switch (value) {
+            inline else => |inside| return holdsWhatIsGone(inside),
+        },
+        .optional => if (value) |inside| return holdsWhatIsGone(inside),
+        .array => return anyIsGone(&value),
+        else => unreachable,
+    }
+    return false;
+}
+
+fn anyIsGone(values: anytype) bool {
+    if (comptime !mayHoldThings(std.meta.Elem(@TypeOf(values)))) return false;
+    for (values) |value| if (holdsWhatIsGone(value)) return true;
+    return false;
+}
+
 /// Shares nothing with the first.
 pub fn copy(value: anytype) @TypeOf(value) {
     const Value = @TypeOf(value);

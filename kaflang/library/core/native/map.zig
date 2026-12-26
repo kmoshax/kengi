@@ -14,6 +14,7 @@ pub fn Map(comptime Key: type, comptime Value: type) type {
         const Pair = struct { Key, Value };
         const Table = std.array_hash_map.Custom(Key, Value, Hashing, true);
         pub const is_map = true;
+        pub const Inside = Pair;
 
         const Hashing = struct {
             pub fn hash(_: Hashing, key: Key) u32 {

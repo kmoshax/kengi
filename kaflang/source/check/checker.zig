@@ -4,6 +4,7 @@ const tree = @import("../tree.zig");
 const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
 const changes = @import("changes.zig");
+const waits = @import("waits.zig");
 const interfaces = @import("interfaces.zig");
 const names = @import("names.zig");
 const program = @import("program.zig");
@@ -37,6 +38,10 @@ pub const Checker = struct {
     changes: std.ArrayList(changes.Needed) = .empty,
     watched: std.ArrayList(changes.Watched) = .empty,
     contents: std.ArrayList(changes.Contents) = .empty,
+    /// Every `wait`.
+    waits: std.ArrayList(waits.Mark) = .empty,
+    /// What was found in each of those that `wait (a, b)` runs at the same time.
+    together: std.ArrayList(changes.Some) = .empty,
 
     pub fn init(arena: std.mem.Allocator, mistakes: *Mistakes, core: *Module) Checker {
         return .{ .arena = arena, .mistakes = mistakes, .core = core, .types = .{ .arena = arena } };

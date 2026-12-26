@@ -288,6 +288,7 @@ const Going = struct {
             .call => |call| try self.calls(call),
             .call_value => |call| try self.allBehind(.{ .value = call.of }, call.values, .{ .passed = null }),
             .wait => |message| try self.sends(message),
+            .together => |functions| try self.several(functions, .seen),
             .function => |function| {
                 if (self.is_certain) {
                     for (function.receives) |local| try self.receivers.giveOrLend(local);

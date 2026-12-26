@@ -2172,7 +2172,7 @@ actor Fast {
         fn both(one: Slow) -> int => wait one.ask() + wait one.ask()
 
         let slow = Slow()
-        return both(slow)
+        return wait both(slow)
     }
 }
 
@@ -2461,3 +2461,119 @@ fn main() {
 -- null ["a", "b", "x!"]
 -- null ["a", "b", "x!", "y!"]
 -- ["left", "3"]
+
+== others go on while somebody waits for something slow
+import file
+import time.*
+
+kind service {}
+
+service Reader(name: string) {
+    count = 0
+
+    on nap(length: s) {
+        print("{name} sleeps")
+        wait sleep(length)
+        count += 1
+        print("{name} wakes up, {count}")
+    }
+
+    on read(path: string) -> int! {
+        let text = try wait file.read(path)
+        return text.bytes.count
+    }
+
+    on visit(other: Reader) {
+        wait sleep(2ms)
+        other.remove()
+        send self.after(other)
+        send other.nap(1ms)
+    }
+
+    on after(other: Reader) {
+        wait sleep(2ms)
+        print("{other.name} is still known")
+    }
+}
+
+service Clock {
+    ticks = 0
+
+    on tick(left: int) {
+        ticks += 1
+        wait sleep(1ms)
+        if left > 0 { send self.tick(left - 1) }
+    }
+}
+
+fn load(path: string, reader: Reader) -> int! => try wait reader.read(path)
+
+fn slowly(value: int) -> int {
+    wait sleep(1ms)
+    return value
+}
+
+fn main() -> void! {
+    let one = Reader(name: "one")
+    let two = Reader(name: "two")
+    let clock = Clock()
+    send clock.tick(30)
+    send one.nap(25ms)
+    send two.nap(10ms)
+    send one.nap(1ms)
+    print("all is sent")
+
+    let a, b = try wait (load("/dev/null", one), two.read("/dev/null"))
+    print("{a} {b} {clock.ticks > 3}")
+    print(wait (slowly(1), 2 + slowly(3), first: slowly(4)))
+    for i in 0..<3 { wait sleep(1ms * i) }
+
+    send one.visit(two)
+    print(wait (load("/dev/null", one), load("/nowhere", one)) catch why {
+        print(why.message)
+        return
+    })
+}
+-- one sleeps
+-- two sleeps
+-- all is sent
+-- two wakes up, 1
+-- one wakes up, 1
+-- one sleeps
+-- one wakes up, 2
+-- 0 0 true
+-- (1, 5, 4)
+-- cannot read /nowhere: there is no such file
+-- two is still known
+
+== a circle of waiting that takes long
+import time.*
+
+kind service { on ask -> int }
+
+service First(second: Second?) {
+    on ask {
+        wait sleep(1ms)
+        return wait second?.ask() ?? 0
+    }
+}
+
+service Second {
+    third: First? = null
+    on know(first: First) { third = first }
+    on ask {
+        wait sleep(1ms)
+        let known = third ?? return 0
+        return wait known.ask()
+    }
+}
+
+fn main() {
+    let second = Second()
+    let first = First(second)
+    send second.know(first)
+    let both = wait (first.ask(), second.ask())
+    print(both)
+}
+-- program.kf:18: two that wait for each other would wait forever
+--     called from program.kf:26

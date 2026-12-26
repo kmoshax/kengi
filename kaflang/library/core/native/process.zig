@@ -2,7 +2,10 @@
 const std = @import("std");
 const program = @import("root");
 const show = @import("show.zig");
+const moments = @import("moments.zig");
+const outside = @import("outside.zig");
 const things = @import("things.zig");
+const turns = @import("turns.zig");
 const List = @import("list.zig").List;
 const Text = @import("text.zig").Text;
 
@@ -41,7 +44,11 @@ pub fn start(init: std.process.Init.Minimal) List(Text) {
 pub fn end() void {
     flush();
     if (!is_watching_memory) return;
+    if (turns.is_slow) outside.end();
+    turns.end();
     things.end();
+    moments.end();
+    threaded.deinit();
     scratch.deinit();
     const lost = watched.deinitLog(false);
     if (lost > 0) std.debug.print("{d} pieces of memory were never given back\n", .{lost});
@@ -109,8 +116,8 @@ fn giveBytesBack(old: []u8, alignment: std.mem.Alignment) void {
     memory.rawFree(old, alignment, @returnAddress());
 }
 
-/// How long a text becomes is only known when it is finished, so it is first written here.
-var scratch: std.Io.Writer.Allocating = .init(lasting);
+/// How long a text becomes is only known when it is finished, so it is first written here. Every thread has its own.
+threadlocal var scratch: std.Io.Writer.Allocating = .init(lasting);
 
 pub fn beginText() *std.Io.Writer {
     scratch.clearRetainingCapacity();
@@ -119,4 +126,10 @@ pub fn beginText() *std.Io.Writer {
 
 pub fn endText() Text {
     return Text.part(scratch.written()).copied();
+}
+
+/// Before a thread does something else, or nothing any more.
+pub fn giveScratchBack() void {
+    scratch.deinit();
+    scratch = .init(lasting);
 }

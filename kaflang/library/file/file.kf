@@ -1,11 +1,11 @@
 /// Everything in the file.
-pub native fn read(_ path: string) -> string!
+pub native on read(_ path: string) -> string!
 pub native fn open(_ path: string) -> File!
 pub native fn create(_ path: string) -> File!
 
 pub native struct File {
     /// Fills the start of `into`, and gives how much that was. 0 is the end of the file.
-    pub native fn read<N: int>(_ into: &[u8; N]) -> int!
-    pub native fn write(_ bytes: [u8]) -> void!
+    pub native on read<N: int>(_ into: &[u8; N]) -> int!
+    pub native on write(_ bytes: [u8]) -> void!
     pub native fn close()
 }

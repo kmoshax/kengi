@@ -77,6 +77,8 @@ pub const Function = struct {
     native: bool = false,
     /// `(&self, ...)`. Only a native one has to say so.
     changes_self: bool = false,
+    /// `native on` takes long, so whoever calls it has to wait.
+    waits: bool = false,
     public: bool = false,
 };
 

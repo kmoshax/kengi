@@ -10,7 +10,7 @@ pub fn ofValue(value: *const Expr, visitor: anytype) !void {
     switch (value.is) {
         .whole, .decimal, .text, .letter, .boolean, .null, .local, .before, .constant, .named, .everyone => {},
 
-        .join, .make, .list => |parts| try all(parts, visitor),
+        .join, .make, .list, .together => |parts| try all(parts, visitor),
         .case => |case| try all(case.carries, visitor),
         .map => |pairs| for (pairs) |pair| try all(&pair, visitor),
 

@@ -233,6 +233,17 @@ fn at(w: *Writer, value: *const Expr) Error!void {
     try w.print(").at", .{});
 }
 
+/// `wait (a(), b())`
+pub fn together(w: *Writer, whole: *const Expr, functions: []const *const Expr) Error!void {
+    const home = try homes.open(w, whole, try values.operandsOf(w, functions, .seen));
+    try w.print("core.allGood(", .{});
+    try types.write(w, whole.type);
+    try w.print(", core.together(.{{ ", .{});
+    try values.several(w, functions, values.write);
+    try w.print(" }}))", .{});
+    try homes.close(w, home);
+}
+
 /// `send` and `wait` are written alike.
 pub fn reach(w: *Writer, comptime how: enum { send, wait }, message: code.Message) Error!void {
     const home = try homes.open(w, null, try values.operandsBehind(w, .{ .value = message.to }, message.values, .kept));

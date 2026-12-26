@@ -13,6 +13,7 @@ pub fn List(comptime Item: type) type {
 
         const Self = @This();
         pub const is_list = true;
+        pub const Inside = Item;
 
         /// The items belong to the list from now on.
         pub fn of(items: []const Item) Self {

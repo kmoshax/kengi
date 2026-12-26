@@ -12,6 +12,7 @@ const Local = program.Local;
 const Scope = program.Scope;
 const Span = @import("../source.zig").Span;
 const Type = @import("types.zig").Type;
+const waits = @import("waits.zig");
 
 /// Somebody changes a place, or calls a function on it that may do so.
 pub const Needed = struct {
@@ -26,31 +27,38 @@ pub const Needed = struct {
     called: ?*const Function,
     /// Somebody answers this, and nobody knows who.
     asked: ?Asked = null,
+    /// The number of the `wait` that stands before it.
+    mark: ?usize = null,
+    /// The function is not called here, but handed to somebody.
+    is_handed: bool = false,
+    /// This runs whenever somebody else likes.
+    is_kept: bool = false,
     /// The place belongs to the function around this one, which gave away a copy.
     outside: bool,
     by: ?*Function,
     scope: Scope,
     span: Span,
 
-    fn happens(self: Needed) bool {
-        if (self.place == null) return self.is_contents or self.waits() or self.sends();
+    pub fn happens(self: Needed) bool {
+        if (self.is_handed) return false;
+        if (self.place == null) return self.is_contents or self.mayWait() or self.maySend();
         const function = self.called orelse return true;
         return function.changes_self;
     }
 
-    fn waits(self: Needed) bool {
+    pub fn mayWait(self: Needed) bool {
         if (self.asked) |asked| return asked.does(.waits);
         return if (self.called) |function| function.waits else !self.is_send and !self.is_contents;
     }
 
-    fn sends(self: Needed) bool {
+    fn maySend(self: Needed) bool {
         if (self.asked) |asked| return asked.does(.sends);
         return if (self.called) |function| function.sends else self.is_send;
     }
 
     /// Nobody else works before the function has ended in which this stands.
     fn isLater(self: Needed) bool {
-        return self.place == null and !self.is_contents and !self.waits() and isAtWork(self.by);
+        return self.place == null and !self.is_contents and !self.mayWait() and isAtWork(self.by);
     }
 };
 
@@ -113,7 +121,8 @@ pub fn needContents(body: *Body, span: Span) Error!void {
 
 /// Somewhere in this function there may be a `wait` or a `send`.
 pub fn needCall(body: *Body, function: *const Function, span: Span) Error!void {
-    if (!function.native) return needOthers(body, .{ .called = function }, span);
+    if (function.native and !function.waits) return;
+    return needOthers(body, .{ .called = function }, span);
 }
 
 /// The same for whoever answers.
@@ -121,7 +130,23 @@ pub fn needAsk(body: *Body, of: *const Expr, promise: usize, span: Span) Error!v
     return needOthers(body, .{ .asked = .{ .of = of.type, .promise = promise } }, span);
 }
 
-const Others = struct { called: ?*const Function = null, asked: ?Asked = null, is_send: bool = false, is_contents: bool = false };
+/// Whoever is handed this function does not expect that it waits.
+pub fn needNoWait(body: *Body, function: *const Function, span: Span) Error!void {
+    return needOthers(body, .{ .called = function, .is_handed = true }, span);
+}
+
+/// Somebody made this function, and nobody knows here what it does.
+pub fn needAnyCall(body: *Body, span: Span) Error!void {
+    return needOthers(body, .{ .is_send = true }, span);
+}
+
+const Others = struct {
+    called: ?*const Function = null,
+    asked: ?Asked = null,
+    is_send: bool = false,
+    is_contents: bool = false,
+    is_handed: bool = false,
+};
 
 fn needOthers(body: *Body, others: Others, span: Span) Error!void {
     try body.checker.changes.append(body.checker.arena, .{
@@ -131,6 +156,9 @@ fn needOthers(body: *Body, others: Others, span: Span) Error!void {
         .call = body.checker.newId(),
         .called = others.called,
         .asked = others.asked,
+        .mark = body.waited,
+        .is_handed = others.is_handed,
+        .is_kept = body.isKept(),
         .outside = false,
         .by = body.function,
         .scope = body.scope,
@@ -171,7 +199,7 @@ pub const Some = struct {
     from: usize,
     to: usize,
 
-    fn of(self: Some, checker: *const Checker) []const Needed {
+    pub fn of(self: Some, checker: *const Checker) []const Needed {
         return checker.changes.items[self.from..self.to];
     }
 };
@@ -187,6 +215,7 @@ pub fn checkAll(checker: *Checker) error{OutOfMemory}!void {
         try checkLentOnce(checker, checker.changes.items[0..i], needed);
     };
     for (checker.contents.items) |contents| try checkContents(checker, contents);
+    try waits.checkAll(checker);
     for (checker.program.interfaces.items) |interface| {
         for (interface.answers.items) |answer| for (answer.parts) |part| {
             if (part == .function) try checkAnswer(checker, interface.name, part.function);
@@ -211,9 +240,9 @@ fn findWhatFunctionsDo(checker: *Checker) void {
 /// Whether something new is known about the function that does this.
 fn learn(by: *Function, needed: Needed) bool {
     const place = needed.place orelse {
-        const is_new = (needed.waits() and !by.waits) or (needed.sends() and !by.sends);
-        by.waits = by.waits or needed.waits();
-        by.sends = by.sends or needed.sends();
+        const is_new = (needed.mayWait() and !by.waits) or (needed.maySend() and !by.sends);
+        by.waits = by.waits or needed.mayWait();
+        by.sends = by.sends or needed.maySend();
         return is_new;
     };
     if (needed.outside or by.self == null or rootOf(place) != by.self) return false;

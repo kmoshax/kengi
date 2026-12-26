@@ -1,0 +1,5 @@
+pub unit s
+pub unit ms = 0.001s
+
+/// Stays for this long, and others go on meanwhile.
+pub native on sleep(_ time: s)

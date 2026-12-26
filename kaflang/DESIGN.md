@@ -55,7 +55,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 | `T!`, `T!Mistake` | may fail, with any error or only these |
 | `fail notFound()` | leaves with an error. `return` always means success |
 | `try` | hands on the error of anything after it, as in `try a() + b()`. `catch error { ... }` handles it here, and must leave or give a value |
-| `wait` | stays for an answer from somebody else, and others may run meanwhile. `wait (a(), b())` asks both at once |
+| `wait` | stays for an answer from somebody else, and others may run meanwhile. One is enough for everything after it, like `try`. `wait (a(), b())` asks both at once, and fails when one of them does |
 | `send` | does not stay, and there is no answer |
 
 - `on` is reached from outside, by a library, `send` or `wait`. `fn` is an ordinary call from inside.
@@ -65,10 +65,14 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - `remove()` takes a thing away when everything that was sent has arrived. Until then whoever holds it can still read it.
 - A handler that receives nothing has no brackets: `on start { }`. What the library gives is named without its type, and only when it is
   used: `on tick(time)`. What others send has its types: `on paid(amount: int, from: Account)`.
-- A function that waits is not marked, but every call to it is, so the places where time passes can be seen. A library may say that
-  one of its handlers cannot wait.
-- One thing does one job at a time, even while it waits, so no two handlers ever meet in its fields. Two that wait for each other are a
-  broken program. A library may let a kind do many jobs at once, and such a thing has no fields that change.
+- A function that waits is not marked, but every call to it is, so the places where time passes can be seen. What has no brackets, what
+  somebody keeps to call it later, and constants never wait.
+- What takes long is written in Zig as `native on`: `try wait file.read(path)`. Whoever waits stays where it is, and everybody else goes on.
+  All code in kaflang runs on one thread, one after another, so nothing needs a lock. Only what is slow runs beside it.
+- One thing does one job at a time, even while it waits, so no two handlers ever meet in its fields. Whatever comes meanwhile stands in line.
+  Two that wait for each other are a broken program.
+- The program ends when `main` has ended and nobody waits any more. A library that keeps the things of a kind itself, in Zig, gives nobody
+  time to wait for something slow, and the compiler says so.
 - An index out of range, a number too big, or `crash("why")` is a broken program, and cannot be caught. It stops its handler, and
   the library says what happens then.
 
@@ -112,7 +116,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   A short answer needs no braces: `on weigh -> float => weight`.
 - A kind may also say what all of its things have: `label: string => "nobody"`, or without `=>` when each of them has to say so itself.
   Something that the thing uses may answer for it.
-- `native fn` and `native clock: s` have no body, because they are written in Zig. The things of a `native kind` are kept by its library,
+- `native fn` and `native clock: s` have no body, because they are written in Zig. So is `native on`, which takes long. The things of a `native kind` are kept by its library,
   which may save them, send them elsewhere, or look at how they were before. They hold only what has a fixed size.
 - A library with a `pub fn main` begins the programs that have none of their own.
 
@@ -128,8 +132,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 
 ## Not settled
 1. **Memory** is decided on paper. The first thing to measure is how often values are really copied.
-2. **Waiting for something slow,** such as a file or another computer, while other things go on. The compiler cannot do this yet, and neither can it
-   ask two at once with `wait (a(), b())`, or let a library say that a handler cannot wait. Idea 16 in `IDEAS.md` is a proposal for all three.
+2. **Giving up after some time.** Whoever waits for something slow stays until it answers, so each library has to fail by itself.
 3. **How strong `kind` should be:** only what libraries need now, or it becomes a second language.
 4. **Reading the fields of a type while compiling,** which JSON and stores need. The compiler does it for them until then.
 

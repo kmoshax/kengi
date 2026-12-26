@@ -216,6 +216,7 @@ fn expression(w: *Writer, value: *const Expr, want: Want) Error!void {
         .everyone => try things.everyone(w, value.type.is.list),
         .remove => |thing| try things.remove(w, thing),
         .wait => |message| try things.reach(w, .wait, message),
+        .together => |functions| try things.together(w, value, functions),
 
         .choice => |choice| {
             try w.print("(if (", .{});

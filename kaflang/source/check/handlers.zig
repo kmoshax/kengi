@@ -206,21 +206,67 @@ pub fn send(body: *Body, written: *const tree.Expr) Error!code.Statement {
     } };
 }
 
-/// `wait bank.pay(amount)`
-pub fn wait(body: *Body, written: *const tree.Expr, span: Span) Error!*const Expr {
-    if (written.is != .call) return body.fail(span, "wait stays for the answer of a thing, such as wait bank.pay(amount)", .{});
-    const reached = try reachedBy(body, written);
-    const given = written.is.call.values;
-    const is_self = reached.to.is == .local and body.function != null and reached.to.is.local == body.function.?.self;
+/// `wait bank.pay(amount)`, or anything else in which somebody waits. One `wait` is enough for everything after it.
+pub fn wait(body: *Body, written: *const tree.Expr, wanted: ?*const Type, span: Span) Error!*const Expr {
+    if (values.inBrackets(written)) |inside| return wait(body, inside, wanted, span);
+    if (written.is == .tuple) return together(body, written.is.tuple.values, span);
+
+    const around = body.waited;
+    body.waited = body.checker.waits.items.len;
+    defer body.waited = around;
+    try body.checker.waits.append(body.checker.arena, .{ .scope = body.scope, .span = span });
+    // Nobody knows what waits in something that is wrong.
+    errdefer body.checker.waits.items[body.waited.?].is_needed = true;
+    return values.raw(body, written, wanted);
+}
+
+/// The answer of a thing, which `wait` stays for.
+pub fn answered(body: *Body, of: *const Expr, name: tree.Name, given: []const tree.Argument, span: Span) Error!*const Expr {
+    const is_self = of.is == .local and body.function != null and of.is.local == body.function.?.self;
     if (is_self) return body.fail(span, "it would wait for itself, and never end", .{});
 
     try changes.needWait(body, span);
-    const local = reached.local orelse {
-        const sent = try message(body, reached.to, reached.name, given, written.span);
-        return body.expr(givesOf(sent), .{ .wait = sent });
-    };
-    const sent = try message(body, try body.expr(local.type, .{ .local = local }), reached.name, given, written.span);
-    return values.whenThere(body, reached.to, local, try body.expr(givesOf(sent), .{ .wait = sent }));
+    const sent = try message(body, of, name, given, span);
+    return body.expr(givesOf(sent), .{ .wait = sent });
+}
+
+/// `wait (a(), b())` asks all of them at once, and stays until the last one has answered.
+fn together(body: *Body, parts: []const tree.Argument, span: Span) Error!*const Expr {
+    const checker = body.checker;
+    const asked = try checker.arena.alloc(*const Expr, parts.len);
+    const types = try checker.arena.alloc(*const Type, parts.len);
+    for (parts, asked, types) |part, *function, *type_| {
+        const from = checker.changes.items.len;
+        const waiting = try checker.new(tree.Expr{ .span = part.value.span, .is = .{ .wait = part.value } });
+        const found = try values.innerFunction(body, .{ .inside = .{ .value = waiting }, .gives = null, .is_lent = true, .may_fail = true, .span = part.value.span });
+        try checker.together.append(checker.arena, .{ .from = from, .to = checker.changes.items.len });
+        function.* = found;
+        type_.* = found.type.is.function.gives;
+    }
+    return body.expr(try allOf(body, parts, types, span), .{ .together = asked });
+}
+
+/// A tuple of what they give, unless that is nothing. It fails when one of them does.
+fn allOf(body: *Body, parts: []const tree.Argument, types: []const *const Type, span: Span) Error!*const Type {
+    const given = try body.checker.arena.alloc(Type.Part, parts.len);
+    var mistake: ?*const Type = null;
+    var may_fail = false;
+    var nothing_count: usize = 0;
+    for (parts, types, given) |part, type_, *to| {
+        const value = if (type_.is == .fails) type_.is.fails.value else type_;
+        if (value.is == .nothing) nothing_count += 1;
+        to.* = .{ .name = if (part.name) |name| name.text else null, .type = value };
+        if (type_.is != .fails) continue;
+
+        const is_same = !may_fail or mistake == type_.is.fails.mistake;
+        if (!is_same) return body.fail(span, "all of these have to fail with the same mistakes", .{});
+        mistake = type_.is.fails.mistake;
+        may_fail = true;
+    }
+    const is_mixed = nothing_count > 0 and nothing_count < parts.len;
+    if (is_mixed) return body.fail(span, "some of these give nothing, so they cannot stand beside those that do", .{});
+    const all = try body.plain(if (nothing_count > 0) .nothing else .{ .tuple = given });
+    return if (may_fail) body.plain(.{ .fails = .{ .value = all, .mistake = mistake } }) else all;
 }
 
 fn givesOf(sent: code.Message) *const Type {

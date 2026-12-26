@@ -141,6 +141,8 @@ pub const Expr = struct {
         everyone,
         remove: *const Expr,
         wait: Message,
+        /// Functions that run at the same time, and what each of them gives.
+        together: []const *const Expr,
         match: Match,
         /// `match` without a value.
         questions: []const Question,

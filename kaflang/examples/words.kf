@@ -4,7 +4,7 @@ import file
 fn main(args: [string]) -> void! {
     var counts: [string: int] = [:]
     for path in args {
-        let text = try file.read(path)
+        let text = try wait file.read(path)
         for word in text.lowercased().words() {
             counts[word, default: 0] += 1
         }

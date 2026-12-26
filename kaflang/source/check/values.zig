@@ -144,7 +144,7 @@ fn understood(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Erro
         .flip => |inside| flip(body, inside),
         .lend => body.fail(span, "& lends something for the length of a call, so it only stands between its brackets", .{}),
         .@"try" => |inside| tried(body, inside, wanted, span),
-        .wait => |inside| handlers.wait(body, inside, span),
+        .wait => |inside| handlers.wait(body, inside, wanted, span),
         .choice => |choice| chosen(body, choice.condition, choice.yes, choice.no, wanted),
         .missing => |missing| orElse(body, missing.of, missing.then, wanted),
         .failed => |failed| caught(body, failed.of, failed.mistake, failed.then, wanted),
@@ -174,7 +174,7 @@ pub fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
             .number => |number| return body.expr(try body.checker.types.number(.int), .{ .whole = number }),
             .type => {},
         },
-        .declared => |declared| if (try valueOfItem(body, declared)) |value| return value,
+        .declared => |declared| if (try valueOfItem(body, declared, span)) |value| return value,
         .module => {},
     }
     return body.fail(span, "{s} is no value", .{name});
@@ -220,7 +220,7 @@ pub fn memberFrom(body: *Body, of: *const Expr, name: []const u8) Error!?members
 }
 
 /// A constant, or a function that is used as a value.
-fn valueOfItem(body: *Body, declared: Module.Declared) Error!?*const Expr {
+fn valueOfItem(body: *Body, declared: Module.Declared, span: Span) Error!?*const Expr {
     const checker = body.checker;
     switch (declared.item.is) {
         .constant => {
@@ -236,6 +236,7 @@ fn valueOfItem(body: *Body, declared: Module.Declared) Error!?*const Expr {
             if (function.generics.len > 0) return null;
             const scope: program.Scope = .{ .module = declared.module, .file = declared.file };
             const known = try functions.functionOf(checker, .{ .function = function }, scope, null);
+            try changes.needNoWait(body, known, span);
             return try body.expr(try functions.typeOf(checker, known), .{ .named = known });
         },
         else => return null,
@@ -250,7 +251,7 @@ fn memberOf(body: *Body, written: *const tree.Expr) Error!*const Expr {
         .module => |module| {
             const declared = names.publicName(module, name) orelse
                 return body.fail(member.name.span, "{s} has nothing called {s}{f}", .{ module.name, name, close.inModule(name, module) });
-            return try valueOfItem(body, declared) orelse body.fail(member.name.span, "{s} is no value", .{name});
+            return try valueOfItem(body, declared, member.name.span) orelse body.fail(member.name.span, "{s} is no value", .{name});
         },
         .type => |type_| return calls.caseOf(body, type_, name, &.{}, written.span),
     };
@@ -347,6 +348,7 @@ pub fn ofValue(body: *Body, of: *const Expr, found: members.Found, name: []const
             if (member.declared == .function) return body.fail(span, "{s} is a function, so it has brackets", .{name});
             try needPublic(body, member.scope.module, member.public, name, span);
             const function = try functions.functionOf(body.checker, member.declared, member.scope, of.type);
+            try changes.needCall(body, function, span);
             return body.expr(function.gives, .{ .call = .{ .function = function, .self = of, .values = &.{} } });
         },
     }
@@ -536,6 +538,14 @@ fn givenWanted(body: *Body, receives: []const tree.Name, inside: tree.Body, want
     return innerFunction(body, .{ .receives = receives, .types = function.receives, .inside = inside, .gives = function.gives, .span = span });
 }
 
+/// Hands on what goes wrong, and is told what that can be.
+fn valueOrMistake(body: *Body, written: *const tree.Expr) Error!Block {
+    const value = try raw(body, written, null);
+    body.gives = value.type;
+    if (value.type.is != .fails) return .{ .statements = &.{}, .value = value };
+    return .{ .statements = &.{}, .value = try body.expr(value.type.is.fails.value, .{ .attempt = value }) };
+}
+
 pub const Inner = struct {
     receives: []const tree.Name = &.{},
     types: []const *const Type = &.{},
@@ -544,6 +554,8 @@ pub const Inner = struct {
     gives: ?*const Type,
     is_contents: bool = false,
     is_lent: bool = false,
+    /// What it gives may still be a mistake.
+    may_fail: bool = false,
     span: Span,
 };
 
@@ -563,6 +575,7 @@ pub fn innerFunction(body: *Body, written: Inner) Error!*const Expr {
     body.gives = written.gives;
     body.loops = 0;
     body.tries = null;
+    body.waited = null;
     body.stays = if (written.is_contents) "the contents of a call" else null;
     defer {
         outside.locals = body.locals;
@@ -577,10 +590,10 @@ pub fn innerFunction(body: *Body, written: Inner) Error!*const Expr {
     }
 
     const block = switch (written.inside) {
-        .value => |value| try functions.valueBody(body, value),
+        .value => |value| if (written.may_fail) try valueOrMistake(body, value) else try functions.valueBody(body, value),
         .block => |list| try statements.block(body, list),
     };
-    const shown = if (block.value) |value| value.type else body.gives orelse try body.plain(.nothing);
+    const shown = body.gives orelse if (block.value) |value| value.type else try body.plain(.nothing);
     const found = written.gives orelse shown;
     const can_end_without = found.is != .nothing and !block.leaves and block.value == null;
     if (can_end_without) return body.fail(span, "this function can end without a value", .{});

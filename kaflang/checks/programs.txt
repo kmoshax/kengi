@@ -881,7 +881,7 @@ fn thirteen(good: Good) { print(good.depth) }
 fn fourteen(any: Actor) { send any.hit(3) }
 fn fifteen() { print(wait 3) }
 fn sixteen(good: Good) { good.state = .wild }
--- 9:28 it would wait for itself, and never end
+-- 9:33 it would wait for itself, and never end
 -- 16:27 hit is reached from outside, with send or wait
 -- 17:32 Good has no on look
 -- 18:38 wanted int, found string
@@ -896,8 +896,8 @@ fn sixteen(good: Good) { good.state = .wild }
 -- 27:25 remove receives nothing
 -- 28:38 Good has no depth
 -- 29:36 Actor has no on hit
--- 30:22 wait stays for the answer of a thing, such as wait bank.pay(amount)
 -- 31:26 only a Good itself changes what it holds. Send it something instead
+-- 30:22 nothing here waits
 
 == what using refuses
 struct One {
@@ -1140,11 +1140,70 @@ actor Slow {
     on ask { return 1 }
 
     on look(other: Actor) {
-        for part in parts { print(part + other.asks(self)) }
-        for &part in parts { part += other.asks(self) }
+        for part in parts { print(part + wait other.asks(self)) }
+        for &part in parts { part += wait other.asks(self) }
     }
 }
--- 13:38 part is a part of this, so it cannot change now
+-- 13:43 part is a part of this, so it cannot change now
+-- 6:7 asks takes time, so write wait before it
+
+== where time passes
+import file
+
+kind service {
+    fn early() -> int => 0
+}
+
+interface Source { fn next() -> string! }
+
+struct Shelf : Source {
+    path: string
+    fn next() -> string! => try wait file.read(path)
+    first => file.read(path) catch ""
+}
+
+service Bank {
+    on pay(amount: int) -> int => amount
+    on ask -> int => wait self.pay(1)
+}
+
+const known = wait file.read("a") catch ""
+
+fn load(path: string) -> string! => try wait file.read(path)
+fn double(n: int) -> int => n * 2
+fn each(numbers: [int], show: fn(int)) { for number in numbers { show(number) } }
+
+fn main() -> void! {
+    let bank = Bank()
+    print(try load("a"))
+    print(wait double(3))
+    print(wait 3 + 4)
+    wait bank.pay(1)
+    print(wait double(wait bank.pay(1)))
+    each([1], show: n => print(wait bank.pay(n)))
+    print(["a", "b"].map(load))
+    let shelf: Source = Shelf("a")
+    print(try shelf.next())
+    print(try wait shelf.next())
+    var count = 0
+    let a, b = wait (double(count), bank.pay(2))
+    let c = wait (bank.pay(1), bank.missing(2))
+    let d, e = try wait (load("a").trimmed(), load("b"))
+}
+-- 17:27 it would wait for itself, and never end
+-- 40:37 Bank has no on missing
+-- 26:43 this may fail. Put try before it or catch after it
+-- 12:14 read takes time, so write wait before it
+-- 20:20 this is worked out before anything begins, so it cannot wait
+-- 28:15 load takes time, so write wait before it
+-- 33:37 somebody keeps this function, and does not expect that it waits. Only what is lent can wait, as in &fn()
+-- 34:26 load waits, and whoever calls it would not know. Write a function here that says wait
+-- 36:15 next takes time, so write wait before it
+-- 29:11 nothing here waits
+-- 30:11 nothing here waits
+-- 32:11 nothing here waits
+-- 39:22 nothing here waits
+-- 12:5 first has no brackets, so nobody would see that it waits. Make it a fn
 
 == numbers in brackets that do not go together
 fn main() {

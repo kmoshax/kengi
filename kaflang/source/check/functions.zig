@@ -104,6 +104,7 @@ pub fn readSignature(checker: *Checker, function: *Function, written: *const tre
     const scope = function.scope;
     function.native = written.native;
     function.changes_self = written.changes_self;
+    function.waits = written.waits;
 
     const receives = try checker.arena.alloc(Function.Received, written.receives.len);
     for (written.receives, receives) |field, *to| {

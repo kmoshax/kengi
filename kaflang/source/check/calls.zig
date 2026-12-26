@@ -10,6 +10,7 @@ const contents = @import("contents.zig");
 const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
 const generics = @import("generics.zig");
+const handlers = @import("handlers.zig");
 const members = @import("members.zig");
 const names = @import("names.zig");
 const nested = @import("nested.zig");
@@ -93,6 +94,7 @@ fn byMember(body: *Body, member: Member, given: Arguments, wanted: ?*const Type,
 fn onNamedMember(body: *Body, of: *const Expr, name: tree.Name, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
     const found = try values.memberFrom(body, of, name.text) orelse {
         if (of.type.is == .maybe) return body.fail(name.span, "{f} may be missing. Write ?.{s}", .{ of.type, name.text });
+        if (of.type.isThing() and body.waited != null) return handlers.answered(body, of, name, given, span);
         return body.fail(name.span, "{f} has no {s}{f}", .{ of.type, name.text, close.toMember(body.checker, name.text, of.type) });
     };
     return onMember(body, of, found, name.text, given, wanted, name.span, span);
@@ -125,7 +127,8 @@ fn onMember(body: *Body, of: *const Expr, found: members.Found, name: []const u8
             const inside = try values.ofValue(body, of, way.step.*, name, name_span);
             return onMember(body, inside, way.then.*, name, given, wanted, name_span, span);
         },
-        .handler, .clash, .field, .part, .case_field, .thing_field, .state, .state_field, .setting => {},
+        .handler => if (body.waited != null) return handlers.answered(body, of, .{ .text = name, .span = name_span }, given, span),
+        .clash, .field, .part, .case_field, .thing_field, .state, .state_field, .setting => {},
     }
     return onFunctionValue(body, try values.ofValue(body, of, found, name, name_span), given, span);
 }
@@ -259,6 +262,7 @@ fn onFunctionValue(body: *Body, of: *const Expr, given: Arguments, span: Span) E
         if (argument.is_contents) try contents.needPlace(body, type_, argument.value.span);
         to.* = try arguments.kept(body, argument, type_);
     }
+    try changes.needAnyCall(body, span);
     return body.expr(function.gives, .{ .call_value = .{ .of = of, .values = found } });
 }
 

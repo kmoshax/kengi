@@ -43,7 +43,7 @@ pub fn item(reader: *Reader) Error!tree.Item {
             .{ .interface = try interface(reader) }
         else if (reader.atWord("kind", &.{.name}))
             .{ .kind = try kind(reader) }
-        else if (reader.atWord("native", &.{.@"fn"}))
+        else if (reader.atWord("native", &.{.@"fn"}) or members.atNativeOn(reader))
             .{ .function = try members.nativeFunction(reader, public) }
         else if (reader.atWord("native", &.{.@"struct"}))
             .{ .structure = try nativeStructure(reader) }
@@ -51,6 +51,8 @@ pub fn item(reader: *Reader) Error!tree.Item {
             .{ .kind = try nativeKind(reader) }
         else if (reader.atWord("native", &.{.name}))
             .{ .native = try members.nativeField(reader, public) }
+        else if (reader.atWord("on", &.{.name}))
+            return reader.fail("only a thing has an on. What is outside is a fn, also when it waits")
         else
             .{ .thing = try thing(reader) },
         .let, .@"var" => return reader.fail("only a const can stand outside, because nothing is shared by everybody"),

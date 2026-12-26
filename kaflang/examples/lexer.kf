@@ -70,7 +70,7 @@ fn isSign(letter: char) => "()\{\}+-*/=.,:".contains(letter)
 
 fn main(args: [string]) -> void! {
     for path in args {
-        var lexer = Lexer(try file.read(path).letters)
+        var lexer = Lexer(try wait file.read(path).letters)
         while let token = try lexer.next() {
             print("{path}:{lexer.line} {token}")
         }

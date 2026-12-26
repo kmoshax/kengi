@@ -36,10 +36,10 @@ pub fn copy(from: string, to: string) -> int! {
     var buffer: [u8; 65536] = 0
     var total = 0
     while true {
-        let count = try input.read(&buffer)
+        let count = try wait input.read(&buffer)
         if count == 0 { return total }
 
-        try output.write(buffer[0..<count])
+        try wait output.write(buffer[0..<count])
         total += count
     }
 }

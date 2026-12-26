@@ -10,6 +10,8 @@ const function = @import("native/function.zig");
 const show = @import("native/show.zig");
 const process = @import("native/process.zig");
 const things = @import("native/things.zig");
+const turns = @import("native/turns.zig");
+const outside = @import("native/outside.zig");
 
 pub const List = list.List;
 pub const Map = map.Map;
@@ -51,10 +53,22 @@ pub const Any = things.Any;
 pub const send = things.send;
 pub const there = things.there;
 pub const inState = things.inState;
+pub const finishAll = turns.finishAll;
+pub const together = turns.together;
+pub const allGood = turns.allGood;
+
+/// For libraries that do something slow.
+pub const elsewhere = outside.elsewhere;
+pub const sleep = outside.sleep;
 
 /// What a function gives that may fail.
 pub fn Result(comptime Good: type, comptime Bad: type) type {
-    return union(enum) { good: Good, bad: Bad };
+    return union(enum) {
+        good: Good,
+        bad: Bad,
+
+        pub const is_result = true;
+    };
 }
 
 /// `0..<10` and `'a'..='z'`

@@ -51,7 +51,7 @@ pub fn ownerOf(w: *const Writer, value: *const Expr) Owner {
         .match => |match| if (ownerOf(w, match.of) == .receiver or copiesParts(match)) .receiver else ownerOfAnswers(w, match.arms),
         .questions => |questions| ownerOfAnswers(w, questions),
 
-        .join, .case_field, .call, .call_value, .ask, .wait, .everyone, .failed, .attempt => .receiver,
+        .join, .case_field, .call, .call_value, .ask, .wait, .together, .everyone, .failed, .attempt => .receiver,
         else => .nobody,
     };
 }
@@ -179,7 +179,7 @@ const Changing = struct {
                 const asked: changes.Asked = .{ .of = ask.of.type, .promise = ask.promise };
                 if (asked.does(.waits) or (self.sends_now and asked.does(.sends))) self.othersWork();
             },
-            .wait => self.othersWork(),
+            .wait, .together => self.othersWork(),
             .remove => if (self.sends_now) self.othersWork(),
             .named => |function| if (self.letsOthersWork(function)) self.othersWork(),
             else => {},

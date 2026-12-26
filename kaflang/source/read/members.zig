@@ -12,7 +12,7 @@ pub fn member(reader: *Reader) Error!tree.Member {
     const public = reader.eat(.@"pub");
     if (reader.at(.@"fn")) return .{ .function = try function(reader, public, .must) };
 
-    if (reader.atWord("native", &.{.@"fn"})) return .{ .function = try nativeFunction(reader, public) };
+    if (reader.atWord("native", &.{.@"fn"}) or atNativeOn(reader)) return .{ .function = try nativeFunction(reader, public) };
     if (reader.atWord("native", &.{.name})) return .{ .field = try nativeField(reader, public) };
 
     const open = public and reader.eat(.@"var");
@@ -40,11 +40,22 @@ pub fn member(reader: *Reader) Error!tree.Member {
     return .{ .statement = try code.statement(reader) };
 }
 
+/// `native fn count()`, or `native on read()` for something that takes long.
 pub fn nativeFunction(reader: *Reader, public: bool) Error!tree.Function {
     _ = reader.take();
-    var found = try function(reader, public, .never);
+    const waits = !reader.at(.@"fn");
+    _ = reader.take();
+    var found = try functionHead(reader, public, .never);
     found.native = true;
+    found.waits = waits;
     return found;
+}
+
+pub fn atNativeOn(reader: *const Reader) bool {
+    if (!reader.atWord("native", &.{.name})) return false;
+    var ahead = reader.*;
+    _ = ahead.take();
+    return ahead.atWord("on", &.{.name});
 }
 
 pub fn nativeField(reader: *Reader, public: bool) Error!tree.Field {
@@ -144,6 +155,17 @@ const HasBody = enum { must, may, never };
 pub fn function(reader: *Reader, public: bool, has_body: HasBody) Error!tree.Function {
     const from = reader.now().span.from;
     try reader.need(.@"fn");
+    var found = try functionHead(reader, public, has_body);
+    if (has_body == .never) return found;
+
+    const is_short = reader.at(.@"=>");
+    if (is_short and public and found.gives == null) return reader.refuse(from, "a public function says what it returns");
+    if (is_short or has_body == .must or reader.follows(.@"{")) found.body = try shortOrLong(reader);
+    return found;
+}
+
+/// Everything before the body.
+fn functionHead(reader: *Reader, public: bool, has_body: HasBody) Error!tree.Function {
     var found: tree.Function = .{
         .name = try functionName(reader),
         .generics = try generics(reader),
@@ -161,11 +183,6 @@ pub fn function(reader: *Reader, public: bool, has_body: HasBody) Error!tree.Fun
     }
     found.receives = try reader.list(tree.Field, .@")", field);
     if (reader.eat(.@"->")) found.gives = try types.full(reader);
-    if (has_body == .never) return found;
-
-    const is_short = reader.at(.@"=>");
-    if (is_short and public and found.gives == null) return reader.refuse(from, "a public function says what it returns");
-    if (is_short or has_body == .must or reader.follows(.@"{")) found.body = try shortOrLong(reader);
     return found;
 }
 

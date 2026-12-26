@@ -20,7 +20,7 @@ What is marked "secondhand" was read in a summary or a wiki, and not in the sour
 | 13 | `print` writes its parts directly | no text is made to be printed | a guess | small | no | wait |
 | 14 | A list of structs stored field by field | faster loops over one field | known from Odin, Zig | large | yes | wait |
 | 15 | Our own back-end | quicker building | known from TPDE | very large | no | refuse for now |
-| 16 | `wait` for something slow | a file or a bank does not stop everybody else | parts are measured | large | one word at such functions | proposed, not built |
+| 16 | `wait` for something slow | a file or a bank does not stop everybody else | measured | large | one word at such functions | **applied** |
 
 ## Measured before any change
 Linux, 12 cores, Zig 0.17.1. Best of several runs, with programs of N functions that a script wrote. Other
@@ -250,61 +250,36 @@ messages do.
 [Odin](https://forum.odin-lang.org/t/how-soa-works-under-the-hood/383) has `#soa`. [ispc](https://pharr.org/matt/blog/2018/04/18/ispc-origins)
 explains why hoping for the compiler to find it is not enough. It would need a word in the language. **Against it:** no program of ours needs it.
 
-## 16. Waiting for something slow (proposed, not built)
-Today `wait` runs the handler of the other thing at once, like a call. Nothing else goes on meanwhile. And `file.read` is an ordinary call,
-so the whole program stands still until the disk has answered.
-
-**The look.** `on` already means "reached from outside, with `send` or `wait`". A slow function is just that, only without a thing around it.
-So there is no new word. It shows in the library, and in every call:
+## 16. Waiting for something slow (applied)
+`wait` ran the handler of the other thing at once, like a call, and `file.read` was an ordinary call. So the whole program stood still until
+the disk had answered. The look is as it was proposed: `on` means "reached from outside", and a slow function is just that without a thing.
 ```
-pub native fn read(_ path: string) -> string!          // library/file/file.kf, before
-pub native on read(_ path: string) -> string!          // after
-
-let text = try file.read(path)                         // examples/words.kf, before
-let text = try wait file.read(path)                    // after
-
-let map, sounds = try wait (file.read(a), file.read(b))         // both at once. DESIGN.md has it, and it is not built
-card(number) => try wait bank.charge(number, total)             // docs/proposals/server/shop.kf stays as it is
+pub native on read(_ path: string) -> string!                   // library/file/file.kf
+let text = try wait file.read(path)
+let map, sounds = try wait (file.read(a), file.read(b))         // both at once
 ```
-A call of such a function without `wait` or `send` is a mistake: "read is slow, so write wait before it".
+**How others do it.** Swift lets an actor take other work while it waits, so that no two can block each other, and
+[says itself](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0306-actors.md) that its fields may then have changed after every
+`await`. Erlang and Akka keep a waiting actor busy. We do as they do: the fields of a thing never change behind its back, and a circle of
+waiting stops the program with the line that closed it. Rust and C# cut a function into steps where it waits. Go and
+[Photon](https://photonlibos.github.io/blog-20241014/stackful-coroutine-made-fast.html) give it a stack of its own, and so do we: nothing has to
+be made twice, and only whoever really waits pays for it.
 
-**What it means**
-- Whoever waits stays where it is, and everybody else goes on: what was sent arrives, and other handlers begin.
-- One thing still does one job at a time. What comes for a thing that waits stands in line, in its order. So its own fields never change
-  behind its back. What others hold may change, and the compiler already expects that at every `wait`.
-- An answer is handed over when whoever is at work has finished, like a message.
-- A broken program is only a real circle: A waits for B, and B for A. Today it breaks as soon as somebody waits for a thing that is busy.
-- `remove()` takes a thing away when its job is done, as now. The program ends when `main` has ended and nobody waits any more.
-- Slow answers come in another order each time. A library whose steps must be the same on every computer has to forbid them. DESIGN.md says
-  that a library can do so, but that is not built either. **It has to come first.**
+| Measured, `kaf build` | Before | After |
+|---|---|---|
+| `wait` for a thing that answers at once | 1.2 ns | 1.3 ns |
+| `send`, and how much memory 50 million of them hold | 27 ns, 765 MB | 27 ns, 13 MB |
+| Reading four files of 700 MB | 489 ms, one after another | 219 ms, together |
+| 10 000 things that sleep 100 ms each | 1 000 s | 0.13 s, and 42 MB |
 
-**How.** A handler that may wait for something slow gets a stack of its own, and Zig's `std.Io.fiber` changes from one stack to another. The
-compiler finds those handlers the way it finds today who waits. All others stay as they are. The slow work itself runs on another thread, gets
-copies, and gives something new. All code in kaflang stays on one thread, so nothing needs a lock, and a window or a graphics card is only
-touched from the thread that it belongs to.
-
-| | Measured here, with safety checks on |
-|---|---|
-| To another stack and back | 2 ns |
-| To ask another thread and stay for the answer | 3.2 µs |
-| A handler that waits for nothing slow | as today |
-
-- **Another way:** cut each such function into steps, as Rust and C# do. That needs no stack. But then a function that is passed down, and
-  the contents of a call, could only wait if each function that receives them was made twice. Every handler on a thread of its own is simpler,
-  but then handlers would touch windows from the wrong thread.
-- **Cost:** large. The line in front of a busy thing, the stacks, `native on` without a thing, and a library that forbids it. A stack for each
-  handler that waits, perhaps 256 KB of addresses and a few KB of memory (a guess).
-- **`kind`, `state`, `on`, `send`:** they keep their meaning. After a slow `wait` the state of the thing is the same, because nobody else could
-  change it. `using` something that a handler was given is the dangerous one: a page or a frame may be over when the answer comes. So what a
-  library gives for the length of a handler must not be used after a slow `wait`, and the compiler has to say so.
-- **Against it:** no program of ours needs it yet, and our rule is to build nothing before that. `std.Io.fiber` does not tell Windows where the
-  new stack ends, as far as its code shows, so Windows may need more. Nobody has decided how to give up after some time: until then that is up to
-  each library, which can fail.
-- **Proven wrong by:** handlers that become slower although they wait for nothing, a crash on Windows when a deep function runs on such a
-  stack, or a first library in which most lines begin with `wait`.
-- **I would decide:** take the look now, because it costs nothing and `docs/proposals` already reads that way. Build it with the first library
-  that is really slow, such as one that talks to other computers, in this order: a library can forbid it, the line in front of a busy thing,
-  the stacks, and then `wait (a, b)`.
+- `native/turns.zig` says who comes next, `native/stack.zig` changes from one stack to another, `native/outside.zig` runs what is slow on other
+  threads, at most 64 at once. When nobody else has anything to do, it runs at once, and a small program never makes a thread.
+- What was removed stays until nobody is left who may still know it. `native/moments.zig` counts that in epochs, after Keir Fraser's
+  "Practical lock-freedom" (2004). Before, everything waited for the end of all messages, which never comes in a program that always waits.
+- LLVM knows that nobody else changes a variable of Zig whose address is never taken, and does not see that everybody else runs while a stack
+  is changed. So the change is hidden behind a pointer that it cannot know. The fast programs were wrong before that, and the others were not.
+- A stack has 256 KB of addresses and holds what is used of it, about 4 KB. Under the memory limit of `kaf run` that is room for 16 000.
+- **Open:** computers without x86-64, and Windows. `list.map(name => wait load(name))` needs idea 5 first, because `map` keeps its function.
 
 ## What not to do
 - **Our own back-end now.** [TPDE](https://arxiv.org/abs/2505.22610) is 8 to 24 times faster than LLVM without optimising, and

@@ -8,8 +8,12 @@ fn Result(comptime Good: type) type {
 }
 
 pub fn read(path: core.Text) Result(core.Text) {
-    const text = files().readFileAlloc(core.io.*, path.slice(), core.memory.*, .unlimited) catch |why| return .{ .bad = sentence("read", path, why) };
+    const text = core.elsewhere(everythingIn, .{path.slice()}) catch |why| return .{ .bad = sentence("read", path, why) };
     return .{ .good = .own(text) };
+}
+
+fn everythingIn(path: []const u8) ![]const u8 {
+    return files().readFileAlloc(core.io.*, path, core.memory.*, .unlimited);
 }
 
 pub fn open(path: core.Text) Result(File) {

@@ -27,6 +27,8 @@ pub const Body = struct {
     /// What cannot leave the function, in words, while inside of it.
     stays: ?[]const u8 = null,
     inner: ?*Inner = null,
+    /// The number of the `wait` that stands before this.
+    waited: ?usize = null,
     /// What is being looked at begins here.
     at: u32 = 0,
 
@@ -134,6 +136,13 @@ pub const Body = struct {
         while (inner) |each| : (inner = each.outside) {
             if (!each.is_lent and std.mem.indexOfScalar(*const Local, each.uses.items, local) != null) return true;
         }
+        return false;
+    }
+
+    /// Whether this runs whenever somebody else likes.
+    pub fn isKept(self: *const Body) bool {
+        var inner = self.inner;
+        while (inner) |each| : (inner = each.outside) if (!each.is_lent) return true;
         return false;
     }
 
