@@ -69,8 +69,25 @@ const Found = struct {
 };
 
 pub fn make(path: Text) Result(void) {
-    here().createDirPath(core.io.*, path.slice()) catch |why| return .{ .bad = sentence("make", path, why) };
+    makeAll(path.slice()) catch |why| return .{ .bad = sentence("make", path, why) };
     return .{ .good = {} };
+}
+
+/// Also the folders on the way there. The one of Zig never ends where nothing can be made, such as in `/proc`.
+pub fn makeAll(path: []const u8) !void {
+    makeOne(path) catch |why| {
+        const around = std.fs.path.dirname(path) orelse return why;
+        if (why != error.FileNotFound) return why;
+        try makeAll(around);
+        try makeOne(path);
+    };
+}
+
+fn makeOne(path: []const u8) !void {
+    here().createDir(core.io.*, path, .default_dir) catch |why| {
+        if (why != error.PathAlreadyExists) return why;
+        if ((try here().statFile(core.io.*, path, .{})).kind != .directory) return error.NotDir;
+    };
 }
 
 pub fn makeTemporary() Result(Text) {

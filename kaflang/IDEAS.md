@@ -15,7 +15,7 @@ What is marked "secondhand" was read in a summary or a wiki, and not in the sour
 | 8 | "There is no cuont here, but there is count" | quicker repair | known from Rust, Elm | small | no | **applied** |
 | 9 | Leave out what Zig needs to print stack traces | about 80 ms less for each change | measured on an empty program | medium | no | wait |
 | 10 | `kaf watch`, with Zig's incremental building | perhaps 30 to 60 ms after a change | known from Zig, not tried here | medium | no | wait: measure first |
-| 11 | Texts that are counted | cheaper copies of texts | known from Swift | medium | no, but breaks "no counting" in DESIGN.md | the owner decides |
+| 11 | Texts that are counted | cheaper copies of texts | known from Swift | medium | no, but breaks "no counting" in DESIGN.md | measured: not worth it |
 | 12 | Short texts inside the value itself | fewer allocations | known from CedarDB, Swift | medium | no | wait |
 | 13 | `print` writes its parts directly | no text is made to be printed | a guess | small | no | wait |
 | 14 | A list of structs stored field by field | faster loops over one field | known from Odin, Zig | large | yes | wait |
@@ -245,8 +245,10 @@ messages do.
   is not worth it yet. [Carbon](https://docs.carbon-lang.dev/toolchain/docs/) also puts quick building first.
 
 ## 11 and 12. Texts
-- Counting would make copies of texts nearly free, and texts can never form a circle. DESIGN.md says "no counting", so this is for the owner.
-  **Proven wrong by:** idea 3 with owned texts being quick enough.
+- **Counting is not worth it.** It would make copies of texts nearly free, and texts can never form a circle. But a text is only copied where
+  two really keep it, since the compiler sees who needs it last and what is only lent. The importer of mokaa, which does more with texts than any
+  other program of ours, copies 1.4 million of them while it makes five maps. At 17 ns for a copy and giving it back that is 25 of its 500 ms.
+  A counter that several threads may change takes about 5 ns of it back, so 4 % are left to win, for a second way of owning things.
 - [German strings](https://cedardb.com/blog/german_strings) keep up to 12 letters in 16 bytes, with two bits that say whom the text belongs to.
 - [Go](https://go.dev/blog/allocation-optimizations) puts small lists on the stack first.
 

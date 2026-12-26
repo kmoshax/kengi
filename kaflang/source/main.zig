@@ -3,6 +3,7 @@ const std = @import("std");
 const memory = @import("memory.zig");
 const Command = @import("command.zig").Command;
 const Checks = @import("checks/run.zig").Checks;
+const Given = @import("given.zig").Given;
 const Options = @import("options.zig").Options;
 const Watching = @import("watching.zig").Watching;
 
@@ -53,6 +54,12 @@ fn obey(from: Command, name: Command.Name, words: []const [:0]const u8) !u8 {
         .good => |options| options,
         .wrong => |why| return unclear(why),
     };
+    const given: Given = .{ .arena = from.arena, .io = from.io };
+    if (try given.mistakeIn(name, options)) |why| {
+        std.debug.print("{s}\n", .{why});
+        return 2;
+    }
+
     var command = from;
     command.libraries = options.libraries;
 

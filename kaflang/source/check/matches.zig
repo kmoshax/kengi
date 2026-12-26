@@ -156,8 +156,12 @@ fn hasElse(arms: []const Match.Arm) bool {
 fn needEveryCase(body: *Body, type_: *const Type, arms: []const Match.Arm, span: Span) Error!void {
     if (hasElse(arms)) return;
     switch (type_.is) {
-        .enumeration => |enumeration| for (enumeration.cases, 0..) |case, index| {
-            if (!answersCase(arms, index)) return body.fail(span, "{s} has no answer", .{case.name});
+        .enumeration => |enumeration| {
+            var missing: Missing = .{};
+            for (enumeration.cases, 0..) |case, index| {
+                if (!answersCase(arms, index)) try missing.names.append(body.checker.arena, case.name);
+            }
+            if (missing.names.items.len > 0) return body.fail(span, "{f} no answer", .{missing});
         },
         .boolean => for ([_]bool{ true, false }) |value| {
             if (!answersBoolean(arms, value)) return body.fail(span, "{} has no answer", .{value});
@@ -165,6 +169,20 @@ fn needEveryCase(body: *Body, type_: *const Type, arms: []const Match.Arm, span:
         else => return body.fail(span, "not every {f} has an answer, so this needs else", .{type_}),
     }
 }
+
+/// `zero, two and many have`
+const Missing = struct {
+    names: std.ArrayList([]const u8) = .empty,
+
+    pub fn format(self: Missing, out: *std.Io.Writer) std.Io.Writer.Error!void {
+        const names = self.names.items;
+        for (names, 0..) |name, i| {
+            const before = if (i == 0) "" else if (i + 1 == names.len) " and " else ", ";
+            try out.print("{s}{s}", .{ before, name });
+        }
+        try out.writeAll(if (names.len == 1) " has" else " have");
+    }
+};
 
 fn answersCase(arms: []const Match.Arm, index: usize) bool {
     for (arms) |arm| for (arm.patterns) |pattern| {

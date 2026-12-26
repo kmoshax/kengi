@@ -4,7 +4,7 @@ import time.*
 pub native on read(_ path: string) -> string!
 /// Everything in the file, as it is.
 pub native on readBytes(_ path: string) -> [u8]!
-/// Makes the file, or replaces what was in it. The folders on the way are made too.
+/// Makes the file, or replaces it as a whole, so that nobody ever finds half of it. The folders on the way are made too.
 pub native on write(_ bytes: [u8], to: string) -> void!
 
 pub native fn open(_ path: string) -> File!

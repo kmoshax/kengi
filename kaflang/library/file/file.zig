@@ -36,14 +36,27 @@ pub fn write(bytes: Bytes, to: Text) Result(void) {
     return .{ .good = {} };
 }
 
+/// Whoever reads the file meanwhile, or after this was stopped, finds the old one or the new one, and never half of one.
 fn replace(path: []const u8, bytes: []const u8) !void {
-    const whole_file: std.Io.Dir.WriteFileOptions = .{ .sub_path = path, .data = bytes };
-    here().writeFile(core.io.*, whole_file) catch |why| {
-        const folder_ = std.fs.path.dirname(path) orelse return why;
-        if (why != error.FileNotFound) return why;
-        try here().createDirPath(core.io.*, folder_);
-        try here().writeFile(core.io.*, whole_file);
-    };
+    const io = core.io.*;
+    const before = here().statFile(io, path, .{}) catch |why| if (why == error.FileNotFound) null else return why;
+    if (before) |known_| {
+        // Such as what a program prints to, which nobody can put another file in the place of.
+        if (known_.kind != .file) return here().writeFile(io, .{ .sub_path = path, .data = bytes });
+        try here().access(io, path, .{ .write = true });
+    }
+
+    // Behind a link, the file that it shows is another one from now on, and not the link.
+    var place: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const real = if (before == null) path else place[0..try here().realPathFile(io, path, &place)];
+    if (before == null) if (std.fs.path.dirname(path)) |folder_| try folders.makeAll(folder_);
+
+    const usual: std.Io.File.Permissions = .default_file;
+    const permissions = if (before) |known_| known_.permissions else usual;
+    var fresh = try here().createFileAtomic(io, real, .{ .permissions = permissions, .replace = true });
+    defer fresh.deinit(io);
+    try fresh.file.writeStreamingAll(io, bytes);
+    try fresh.replace(io);
 }
 
 pub fn open(path: Text) Result(File) {

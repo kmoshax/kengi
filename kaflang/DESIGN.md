@@ -124,6 +124,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   is `Ordered`: numbers, letters, texts, `bool`, and several of them side by side, so `by: person => (person.town, person.name)`. There is
   no `reduce`, because a `for` with a `var` before it says the same and is read more easily.
 - `[0; 100]` is a list with the same value a hundred times. How often may be worked out: `[0.0; width * height]`.
+- **Counted texts:** `match plurals.arabic(count) { one => "عضو واحد", ... }`. `import plurals` knows for 48 languages which forms a whole
+  number takes in them, and each gives an enum with exactly these, so a text that lacks a form does not compile.
 - `a + b` puts two lists one after another, as with texts, and `list += more` moves what is there only when there is no room behind it.
 - **Bytes:** `u32(size).bytes` and `points.bytes` are numbers as they stand in a file, the smallest byte first. `bytes.u32(at: 4)` reads one,
   and `let points: [vec3<f32>] = bytes.numbers(at: 80, count: 3)` many. The type always says how large they are in there.

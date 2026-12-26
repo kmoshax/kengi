@@ -3635,3 +3635,54 @@ fn main() {
     print("{rounds} {half(4e-308)} {small} {"3e-320".toFloat() ?? 1} {2.3e-308 > 0}")
 }
 -- 1023 0 0 0 true
+
+== languages count in their own ways
+import plurals
+
+fn members(_ count: int) -> string => match plurals.arabic(count) {
+    zero => "لا أعضاء"
+    one => "عضو واحد"
+    two => "عضوان"
+    few => "{count} أعضاء"
+    many => "{count} عضوا"
+    other => "{count} عضو"
+}
+
+fn main() {
+    print([0, 1, 2, 5, 11, 100, 103].map(members))
+    print([1, 2, 5, 11, 21, 22, 112].map(count => plurals.russian(count)))
+    print([1, 2, 5, 21, 1_000_000].map(count => plurals.french(count)))
+}
+-- ["لا أعضاء", "عضو واحد", "عضوان", "5 أعضاء", "11 عضوا", "100 عضو", "103 أعضاء"]
+-- [one, few, many, many, one, few, many]
+-- [one, other, other, other, many]
+
+== a file is replaced as a whole, also behind a link, and keeps who may use it
+import file
+import program.*
+
+fn main() -> void! {
+    let folder = try file.makeTemporaryFolder()
+    let real = "{folder}/real"
+    try wait file.write("old".bytes, to: real)
+    try wait run("ln", ["-s", "real", "{folder}/link"])
+    try wait file.write("new".bytes, to: "{folder}/link")
+    let listed = try wait run("ls", ["-l", folder])
+    print("{try wait file.read(real)} {listed.contains("link -> real")}")
+    try wait run("chmod", ["400", real])
+    wait file.write("newer".bytes, to: real) catch why { print("no: {why.message}".split(folder).joined("")) }
+    try wait run("chmod", ["750", real])
+    try wait file.write("newer".bytes, to: real)
+    print("{try wait file.read(real)} {(try wait run("ls", ["-l", folder])).contains("-rwxr-x---")} {try file.list(folder).count}")
+    try file.removeFolder(folder)
+}
+
+fn run(_ name: string, _ words: [string]) -> string! {
+    let ended = try wait Program(name, words).start().finish()
+    if !ended.isGood { fail Failure(ended.complained) }
+    return ended.printed
+}
+-- new true
+-- no: cannot write /real: that is not allowed
+-- newer true 2
+-- copies of values with memory: 7

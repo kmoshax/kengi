@@ -1813,3 +1813,22 @@ fn main() {
 -- 7:11 vec2 has no order
 -- 8:11 A is no Number
 -- 9:11 A has no <
+
+== forms that a language has, and forms that it does not have
+import plurals
+
+fn members(_ count: int) -> string => match plurals.arabic(count) {
+    one => "one"
+    few => "{count}"
+    other => "{count}"
+}
+
+fn rooms(_ count: int) -> string => match plurals.english(count) {
+    one => "1 room"
+    few => "{count} rooms"
+    other => "{count} rooms"
+}
+
+fn main() { print("{members(2)} {rooms(2)}") }
+-- 3:39 zero, two and many have no answer
+-- 11:5 OneOrOther has no .few

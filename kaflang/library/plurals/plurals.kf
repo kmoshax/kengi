@@ -1,0 +1,198 @@
+//! Languages count in different ways: English has 1 member and 2 members, Arabic has six forms, and Russian says 21 as it says 1.
+//!
+//!     fn members(_ count: int) -> string => match plurals.arabic(count) {
+//!         zero => "لا أعضاء"
+//!         one => "عضو واحد"
+//!         two => "عضوان"
+//!         few => "{count} أعضاء"
+//!         many => "{count} عضوا"
+//!         other => "{count} عضو"
+//!     }
+//!
+//! Each language gives exactly the forms that a whole number can take in it, so a form that is missing, or one that the language does not
+//! have, does not compile. Japanese, Chinese, Korean, Thai, Vietnamese and Indonesian have only one, and need nothing from here.
+//!
+//! The rules are those of the Unicode CLDR (unicode.org/reports/tr35/tr35-numbers.html, "Language Plural Rules"), version 48.
+
+/// 1, and all others.
+pub enum OneOrOther { one, other }
+
+pub fn english(_ count: int) -> OneOrOther => count == 1 || count == -1 ? .one : .other
+pub fn german(_ count: int) -> OneOrOther => english(count)
+pub fn dutch(_ count: int) -> OneOrOther => english(count)
+pub fn swedish(_ count: int) -> OneOrOther => english(count)
+pub fn norwegian(_ count: int) -> OneOrOther => english(count)
+pub fn danish(_ count: int) -> OneOrOther => english(count)
+pub fn finnish(_ count: int) -> OneOrOther => english(count)
+pub fn estonian(_ count: int) -> OneOrOther => english(count)
+pub fn hungarian(_ count: int) -> OneOrOther => english(count)
+pub fn turkish(_ count: int) -> OneOrOther => english(count)
+pub fn greek(_ count: int) -> OneOrOther => english(count)
+pub fn bulgarian(_ count: int) -> OneOrOther => english(count)
+pub fn albanian(_ count: int) -> OneOrOther => english(count)
+pub fn georgian(_ count: int) -> OneOrOther => english(count)
+pub fn kurdish(_ count: int) -> OneOrOther => english(count)
+pub fn urdu(_ count: int) -> OneOrOther => english(count)
+pub fn swahili(_ count: int) -> OneOrOther => english(count)
+pub fn tamil(_ count: int) -> OneOrOther => english(count)
+
+/// Nothing counts like one there.
+pub fn persian(_ count: int) -> OneOrOther => count == 0 ? .one : english(count)
+pub fn hindi(_ count: int) -> OneOrOther => persian(count)
+pub fn bengali(_ count: int) -> OneOrOther => persian(count)
+pub fn punjabi(_ count: int) -> OneOrOther => persian(count)
+pub fn armenian(_ count: int) -> OneOrOther => persian(count)
+
+/// 21 is one, and 11 is not.
+pub fn icelandic(_ count: int) -> OneOrOther => endsInOne(count) ? .one : .other
+pub fn macedonian(_ count: int) -> OneOrOther => icelandic(count)
+
+/// Whole millions are their own form, as in "un millón de personas".
+pub enum OneAndMillions { one, many, other }
+
+pub fn spanish(_ count: int) -> OneAndMillions {
+    if english(count) == .one { return .one }
+    return count != 0 && count % 1_000_000 == 0 ? .many : .other
+}
+
+pub fn italian(_ count: int) -> OneAndMillions => spanish(count)
+pub fn catalan(_ count: int) -> OneAndMillions => spanish(count)
+pub fn french(_ count: int) -> OneAndMillions => count == 0 ? .one : spanish(count)
+
+/// As it is written in Brazil. In Portugal it goes like Spanish.
+pub fn portuguese(_ count: int) -> OneAndMillions => french(count)
+
+pub enum OneAndTwo { one, two, other }
+
+pub fn hebrew(_ count: int) -> OneAndTwo => match abs(count) {
+    1 => .one
+    2 => .two
+    else => .other
+}
+
+pub enum Six { zero, one, two, few, many, other }
+
+pub fn arabic(_ count: int) -> Six => match abs(count) {
+    0 => .zero
+    1 => .one
+    2 => .two
+    else => match abs(count) % 100 {
+        3..=10 => .few
+        11..=99 => .many
+        else => .other
+    }
+}
+
+pub fn welsh(_ count: int) -> Six => match abs(count) {
+    0 => .zero
+    1 => .one
+    2 => .two
+    3 => .few
+    6 => .many
+    else => .other
+}
+
+/// 1 and 21, then 2 to 4 and 22 to 24, then all others.
+pub enum OneFewMany { one, few, many }
+
+pub fn russian(_ count: int) -> OneFewMany {
+    if endsInOne(count) { return .one }
+    return endsInFew(count) ? .few : .many
+}
+
+pub fn ukrainian(_ count: int) -> OneFewMany => russian(count)
+pub fn belarusian(_ count: int) -> OneFewMany => russian(count)
+
+pub fn polish(_ count: int) -> OneFewMany {
+    if english(count) == .one { return .one }
+    return endsInFew(count) ? .few : .many
+}
+
+pub enum OneFew { one, few, other }
+
+pub fn serbian(_ count: int) -> OneFew {
+    if endsInOne(count) { return .one }
+    return endsInFew(count) ? .few : .other
+}
+
+pub fn croatian(_ count: int) -> OneFew => serbian(count)
+pub fn bosnian(_ count: int) -> OneFew => serbian(count)
+
+pub fn czech(_ count: int) -> OneFew => match abs(count) {
+    1 => .one
+    2..=4 => .few
+    else => .other
+}
+
+pub fn slovak(_ count: int) -> OneFew => czech(count)
+
+pub fn romanian(_ count: int) -> OneFew => match abs(count) {
+    0 => .few
+    1 => .one
+    else => match abs(count) % 100 {
+        1..=19 => .few
+        else => .other
+    }
+}
+
+pub fn lithuanian(_ count: int) -> OneFew => match abs(count) % 100 {
+    11..=19 => .other
+    else => match abs(count) % 10 {
+        0 => .other
+        1 => .one
+        else => .few
+    }
+}
+
+pub enum OneTwoFew { one, two, few, other }
+
+pub fn slovenian(_ count: int) -> OneTwoFew => match abs(count) % 100 {
+    1 => .one
+    2 => .two
+    3, 4 => .few
+    else => .other
+}
+
+pub enum ZeroAndOne { zero, one, other }
+
+pub fn latvian(_ count: int) -> ZeroAndOne => match abs(count) % 100 {
+    11..=19 => .zero
+    else => match abs(count) % 10 {
+        0 => .zero
+        1 => .one
+        else => .other
+    }
+}
+
+pub enum OneTwoFewMany { one, two, few, many, other }
+
+pub fn irish(_ count: int) -> OneTwoFewMany => match abs(count) {
+    1 => .one
+    2 => .two
+    3..=6 => .few
+    7..=10 => .many
+    else => .other
+}
+
+pub fn maltese(_ count: int) -> OneTwoFewMany => match abs(count) {
+    0 => .few
+    1 => .one
+    2 => .two
+    else => match abs(count) % 100 {
+        3..=10 => .few
+        11..=19 => .many
+        else => .other
+    }
+}
+
+/// 1, 21 and 101, and not 11.
+fn endsInOne(_ count: int) -> bool => abs(count) % 10 == 1 && abs(count) % 100 != 11
+
+/// 2 to 4 and 22 to 24, and not 12 to 14.
+fn endsInFew(_ count: int) -> bool => match abs(count) % 100 {
+    12..=14 => false
+    else => match abs(count) % 10 {
+        2..=4 => true
+        else => false
+    }
+}
