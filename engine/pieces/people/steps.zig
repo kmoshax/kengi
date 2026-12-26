@@ -189,7 +189,9 @@ pub const Steps = struct {
             const is_out_of_reach = math.length(way - V3{ 0, leg, 0 }) > leg * 1.15;
             return is_time or is_out_of_reach or twisted > 0.9;
         }
-        return other.swing == null and (away > 0.13 or twisted > 0.55);
+        // The other may never come down, where the ground is too deep. Neither waits for it once it stands far from its place.
+        const is_far_off = away > 0.3;
+        return is_far_off or other.swing == null and (away > 0.13 or twisted > 0.55);
     }
 
     /// Through the air to where it will stand. That place changes with every turn on the way.
