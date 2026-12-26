@@ -36,6 +36,7 @@ pub const help =
     \\  --turns <folder>                   for check, measure times while no other check with this folder draws
     \\  --stand <yaw,pitch,number,key...>  for check, the first player stands still, looks there, has pressed this number key
     \\                                     and presses the others once a second, such as left_mouse
+    \\  --through <slot>                   for check, what this player sees. The first bot has slot 63, the next 62
     \\  --turning <speed>                  every --eye and whoever stands turns left and right, so many radians a second
     \\  --film <n>x<seconds>               put that many pictures, so far apart, on one sheet
     \\  --opening <file>                   for check, a sheet of what is on the screen from the first moment until the world is there
@@ -49,7 +50,7 @@ pub const help =
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "kept", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "turning", "clock", "fly", "picture", "heard", "problems", "pose", "turns", "opening", "change" };
+const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "kept", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "turning", "clock", "fly", "picture", "heard", "problems", "pose", "turns", "opening", "change", "through" };
 
 pub const Options = struct {
     mode: Mode,
@@ -105,6 +106,7 @@ pub const Options = struct {
     eye_count: usize = 0,
     fly: f32 = 0,
     stand: ?Input = null,
+    through: ?u32 = null,
     pose: []const u8 = "",
     turns: []const u8 = "",
     opening: []const u8 = "",
@@ -162,6 +164,7 @@ pub const Options = struct {
             if (std.mem.eql(u8, name, field)) {
                 const Value = @FieldType(Options, field);
                 @field(self, field) = switch (@typeInfo(Value)) {
+                    .optional => |maybe| try std.fmt.parseInt(maybe.child, value, 10),
                     .int => try std.fmt.parseInt(Value, value, 10),
                     .float => try std.fmt.parseFloat(Value, value),
                     else => value,

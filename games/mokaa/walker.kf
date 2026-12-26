@@ -15,8 +15,9 @@ const run = 250 * 1.1 * unit / 1s
 const stroll = 150 * 1.1 * unit / 1s
 const bent = 0.6
 const gravity = 800 * unit / 1s / 1s
-/// Lifts the feet by 56 units.
+/// Lifts the feet by `leapHeight`.
 const leap = 299.3 * unit / 1s
+const leapHeight = 56 * unit
 /// Nobody lives through a fall this fast, from 30 m or off the end of the world.
 const deadly = 25m/s
 

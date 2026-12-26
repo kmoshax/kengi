@@ -11,6 +11,8 @@ pub const Input = extern struct {
     pick: u8 = 0,
     /// The server tick this player was looking at when pressing the keys. Zero means the current one.
     seen: u32 = 0,
+    /// Nobody sits there. A game that knows better what to press may do it itself.
+    is_bot: bool = false,
 
     pub fn press(self: *Input, key: Key) void {
         self.keys |= bitOf(key);

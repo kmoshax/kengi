@@ -101,7 +101,7 @@ pub const Session = struct {
 
         if (options.blind) try self.startBlind(files) else try self.startSeeing(files);
         self.began = self.now;
-        for (&self.players) |*player| player.client.prediction_error.measures = true;
+        for (&self.players) |*player| player.client.prediction_error.measures = options.through == null;
     }
 
     fn clock(self: *Session) net.Clock {

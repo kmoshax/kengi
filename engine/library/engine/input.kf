@@ -5,8 +5,10 @@ pub struct Input {
     pub move: vec2
     /// The number key that was pressed last, or where the mouse wheel stands: 0 to 8.
     pub pick: int
+    /// Nobody sits there. The engine presses keys without a plan, and the game may do something better instead.
+    pub isBot = false
     /// One bit for each key that is down.
-    keys: int
+    keys: int = 0
 
     /// Where the player wants to go. It is flat, and as long as 1.
     pub way: vec3 => (look.right * move.x + look.flat * move.y).direction
@@ -18,9 +20,15 @@ pub struct Input {
         }
         return false
     }
+
+    /// For whoever plays without a person at the keys.
+    pub fn press(_ wanted: [Key]) {
+        for key in wanted { keys = down(key, keys) }
+    }
 }
 
 native fn isDown(_ key: Key, _ keys: int) -> bool
+native fn down(_ key: Key, _ keys: int) -> int
 
 pub enum Key {
     leftMouse, rightMouse, middleMouse

@@ -12,17 +12,44 @@ pub const Solids = struct {
     groups: []const Group = &.{},
 
     pub fn near(self: Solids, low: V3, high: V3, found: *physics.Near) void {
-        var open: Open = .from(self.groups);
-        while (open.next()) |group| {
-            if (areApart(group.low, group.high, low, high)) continue;
-            if (group.count == 0) {
-                open.add(&self.groups[group.first]);
-                open.add(&self.groups[group.first + 1]);
-            } else for (self.list[group.first..][0..group.count]) |solid| {
-                if (!areApart(solid.low, solid.high, low, high)) found.addShape(self.shapeOf(solid));
+        var walls = self.between(low, high);
+        while (walls.next()) |shape| found.addShape(shape);
+    }
+
+    /// Everything that reaches between two corners, one after another.
+    pub fn between(self: Solids, low: V3, high: V3) Between {
+        return .{ .all = self, .open = .from(self.groups), .low = low, .high = high };
+    }
+
+    pub const Between = struct {
+        all: Solids,
+        open: Open,
+        low: V3,
+        high: V3,
+        /// What is left of the last group.
+        list: []const Solid = &.{},
+
+        pub fn next(self: *Between) ?physics.Shape {
+            while (true) {
+                for (self.list, 1..) |solid, count| {
+                    if (areApart(solid.low, solid.high, self.low, self.high)) continue;
+                    self.list = self.list[count..];
+                    return self.all.shapeOf(solid);
+                }
+                self.list = self.nextList() orelse return null;
             }
         }
-    }
+
+        fn nextList(self: *Between) ?[]const Solid {
+            while (self.open.next()) |group| {
+                if (areApart(group.low, group.high, self.low, self.high)) continue;
+                if (group.count > 0) return self.all.list[group.first..][0..group.count];
+                self.open.add(&self.all.groups[group.first]);
+                self.open.add(&self.all.groups[group.first + 1]);
+            }
+            return null;
+        }
+    };
 
     pub fn distance(self: Solids, from: V3, direction: V3, reach: f32) ?f32 {
         var nearest = reach;

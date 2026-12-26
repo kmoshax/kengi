@@ -1,0 +1,35 @@
+//! Ways on foot through a map, for whoever walks without a person at the keys. The engine finds them out by walking everywhere from the
+//! places that the map marks.
+import engine.*
+import math.*
+
+/// The ways of people who are so large, walk over so high a stair and jump so high. A game asks once, for a constant. They are found out
+/// when a match begins, on the server only, and until then none leads anywhere.
+pub fn paths(size: vec3<m>, stair: m, leap: m) -> Paths {
+    begin(size, stair, leap)
+    return Paths()
+}
+
+pub struct Paths {
+    /// Where to go now on the shortest way, or nothing when none leads there. All places are those of the middle of a body. Everybody has
+    /// a number of their own, by which their way is remembered.
+    pub fn toward(_ goal: vec3<m>, from: vec3<m>, who: int) -> Step? {
+        let place, left, leaps = stepToward(goal, from, who) ?? return null
+        return Step(place, left, leaps)
+    }
+
+    /// One of all places that can be reached and left again. The same number always gives the same one.
+    pub fn somewhere(_ number: int) -> vec3<m>? => somewhereOnFoot(number)
+}
+
+pub struct Step {
+    pub place: vec3<m>
+    /// How long the whole way still is.
+    pub left: m
+    /// Only a jump leads there.
+    pub leaps: bool
+}
+
+native fn begin(_ size: vec3<m>, _ stair: m, _ leap: m)
+native fn stepToward(_ goal: vec3<m>, _ from: vec3<m>, _ who: int) -> (vec3<m>, m, bool)?
+native fn somewhereOnFoot(_ number: int) -> vec3<m>?

@@ -1,7 +1,9 @@
-//! What games ask thousands of times for every picture. It is a program part of its own, so that it is as quick as it can be also in
+//! What games ask thousands of times for every picture, and what takes long. It is a program part of its own, so that it is as quick as it can be also in
 //! a game that is compiled in a second while somebody changes it.
 const std = @import("std");
 const math = @import("math");
+const paths = @import("paths");
+const Solids = @import("scene").Solids;
 
 /// `walls.zig` has already looked at what it asks, so a mistake in here is said in short.
 pub const panic = std.debug.simple_panic;
@@ -9,4 +11,66 @@ pub const panic = std.debug.simple_panic;
 export fn kengi_noise(x: f32, y: f32, z: f32, octaves: u32) f32 {
     const point: math.V3 = .{ x, y, z };
     return if (octaves == 1) math.noise(point) else math.roughNoise(point, octaves);
+}
+
+/// Ways, and all that they are made of.
+const Finding = struct {
+    /// The map as it was when this began. A level may end at any time.
+    memory: std.heap.ArenaAllocator,
+    ways: paths.Paths,
+    starts: []const [3]f32,
+
+    fn begin(map: Solids, stride: paths.Stride, starts: []const [3]f32) !*Finding {
+        const self = try gpa.create(Finding);
+        errdefer gpa.destroy(self);
+        self.* = .{ .memory = .init(gpa), .ways = undefined, .starts = undefined };
+        errdefer self.memory.deinit();
+
+        const arena = self.memory.allocator();
+        const own: Solids = .{
+            .list = try arena.dupe(@TypeOf(map.list[0]), map.list),
+            .planes = try arena.dupe(@TypeOf(map.planes[0]), map.planes),
+            .groups = try arena.dupe(@TypeOf(map.groups[0]), map.groups),
+        };
+        self.starts = try arena.dupe([3]f32, starts);
+        self.ways = .init(gpa, own, stride);
+        return self;
+    }
+
+    fn free(self: *Finding) void {
+        self.ways.free();
+        self.memory.deinit();
+        gpa.destroy(self);
+    }
+};
+
+const gpa = std.heap.smp_allocator;
+
+/// To look for all ways that lead away from these places. Nothing when there is no memory for it.
+export fn kengi_begin_ways(map: *const Solids, stride: *const paths.Stride, starts: [*]const [3]f32, count: usize) ?*Finding {
+    return Finding.begin(map.*, stride.*, starts[0..count]) catch null;
+}
+
+/// Takes a second or so, and nobody may ask for a way before the end. What was found until there was no memory left is still good.
+export fn kengi_explore(finding: *Finding, together: paths.Together) void {
+    finding.ways.explore(finding.starts, together) catch {};
+}
+
+export fn kengi_forget_ways(finding: *Finding) void {
+    finding.free();
+}
+
+/// Comes once in every tick.
+export fn kengi_go_on(finding: *Finding) void {
+    finding.ways.goOn();
+}
+
+export fn kengi_step(finding: *Finding, who: usize, from: *const [3]f32, to: *const [3]f32, found: *paths.Step) bool {
+    found.* = (finding.ways.step(who, from.*, to.*) catch null) orelse return false;
+    return true;
+}
+
+export fn kengi_somewhere(finding: *const Finding, number: u64, found: *[3]f32) bool {
+    found.* = finding.ways.somewhere(number) orelse return false;
+    return true;
 }

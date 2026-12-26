@@ -151,8 +151,12 @@ pub const Shared = extern struct {
     ready: u32,
     command: Command,
     me: u32,
+    /// The player through whose eyes the picture is seen, who is mostly `me`.
+    through: u32,
     dt: f32,
     tick: u32,
+    /// For a check, which has to go the same way every time. Whatever is worked out in the background is waited for then.
+    is_exact: bool,
     /// How far between the last two ticks to draw our own player, from 0 to 1, and everyone else.
     blend: f32,
     blend_others: f32,

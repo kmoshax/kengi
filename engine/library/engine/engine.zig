@@ -15,6 +15,7 @@ pub const Any = things.Any;
 pub const clock = work.clock;
 pub const goToNextLevel = work.goToNextLevel;
 pub const isDown = @import("native/keys.zig").isDown;
+pub const down = @import("native/keys.zig").down;
 
 pub const slide = walls.slide;
 pub const hasRoom = walls.hasRoom;

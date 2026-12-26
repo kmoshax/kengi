@@ -76,18 +76,26 @@ entity Player(max: 64) {
     pick = 0
     /// Whether they look at the table of scores.
     reads = false
+    /// Nobody can hurt them before they have seen where they are, unless they shoot first.
+    shelter = Timer()
+    mind = Mind()
 
     bounds => alive == null ? null : Box(center: position, size)
 
     on join {
         team = slot % 2 == 0 ? .allies : .axis
         body = arrive()
+        shelter = after(descent + 0.4s)
     }
 
     state alive {
         health = 100
 
         on update(input, dt) {
+            act(input.isBot ? mind.play(self, dt) : input, dt)
+        }
+
+        fn act(_ input: Input, _ dt: s) {
             pick = input.pick % team.guns.count
             reads = input.holds(table)
             changeHands(wantsSide: pick == team.guns.count - 1)
@@ -121,6 +129,8 @@ entity Player(max: 64) {
         }
 
         on hurt(damage: int, along: vec3, from: Player?, gun: Gun?) {
+            if !shelter.isOver { return }
+
             health -= damage
             blow = now(along)
             if health > 0 { return }
@@ -159,6 +169,8 @@ entity Player(max: 64) {
         side = full(team.guns[last])
         throwing = Throwing()
         hasSide = false
+        shelter = after(1s)
+        mind = Mind(trips: mind.trips)
 
         let place = start()
         return Walker(position: place.position, look: place.look)
@@ -184,6 +196,7 @@ entity Player(max: 64) {
     }
 
     fn shoot(_ miss: rad) {
+        shelter = Timer()
         let from = sight()
         var isFelt = false
         for i in 0..<inHand.gun.pellets {

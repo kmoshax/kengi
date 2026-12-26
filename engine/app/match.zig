@@ -41,6 +41,7 @@ pub const Match = struct {
         try level.enter(&self.host, options.map, options.world);
         options.describe(&self.host.shared.pieces);
 
+        self.host.shared.is_exact = options.mode == .check;
         self.server = try .init(gpa, &self.host, clock, options.port);
         self.server.tick_count = @intFromFloat(options.clock * net.rate);
         options.makeWorse(&self.server.wire);

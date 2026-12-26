@@ -18,6 +18,7 @@ const packages = .{
     .outlines = .{ "outlines/outlines.zig", .{ .hot, .shaders } },
     .scans = .{ "scans/scans.zig", .{.images} },
     .scene = .{ "scene/scene.zig", .{ .math, .shaders, .physics } },
+    .paths = .{ "paths/paths.zig", .{ .math, .physics, .scene } },
     .crew = .{ "crew/crew.zig", .{} },
     .blocks = .{ "pieces/blocks/blocks.zig", .{ .math, .shaders, .physics } },
     .hills = .{ "pieces/hills/hills.zig", .{ .math, .shaders, .physics } },
@@ -81,6 +82,7 @@ const libraries = .{
     .plants = .{ .math, .shaders, .plants },
     .water = .{ .math, .water },
     .physics = .{ .math, .physics },
+    .paths = .{ .scene, .paths },
     .sound = .{ .math, .sound },
 };
 
@@ -292,7 +294,7 @@ fn buildGame(settings: Maker, name: []const u8, code: []const u8, kaflang: []con
 fn quickPart(settings: Maker) *std.Build.Step.Compile {
     var maker: Maker = .{ .b = settings.b, .target = settings.target, .mode = .safe };
     const quick = maker.file(maker.b.path("library/quick.zig"));
-    quick.addImport("math", maker.module(.math));
+    inline for (.{ .math, .paths, .scene }) |used| quick.addImport(@tagName(used), maker.module(used));
     return maker.b.addObject(.{ .name = "quick", .root_module = quick });
 }
 

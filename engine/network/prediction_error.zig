@@ -41,6 +41,7 @@ pub const PredictionError = struct {
         const dt = shared.picture_dt;
         const clock_ahead = shared.clock_ahead;
         shared.blend, shared.picture_dt, shared.clock_ahead = .{ 1, 0, clock };
+        shared.through = shared.me;
         host.call(.view);
         shared.blend, shared.picture_dt, shared.clock_ahead = .{ blend, dt, clock_ahead };
         return shared.camera.position;

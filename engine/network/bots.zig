@@ -12,6 +12,7 @@ pub fn wander(who: u32, time: f32, keys: u64) Input {
         .yaw = own_time * 0.9 + @sin(own_time * 0.7) * 1.5,
         .pitch = @sin(own_time * 0.3) * 0.15,
         .pick = @intFromFloat(@mod(own_time / 2, 9)),
+        .is_bot = true,
     };
     var pause: f32 = 1.7;
     for (std.enums.values(input.Key)) |key| {
@@ -28,6 +29,7 @@ pub fn circle(who: usize, position: math.V3, time: f32, keys: u64) Input {
     const around = std.math.atan2(position[2], position[0]) + 0.5;
     const goal = math.V3{ @cos(around) * 14, 0, @sin(around) * 14 } - position;
 
+    hands.is_bot = false;
     hands.move = .{ @sin(time * 3) * 0.4, 1 };
     hands.yaw = std.math.atan2(-goal[0], -goal[2]);
     return hands;

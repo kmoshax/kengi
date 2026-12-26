@@ -74,5 +74,11 @@ pub fn clock() f64 {
 }
 
 pub fn isLocal(at: At) bool {
-    return current.is_guess and worlds.is_played[at.thing] and at.slot == shared.me;
+    const local = if (current.is_drawing) shared.through else shared.me;
+    return current.is_guess and worlds.is_played[at.thing] and at.slot == local;
+}
+
+/// Whether we know more of it than the server has said.
+pub fn isOwn(at: At) bool {
+    return worlds.is_played[at.thing] and at.slot == shared.me;
 }

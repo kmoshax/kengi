@@ -21,6 +21,8 @@ pub const Player = struct {
     ahead: f32 = 0,
     /// Of the picture that is drawn, in pixels.
     size: [2]f32,
+    /// Somebody else, through whose eyes the picture is seen.
+    through: ?u32,
 
     /// All of it, when nobody looks meanwhile.
     pub fn start(self: *Player, gpa: std.mem.Allocator, clock: net.Clock, options: Options) !void {
@@ -38,6 +40,7 @@ pub const Player = struct {
             .clock = clock,
             .host = try .init(gpa, clock.io, options.game),
             .size = .{ @floatFromInt(options.width), @floatFromInt(options.height) },
+            .through = options.through,
         };
         const shared = self.host.shared;
         options.describe(&shared.pieces);
@@ -93,6 +96,7 @@ pub const Player = struct {
         if (self.state == .joined) self.play(input, dt);
         self.host.shared.picture_dt = dt;
         self.host.shared.picture_size = self.size;
+        self.host.shared.through = self.through orelse self.host.shared.me;
         self.host.call(.view);
     }
 

@@ -1,0 +1,278 @@
+import engine.*
+import math.*
+import paths.*
+
+/// How soldiers get through a level.
+const ways = paths(size: (wide, tall, wide), stair: stair, leap: leapHeight)
+
+/// Farther than this nobody makes out an enemy.
+const sight = 90m
+const earshot = 40m
+/// For so long somebody looks for an enemy who is out of sight.
+const memory = 12s
+
+/// Plays for a soldier when nobody sits at the keys. It presses the same keys as a person, and knows only what it has seen or heard.
+struct Mind {
+    /// Whom it sees now.
+    enemy: Player? = null
+    /// When it saw this one first, and an enemy last or heard one, and where that was.
+    met: s = -99s
+    noticed: s = -99s
+    place: vec3<m> = 0
+    goal: vec3<m>? = null
+    /// How many places it has gone to.
+    trips = 0
+    /// Since when it has not got on.
+    stopped: s? = null
+
+    fn play(_ me: Player, dt: s) -> Input {
+        look(me)
+        listen(me)
+        let foe = enemy ?? return search(me, dt)
+        return fight(me, foe, dt)
+    }
+
+    /// Only a few others at a time, so that a full match stays quick.
+    fn look(_ me: Player) {
+        if let known = enemy {
+            if known.alive != null && sees(me, known) {
+                remember(known.position)
+                return
+            }
+            enemy = null
+        }
+
+        let turn = round(clock / 1s * 60) % 6
+        for other in Player.all {
+            if other.slot % 6 != turn || other.team == me.team || other.alive == null || !sees(me, other) { continue }
+
+            if clock - noticed > 1.5s { met = clock }
+            enemy = other
+            remember(other.position)
+            return
+        }
+    }
+
+    fn sees(_ me: Player, _ other: Player) -> bool {
+        let way = other.eye - me.eye
+        let far = way.length
+        if !other.shelter.isOver || far > sight || far > 2.5m && way.direction.dot(me.look.forward) < 0.5 { return false }
+
+        let chest = other.position + up * other.height * 0.15 - me.eye
+        return isFree(me.eye, way) || isFree(me.eye, chest)
+    }
+
+    fn listen(_ me: Player) {
+        if enemy != null { return }
+
+        if let blow = me.blow {
+            if blow.age < 0.05s { remember(me.position - blow.what * 12m) }
+        }
+        for other in Player.all {
+            let shot = other.shots.last ?? continue
+            if other.team != me.team && shot.age < 0.05s && (other.position - me.position).length < earshot { remember(other.position) }
+        }
+    }
+
+    /// A little nearer or farther is the same place, so that nobody thinks about a new way all the time.
+    fn remember(_ where: vec3<m>) {
+        noticed = clock
+        if (where - place).length > 2.5m { place = where }
+    }
+
+    fn fight(_ me: Player, _ foe: Player, dt: s) -> Input {
+        let head = foe.eye - me.eye
+        let chest = foe.position + up * foe.height * 0.15 - me.eye
+        let target = isFree(me.eye, chest) ? chest : head
+        let far = target.length
+
+        let move = towards(me.look, dangerNear(me) ?? step(me, foe, far))
+        var input = Input(look: turnedTo(me, toward: aimAt(me, target), dt), move, pick: choose(me))
+        let isReady = clock - met > 0.2s + (1 - skill(me)) * 0.35s
+        if isReady && isOnTarget(me, target) && pulls(me, far) { input.press(fire) }
+        if far > (me.inHand.gun.hasScope ? 5m : 10m) { input.press(aimed) }
+        if far > 14m && chance(me.slot * 7 + trips) < 0.4 { input.press(crouch) }
+        return input
+    }
+
+    /// Nobody holds a gun still, least of all when the enemy has just come into sight.
+    fn aimAt(_ me: Player, _ way: vec3<m>) -> Look {
+        let since = max(0s, clock - met)
+        let loose = (0.007rad + 0.05rad * exp(-since / 0.45s)) * (1.7 - skill(me))
+        let beat = clock / 1s + me.slot * 1.7
+        let wanted = lookAlong(way)
+        let kick = me.sight().pitch - me.look.pitch
+        return Look(yaw: wanted.yaw + loose * sin(beat * 2.3rad), pitch: wanted.pitch + loose * sin(beat * 3.1rad) * 0.7 - kick * 0.7)
+    }
+
+    fn isOnTarget(_ me: Player, _ way: vec3<m>) -> bool {
+        let ahead = me.sight().forward
+        return way.dot(ahead) > 0m && (way - ahead * way.dot(ahead)).length < 0.45m
+    }
+
+    /// In bursts, which are shorter the farther it is. Other guns need a new pull for each shot.
+    fn pulls(_ me: Player, _ far: m) -> bool {
+        if !me.inHand.gun.isAutomatic { return !me.inHand.wasPulled }
+        if far < 7m { return true }
+
+        let beat = clock / 0.75s + me.slot * 0.37
+        return beat - floor(beat) < mix(0.7, to: 0.3, ramp(far, from: 7m, to: 40m))
+    }
+
+    /// From side to side, nearer with a gun that needs it, and away from whoever is too near.
+    fn step(_ me: Player, _ foe: Player, _ far: m) -> vec3 {
+        let ahead = (foe.position - me.position).direction
+        let choice = chance(floor(clock / 0.7s + me.slot * 0.31) * 64 + me.slot)
+        let aside = ahead.cross(up) * (choice < 0.38 ? -1 : choice < 0.76 ? 1 : 0)
+        let near = me.inHand.gun.isSmall || me.inHand.gun.isPumped ? 9m : 24m
+        let along = ahead * (far > near ? 0.8 : far < 3m ? -0.6 : 0)
+        return safe(me, aside + along) ?? safe(me, along - aside) ?? 0
+    }
+
+    fn search(_ me: Player, dt: s) -> Input {
+        if let throw = throwFor(me) {
+            var input = Input(look: turnedTo(me, toward: throw, dt), move: 0, pick: choose(me))
+            if me.throwing.isBusy ? me.throwing.held < 0.5s : me.look.forward.dot(throw.forward) > 0.99 { input.press(toss) }
+            return input
+        }
+
+        let danger = dangerNear(me)
+        let next = danger == null ? wayOn(me) : null
+        let way = danger ?? next?.way ?? 0
+
+        var input = Input(look: turnedTo(me, toward: watchful(me, way), dt), move: towards(me.look, way), pick: choose(me))
+        if (next?.leaps ?? false) || isStuck(0.5s) { input.press(jump) }
+        if me.inHand.rounds < me.inHand.gun.clip && clock - noticed > 2s { input.press(load) }
+        return input
+    }
+
+    /// Where to go now, and whether only a jump leads there.
+    fn wayOn(_ me: Player) -> Way? {
+        if clock - noticed < memory { goal = place }
+        follow(me)
+        let aim = goal ?? travel(me)
+        let step = ways.toward(aim, from: me.position - up * ((me.height - tall) / 2), who: me.slot)
+        let isThere = (step?.left ?? 0m) < 1.5m
+        if isThere || isStuck(step == null ? 0.6s : 2.5s) {
+            goal = null
+            stopped = null
+            noticed = min(noticed, clock - memory)
+        }
+
+        let next = step ?? return null
+        let way = next.place - me.position
+        return Way(way: alongGround(way).direction, leaps: next.leaps)
+    }
+
+    /// Where enemies come from, or anywhere.
+    fn travel(_ me: Player) -> vec3<m> {
+        trips += 1
+        let number = floor(chance(me.slot * 97 + me.deaths * 31 + trips) * 100000)
+        let start = trips % 3 == 0 ? null : placeOnMap(me.team == .allies ? "axis" : "allies", number)
+        let found = start?.position ?? ways.somewhere(number) ?? me.position
+        goal = found
+        return found
+    }
+
+    /// Whoever does not get on for a while tries something else.
+    fn follow(_ me: Player) {
+        if me.flat.length > 0.8m/s { stopped = null } else if stopped == null { stopped = clock }
+    }
+
+    fn isStuck(_ since: s) -> bool => clock - (stopped ?? clock) > since
+
+    /// Along the way, or to where an enemy may come out.
+    fn watchful(_ me: Player, _ way: vec3) -> Look {
+        let toEnemy = place + up * 0.5m - me.eye
+        if clock - noticed < memory && isFree(me.eye, toEnemy) && toEnemy.length > 2m { return lookAlong(toEnemy) }
+        if way.length < 0.5 { return me.look }
+
+        let glance = sin(clock / 1s * 0.9rad + me.slot * 1rad) * 0.35rad
+        return Look(yaw: lookAlong(way * 1m).yaw + glance, pitch: -0.03rad)
+    }
+
+    /// Whoever has just lost sight of an enemy may throw a grenade there, but not among friends.
+    fn throwFor(_ me: Player) -> Look? {
+        let way = place - me.eye
+        let far = alongGround(way).length
+        if me.throwing.isBusy ? me.throwing.thrown != null : !dares(me, far) { return null }
+
+        // How high to throw, so that it falls there after the time that the way takes.
+        let time = far / 17m/s
+        let rise = (way.y + 0.5 * 9.81m/s/s * time * time - 3m/s * time) / (17m/s * time)
+        let look = Look(yaw: lookAlong(way).yaw, pitch: clamp(rise, -0.5, 0.8) * 1rad)
+        let hasRoom = isFree(me.eye, look.forward * 7m + up * 1m)
+        return hasRoom || me.throwing.isBusy ? look : null
+    }
+
+    fn dares(_ me: Player, _ far: m) -> bool {
+        let since = clock - noticed
+        if me.throwing.left == 0 || since < 0.7s || since > 3s || far < 13m || far > 25m { return false }
+        if chance(floor(noticed / 1s) * 64 + me.slot) > 0.35 { return false }
+
+        for friend in Player.all {
+            if friend.team == me.team && friend.alive != null && (friend.position - place).length < deadlyReach { return false }
+        }
+        return true
+    }
+
+    /// Away from a grenade that lies near, and not a step towards one that lies a little farther.
+    fn dangerNear(_ me: Player) -> vec3? {
+        for grenade in Grenade.all {
+            let way = me.position - grenade.position
+            if way.length > deadlyReach + 3m || !isFree(me.eye, grenade.position + up * 0.1m - me.eye) { continue }
+
+            if way.length > deadlyReach + 0.5m { return 0 }
+
+            let away = alongGround(way).direction
+            return safe(me, away) ?? safe(me, away.cross(up)) ?? safe(me, -away.cross(up))
+        }
+        return null
+    }
+
+    /// The pistol is quicker than loading when somebody is near. Otherwise the number says what comes with the next life.
+    fn choose(_ me: Player) -> int {
+        let last = me.team.guns.count - 1
+        let foe = enemy ?? return floor(chance(me.slot * 13 + me.deaths) * last)
+        let isUrgent = me.main.rounds == 0 && me.side.rounds > 0 && (foe.position - me.position).length < 12m
+        return isUrgent ? last : floor(chance(me.slot * 13 + me.deaths) * last)
+    }
+}
+
+struct Way {
+    way: vec3
+    leaps: bool
+}
+
+/// Some are better soldiers than others, from 0 to 1.
+fn skill(_ me: Player) -> float => 0.2 + 0.7 * chance(me.slot * 41)
+
+fn isFree(_ from: vec3<m>, _ way: vec3<m>) -> bool => distanceToWall(from, way.direction, reach: way.length) > way.length - 0.1m
+
+/// Only when there is ground to stand on.
+fn safe(_ me: Player, _ way: vec3) -> vec3? {
+    if way.length < 0.1 { return null }
+
+    let ahead = me.position + way.direction * 0.9m
+    let ground = distanceToWall(ahead, -up, reach: 3m)
+    return ground < 2.2m && isFree(me.position, ahead - me.position) ? way.direction : null
+}
+
+/// Which keys lead there for somebody who looks another way.
+fn towards(_ look: Look, _ way: vec3) -> vec2 => (way.dot(look.right), way.dot(look.flat))
+
+fn lookAlong(_ way: vec3<m>) -> Look {
+    return Look(yaw: angle((-way.z, -way.x)), pitch: angle((alongGround(way).length, way.y)))
+}
+
+fn alongGround(_ way: vec3<m>) -> vec3<m> => (way.x, 0m, way.z)
+
+/// As quickly as a hand turns, and slower near the end.
+fn turnedTo(_ me: Player, toward: Look, _ dt: s) -> Look {
+    let aside = toward.yaw - me.look.yaw
+    let above = toward.pitch - me.look.pitch
+    let furthest = 7rad * (dt / 1s)
+    let part = 1 - exp(-dt / 0.09s)
+    let yaw = me.look.yaw + clamp(angle((cos(aside), sin(aside))) * part, -furthest, furthest)
+    return Look(yaw: yaw, pitch: me.look.pitch + clamp(above * part, -furthest, furthest))
+}

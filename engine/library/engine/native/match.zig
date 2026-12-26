@@ -280,7 +280,7 @@ fn view() void {
     for (Entity.all().items) |thing| {
         var next = work.current;
         next.who = thing.at;
-        next.clock = if (work.isLocal(thing.at)) work.shared.clock_ahead else work.shared.clock;
+        next.clock = if (work.isOwn(thing.at)) work.shared.clock_ahead else work.shared.clock;
         work.do(next, thing.table.on_view, .{});
     }
     walls.show();
