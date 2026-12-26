@@ -20,6 +20,7 @@ pub fn match(body: *Body, written: tree.Match, wanted: ?*const Type, span: Span)
     const value = try values.settled(body, of, null);
     if (value.type.is == .enumeration) try declarations.readyEnum(body.checker, value.type.is.enumeration);
 
+    const needed = needs(body, wanted);
     const arms = try body.checker.arena.alloc(Match.Arm, written.arms.len);
     const blocks = try body.checker.arena.alloc(Block, written.arms.len);
     for (written.arms, arms, blocks, 0..) |arm, *to, *block, i| {
@@ -29,30 +30,37 @@ pub fn match(body: *Body, written: tree.Match, wanted: ?*const Type, span: Span)
         try needNewCases(body, arms[0..i], to.patterns, value.type, arm.span);
 
         const watch = changes.watch(body);
-        block.* = try values.alternative(body, arm.body, wanted, wanted, arm.span);
+        block.* = try values.alternative(body, arm.body, needed, wanted, arm.span);
         try watch.end(body, value, body.locals.items[start..]);
     }
     try needEveryCase(body, value.type, arms, span);
 
-    const type_ = try meet(body, written.arms, blocks, wanted);
+    const type_ = try meet(body, written.arms, blocks, needed);
     for (arms, blocks) |*arm, block| arm.body = block;
     return body.expr(type_, .{ .match = .{ .of = value, .arms = arms } });
 }
 
 fn questions(body: *Body, written: []const tree.Match.Arm, wanted: ?*const Type, span: Span) Error!*const Expr {
     const boolean = try body.plain(.boolean);
+    const needed = needs(body, wanted);
     const asked = try body.checker.arena.alloc(?*const Expr, written.len);
     const blocks = try body.checker.arena.alloc(Block, written.len);
     for (written, asked, blocks) |arm, *question, *block| {
         question.* = if (arm.is == .question) try values.settled(body, arm.is.question, boolean) else null;
-        block.* = try values.alternative(body, arm.body, wanted, wanted, arm.span);
+        block.* = try values.alternative(body, arm.body, needed, wanted, arm.span);
     }
     if (written[written.len - 1].is != .otherwise) return body.fail(span, "the last answer is else, for when nothing else is true", .{});
 
-    const type_ = try meet(body, written, blocks, wanted);
+    const type_ = try meet(body, written, blocks, needed);
     const list = try body.checker.arena.alloc(Expr.Question, written.len);
     for (list, asked, blocks) |*to, question, block| to.* = .{ .asked = question, .body = block };
     return body.expr(type_, .{ .questions = list });
+}
+
+/// What every answer has to be, and not only what would help.
+fn needs(body: *const Body, wanted: ?*const Type) ?*const Type {
+    const type_ = wanted orelse return null;
+    return if (body.insists or type_.is == .nothing) type_ else null;
 }
 
 /// The type that every answer becomes. When one of them gives nothing, so does the whole.

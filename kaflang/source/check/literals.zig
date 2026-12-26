@@ -5,8 +5,11 @@ const units = @import("units.zig");
 const values = @import("values.zig");
 const Body = @import("body.zig").Body;
 const Error = @import("checker.zig").Error;
+const Exact = @import("exact.zig").Exact;
 const Expr = @import("code.zig").Expr;
 const Number = @import("number.zig").Number;
+const fit = @import("fit.zig").fit;
+const tryFit = @import("fit.zig").tryFit;
 const Span = @import("../source.zig").Span;
 const Type = @import("types.zig").Type;
 
@@ -24,25 +27,34 @@ fn wantedNumber(wanted: ?*const Type) ?Number {
 
 /// Without a unit it becomes the number that is wanted, if it can. Only 0 fits every unit.
 pub fn whole(body: *Body, value: u64, unit: []const u8, wanted: ?*const Type, span: Span) Error!*const Expr {
-    if (unit.len > 0) return measured(body, @floatFromInt(value), unit, wanted, span);
+    if (unit.len > 0) return measured(body, try .of(body.checker.arena, value), unit, wanted, span);
 
     const number = wantedNumber(wanted) orelse Number.int;
     if (number.wide > 1) return everywhere(body, number, whole, .{ body, value, unit }, span);
     const lacks_unit = value != 0 and !number.unit.isNone();
     if (lacks_unit) return body.fail(span, "wanted {f}, so this needs a unit", .{number});
     if (!number.canHold(value)) return body.fail(span, "{d} does not fit into {f}", .{ value, number });
-    return body.expr(try body.checker.types.number(number), .{ .whole = value });
+    const type_ = try body.checker.types.number(number);
+    if (number.whole) return body.expr(type_, .{ .whole = value });
+    return body.expr(type_, .{ .decimal = try rounded(body, try .of(body.checker.arena, value), number) });
 }
 
-pub fn decimal(body: *Body, value: f64, unit: []const u8, wanted: ?*const Type, span: Span) Error!*const Expr {
+pub fn decimal(body: *Body, digits: []const u8, unit: []const u8, wanted: ?*const Type, span: Span) Error!*const Expr {
+    const value: Exact = try .read(body.checker.arena, digits);
     if (unit.len > 0) return measured(body, value, unit, wanted, span);
 
     const asked = wantedNumber(wanted) orelse Number.float;
-    if (asked.wide > 1) return everywhere(body, asked, decimal, .{ body, value, unit }, span);
+    if (asked.wide > 1) return everywhere(body, asked, decimal, .{ body, digits, unit }, span);
     const number = if (asked.whole) Number.float else asked;
-    const lacks_unit = value != 0 and !number.unit.isNone();
+    const lacks_unit = !value.top.eqlZero() and !number.unit.isNone();
     if (lacks_unit) return body.fail(span, "wanted {f}, so this needs a unit", .{number});
-    return body.expr(try body.checker.types.number(number), .{ .decimal = value });
+    return body.expr(try body.checker.types.number(number), .{ .decimal = try rounded(body, value, number) });
+}
+
+/// Once, to what will hold it.
+fn rounded(body: *Body, value: Exact, number: Number) Error!f64 {
+    const arena = body.checker.arena;
+    return if (number.bits == 32) try value.nearest(arena, f32) else try value.nearest(arena, f64);
 }
 
 /// `let place: vec3<m> = 0` has it in every part.
@@ -54,18 +66,22 @@ fn everywhere(body: *Body, number: Number, comptime of: anytype, given: anytype,
 }
 
 /// `5ms` is 0.005 of a second.
-fn measured(body: *Body, value: f64, unit: []const u8, wanted: ?*const Type, span: Span) Error!*const Expr {
+fn measured(body: *Body, value: Exact, unit: []const u8, wanted: ?*const Type, span: Span) Error!*const Expr {
     const measure = try units.called(body.checker, body.scope, unit, span);
     const own = measure.number();
-    const asked = wantedNumber(wanted);
-    if (asked != null and asked.?.wide > 1) return everywhere(body, asked.?, measured, .{ body, value, unit }, span);
-    const adapts = asked != null and asked.?.unit.eql(own.unit) and asked.?.whole == own.whole;
-    const type_ = try body.checker.types.number(if (adapts) asked.? else own);
+    const asked = wantedNumber(wanted) orelse own;
+    const is_everywhere = asked.wide > 1 and asked.unit.eql(own.unit);
+    if (is_everywhere) return everywhere(body, asked, measured, .{ body, value, unit }, span);
+    // Next to a `f32<m>`, `2s` is a `f32<s>`.
+    const number = if (asked.whole == own.whole) asked.part().with(own.unit) else own;
+    const type_ = try body.checker.types.number(number);
 
-    const amount = value * measure.factor;
-    if (!own.whole) return body.expr(type_, .{ .decimal = amount });
-    if (amount != @trunc(amount)) return body.fail(span, "{f} is only counted whole", .{own.unit});
-    return body.expr(type_, .{ .whole = @intFromFloat(amount) });
+    const amount = try value.times(body.checker.arena, measure.factor);
+    if (!own.whole) return body.expr(type_, .{ .decimal = try rounded(body, amount, number) });
+    if (!amount.isWhole()) return body.fail(span, "{f} is only counted whole", .{own.unit});
+    const count = amount.whole() orelse return body.fail(span, "this number is too big", .{});
+    if (!number.canHold(count)) return body.fail(span, "{d} does not fit into {f}", .{ count, number });
+    return body.expr(type_, .{ .whole = count });
 }
 
 pub fn text(body: *Body, pieces: []const tree.Expr.Piece) Error!*const Expr {
@@ -93,16 +109,21 @@ pub fn tuple(body: *Body, written: []const tree.Argument, unit: []const u8, want
     if (unit.len > 0) return withUnit(body, written, unit, wanted, span);
 
     const like = inside(wanted);
-    if (like) |type_| if (type_.number()) |number| if (number.wide > 1) return vector(body, written, number, span);
+    const number: ?Number = if (like) |type_| type_.number() else null;
+    const is_vector = number != null and number.?.wide > 1;
+    if (is_vector and body.insists) return vector(body, written, number.?, span);
+
+    const part_of_vector = if (is_vector) try body.checker.types.number(number.?.part()) else null;
     const like_parts = if (like != null and like.?.is == .tuple and like.?.is.tuple.len == written.len) like.?.is.tuple else null;
     const parts = try body.checker.arena.alloc(Type.Part, written.len);
     const items = try body.checker.arena.alloc(*const Expr, written.len);
     for (written, parts, items, 0..) |argument, *part, *item, i| {
-        item.* = try values.settled(body, argument.value, if (like_parts) |known| known[i].type else null);
+        item.* = try values.within(body, argument.value, if (like_parts) |known| known[i].type else part_of_vector);
         const own_name = if (argument.name) |name| name.text else null;
         part.* = .{ .name = own_name orelse if (like_parts) |known| known[i].name else null, .type = item.*.type };
     }
-    return body.expr(try body.plain(.{ .tuple = parts }), .{ .make = items });
+    const made = try body.expr(try body.plain(.{ .tuple = parts }), .{ .make = items });
+    return if (is_vector) try tryFit(body, made, like.?, span) orelse made else made;
 }
 
 /// `(1, 2, 3)` where a `vec3` is wanted.
@@ -141,19 +162,71 @@ fn withUnit(body: *Body, written: []const tree.Argument, unit: []const u8, wante
 }
 
 fn oneWithUnit(body: *Body, written: *const tree.Expr, unit: []const u8, span: Span) Error!*const Expr {
+    if (try bare(body, written, unit, span)) |value| return value;
+
     const measure = try units.called(body.checker, body.scope, unit, span);
     const own = measure.number();
-    const plain = try body.checker.types.number(own.with(.none));
-    const value = try values.settled(body, written, plain);
     const type_ = try body.checker.types.number(own);
+    const value = try values.settled(body, written, try body.checker.types.number(own.with(.none)));
 
-    const factor: Expr.Is = if (own.whole) .{ .whole = @intFromFloat(measure.factor) } else .{ .decimal = measure.factor };
-    return body.expr(type_, .{ .two = .{ .operator = .@"*", .left = value, .right = try body.expr(type_, factor) } });
+    // `(n)cm` is `n / 100`, because that is rounded once, and 0.01 would be rounded before.
+    const count_top = measure.factor.top.toInt(u53) catch null;
+    const count_bottom = measure.factor.bottom.toInt(u53) catch null;
+    if (own.whole and count_bottom != 1) return body.fail(span, "{f} is only counted whole", .{own.unit});
+    if (count_top == null or count_bottom == null) return by(body, value, .@"*", .{ .decimal = try rounded(body, measure.factor, own) }, type_);
+
+    const larger = if (count_top == 1) value else try by(body, value, .@"*", .{ .whole = count_top.? }, type_);
+    return if (count_bottom == 1 and count_top != 1) larger else by(body, larger, .@"/", .{ .whole = count_bottom.? }, type_);
+}
+
+/// `(9, 70)mm` has numbers in it that are as exact as `9mm`.
+fn bare(body: *Body, written: *const tree.Expr, unit: []const u8, span: Span) Error!?*const Expr {
+    if (values.inBrackets(written)) |inner| return bare(body, inner, unit, span);
+    const arena = body.checker.arena;
+    return switch (written.is) {
+        .whole => |of| if (of.unit.len == 0) try measured(body, try .of(arena, of.value), unit, null, span) else null,
+        .decimal => |of| if (of.unit.len == 0) try measured(body, try .read(arena, of.digits), unit, null, span) else null,
+        .minus => |of| try values.negative(body, try bare(body, of, unit, span) orelse return null, span),
+        else => null,
+    };
+}
+
+fn by(body: *Body, value: *const Expr, operator: tree.Operator, count: Expr.Is, type_: *const Type) Error!*const Expr {
+    return body.expr(type_, .{ .two = .{ .operator = operator, .left = value, .right = try body.expr(type_, count) } });
+}
+
+/// The type that all of them become, `float` for `0` and `0.25`. Nothing when there are none.
+fn allAlike(body: *Body, written: []const *const tree.Expr, found: []*const Expr, wanted: ?*const Type) Error!?*const Type {
+    if (wanted != null and body.insists) {
+        for (written, found) |each, *value| value.* = try values.settled(body, each, wanted);
+        return wanted;
+    }
+
+    var common: ?*const Expr = null;
+    var has_null = false;
+    for (written, found) |each, *value| {
+        value.* = try values.adapted(body, each, if (wanted == null and common != null) common.?.type else wanted);
+        if (value.*.type.is == .null) {
+            has_null = true;
+            continue;
+        }
+        const before = common orelse {
+            common = value.*;
+            continue;
+        };
+        const type_ = try values.commonType(body, before, value.*, each.span);
+        common = if (type_ == before.type) before else try tryFit(body, before, type_, each.span) orelse before;
+    }
+    if (written.len == 0) return null;
+    const present = if (common) |value| value.type else found[0].type;
+    const type_ = if (has_null and common != null) try body.checker.types.maybe(present) else present;
+    for (written, found) |each, *value| value.* = try fit(body, value.*, type_, each.span);
+    return type_;
 }
 
 pub fn list(body: *Body, written: []const *const tree.Expr, wanted: ?*const Type, span: Span) Error!*const Expr {
     const like = inside(wanted);
-    const array_size: ?u64 = if (like != null and like.?.is == .array) like.?.is.array.size else null;
+    const array_size: ?u64 = if (body.insists and like != null and like.?.is == .array) like.?.is.array.size else null;
     if (array_size) |size| if (size != written.len) return body.fail(span, "wanted {d} values, found {d}", .{ size, written.len });
 
     const known: ?*const Type = if (like) |type_| switch (type_.is) {
@@ -164,9 +237,7 @@ pub fn list(body: *Body, written: []const *const tree.Expr, wanted: ?*const Type
     if (written.len == 0 and known == null) return body.fail(span, "say what is in this list, such as let a: [int] = []", .{});
 
     const items = try body.checker.arena.alloc(*const Expr, written.len);
-    const item_type = known orelse (try values.settled(body, written[0], null)).type;
-    for (written, items) |each, *item| item.* = try values.settled(body, each, item_type);
-
+    const item_type = try allAlike(body, written, items, known) orelse known.?;
     const type_ = if (array_size) |size|
         try body.plain(.{ .array = .{ .of = item_type, .size = size } })
     else
@@ -179,11 +250,17 @@ pub fn map(body: *Body, written: []const [2]*const tree.Expr, wanted: ?*const Ty
     const known = if (like != null and like.?.is == .map) like else null;
     if (written.len == 0 and known == null) return body.fail(span, "say what is in this map, such as let a: [string: int] = [:]", .{});
 
-    const from = if (known) |type_| type_.is.map.from else (try values.settled(body, written[0][0], null)).type;
-    const to = if (known) |type_| type_.is.map.to else (try values.settled(body, written[0][1], null)).type;
-    const pairs = try body.checker.arena.alloc([2]*const Expr, written.len);
-    for (written, pairs) |each, *pair| {
-        pair.* = .{ try values.settled(body, each[0], from), try values.settled(body, each[1], to) };
-    }
+    const arena = body.checker.arena;
+    const written_keys = try arena.alloc(*const tree.Expr, written.len);
+    const written_values = try arena.alloc(*const tree.Expr, written.len);
+    for (written, written_keys, written_values) |each, *key, *value| key.*, value.* = each;
+
+    const keys = try arena.alloc(*const Expr, written.len);
+    const contents = try arena.alloc(*const Expr, written.len);
+    const from = try allAlike(body, written_keys, keys, if (known) |type_| type_.is.map.from else null) orelse known.?.is.map.from;
+    const to = try allAlike(body, written_values, contents, if (known) |type_| type_.is.map.to else null) orelse known.?.is.map.to;
+
+    const pairs = try arena.alloc([2]*const Expr, written.len);
+    for (pairs, keys, contents) |*pair, key, value| pair.* = .{ key, value };
     return body.expr(try body.plain(.{ .map = .{ .from = from, .to = to } }), .{ .map = pairs });
 }

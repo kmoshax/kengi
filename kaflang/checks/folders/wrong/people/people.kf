@@ -3,4 +3,15 @@ import wrong
 
 pub guest Seller {}
 
+/// Whoever imports this has a guest of the same name.
+pub struct Keeper {
+    pub name: string
+}
+
 fn price() -> int => wrong.a() + unknown.price
+
+struct Secret { wide: int }
+
+const secret = Secret(1)
+
+fn secretPrice<T>(_ value: T) -> T => value

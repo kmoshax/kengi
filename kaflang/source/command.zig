@@ -13,6 +13,9 @@ const zig = @import("write/zig.zig");
 
 const current = std.Io.Dir.cwd;
 
+/// Nobody reads more at once.
+const most_mistakes = 100;
+
 pub const Command = struct {
     arena: std.mem.Allocator,
     io: std.Io,
@@ -33,7 +36,9 @@ pub const Command = struct {
     pub fn check(self: Command, paths: []const [:0]const u8) !u8 {
         var is_good = true;
         for (paths) |path| {
-            if (try self.understand(.{ .path = path }) == null) is_good = false;
+            if (try self.understand(.{ .path = path })) |program| {
+                for (program.notes) |note| try self.out.print("{f}", .{note});
+            } else is_good = false;
         }
         if (is_good) try self.out.print("ok\n", .{});
         return if (is_good) 0 else 1;
@@ -108,8 +113,14 @@ pub const Command = struct {
         const is_read = mistakes.list.items.len == 0;
         if (is_read) try checker.check(main);
 
-        for (mistakes.list.items) |mistake| try self.out.print("{f}", .{mistake});
-        return if (mistakes.list.items.len == 0) &checker.program else null;
+        if (mistakes.list.items.len == 0) return &checker.program;
+
+        mistakes.sort();
+        const some = mistakes.list.items[0..@min(mistakes.list.items.len, most_mistakes)];
+        for (some) |mistake| try self.out.print("{f}", .{mistake});
+        const left = mistakes.list.items.len - some.len;
+        if (left > 0) try self.out.print("and {d} more\n", .{left});
+        return null;
     }
 
     fn isSame(self: Command, path: []const u8, other: []const u8) !bool {

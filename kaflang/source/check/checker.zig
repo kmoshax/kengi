@@ -7,6 +7,7 @@ const changes = @import("changes.zig");
 const waits = @import("waits.zig");
 const interfaces = @import("interfaces.zig");
 const names = @import("names.zig");
+const needless = @import("needless.zig");
 const program = @import("program.zig");
 const states = @import("states.zig");
 const things = @import("things.zig");
@@ -38,10 +39,18 @@ pub const Checker = struct {
     changes: std.ArrayList(changes.Needed) = .empty,
     watched: std.ArrayList(changes.Watched) = .empty,
     contents: std.ArrayList(changes.Contents) = .empty,
+    /// The modules that something in a file came from.
+    needed: std.AutoHashMapUnmanaged(Imported, void) = .empty,
     /// Every `wait`.
     waits: std.ArrayList(waits.Mark) = .empty,
     /// What was found in each of those that `wait (a, b)` runs at the same time.
     together: std.ArrayList(changes.Some) = .empty,
+
+    pub const Imported = struct { file: *const Module.File, module: *const Module };
+
+    pub fn need(self: *Checker, file: *const Module.File, module: *const Module) error{OutOfMemory}!void {
+        try self.needed.put(self.arena, .{ .file = file, .module = module }, {});
+    }
 
     pub fn init(arena: std.mem.Allocator, mistakes: *Mistakes, core: *Module) Checker {
         return .{ .arena = arena, .mistakes = mistakes, .core = core, .types = .{ .arena = arena } };
@@ -64,6 +73,7 @@ pub const Checker = struct {
         try self.checkMentioned();
         try changes.checkAll(self);
         try states.checkAll(self);
+        if (self.mistakes.list.items.len == 0) self.program.notes = try needless.find(self, modules);
     }
 
     /// The module, and all folders of the same program that it needs.
@@ -111,6 +121,7 @@ pub const Checker = struct {
                 return self.fail(here, import.module.span, "both {s} and {s} know how to begin, so this needs its own fn main( )", .{ other.name, imported.name });
             }
             found = imported;
+            try self.need(file, imported);
             const main = try functions.functionOf(self, .{ .function = &declared.item.is.function }, scope, null);
             try functions.takeMain(self, main, declared.item.name().span);
         };

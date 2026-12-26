@@ -246,7 +246,8 @@ pub const Expr = struct {
 
     pub const Is = union(enum) {
         whole: struct { value: u64, unit: []const u8 },
-        decimal: struct { value: f64, unit: []const u8 },
+        /// Its digits, because most of these have no `f64` that is the same.
+        decimal: struct { digits: []const u8, unit: []const u8 },
         text: []const Piece,
         letter: u21,
         boolean: bool,

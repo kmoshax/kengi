@@ -24,6 +24,8 @@ pub const Module = struct {
         short: std.StringHashMapUnmanaged(*Module) = .empty,
         /// From `import files.*`.
         open: std.ArrayList(*Module) = .empty,
+        /// Those have a name as well, for when something else is called the same: `files.Path`. It is missing when two share it.
+        behind: std.StringHashMapUnmanaged(?*Module) = .empty,
         /// All of them.
         imported: std.ArrayList(*Module) = .empty,
     };
@@ -33,6 +35,12 @@ pub const Module = struct {
     /// Where a program begins.
     pub fn isMain(self: *const Module) bool {
         return self.root.is_program and self.root.first == self;
+    }
+
+    /// What it is called where it was imported: `sight` of `gun.sight`.
+    pub fn shortName(self: *const Module) []const u8 {
+        const dot = std.mem.lastIndexOfScalar(u8, self.name, '.') orelse return self.name;
+        return self.name[dot + 1 ..];
     }
 
     /// For those who read about it.
@@ -140,15 +148,20 @@ pub const Modules = struct {
         if (module == to) return self.mistakes.add(file.source, name.span, "this is {s} already, and its files see each other", .{name.text});
 
         try file.imported.append(self.arena, module);
-        if (import.all) return file.open.append(self.arena, module);
+        if (import.all) return self.open(file, module);
 
-        const last = if (std.mem.lastIndexOfScalar(u8, name.text, '.')) |dot| name.text[dot + 1 ..] else name.text;
-        const short = import.short orelse tree.Name{ .text = last, .span = name.span };
+        const short = import.short orelse tree.Name{ .text = module.shortName(), .span = name.span };
         const entry = try file.short.getOrPut(self.arena, short.text);
         if (entry.found_existing) {
             return self.mistakes.add(file.source, short.span, "there is already a {s} here. Write import {s} as something else", .{ short.text, name.text });
         }
         entry.value_ptr.* = module;
+    }
+
+    fn open(self: *Modules, file: *Module.File, module: *Module) !void {
+        try file.open.append(self.arena, module);
+        const entry = try file.behind.getOrPut(self.arena, module.shortName());
+        entry.value_ptr.* = if (entry.found_existing) null else module;
     }
 
     /// `gun.parts` means the same everywhere in a program: a folder in it, or else a library. A program is called like its folder.

@@ -64,7 +64,10 @@ fn isCase(body: *Body, operator: Operator, of: *const Expr, name: []const u8, sp
 
 fn adapts(written: *const tree.Expr) bool {
     if (values.inBrackets(written)) |inside| return adapts(inside);
-    return values.isBareNumber(written) or written.is == .case or written.is == .tuple;
+    return switch (written.is) {
+        .whole, .decimal, .case, .tuple => true,
+        else => values.isBareNumber(written),
+    };
 }
 
 /// What a bare number next to this type is. `10m * 2` is twice as much of the same unit.
@@ -187,7 +190,7 @@ fn calculated(body: *Body, operator: Operator, of: *const Expr, with: *const Exp
 }
 
 /// `(1, 2, 3) * 2` calculates with all three.
-fn sideBySide(body: *Body, value: *const Expr, span: Span) Error!*const Expr {
+pub fn sideBySide(body: *Body, value: *const Expr, span: Span) Error!*const Expr {
     if (value.type.is != .tuple) return value;
     const parts = value.type.is.tuple;
     if (parts.len < 2 or parts.len > 4) return value;

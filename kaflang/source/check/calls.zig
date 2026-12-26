@@ -48,6 +48,7 @@ pub fn call(body: *Body, written: Call, wanted: ?*const Type, span: Span) Error!
 
 fn byName(body: *Body, written: @FieldType(tree.Expr.Is, "name"), given: Arguments, wanted: ?*const Type, name_span: Span, span: Span) Error!*const Expr {
     const name = written.text;
+    try body.needKnown(name);
     if (body.known(name)) |local| {
         if (local.function) |function| return onNested(body, function, given, span);
         if (local.is_only_called) {
@@ -61,13 +62,17 @@ fn byName(body: *Body, written: @FieldType(tree.Expr.Is, "name"), given: Argumen
     if (names.builtIn(name)) |is| return converted(body, is, given, span);
     if (std.meta.stringToEnum(Known, name)) |known| return known.call(body, given, span);
 
-    const found = try names.find(body.checker, body.scope, name, name_span) orelse
+    const found = try names.find(body.checker, body.scope, name, name_span) orelse try ofOtherFolder(body, name, name_span) orelse
         return onFunctionValue(body, try values.named(body, name, name_span), given, span);
     return switch (found) {
         .declared => |declared| onItem(body, declared, written.types, given, wanted, span),
         .given => |each| if (each.is == .type) make(body, each.is.type, given, span) else body.fail(name_span, "{s} is a number", .{name}),
         .module => |module| body.fail(name_span, "{s} is a {s}", .{ name, module.what() }),
     };
+}
+
+fn ofOtherFolder(body: *Body, name: []const u8, span: Span) Error!?names.Found {
+    return if (try values.isNearer(body, name, span)) null else names.findHidden(body.checker, body.scope, name, span);
 }
 
 fn byMember(body: *Body, member: Member, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
@@ -80,7 +85,7 @@ fn byMember(body: *Body, member: Member, given: Arguments, wanted: ?*const Type,
         },
     };
 
-    const of = try values.settled(body, member.of, null);
+    const of = try values.beforeDot(body, member.of);
     if (!member.maybe) return onNamedMember(body, of, member.name, given, wanted, span);
 
     if (of.type.is != .maybe) return body.fail(member.of.span, "{f} is never missing", .{of.type});
@@ -277,6 +282,11 @@ fn make(body: *Body, type_: *const Type, given: Arguments, span: Span) Error!*co
         },
         else => return body.fail(span, "{f} is not made this way", .{type_}),
     };
+    const is_own = structure.scope.module == body.scope.module;
+    const fits = !structure.declared.native and given.len <= structure.fields.len;
+    if (is_own and !fits) {
+        if (names.hiddenBehind(body.scope, type_.name)) |hidden| return body.fail(span, "this cannot be made like that{f}", .{hidden});
+    }
     if (structure.declared.native) return body.fail(span, "only its own library makes a {f}", .{type_});
     try declarations.readyStruct(body.checker, structure);
 

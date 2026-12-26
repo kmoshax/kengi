@@ -196,6 +196,6 @@ pub fn valueBody(body: *Body, value: *const tree.Expr) Error!Block {
         const list = try body.checker.arena.dupe(@import("code.zig").Statement, &.{.{ .do = done }});
         return .{ .statements = list, .leaves = done.type.is == .never };
     }
-    const found = try values.settled(body, value, wanted);
+    const found = if (wanted) |type_| try values.settled(body, value, type_) else try values.gladly(body, value, body.helps);
     return .{ .statements = &.{}, .value = found, .leaves = found.type.is == .never };
 }

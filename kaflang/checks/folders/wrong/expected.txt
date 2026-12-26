@@ -1,24 +1,45 @@
--- checks/folders/wrong/wrong.kf:9:18: secret belongs to goods alone. Only what is pub can be used outside
---         print("{good.secret}")
---                      ^^^^^^
--- checks/folders/wrong/wrong.kf:12:54: name comes from good, which belongs to goods alone. Only pub using good shows it to others
---     fn d() -> string => "{goods.box().wide} {goods.box().name}"
---                                                          ^^^^
--- checks/folders/wrong/wrong.kf:14:24: hidden belongs to goods alone. Only what is pub can be used outside
---     fn a() -> int => goods.hidden()
---                            ^^^^^^
--- checks/folders/wrong/wrong.kf:16:18: goods is no value
---     fn b() -> int => goods
---                      ^^^^^
--- checks/folders/wrong/wrong.kf:18:11: goods is a folder
---     fn c() => goods()
---               ^^^^^
 -- checks/folders/wrong/goods/goods.kf:17:23: there is no missing here
 --     fn hidden() -> int => missing
 --                           ^^^^^^^
 -- checks/folders/wrong/people/people.kf:4:11: there is already a guest Seller, in checks/folders/wrong/wrong.kf:5, and stage knows them by their names
 --     pub guest Seller {}
 --               ^^^^^^
--- checks/folders/wrong/people/people.kf:6:28: a belongs to wrong alone. Only what is pub can be used outside
+-- checks/folders/wrong/people/people.kf:11:28: a belongs to wrong alone. Only what is pub can be used outside
 --     fn price() -> int => wrong.a() + unknown.price
 --                                ^
+-- checks/folders/wrong/people/people.kf:11:34: there is no unknown here
+--     fn price() -> int => wrong.a() + unknown.price
+--                                      ^^^^^^^
+-- checks/folders/wrong/wrong.kf:9:18: secret belongs to goods alone. Only what is pub can be used outside
+--         print("{good.secret}")
+--                      ^^^^^^
+-- checks/folders/wrong/wrong.kf:12:54: name comes from good, which belongs to goods alone. Only pub using good shows it to others
+--     fn d() -> string => "{goods.box().wide} {goods.box().name}"
+--                                                          ^^^^
+-- checks/folders/wrong/wrong.kf:16:50: this cannot be made like that. This is the Keeper from wrong. For the one from people write people.Keeper
+--     fn e() -> string => people.Keeper("Mona").name + Keeper("Mona").name
+--                                                      ^^^^^^^^^^^^^^
+-- checks/folders/wrong/wrong.kf:20:26: wanted the Keeper from people, found the one from wrong
+--     fn g(guest: Keeper) => f(guest)
+--                              ^^^^^
+-- checks/folders/wrong/wrong.kf:22:24: hidden belongs to goods alone. Only what is pub can be used outside
+--     fn a() -> int => goods.hidden()
+--                            ^^^^^^
+-- checks/folders/wrong/wrong.kf:24:18: goods is no value
+--     fn b() -> int => goods
+--                      ^^^^^
+-- checks/folders/wrong/wrong.kf:26:11: goods is a folder
+--     fn c() => goods()
+--               ^^^^^
+-- checks/folders/wrong/wrong.kf:29:15: secretPrice belongs to people alone. Only what is pub can be used outside
+--         var sum = secretPrice(1) + secret.wide
+--                   ^^^^^^^^^^^
+-- checks/folders/wrong/wrong.kf:29:32: secret belongs to people alone. Only what is pub can be used outside
+--         var sum = secretPrice(1) + secret.wide
+--                                    ^^^^^^
+-- checks/folders/wrong/wrong.kf:29:39: wide belongs to people alone. Only what is pub can be used outside
+--         var sum = secretPrice(1) + secret.wide
+--                                           ^^^^
+-- checks/folders/wrong/wrong.kf:34:14: Secret belongs to people alone. Only what is pub can be used outside
+--     fn i(secret: Secret) {}
+--                  ^^^^^^

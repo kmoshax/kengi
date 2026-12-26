@@ -20,7 +20,9 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 
 ## Names and files
 - A folder is one module. Its files see each other. `import file` gives `file.read`, and `import file.*` gives the names themselves, for
-  a library used in every line. Your own names win, and a clash between two libraries must be written out.
+  a library used in every line, and `file.read` as well. Your own names win, and a clash between two libraries must be written out.
+- `kaf check` says everything that is wrong at once, the first thing of each line, and leaves out what only follows from something else. When
+  nothing is wrong, it also names the imports that nothing needs. That is a note, and never holds anything up.
 - A folder in a program is a module too: `import gun` is the folder `gun`, or the library when there is no such folder, and
   `import gun.sight` the folder `sight` in that. It means the same in every file of the program. Folders may need each other in a circle,
   and `import shop` in the program `shop` is what lies in none of them. Only what is imported is read, so pictures, sounds and other
@@ -44,6 +46,9 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   gone. One that is gone counts as missing, wherever it was kept.
 - Every value has one owner: a variable, a field or a list. It goes when its owner goes. What a block makes goes when the block ends, unless
   it was given to something that lives longer. No garbage collector, no counting, no `free`.
+- What is wanted reaches everything inside, through lists, brackets, choices and functions: in `let line: [vec3<m>] = marks.map(at => (at.x,
+  0m, at.y))` every `(x, y, z)` is a vector. It never changes what a name already is, and only fills in what is still open. Where nothing is
+  wanted, a list takes the type that holds all of its items, so `[0, 0.25]` are two floats.
 - `&buffer` lends something to be changed for the length of a call, and `for &item in items` for one round. It cannot be kept, and nothing
   can be lent twice at once. There are no other pointers.
 - Whoever receives a function says what happens with it. `change: &fn(T) -> To` is only lent: it can be called and lent on, but not kept. So
@@ -96,10 +101,12 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - **Units:** `unit m`, `unit ms = 0.001s`, `unit deg = 0.017453293rad`. A unit touches its number, and dividing has spaces: `10m/s` is a
   speed, and `10m / speed` is a time. A unit may count whole things: with `unit piastre: int` and `unit egp = 100piastre`, adding up money
   is always exact.
+- What is written out is worked out exactly and rounded once, so `9mm == 0.009m`. `(size)mm` divides by 1000 instead of multiplying by
+  0.001, because no float is exactly 0.001.
 - One unit may follow a bracket and holds for everything in it: `(0.6, 1.75, 0.6)m`.
 - **Vectors:** `vec2`, `vec3` and `vec4` are numbers side by side, `vec3<m/s>` with a unit and `vec3<int>` with parts of another type.
   `+ - * /` work on all parts at once, and `*` and `/` also with a single number. `(x, y, z)` is one where one is wanted, and so is `0`.
-  They have `length`, `direction`, `dot()` and `cross()`.
+  They have `length`, `direction`, `dot()` and `cross()`, and `(x, 0m, z).length` asks for them too.
 - `T*T` is what comes out of a `T` times a `T`, so a function for any unit can say what it gives. `sqrt(9m*m)` is `3m`.
 - `import math` has angles, `sin()`, `mix()` and `ramp()`.
 - **Ranges** say where they end: `0..<10` stops before, `1..=9` reaches it. A bare `..` is a mistake. With sums in it, it has spaces:

@@ -21,12 +21,18 @@ pub const Close = struct {
 
     fn look(self: *Close, name: []const u8) void {
         const limit = @min(2, self.wrong.len / 3);
-        const distance = distanceOf(self.wrong, name, limit) orelse return;
+        const letters = distanceOf(self.wrong, name, limit) orelse return;
+        // Types begin with a large letter, so for `lists` a `list` comes before a `List`.
+        const distance = 2 * letters + @intFromBool(isLarge(self.wrong) != isLarge(name));
         const is_better = self.best == null or distance < self.best_distance or
             (distance == self.best_distance and std.mem.lessThan(u8, name, self.best.?));
         if (!is_better) return;
         self.best = name;
         self.best_distance = distance;
+    }
+
+    fn isLarge(name: []const u8) bool {
+        return name.len > 0 and std.ascii.isUpper(name[0]);
     }
 
     fn lookAtMembers(self: *Close, list: []const tree.Member) void {

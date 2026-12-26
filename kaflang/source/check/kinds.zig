@@ -54,6 +54,7 @@ fn find(checker: *Checker, scope: Scope, word: tree.Name) Error!?Module.Declared
             return checker.fail(scope, word.span, "both {s} and {s} have a kind called {s}", .{ other.module.name, module.name, word.text });
         }
         found = declared;
+        try checker.need(scope.file, module);
     }
     return found;
 }

@@ -1093,6 +1093,8 @@ fn main() {
 -- 12:7 the label of every actor is string, and here it is int
 -- 25:8 the touch of every actor receives by here
 -- 30:17 Wrong has no lable, but there is label
+-- 32:15 touch is a function, so it has brackets
+-- 33:15 Actor has no siz, but there is size
 -- 18:7 Actor promises touch, and no promise may change its value
 
 == names of a kind that are taken
@@ -1193,6 +1195,7 @@ fn main() -> void! {
 }
 -- 17:27 it would wait for itself, and never end
 -- 40:37 Bank has no on missing
+-- 41:26 this may fail. Put try before it or catch after it
 -- 26:43 this may fail. Put try before it or catch after it
 -- 12:14 read takes time, so write wait before it
 -- 20:20 this is worked out before anything begins, so it cannot wait
@@ -1457,6 +1460,7 @@ fn main() {}
 -- 37:17 this takes no contents. For that, the last thing it receives has to be a fn()
 -- 52:18 the contents of a call cannot leave
 -- 56:28 the contents of a call cannot leave
+-- 57:18 the contents of a call cannot leave
 -- 61:35 the contents of a call cannot leave
 -- 64:18 only a thing has something that is reached from outside
 -- 69:29 other is a part of this, so it cannot change now
@@ -1475,6 +1479,7 @@ fn main() {
     numbers += 2
 }
 -- 3:17 wanted int, found string
+-- 4:16 wanted [int], found int
 
 == only numbers have bytes
 fn main() {
@@ -1598,3 +1603,110 @@ fn main() {}
 -- 34:9 total belongs to the outside, and in here is only a copy of it
 -- 42:13 numbers cannot change. Make it with var, or receive it as &
 -- 17:9 box is lent to this call, so its contents cannot change it
+
+== imports that nothing needs
+import file
+import math.*
+import program.*
+import time
+import time.*
+
+fn main() {
+    print(sin(90deg))
+}
+-- 1:8 nothing here needs file
+-- 3:8 nothing here needs program
+-- 4:8 nothing here needs time
+-- 5:8 nothing here needs time
+
+== a generic function may need what nobody has looked at yet
+import file
+import math.*
+import time
+
+fn half<T>(value: T) -> T => power(value, 0.5)
+
+fn main() {
+    print("file")
+}
+-- 3:8 nothing here needs time
+
+== what a line with a mistake would have made is not missed again
+struct Goods {
+    price: int
+    name: string
+}
+
+fn total(goods: [Goods]) -> int {
+    var sum = 0
+    for each in goods {
+        let prise = each.prise
+        sum += prise
+        let label = each.nam
+        print("{label} {each.name}")
+    }
+    let half = sum / "2"
+    print(half)
+    return summ
+}
+
+fn main() {
+    fn twice(n: int) -> int => n * two
+    print(twice(3))
+
+    let list = [Goods(price: 1, name: "a")]
+    print(total(lists))
+}
+-- 9:26 Goods has no prise, but there is price
+-- 11:26 Goods has no nam, but there is name
+-- 14:22 wanted a number, found string
+-- 16:12 there is no summ here, but there is sum
+-- 24:17 there is no lists here, but there is list
+-- 20:36 there is no two here
+
+== what is wanted helps, and what it finds has to fit
+unit m
+
+fn main() {
+    var point = (1, 2)
+    point.x = 3
+    let list = [1, "a"]
+    let pairs = [(1, 2), (3, "a")]
+    let map = ["a": 1, "b": "c"]
+    let floats = [1, 2]
+    let more: [float] = floats
+    let wrong: [string] = [1, 2].map(n => n)
+    let place: (int, int) = (1, 0.5)
+    let deep = [[1], ["a"]]
+    let unknown = [1, 2].map(n => null)
+    print("{(1, "a").length} {(1, 2).lenght}")
+    let empty = [[], [1]]
+}
+-- 6:20 wanted int, found string
+-- 7:26 wanted (int, int), found (int, string)
+-- 8:29 wanted int, found string
+-- 10:25 wanted [float], found [int]
+-- 11:27 wanted [string], found [int]
+-- 12:33 wanted int, found float
+-- 13:22 wanted [int], found [string]
+-- 15:22 (int, string) has no length
+-- 16:18 say what is in this list, such as let a: [int] = []
+-- 5:5 this has no place where a change would stay
+
+== a unit counts something
+unit m
+unit nothing = 0m
+unit pence: int
+unit half = 0.5pence
+unit dozen = 12pence
+
+fn main() {
+    print("{1half} {(3)half} {300pence}")
+    let few: u8<pence> = 300pence
+    let many = 99_999_999_999_999_999dozen
+    let most = 9_999_999_999_999_999_999dozen
+}
+-- 2:16 a unit cannot be nothing
+-- 8:13 pence is only counted whole
+-- 9:26 300 does not fit into u8<pence>
+-- 11:16 this number is too big

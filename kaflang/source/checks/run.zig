@@ -276,6 +276,8 @@ fn saidWhileChecking(self: *Checks, source: *const Source, mistakes: *Mistakes) 
 
     var checker: Checker = .init(self.arena, mistakes, core);
     try checker.check(module);
+    // A note never stands beside a mistake, so what is listed here is one or the other.
+    try mistakes.list.appendSlice(self.arena, checker.program.notes);
 }
 
 /// Each mistake on a line of its own.

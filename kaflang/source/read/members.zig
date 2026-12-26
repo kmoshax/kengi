@@ -27,6 +27,7 @@ pub fn member(reader: *Reader) Error!tree.Member {
         found.using = using;
         return .{ .field = found };
     }
+    if (public) try refusePublic(reader, from);
     if (public or using) return reader.fail("wanted a field or a function");
 
     if (reader.atWord("state", &.{.name})) return .{ .state = try state(reader) };
@@ -38,6 +39,13 @@ pub fn member(reader: *Reader) Error!tree.Member {
         return reader.fail("a field has a type or a value");
     }
     return .{ .statement = try code.statement(reader) };
+}
+
+/// What everybody sees or nobody does, whoever writes `pub` before it.
+fn refusePublic(reader: *Reader, from: u32) Error!void {
+    if (reader.atWord("on", &.{.name})) return reader.refuse(from, "on is what others reach anyway, so it needs no pub");
+    if (!reader.atWord("state", &.{.name})) return;
+    return reader.refuse(from, "a state belongs to its thing alone. Others ask something that is pub, such as pub isOpen: bool => state == .open");
 }
 
 /// `native fn count()`, or `native on read()` for something that takes long.

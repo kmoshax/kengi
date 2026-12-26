@@ -11,8 +11,24 @@ fn main() {
 
 fn d() -> string => "{goods.box().wide} {goods.box().name}"
 
+guest Keeper {}
+
+fn e() -> string => people.Keeper("Mona").name + Keeper("Mona").name
+
+fn f(keeper: people.Keeper) {}
+
+fn g(guest: Keeper) => f(guest)
+
 fn a() -> int => goods.hidden()
 
 fn b() -> int => goods
 
 fn c() => goods()
+
+fn h(prices: [int]) -> int {
+    var sum = secretPrice(1) + secret.wide
+    for price in prices { sum += price }
+    return sum
+}
+
+fn i(secret: Secret) {}

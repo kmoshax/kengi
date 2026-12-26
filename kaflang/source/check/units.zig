@@ -4,6 +4,7 @@ const tree = @import("../tree.zig");
 const names = @import("names.zig");
 const Checker = @import("checker.zig").Checker;
 const Error = @import("checker.zig").Error;
+const Exact = @import("exact.zig").Exact;
 const Module = @import("modules.zig").Module;
 const Number = @import("number.zig").Number;
 const Scope = @import("program.zig").Scope;
@@ -13,7 +14,7 @@ const Unit = @import("unit.zig").Unit;
 /// How much one of it is, counted in units that are not made of others.
 pub const Measure = struct {
     unit: Unit = .none,
-    factor: f64 = 1,
+    factor: Exact,
     /// `T*T` is a number like `T`.
     like: ?Number = null,
 
@@ -31,15 +32,16 @@ pub fn called(checker: *Checker, scope: Scope, text: []const u8, span: Span) Err
 
 /// `m`, `kg*m/s/s`, or nothing when a part of it is no unit.
 pub fn find(checker: *Checker, scope: Scope, text: []const u8, span: Span) Error!?Measure {
-    var measure: Measure = .{};
+    const arena = checker.arena;
+    var measure: Measure = .{ .factor = try .of(arena, 1) };
     var divides = false;
     var rest = text;
     while (true) {
         const end = std.mem.indexOfAny(u8, rest, "/*") orelse rest.len;
         const part = try single(checker, scope, rest[0..end], span) orelse return null;
         measure = .{
-            .unit = if (divides) try measure.unit.per(checker.arena, part.unit) else try measure.unit.times(checker.arena, part.unit),
-            .factor = if (divides) measure.factor / part.factor else measure.factor * part.factor,
+            .unit = if (divides) try measure.unit.per(arena, part.unit) else try measure.unit.times(arena, part.unit),
+            .factor = if (divides) try measure.factor.per(arena, part.factor) else try measure.factor.times(arena, part.factor),
             .like = measure.like orelse part.like,
         };
         if (end == rest.len) return measure;
@@ -53,7 +55,7 @@ fn single(checker: *Checker, scope: Scope, name: []const u8, span: Span) Error!?
     switch (found) {
         .given => |given| {
             const number = (if (given.is == .type) given.is.type.number() else null) orelse return null;
-            return .{ .unit = number.unit, .like = number };
+            return .{ .unit = number.unit, .factor = try .of(checker.arena, 1), .like = number };
         },
         .declared => |declared| return if (declared.item.is == .unit) try measureOf(checker, declared, name) else null,
         .module => return null,
@@ -72,7 +74,7 @@ fn measureOf(checker: *Checker, declared: Module.Declared, name: []const u8) Err
     if (!base.found_existing) base.value_ptr.* = try checker.new(Unit.Base{ .name = own_name.text, .whole = try isWhole(checker, scope, unit) });
 
     const parts = try checker.arena.dupe(Unit.Part, &.{.{ .base = base.value_ptr.*, .power = 1 }});
-    return .{ .unit = .{ .parts = parts } };
+    return .{ .unit = .{ .parts = parts }, .factor = try .of(checker.arena, 1) };
 }
 
 fn isWhole(checker: *Checker, scope: Scope, unit: tree.Unit) Error!bool {
@@ -84,12 +86,15 @@ fn isWhole(checker: *Checker, scope: Scope, unit: tree.Unit) Error!bool {
 
 /// The `0.001s` of `unit ms = 0.001s`.
 fn written(checker: *Checker, scope: Scope, value: *const tree.Expr) Error!Measure {
-    const amount: f64, const text = switch (value.is) {
-        .whole => |whole| .{ @floatFromInt(whole.value), whole.unit },
-        .decimal => |decimal| .{ decimal.value, decimal.unit },
+    const arena = checker.arena;
+    const amount: Exact, const text = switch (value.is) {
+        .whole => |whole| .{ try .of(arena, whole.value), whole.unit },
+        .decimal => |decimal| .{ try .read(arena, decimal.digits), decimal.unit },
         else => return checker.fail(scope, value.span, "a unit is a number of another one, such as 0.001s", .{}),
     };
-    var measure: Measure = if (text.len > 0) try called(checker, scope, text, value.span) else .{};
-    measure.factor *= amount;
+    if (amount.top.eqlZero()) return checker.fail(scope, value.span, "a unit cannot be nothing", .{});
+    if (text.len == 0) return .{ .factor = amount };
+    var measure = try called(checker, scope, text, value.span);
+    measure.factor = try measure.factor.times(arena, amount);
     return measure;
 }

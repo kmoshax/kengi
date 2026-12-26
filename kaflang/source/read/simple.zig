@@ -89,8 +89,11 @@ fn number(reader: *Reader, token: Token) Error!Expr.Is {
         return .{ .whole = .{ .value = whole, .unit = parts.unit } };
     }
 
-    const decimal = std.fmt.parseFloat(f64, parts.digits) catch return reader.refuse(token.span.from, "this is not a number");
-    return .{ .decimal = .{ .value = decimal, .unit = parts.unit } };
+    const near = std.fmt.parseFloat(f64, parts.digits) catch return reader.refuse(token.span.from, "this is not a number");
+    if (!std.math.isFinite(near)) return reader.refuse(token.span.from, "this number is too big");
+    const is_nothing = std.mem.indexOfAny(u8, std.mem.sliceTo(parts.digits, 'e'), "123456789") == null;
+    if (near == 0 and !is_nothing) return reader.refuse(token.span.from, "this number is too small");
+    return .{ .decimal = .{ .digits = parts.digits, .unit = parts.unit } };
 }
 
 /// `digits` has no `_`, and no `0x` before it.

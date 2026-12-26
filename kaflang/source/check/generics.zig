@@ -21,19 +21,21 @@ const Search = struct {
     scope: Scope,
     generics: []const tree.Generic,
     found: []?Is,
+    /// What it would be, going by the place where the result goes. It never comes before what the values show.
+    hoped: []const ?Is,
 
     fn indexOf(self: *const Search, name: []const u8) ?usize {
         for (self.generics, 0..) |generic, i| if (std.mem.eql(u8, generic.name.text, name)) return i;
         return null;
     }
 
-    /// What is known already.
+    /// What is known already, and what is hoped for.
     fn scopeSoFar(self: *const Search) Error!Scope {
         const arena = self.body.checker.arena;
         var given: std.ArrayList(Given) = .empty;
         try given.appendSlice(arena, self.scope.given);
-        for (self.generics, self.found) |generic, found| {
-            if (found) |is| try given.append(arena, .{ .name = generic.name.text, .is = is });
+        for (self.generics, self.found, self.hoped) |generic, found, hoped| {
+            if (found orelse hoped) |is| try given.append(arena, .{ .name = generic.name.text, .is = is });
         }
         var scope = self.scope;
         scope.given = given.items;
@@ -104,26 +106,23 @@ const Search = struct {
     }
 
     fn mentionsUnknown(self: *const Search, written: *const tree.Type) bool {
-        return switch (written.is) {
-            .name => |name| {
-                if (self.indexOf(name.text)) |index| return self.found[index] == null;
-                for (name.of) |of| if (of == .type and self.mentionsUnknown(of.type)) return true;
-                return false;
-            },
-            .list => |of| self.mentionsUnknown(of),
-            .array => |array| {
-                const size_index = if (array.size.is == .name) self.indexOf(array.size.is.name.text) else null;
-                return self.mentionsUnknown(array.of) or (size_index != null and self.found[size_index.?] == null);
-            },
-            .map => |map| self.mentionsUnknown(map.from) or self.mentionsUnknown(map.to),
-            .tuple => |parts| for (parts) |part| {
-                if (self.mentionsUnknown(part.type)) break true;
-            } else false,
-            .function => |function| {
-                for (function.receives) |received| if (self.mentionsUnknown(received)) return true;
-                return function.gives != null and self.mentionsUnknown(function.gives.?);
-            },
-        };
+        return mentions(self.generics, self.found, written);
+    }
+
+    /// Nothing while a part of it is neither known nor hoped for.
+    fn hopedFor(self: *const Search, written: *const tree.Type) Error!?*const Type {
+        const known = try self.body.checker.arena.dupe(?Is, self.found);
+        for (known, self.hoped) |*is, hoped| is.* = is.* orelse hoped;
+        if (mentions(self.generics, known, written)) return null;
+        return try names.typeOf(self.body.checker, try self.scopeSoFar(), written);
+    }
+
+    /// What it receives has to be known before anybody can look into it.
+    fn isTooEarly(self: *const Search, field: tree.Field, value: *const tree.Expr) bool {
+        if (value.is != .function or field.type == null or field.type.?.is != .function) return false;
+        return for (field.type.?.is.function.receives) |received| {
+            if (self.mentionsUnknown(received)) break true;
+        } else false;
     }
 
     /// Gives the value when it had to be checked for that.
@@ -136,7 +135,7 @@ const Search = struct {
         try contents.needNoSign(self.body, value);
         if (value.is == .function and written.is == .function) return self.lookInside(written, value);
         const inside = if (value.is == .lend) value.is.lend else value;
-        const actual = try values.settled(self.body, inside, null);
+        const actual = try values.adapted(self.body, inside, try self.hopedFor(written));
         if (actual.type.is != .null) try self.compare(written, actual.type);
         return if (value.is == .lend) null else actual;
     }
@@ -144,23 +143,55 @@ const Search = struct {
     /// What a function gives shows once it is known what it receives.
     fn lookInside(self: *Search, written: *const tree.Type, value: *const tree.Expr) Error!*const Expr {
         const wanted = written.is.function;
+        for (wanted.receives) |received| if (try self.hopedFor(received) == null) {
+            return self.body.fail(value.span, "nothing here says what this function receives", .{});
+        };
         const scope = try self.scopeSoFar();
         const receives = try self.body.checker.arena.alloc(*const Type, wanted.receives.len);
         for (wanted.receives, receives) |received, *to| to.* = try names.typeOf(self.body.checker, scope, received);
 
         const function = value.is.function;
-        const found = try values.innerFunction(self.body, .{ .receives = function.receives, .types = receives, .inside = function.body, .gives = null, .is_lent = written.lent, .span = value.span });
+        const helps = if (wanted.gives) |gives| try self.hopedFor(gives) else null;
+        const found = try values.innerFunction(self.body, .{ .receives = function.receives, .types = receives, .inside = function.body, .gives = null, .helps = helps, .is_lent = written.lent, .span = value.span });
         if (wanted.gives) |gives| try self.compare(gives, found.type.is.function.gives);
         return found;
     }
 };
 
+/// Whether one of the names in it stands for something that is not known.
+fn mentions(generics: []const tree.Generic, known: []const ?Is, written: *const tree.Type) bool {
+    switch (written.is) {
+        .name => |name| {
+            if (isUnknown(generics, known, name.text)) return true;
+            for (name.of) |of| if (of == .type and mentions(generics, known, of.type)) return true;
+            return false;
+        },
+        .list => |of| return mentions(generics, known, of),
+        .array => |array| {
+            const is_open = array.size.is == .name and isUnknown(generics, known, array.size.is.name.text);
+            return is_open or mentions(generics, known, array.of);
+        },
+        .map => |map| return mentions(generics, known, map.from) or mentions(generics, known, map.to),
+        .tuple => |parts| {
+            for (parts) |part| if (mentions(generics, known, part.type)) return true;
+            return false;
+        },
+        .function => |function| {
+            for (function.receives) |received| if (mentions(generics, known, received)) return true;
+            return function.gives != null and mentions(generics, known, function.gives.?);
+        },
+    }
+}
+
+fn isUnknown(generics: []const tree.Generic, known: []const ?Is, name: []const u8) bool {
+    for (generics, known) |generic, is| if (std.mem.eql(u8, generic.name.text, name)) return is == null;
+    return false;
+}
+
 /// Nothing that the function receives shows what it is.
 pub fn isOnlyWanted(function: *const tree.Function, generic: tree.Generic) bool {
-    var unknown: ?Is = null;
-    const searching: Search = .{ .body = undefined, .scope = undefined, .generics = &.{generic}, .found = (&unknown)[0..1] };
     return for (function.receives) |field| {
-        if (field.type != null and searching.mentionsUnknown(field.type.?)) break false;
+        if (field.type != null and mentions(&.{generic}, &.{null}, field.type.?)) break false;
     } else true;
 }
 
@@ -194,6 +225,16 @@ pub fn scopeWith(
     return with;
 }
 
+/// Who is asked first. A bare number takes the type of the others, `0` also that of `0.5`. A function comes last while nobody knows yet
+/// what it receives.
+const Turn = enum { others, decimal, whole, function };
+
+fn turnOf(searching: *const Search, field: tree.Field, value: *const tree.Expr) Turn {
+    if (searching.isTooEarly(field, value)) return .function;
+    if (!values.isBareNumber(value)) return .others;
+    return if (values.isWhole(value)) .whole else .decimal;
+}
+
 fn search(
     body: *Body,
     scope: Scope,
@@ -204,24 +245,25 @@ fn search(
     span: Span,
 ) Error![]Given {
     const arena = body.checker.arena;
-    const found = try arena.alloc(?Is, function.generics.len);
-    @memset(found, null);
-    var searching: Search = .{ .body = body, .scope = scope, .generics = function.generics, .found = found };
+    const none = try arena.alloc(?Is, function.generics.len);
+    @memset(none, null);
+    const hoped = try arena.dupe(?Is, none);
+    var hoping: Search = .{ .body = body, .scope = scope, .generics = function.generics, .found = hoped, .hoped = none };
+    if (function.gives != null and wanted != null) try hoping.compare(function.gives.?, wanted.?);
 
-    // A bare number takes the type of the others, so it is asked last.
-    for ([_]bool{ false, true }) |bare| {
+    const found = try arena.dupe(?Is, none);
+    var searching: Search = .{ .body = body, .scope = scope, .generics = function.generics, .found = found, .hoped = hoped };
+    for (std.enums.values(Turn)) |turn| {
         for (function.receives, ordered, checked) |field, argument, *value| {
             const given = argument orelse continue;
-            if (values.isBareNumber(given.value) == bare) value.* = try searching.look(field, given);
+            const is_next = turn == .function or turnOf(&searching, field, given.value) == turn;
+            if (is_next and value.* == null) value.* = try searching.look(field, given);
         }
     }
 
-    // What the values do not show, the place where the result goes may.
-    if (function.gives != null and wanted != null) try searching.compare(function.gives.?, wanted.?);
-
     const own = try arena.alloc(Given, found.len);
-    for (function.generics, found, own) |generic, is, *to| {
-        const known = is orelse return body.fail(span, "nothing here says what {s} is. Say what is wanted, such as let a: ... =", .{generic.name.text});
+    for (function.generics, found, hoped, own) |generic, is, hope, *to| {
+        const known = is orelse hope orelse return body.fail(span, "nothing here says what {s} is. Say what is wanted, such as let a: ... =", .{generic.name.text});
         to.* = .{ .name = generic.name.text, .is = known };
     }
     return own;

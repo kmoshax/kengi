@@ -8,7 +8,7 @@ const Error = Writer.Error;
 pub fn expression(out: *Writer, shown: *const Expr) Error!void {
     switch (shown.is) {
         .whole => |whole| try number(out, whole.value, whole.unit),
-        .decimal => |decimal| try number(out, decimal.value, decimal.unit),
+        .decimal => |decimal| try number(out, std.fmt.parseFloat(f64, decimal.digits) catch unreachable, decimal.unit),
         .text => |pieces| try text(out, pieces),
         .letter => |letter| try out.print("'{u}'", .{letter}),
         .boolean => |boolean| try out.print("{}", .{boolean}),

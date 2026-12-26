@@ -12,6 +12,9 @@ pub guest Seller {
     title: string => "seller"
 }
 
+/// The shop has something of the same name, and means its own.
+const sold = 3
+
 pub fn total(_ shop: Shop) -> int {
     var sum = 0
     for good in shop.sold { sum += good.price + good.earned() }

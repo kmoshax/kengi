@@ -57,13 +57,20 @@ pub const Mistakes = struct {
     pub const Error = error{ Mistake, OutOfMemory };
 
     pub fn add(self: *Mistakes, source: *const Source, where: Span, comptime what: []const u8, args: anytype) error{OutOfMemory}!void {
+        // Whatever else is wrong at the same place comes from the first one, or shows once that is right.
+        for (self.list.items) |known| if (known.source == source and known.where.from == where.from) return;
         const text = try std.fmt.allocPrint(self.arena, what, args);
-        // Code is looked at twice when its types have to be found out first.
-        for (self.list.items) |known| {
-            const is_same = known.source == source and known.where.from == where.from and std.mem.eql(u8, known.what, text);
-            if (is_same) return;
-        }
         try self.list.append(self.arena, .{ .source = source, .where = where, .what = text });
+    }
+
+    /// The way somebody reads who goes through the files.
+    pub fn sort(self: *Mistakes) void {
+        std.mem.sort(Mistake, self.list.items, {}, comesFirst);
+    }
+
+    fn comesFirst(_: void, one: Mistake, other: Mistake) bool {
+        const order = std.mem.order(u8, one.source.path, other.source.path);
+        return if (order == .eq) one.where.from < other.where.from else order == .lt;
     }
 
     pub fn fail(self: *Mistakes, source: *const Source, where: Span, comptime what: []const u8, args: anytype) Error {

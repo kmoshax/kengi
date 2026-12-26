@@ -3,6 +3,7 @@
 const std = @import("std");
 const tree = @import("../tree.zig");
 const code = @import("code.zig");
+const Mistake = @import("../source.zig").Mistake;
 const Module = @import("modules.zig").Module;
 const Span = @import("../source.zig").Span;
 const Type = @import("types.zig").Type;
@@ -19,6 +20,8 @@ pub const Program = struct {
     main: ?*Function = null,
     /// What a mistake becomes that is made outside of kaflang.
     failure: ?*const Type = null,
+    /// What is right, and could still be better.
+    notes: []const Mistake = &.{},
     /// No number above this one was given to anything.
     id_count: usize = 0,
 };

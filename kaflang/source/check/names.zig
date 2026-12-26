@@ -20,18 +20,67 @@ pub const Found = union(enum) { given: Given, declared: Module.Declared, module:
 pub fn find(checker: *Checker, scope: Scope, name: []const u8, span: Span) Error!?Found {
     for (scope.given) |given| if (std.mem.eql(u8, given.name, name)) return .{ .given = given };
     if (scope.module.names.get(name)) |declared| return .{ .declared = declared };
-    if (scope.file.short.get(name)) |module| return .{ .module = module };
+    if (scope.file.short.get(name)) |module| {
+        try checker.need(scope.file, module);
+        return .{ .module = module };
+    }
 
     var found: ?Module.Declared = null;
     for (scope.file.open.items) |module| {
         const declared = publicName(module, name) orelse continue;
         if (found) |other| {
-            return checker.fail(scope, span, "both {s} and {s} have a {s}. Write {s}.{s}", .{ other.module.name, module.name, name, module.name, name });
+            return checker.fail(scope, span, "both {s} and {s} have a {s}. Write {s}.{s}", .{ other.module.name, module.name, name, module.shortName(), name });
         }
         found = declared;
+        try checker.need(scope.file, module);
     }
     const declared = found orelse publicName(checker.core, name) orelse return null;
     return .{ .declared = declared };
+}
+
+/// For a name that nothing has that could be meant: another folder of the same program may have it for itself. That is said, and then it
+/// is understood like everything else, so that all of them show at once.
+pub fn findHidden(checker: *Checker, scope: Scope, name: []const u8, span: Span) Error!?Found {
+    for (scope.file.open.items) |module| {
+        const is_same_program = module.root == scope.module.root;
+        const declared = if (is_same_program) module.names.get(name) else null;
+        if (declared == null) continue;
+        try checker.need(scope.file, module);
+        try sayHidden(checker, scope, module, name, span);
+        return .{ .declared = declared.? };
+    }
+    return null;
+}
+
+pub fn sayHidden(checker: *Checker, scope: Scope, owner: *const Module, name: []const u8, span: Span) Error!void {
+    try checker.mistakes.add(scope.file.source, span, "{s} belongs to {s} alone. Only what is pub can be used outside", .{ name, owner.name });
+}
+
+/// `files` in `files.Path`
+pub fn moduleCalled(checker: *Checker, scope: Scope, name: []const u8) Error!?*Module {
+    const module = scope.file.short.get(name) orelse (scope.file.behind.get(name) orelse null) orelse return null;
+    try checker.need(scope.file, module);
+    return module;
+}
+
+/// Written behind what is said about a name, and empty when nothing else is called like that.
+pub const Hidden = struct {
+    name: []const u8,
+    own: *const Module,
+    other: *const Module,
+
+    pub fn format(self: Hidden, out: *std.Io.Writer) std.Io.Writer.Error!void {
+        try out.print(". This is the {s} from {s}. For the one from {s} write {s}.{s}", .{ self.name, self.own.name, self.other.name, self.other.shortName(), self.name });
+    }
+};
+
+/// What is imported and has the same name as something that this module makes itself, which comes first.
+pub fn hiddenBehind(scope: Scope, name: []const u8) ?Hidden {
+    if (!scope.module.names.contains(name)) return null;
+    for (scope.file.open.items) |module| {
+        if (publicName(module, name) != null) return .{ .name = name, .own = scope.module, .other = module };
+    }
+    return null;
 }
 
 pub fn publicName(module: *Module, name: []const u8) ?Module.Declared {
@@ -41,8 +90,9 @@ pub fn publicName(module: *Module, name: []const u8) ?Module.Declared {
 
 /// `files.Path` or only `Path`.
 pub fn findDotted(checker: *Checker, scope: Scope, text: []const u8, span: Span) Error!?Found {
-    const dot = std.mem.indexOfScalar(u8, text, '.') orelse return find(checker, scope, text, span);
-    const module = scope.file.short.get(text[0..dot]) orelse
+    const dot = std.mem.indexOfScalar(u8, text, '.') orelse
+        return try find(checker, scope, text, span) orelse findHidden(checker, scope, text, span);
+    const module = try moduleCalled(checker, scope, text[0..dot]) orelse
         return checker.fail(scope, span, "{s} is not imported here", .{text[0..dot]});
     return .{ .declared = try inModule(checker, scope, module, text[dot + 1 ..], span) };
 }
@@ -50,8 +100,9 @@ pub fn findDotted(checker: *Checker, scope: Scope, text: []const u8, span: Span)
 /// `read` in `file.read`
 pub fn inModule(checker: *Checker, scope: Scope, module: *Module, name: []const u8, span: Span) Error!Module.Declared {
     if (publicName(module, name)) |declared| return declared;
-    if (module.names.contains(name)) {
-        return checker.fail(scope, span, "{s} belongs to {s} alone. Only what is pub can be used outside", .{ name, module.name });
+    if (module.names.get(name)) |declared| {
+        try sayHidden(checker, scope, module, name, span);
+        return declared;
     }
     return checker.fail(scope, span, "{s} has nothing called {s}{f}", .{ module.name, name, close.inModule(name, module) });
 }
@@ -70,7 +121,7 @@ pub fn typeOf(checker: *Checker, scope: Scope, written: *const tree.Type) Error!
 }
 
 fn mistakeType(checker: *Checker, scope: Scope, name: tree.Name) Error!*const Type {
-    const found = try find(checker, scope, name.text, name.span) orelse return noType(checker, scope, name.text, name.span);
+    const found = try findDotted(checker, scope, name.text, name.span) orelse return noType(checker, scope, name.text, name.span);
     if (found == .declared) if (try declarations.typeOfItem(checker, scope, found.declared, &.{}, name.span)) |type_| return type_;
     return noType(checker, scope, name.text, name.span);
 }

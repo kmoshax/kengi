@@ -18,21 +18,45 @@ const Type = @import("types.zig").Type;
 
 pub fn block(body: *Body, written: []const tree.Statement) Error!code.Block {
     const start = body.mark();
-    defer body.leave(start);
+    const known = body.unknown.items.len;
+    defer {
+        body.leave(start);
+        body.unknown.shrinkRetainingCapacity(known);
+    }
 
     var list: std.ArrayList(code.Statement) = .empty;
     var leaves = false;
+    var is_good = true;
     for (written) |*each| {
-        if (each.is == .function) {
-            try nested.declare(body, &each.is.function);
+        if (leaves and each.is != .function) return body.fail(each.span, "nothing gets here", .{});
+
+        const before = body.*;
+        const found = lineOf(body, each) catch |why| {
+            if (why != error.Mistake) return why;
+            // Those that follow may have others, and all of them show at once.
+            is_good = false;
+            try body.goOn(before, namesOf(each));
             continue;
-        }
-        if (leaves) return body.fail(each.span, "nothing gets here", .{});
-        const found = try statement(body, each.*);
+        } orelse continue;
         leaves = alwaysLeaves(found);
         try list.append(body.checker.arena, found);
     }
-    return .{ .statements = list.items, .leaves = leaves };
+    return if (is_good) .{ .statements = list.items, .leaves = leaves } else error.Mistake;
+}
+
+/// A function is no statement. It is there for the others.
+fn lineOf(body: *Body, written: *const tree.Statement) Error!?code.Statement {
+    if (written.is != .function) return try statement(body, written.*);
+    try nested.declare(body, &written.is.function);
+    return null;
+}
+
+fn namesOf(written: *const tree.Statement) []const tree.Name {
+    return switch (written.is) {
+        .variable => |variable| variable.names,
+        .function => |*function| (&function.name)[0..1],
+        else => &.{},
+    };
 }
 
 fn alwaysLeaves(statement_: code.Statement) bool {
@@ -216,7 +240,7 @@ pub fn leaving(body: *Body, written: tree.Leave, span: Span) Error!code.Leave {
 fn returned(body: *Body, value: ?*const tree.Expr, span: Span) Error!?*const Expr {
     const wanted = body.valueWanted() orelse {
         // The first return of a function without a type shows what it gives.
-        const found = if (value) |written| try values.settled(body, written, null) else null;
+        const found = if (value) |written| try values.gladly(body, written, body.helps) else null;
         body.gives = if (found) |known| known.type else try body.plain(.nothing);
         return found;
     };

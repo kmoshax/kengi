@@ -37,7 +37,18 @@ pub fn settled(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Err
     if (type_.is == .array and isSingle(written)) {
         return body.expr(type_, .{ .fill = try settled(body, written, type_.is.array.of) });
     }
-    return fit(body, try adapted(body, written, type_), type_, written.span);
+    return fit(body, try unfailing(body, try rawAs(body, written, type_, true), written.span), type_, written.span);
+}
+
+/// What it becomes when that is possible, and else what it is by itself.
+pub fn gladly(body: *Body, written: *const tree.Expr, like: ?*const Type) Error!*const Expr {
+    const value = try adapted(body, written, like);
+    return if (like) |type_| try tryFit(body, value, type_, written.span) orelse value else value;
+}
+
+/// For what stands inside of a value: as strict as with the value itself.
+pub fn within(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Error!*const Expr {
+    return if (body.insists) settled(body, written, wanted) else adapted(body, written, wanted);
 }
 
 /// `var buffer: [u8; 64] = 0` puts it everywhere.
@@ -50,7 +61,14 @@ fn isSingle(written: *const tree.Expr) bool {
 
 /// Like `settled`, but what does not fit keeps its own type.
 pub fn adapted(body: *Body, written: *const tree.Expr, like: ?*const Type) Error!*const Expr {
-    return unfailing(body, try raw(body, written, like), written.span);
+    return unfailing(body, try rawAs(body, written, like, false), written.span);
+}
+
+fn rawAs(body: *Body, written: *const tree.Expr, wanted: ?*const Type, insists: bool) Error!*const Expr {
+    const around = body.insists;
+    body.insists = insists;
+    defer body.insists = around;
+    return raw(body, written, wanted);
 }
 
 /// A line that only does something. What it gives is dropped.
@@ -78,6 +96,12 @@ fn unfailing(body: *Body, value: *const Expr, span: Span) Error!*const Expr {
         _ = try interfaces.answer(body.checker, any.is.interface, fails.mistake.?, body.scope, span);
     }
     return body.expr(fails.value, .{ .attempt = value });
+}
+
+/// `-3`, and not `3.0`
+pub fn isWhole(written: *const tree.Expr) bool {
+    if (inBrackets(written)) |inside| return isWhole(inside);
+    return if (written.is == .minus) isWhole(written.is.minus) else written.is == .whole;
 }
 
 pub fn isBareNumber(written: *const tree.Expr) bool {
@@ -120,7 +144,7 @@ fn understood(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Erro
     if (inBrackets(written)) |inside| return raw(body, inside, wanted);
     return switch (written.is) {
         .whole => |whole| literals.whole(body, whole.value, whole.unit, wanted, span),
-        .decimal => |decimal| literals.decimal(body, decimal.value, decimal.unit, wanted, span),
+        .decimal => |decimal| literals.decimal(body, decimal.digits, decimal.unit, wanted, span),
         .text => |pieces| literals.text(body, pieces),
         .letter => |letter| body.expr(try body.plain(.letter), .{ .letter = letter }),
         .boolean => |boolean| body.expr(try body.plain(.boolean), .{ .boolean = boolean }),
@@ -168,7 +192,9 @@ pub fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
     if (try ofSelf(body, name, .read, span)) |found| return ofValue(body, found.of, found.member, name, span);
     if (try ofUsed(body, name, .read, span)) |found| return ofValue(body, found.of, found.member, name, span);
 
-    const found = try names.find(body.checker, body.scope, name, span) orelse return body.fail(span, "there is no {s} here{f}", .{ name, close.toValue(body, name) });
+    const found = try names.find(body.checker, body.scope, name, span) orelse
+        try names.findHidden(body.checker, body.scope, name, span) orelse
+        return body.fail(span, "there is no {s} here{f}", .{ name, close.toValue(body, name) });
     switch (found) {
         .given => |given| switch (given.is) {
             .number => |number| return body.expr(try body.checker.types.number(.int), .{ .whole = number }),
@@ -255,7 +281,7 @@ fn memberOf(body: *Body, written: *const tree.Expr) Error!*const Expr {
         .type => |type_| return calls.caseOf(body, type_, name, &.{}, written.span),
     };
 
-    const of = try settled(body, member.of, null);
+    const of = try beforeDot(body, member.of);
     if (!member.maybe) return valueMember(body, of, name, member.name.span);
 
     if (of.type.is != .maybe) return body.fail(written.span, "{f} is never missing", .{of.type});
@@ -263,6 +289,11 @@ fn memberOf(body: *Body, written: *const tree.Expr) Error!*const Expr {
     local.part_of = of;
     const inside = try valueMember(body, try body.expr(local.type, .{ .local = local }), name, member.name.span);
     return whenThere(body, of, local, inside);
+}
+
+/// What stands before a dot. A tuple of numbers has nothing itself, so `(x, 0m, z).length` asks the vector that it becomes.
+pub fn beforeDot(body: *Body, written: *const tree.Expr) Error!*const Expr {
+    return operators.sideBySide(body, try settled(body, written, null), written.span);
 }
 
 /// Something without a name of its own.
@@ -286,12 +317,28 @@ pub fn outsideName(body: *Body, written: *const tree.Expr) Error!?Outside {
     const name = written.is.name;
     if (try body.use(name.text) != null) return null;
 
-    const found = try names.find(body.checker, body.scope, name.text, written.span) orelse return null;
+    const found = try names.find(body.checker, body.scope, name.text, written.span) orelse return moduleBehind(body, name.text, written.span);
     switch (found) {
         .module => |module| return .{ .module = module },
         .given => |given| return if (given.is == .type) .{ .type = given.is.type } else null,
-        .declared => |declared| return typeOutside(body, declared, name.types, written.span),
+        .declared => |declared| {
+            // `water.Wave`, where `water` also has a function `water`.
+            if (declared.item.is == .function) return moduleBehind(body, name.text, written.span);
+            return typeOutside(body, declared, name.types, written.span);
+        },
     }
+}
+
+/// `files` after `import files.*`, unless something nearer has that name.
+fn moduleBehind(body: *Body, name: []const u8, span: Span) Error!?Outside {
+    if (try isNearer(body, name, span)) return null;
+    const module = try names.moduleCalled(body.checker, body.scope, name) orelse return null;
+    return .{ .module = module };
+}
+
+/// Whether the function itself, or what it belongs to, has something of that name.
+pub fn isNearer(body: *Body, name: []const u8, span: Span) Error!bool {
+    return body.known(name) != null or try ofSelf(body, name, .read, span) != null or try ofUsed(body, name, .read, span) != null;
 }
 
 /// `files.Kind` in `files.Kind.folder`
@@ -379,13 +426,13 @@ pub fn whatIsUsed(body: *Body, of: *const Expr, step: members.Found, name: []con
     };
     const field = fields[index];
     const is_public = field.public or owner == body.scope.module or members.isOffered(of.type, name);
-    if (!is_public) return body.fail(span, "{s} comes from {s}, which belongs to {s} alone. Only pub using {s} shows it to others", .{ name, field.name, owner.name, field.name });
+    if (!is_public) try body.checker.mistakes.add(body.scope.file.source, span, "{s} comes from {s}, which belongs to {s} alone. Only pub using {s} shows it to others", .{ name, field.name, owner.name, field.name });
     return ofValue(body, of, step, name, span);
 }
 
 pub fn needPublic(body: *Body, owner: *const Module, public: bool, name: []const u8, span: Span) Error!void {
     if (public or owner == body.scope.module) return;
-    return body.fail(span, "{s} belongs to {s} alone. Only what is pub can be used outside", .{ name, owner.name });
+    try names.sayHidden(body.checker, body.scope, owner, name, span);
 }
 
 fn indexed(body: *Body, written: *const tree.Expr, given: []const tree.Argument, span: Span) Error!*const Expr {
@@ -450,9 +497,12 @@ fn askedOf(body: *Body, of: *const Expr, type_: *const tree.Type, span: Span) Er
 }
 
 fn minus(body: *Body, inside: *const tree.Expr, wanted: ?*const Type) Error!*const Expr {
-    const value = try adapted(body, inside, wanted);
-    const number = value.type.number() orelse return body.fail(inside.span, "wanted a number, found {f}", .{value.type});
-    if (!number.signed) return body.fail(inside.span, "{f} is never below zero", .{value.type});
+    return negative(body, try adapted(body, inside, wanted), inside.span);
+}
+
+pub fn negative(body: *Body, value: *const Expr, span: Span) Error!*const Expr {
+    const number = value.type.number() orelse return body.fail(span, "wanted a number, found {f}", .{value.type});
+    if (!number.signed) return body.fail(span, "{f} is never below zero", .{value.type});
     return switch (value.is) {
         .whole => |whole| body.expr(value.type, .{ .whole = -whole }),
         .decimal => |decimal| body.expr(value.type, .{ .decimal = -decimal }),
@@ -479,13 +529,14 @@ fn tried(body: *Body, inside: *const tree.Expr, wanted: ?*const Type, span: Span
 
 fn chosen(body: *Body, condition: *const tree.Expr, yes: *const tree.Expr, no: *const tree.Expr, wanted: ?*const Type) Error!*const Expr {
     const asks = try settled(body, condition, try body.plain(.boolean));
-    if (wanted) |type_| {
+    if (wanted != null and body.insists) {
+        const type_ = wanted.?;
         const first = try settled(body, yes, type_);
         return body.expr(type_, .{ .choice = .{ .condition = asks, .yes = first, .no = try settled(body, no, type_) } });
     }
 
-    var first = try settled(body, yes, null);
-    var second = try adapted(body, no, first.type);
+    var first = try adapted(body, yes, wanted);
+    var second = try adapted(body, no, wanted orelse first.type);
     const type_ = try commonType(body, first, second, no.span);
     first = try fit(body, first, type_, yes.span);
     second = try fit(body, second, type_, no.span);
@@ -494,13 +545,29 @@ fn chosen(body: *Body, condition: *const tree.Expr, yes: *const tree.Expr, no: *
 
 /// What both can become. `null` and `5` are both `int?`.
 pub fn commonType(body: *Body, first: *const Expr, second: *const Expr, span: Span) Error!*const Type {
+    return try common(body, first, second, span) orelse body.fail(span, "wanted {f}, found {f}", .{ first.type, second.type });
+}
+
+fn common(body: *Body, first: *const Expr, second: *const Expr, span: Span) Error!?*const Type {
     const types = &body.checker.types;
-    if (first.type.is == .never) return second.type;
-    if (first.type.is == .null) return types.maybe(second.type);
-    if (second.type.is == .null) return types.maybe(first.type);
+    if (first.type.is == .never or first.type == second.type) return second.type;
+    if (first.type.is == .null) return try types.maybe(second.type);
+    if (second.type.is == .null) return try types.maybe(first.type);
     if (try tryFit(body, second, first.type, span) != null) return first.type;
     if (try tryFit(body, first, second.type, span) != null) return second.type;
-    return body.fail(span, "wanted {f}, found {f}", .{ first.type, second.type });
+    return commonParts(body, first, second, span);
+}
+
+/// `(0, 0.5)` and `(0.5, 0)` are both `(float, float)`.
+fn commonParts(body: *Body, first: *const Expr, second: *const Expr, span: Span) Error!?*const Type {
+    const are_written = first.is == .make and second.is == .make and first.type.is == .tuple and second.type.is == .tuple;
+    if (!are_written or first.is.make.len != second.is.make.len) return null;
+
+    const parts = try body.checker.arena.dupe(Type.Part, first.type.is.tuple);
+    for (parts, first.is.make, second.is.make) |*part, one, other| part.type = try common(body, one, other, span) orelse return null;
+    const type_ = try body.plain(.{ .tuple = parts });
+    const both_fit = try tryFit(body, first, type_, span) != null and try tryFit(body, second, type_, span) != null;
+    return if (both_fit) type_ else null;
 }
 
 /// `a ?? b`
@@ -568,7 +635,8 @@ fn givenWanted(body: *Body, receives: []const tree.Name, inside: tree.Body, want
         return innerFunction(body, .{ .inside = inside, .gives = null, .span = span });
     }
     const function = shown.?.is.function;
-    return innerFunction(body, .{ .receives = receives, .types = function.receives, .inside = inside, .gives = function.gives, .span = span });
+    const gives = if (body.insists) function.gives else null;
+    return innerFunction(body, .{ .receives = receives, .types = function.receives, .inside = inside, .gives = gives, .helps = function.gives, .span = span });
 }
 
 /// Hands on what goes wrong, and is told what that can be.
@@ -585,6 +653,8 @@ pub const Inner = struct {
     inside: tree.Body,
     /// When this is missing, the body shows it.
     gives: ?*const Type,
+    /// What it would be good to give then.
+    helps: ?*const Type = null,
     is_contents: bool = false,
     is_lent: bool = false,
     /// What it gives may still be a mistake.
@@ -607,6 +677,7 @@ pub fn innerFunction(body: *Body, written: Inner) Error!*const Expr {
 
     body.inner = &inner;
     body.gives = written.gives;
+    body.helps = written.helps;
     body.loops = 0;
     body.tries = null;
     body.waited = null;

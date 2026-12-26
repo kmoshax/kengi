@@ -17,10 +17,17 @@ pub const Body = struct {
     /// Missing for constants.
     function: ?*program.Function = null,
     locals: std.ArrayList(*Local) = .empty,
+    /// Names that a line should have made, but there is a mistake in it.
+    unknown: std.ArrayList([]const u8) = .empty,
     /// What the function receives with `using`, also without a name.
     used: std.ArrayList(*Local) = .empty,
     /// What `return` gives, also `T!`. Nothing while that is still to be found out.
     gives: ?*const Type = null,
+    /// While that is to be found out: what would be good.
+    helps: ?*const Type = null,
+    /// Whether the value that is looked at now has to become what is wanted. Otherwise that only helps to understand it: `2` next to
+    /// a `float` is one as well, and a text next to it stays a text.
+    insists: bool = false,
     loops: usize = 0,
     /// Set after a `try`, which hands on whatever fails. It is told when something may.
     tries: ?*bool = null,
@@ -102,10 +109,27 @@ pub const Body = struct {
 
     /// Inner functions remember what they use from outside.
     pub fn use(self: *Body, name: []const u8) Error!?*Local {
+        try self.needKnown(name);
         const index = self.find(name) orelse return null;
         const local = self.locals.items[index];
         if (local.function == null) try self.remember(local, index);
         return local;
+    }
+
+    /// Why it is not known was said where it should have been made.
+    pub fn needKnown(self: *const Body, name: []const u8) Error!void {
+        for (self.unknown.items) |each| if (std.mem.eql(u8, each, name)) return error.Mistake;
+    }
+
+    /// Whatever a line with a mistake did is undone, and the next one can be looked at.
+    pub fn goOn(self: *Body, before: Body, made: []const tree.Name) error{OutOfMemory}!void {
+        const locals = self.locals;
+        const unknown = self.unknown;
+        self.* = before;
+        self.locals = locals;
+        self.leave(before.locals.items.len);
+        self.unknown = unknown;
+        for (made) |name| try self.unknown.append(self.checker.arena, name.text);
     }
 
     pub fn useSelf(self: *Body) Error!?*Local {
