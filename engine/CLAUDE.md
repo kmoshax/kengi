@@ -11,7 +11,7 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | `watch` | collects what looks wrong while a match goes on |
 | `hot` | the border around what LLVM compiles into fast parts. The files in it say what is hot. Everything else is compiled in seconds by Zig's own backend |
 | `scene` | `.kengi` files |
-| `physics` | moves boxes and sends rays through a world, and lets bodies fall, push each other and hang together (`Bodies`). It asks each part of the world two questions, `near` and `distance`, and knows none of them |
+| `physics` | moves boxes and sends rays through a world, lets bodies fall, push each other and hang together (`Bodies`), and knows who of many is near a place (`Crowd`). It asks each part of the world two questions, `near` and `distance`, and knows none of them |
 | `paths` | finds every way on foot through a map by walking it, with its jumps, drops and ladders, and the shortest one between two places |
 | `pieces/map` | a map from a file, drawn as triangles, and what the file says to the game: what stops people, and what has a name |
 | `pieces/people` | people: their skeleton, faces, hair and clothes, and how they move. `limp.zig` gives whoever nothing holds up to physics |
@@ -63,7 +63,7 @@ see them, because the server and the client both ask the world of that tick (`wo
 ## Working on it
 - `engine/kengi play|serve|join|check|tour|build <game folder>` compiles what changed and runs it. While playing, saved code and shaders
   appear by themselves. A file with a mistake is used as it was before, so it holds up nobody else.
-- Run `engine/kengi check games/mokaa games/waha games/course games/yard` after every change, with `--bots 20 --delay 100 --loss 2`.
+- Run `engine/kengi check games/mokaa games/waha games/course games/yard games/herd` after every change, with `--bots 20 --delay 100 --loss 2`.
   After a change to drawing look at the picture. `--eye x,y,z,yaw,pitch` takes it from a fixed place, `--clock 290` at night in `waha`.
 - The time of a `check` passes only from picture to picture. A busy computer makes it slower, but the same command always gives the same
   match, with pictures and without, and the report ends the line of the server with a number that only the same match has. So several may
@@ -86,6 +86,8 @@ see them, because the server and the client both ask the world of that tick (`wo
   are measured in `app/things.zig`: in walls, outside of the world, sudden jumps, and whether they ever lie still.
 - People that we made are looked at when their files change: `tools/hidden.zig` finds skin that lies deep under clothes, which would come
   through them when a body bends.
+- `check --blind --profile` says which functions of the game take its time, on the server and on the computer of the first player. Ask it
+  before making anything faster.
 - A function that works through many numbers is made hot with `hot.function` and named in one file of `hot/`. Give it whole lists, not
   single items, because each call crosses a border. Its package must not need Vulkan.
 - Types that cross the border hold `[2]f32` instead of small vectors, and errors have a named set.

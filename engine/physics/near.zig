@@ -19,6 +19,12 @@ pub const Near = struct {
     const most_shapes = 96;
     pub const planes_each = 8;
 
+    /// What is between these corners, for a moment only: until somebody on the same thread asks again.
+    pub fn between(world: anytype, low: V3, high: V3) *const Near {
+        borrowed.find(world, low, high);
+        return &borrowed;
+    }
+
     /// Forgets what it knew and looks around again.
     pub fn find(self: *Near, world: anytype, low: V3, high: V3) void {
         self.box_count = 0;
@@ -93,6 +99,9 @@ pub const Near = struct {
         return if (stopped) position[axis] else null;
     }
 };
+
+/// Making such a large one anew takes longer than asking it.
+threadlocal var borrowed: Near = .{};
 
 fn overlaps(box: Box, position: V3, size: V3) bool {
     const reach = (@as(V3, box.size) + size) * splat(0.5) - splat(1e-4);

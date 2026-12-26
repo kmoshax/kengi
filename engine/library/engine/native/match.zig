@@ -3,6 +3,7 @@
 const std = @import("std");
 const bridge = @import("bridge");
 const core = @import("core");
+const around = @import("around.zig");
 const At = @import("things.zig").At;
 const between = @import("blend.zig").between;
 const drawing = @import("drawing.zig");
@@ -13,6 +14,7 @@ const keys = @import("keys.zig");
 const materials = @import("materials.zig");
 const messages = @import("messages.zig");
 const memories = @import("memories.zig");
+const samples = @import("samples.zig");
 const saving = @import("saving.zig");
 const walls = @import("walls.zig");
 const written = @import("written.zig");
@@ -28,8 +30,6 @@ const things = worlds.things;
 const history_ticks = 24;
 const Past = struct { tick: u32, world: *World };
 
-/// One tick ago.
-var before: *World = undefined;
 /// The last ticks, to look at the world as somebody with a slow connection saw it. A player has those at which they did something.
 var history: [history_ticks]Past = undefined;
 /// Where our own player still seems to be, after the server has corrected us.
@@ -89,7 +89,7 @@ fn obey(shared: *bridge.Shared, memory: *std.heap.ArenaAllocator) void {
 
 fn makeWorlds() void {
     work.now = newWorld();
-    before = newWorld();
+    work.before = newWorld();
     shown = newWorld();
     drift = .{ .shown = newWorld(), .right = newWorld(), .waiting = newWorld() };
     for (&history) |*past| past.* = .{ .tick = 0, .world = newWorld() };
@@ -108,12 +108,14 @@ fn begin() void {
     saving.describe();
     if (!goes_on) return run(.start);
 
-    before.* = work.now.*;
+    work.before.* = work.now.*;
     walls.begin(false);
     memories.recall();
 }
 
 fn run(command: bridge.Command) void {
+    samples.begin();
+    around.begin();
     work.current = .{ .own = work.now, .others = work.now, .clock = work.shared.clock };
     switch (command) {
         .start => start(),
@@ -137,7 +139,7 @@ fn run(command: bridge.Command) void {
 
 fn start() void {
     work.now.clear();
-    before.clear();
+    work.before.clear();
     for (&history) |*past| past.tick = 0;
     work.shared.dropped = 0;
     walls.begin(true);
@@ -146,6 +148,7 @@ fn start() void {
         if (!Known.can_begin) @compileError("nobody says what a " ++ Known.word ++ " begins with, so every field of it needs a value");
         for (0..Known.max) |slot| {
             const at = work.now.pool(Known).put(slot, Known.begin());
+            around.came(at);
             act(at, Known.table.on_start, .{});
         }
     };
@@ -154,9 +157,11 @@ fn start() void {
 
 fn join() void {
     const slot = work.shared.me;
+    work.before.* = work.now.*;
     inline for (things) |Known| if (Known.is_played and slot < Known.max) {
         if (!Known.can_begin) @compileError("somebody may join at any time, so every field of " ++ Known.word ++ " needs a value to begin with");
         const at = work.now.pool(Known).put(slot, Known.begin());
+        around.came(at);
         act(at, Known.table.on_join, .{});
     };
     messages.deliver();
@@ -198,7 +203,7 @@ fn inputOf(at: At) Input {
 /// The world as it is now is the result of the tick before this one.
 fn remember() void {
     const last_tick = work.shared.tick -% 1;
-    before.* = work.now.*;
+    work.before.* = work.now.*;
     const past = &history[last_tick % history_ticks];
     past.tick = last_tick;
     past.world.* = work.now.*;
@@ -280,7 +285,7 @@ fn predict() void {
     const shared = work.shared;
     inline for (things) |Known| if (Known.is_played and shared.me < Known.max) {
         const place = &work.now.pool(Known).places[shared.me];
-        before.pool(Known).places[shared.me] = place.*;
+        work.before.pool(Known).places[shared.me] = place.*;
         if (!place.isThere()) return;
 
         const input = shared.inputs[shared.me];
@@ -318,7 +323,7 @@ fn shownNow(comptime Known: type, slot: usize) Place(Known) {
     const is_own = Known.is_played and slot == shared.me;
     if (!is_own) return seenAt(Known, slot, shared.showing);
 
-    const earlier = &before.pool(Known).places[slot];
+    const earlier = &work.before.pool(Known).places[slot];
     const later = &work.now.pool(Known).places[slot];
     var place = placeBetween(Known, earlier, later, shared.blend, shared.clock_ahead);
     if (!place.isThere()) return place;

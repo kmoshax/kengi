@@ -16,6 +16,7 @@ pub const open = @import("memory.zig").open;
 pub const wait = @import("memory.zig").wait;
 pub const wake = @import("memory.zig").wake;
 pub const Ledger = @import("ledger.zig").Ledger;
+pub const Samples = @import("samples.zig").Samples;
 pub const Change = @import("ledger.zig").Change;
 
 pub const max_players = 64;
@@ -235,6 +236,7 @@ pub const Shared = extern struct {
     pieces: Shares,
     /// What can be heard.
     sounds: Sounds,
+    samples: Samples,
     ledger: Ledger,
 
     pub fn namedScans(self: *const Shared) []const Scan {

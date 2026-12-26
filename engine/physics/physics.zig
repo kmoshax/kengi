@@ -28,6 +28,9 @@ pub const Stuff = enum(u32) { unknown = 0, stone, wood, metal, earth, sand, snow
 pub const TurnedBox = @import("turned.zig").TurnedBox;
 pub const TurnedBoxes = @import("turned.zig").TurnedBoxes;
 
+pub const Crowd = @import("crowd.zig").Crowd;
+pub const Member = @import("crowd.zig").Member;
+
 pub const Bodies = @import("bodies.zig").Bodies;
 pub const BodyId = @import("bodies.zig").BodyId;
 pub const Body = @import("body.zig").Body;

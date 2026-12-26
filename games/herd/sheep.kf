@@ -1,0 +1,94 @@
+//! Two thousand sheep. Each looks only at those around it, and what the whole herd does follows from that: see Strömbom and others,
+//! "Solving the shepherding problem", 2014.
+import curtain
+import engine.*
+import math.*
+
+const door: vec3<m> = (44, 0, 0)m
+
+entity Sheep(max: 2000) {
+    place: vec3<m> = 0
+    turn: rad = 0
+    pace: m/s = 0
+
+    /// Behind the door of the fold.
+    isHome: bool => place.x > door.x && abs(place.z) < 24m
+    heading: vec3 => Look(yaw: turn).flat
+    bounds: Box? => Box(center: place + up * 0.5m, size: (0.6, 1, 0.6)m)
+
+    on start {
+        let ring = power(slot + 1, 0.5) * 0.75m
+        let angle = slot * 2.4rad
+        place = (sin(angle) * ring - 20m, 0m, cos(angle) * ring)
+        turn = angle
+    }
+
+    on update(dt) {
+        let wanted = graze() + flee() + mingle()
+        let speed = min(wanted.length, 6m/s)
+        pace = approach(pace, to: speed < 0.15m/s ? 0m/s : speed, by: 12m/s/s * dt)
+        if pace == 0m/s { return }
+
+        turn = turned(turn, to: toward(wanted), by: 6rad/s * dt)
+        let there, went, stands = slide(from: place + up * 0.5m, speed: heading * pace, dt, size: (0.6, 1, 0.6)m, step: 0m)
+        place = flat(there)
+    }
+
+    /// Now and then a few steps to better grass.
+    fn graze() -> vec3<m/s> {
+        let hunger = noise((slot * 7.3, clock / 6s, 0))
+        return hunger < 0.72 ? 0 : Look(yaw: noise((slot * 3.1, clock / 9s, 5)) * 12rad).flat * 0.5m/s
+    }
+
+    fn flee() -> vec3<m/s> {
+        var fear: vec3<m/s> = 0
+        for dog in Dog.all {
+            let away = flat(place - dog.position)
+            fear += away.direction * ramp(away.length, from: 9m, to: 3m) * 7m/s
+        }
+        return fear
+    }
+
+    /// Goes where those beside it go, and keeps its distance.
+    fn mingle() -> vec3<m/s> {
+        var push: vec3<m/s> = 0
+        var others: vec3<m/s> = 0
+        var count = 0
+        for entity in nearTo(place, reach: 1.2m) {
+            let other = entity as? Sheep ?? continue
+            if other == self { continue }
+            let away = flat(place - other.place)
+            push += away.direction * ramp(away.length, from: 0.8m, to: 0.3m) * 3m/s
+            others += other.heading * other.pace
+            count += 1
+        }
+        return count == 0 ? push : push + others / count * 0.7
+    }
+
+    on view {
+        let step = sin(clock / 1s * 11rad + slot * 1rad) * min(pace / 3m/s, 1) * 0.12m
+        draw(sheepOf(step, wool: 0.75 + noise((slot * 1.7, 0, 0)) * 0.25), at: place, facing: Look(yaw: turn))
+    }
+}
+
+fn flat(_ way: vec3<m>) -> vec3<m> => (way.x, 0, way.z)
+
+/// Which way to look to see that.
+fn toward<T>(_ way: vec3<T>) -> rad => angle((-way.z, -way.x))
+
+/// The short way around.
+fn turned(_ from: rad, to: rad, by: rad) -> rad {
+    let way = angle((cos(to - from), sin(to - from)))
+    return from + clamp(way, -by, by)
+}
+
+const face = rgb(0x2a2420)
+
+fn sheepOf(_ step: m, wool: float) -> [Part] => [
+    Part(at: (0, 0.62, 0)m, size: (0.46, 0.44, 0.78)m, wool * rgb(0xe6dfce)),
+    Part(at: (0, 0.74, 0.46)m, size: (0.2, 0.22, 0.26)m, face),
+    Part(at: (-0.13m, 0.2m, 0.24m + step), size: (0.08, 0.4, 0.08)m, face),
+    Part(at: (0.13m, 0.2m, 0.24m - step), size: (0.08, 0.4, 0.08)m, face),
+    Part(at: (-0.13m, 0.2m, -0.24m - step), size: (0.08, 0.4, 0.08)m, face),
+    Part(at: (0.13m, 0.2m, -0.24m + step), size: (0.08, 0.4, 0.08)m, face),
+]

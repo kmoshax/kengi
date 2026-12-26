@@ -94,7 +94,7 @@ pub struct Climb {
 /// It is soft, because each player sees the others a little late.
 pub fn keepApart(_ velocity: vec3<m/s>, _ body: Box, past: Entity) -> vec3<m/s> {
     var result = velocity
-    for entity in Entity.all {
+    for entity in nearTo(body.center, reach: body.size.length / 2 + 0.5m) {
         if entity == past { continue }
         let other = entity.bounds ?? continue
         if other.isSolid { continue }

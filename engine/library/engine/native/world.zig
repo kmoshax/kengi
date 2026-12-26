@@ -32,7 +32,7 @@ pub const World = struct {
         break :types types;
     });
 
-    pub fn pool(self: *World, comptime Known: type) *Pool(Known) {
+    pub inline fn pool(self: *World, comptime Known: type) *Pool(Known) {
         return &self.pools[comptime Known.index()];
     }
 
@@ -62,7 +62,7 @@ pub fn Pool(comptime Known: type) type {
             }
         };
 
-        pub fn find(self: *Self, wanted: At) ?*Place {
+        pub inline fn find(self: *Self, wanted: At) ?*Place {
             if (wanted.slot >= Known.max) return null;
             const place = &self.places[wanted.slot];
             return if (place.is_taken and place.life == wanted.life) place else null;

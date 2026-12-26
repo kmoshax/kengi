@@ -9,6 +9,7 @@ const fileOf = @import("evidence.zig").fileOf;
 const About = @import("moment.zig").About;
 const Options = @import("options.zig").Options;
 const Player = @import("player.zig").Player;
+const profile = @import("profile.zig");
 const Session = @import("session.zig").Session;
 const seconds = @import("time.zig").seconds;
 
@@ -28,6 +29,9 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files,
     var session: Session = undefined;
     try session.start(gpa, io, options, files, began);
     defer session.end();
+    if (options.profile) for ([_]*Shared{ session.match.host.shared, session.players[0].host.shared }) |shared| {
+        shared.samples.are_wanted = true;
+    };
     try session.play();
 
     if (session.match.past) |past| try past.save(io, options.problems);
@@ -64,6 +68,7 @@ const Report = struct {
             for (&self.session.players, 0..) |*player, i| try self.compareChanges(player.host.shared, i);
         }
         for (self.session.watch.notes()) |*note| try self.out.print("{s}: {s}\n", .{ note.about, note.read() });
+        if (self.session.options.profile) try self.writeProfiles();
         try self.writeFaults();
         if (self.session.options.moment) |moment| try self.compareWith(moment.about);
         if (self.blame.end == 0) return self.out.writeAll("all fine\n");
@@ -158,6 +163,13 @@ const Report = struct {
         }
         if (account.beside_the_card > 0) try self.out.print(", and {d:.0} MB of it FOUND NO PLACE THERE", .{megabytes(account.beside_the_card)});
         try self.out.writeAll("\n");
+    }
+
+    fn writeProfiles(self: *Report) !void {
+        const session = self.session;
+        const program = session.options.game;
+        try profile.write(session.gpa, session.io, &self.out, "the server", program, &session.match.host.shared.samples);
+        try profile.write(session.gpa, session.io, &self.out, "player 0", program, &session.players[0].host.shared.samples);
     }
 
     /// What a player has is always the beginning of what the server has.

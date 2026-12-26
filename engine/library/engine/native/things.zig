@@ -1,6 +1,9 @@
 //! How the game's code reaches the things in the world.
 const std = @import("std");
 const core = @import("core");
+const Angles = @import("math").rotation.Angles;
+const anglesOf = @import("blend.zig").anglesOf;
+const around = @import("around.zig");
 const messages = @import("messages.zig");
 const work = @import("work.zig");
 const worlds = @import("world.zig");
@@ -14,6 +17,11 @@ pub const At = struct {
     slot: u16,
     /// Another one for each that has the place. 0 is nobody.
     life: u16,
+
+    /// Asked at every look into something, so nothing general is good enough.
+    pub inline fn is(self: At, other: At) bool {
+        return self.slot == other.slot and self.thing == other.thing and self.life == other.life;
+    }
 
     pub fn isThere(self: At) bool {
         const world = work.worldOf(self);
@@ -42,13 +50,15 @@ pub const At = struct {
     }
 };
 
+pub const Bounds = struct { center: @Vector(3, f64), size: @Vector(3, f64), facing: Angles };
+
 /// Where somebody is and how large, as the game says in `bounds`. Nothing for whoever has none.
-pub fn boundsOf(comptime Known: type, at: At) ?struct { center: @Vector(3, f64), size: @Vector(3, f64) } {
+pub fn boundsOf(comptime Known: type, at: At) ?Bounds {
     inline for (@typeInfo(@TypeOf(Known.table.*)).@"struct".field_names) |name| {
         const question = @field(Known.table, name);
         if (comptime !answersWithBounds(@TypeOf(question))) continue;
         const box = work.ask(at, question, .{}) orelse return null;
-        return .{ .center = box.center, .size = box.size };
+        return .{ .center = box.center, .size = box.size, .facing = anglesOf(box.facing) };
     }
     return null;
 }
@@ -87,10 +97,12 @@ pub fn Thing(comptime Made: type) type {
             imagined = data;
             const nobody: Self = .{ .at = .{ .thing = index(), .slot = 0, .life = 0 } };
             if (work.current.is_guess) return nobody;
-            return .{ .at = work.now.pool(Self).add(data) orelse {
+            const at = work.now.pool(Self).add(data) orelse {
                 work.shared.dropped += 1;
                 return nobody;
-            } };
+            };
+            around.came(at);
+            return .{ .at = at };
         }
 
         /// Whether every field has a value to begin with, so that `begin` knows what somebody has who has just come.

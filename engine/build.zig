@@ -363,7 +363,7 @@ fn buildGame(settings: Maker, name: []const u8, code: []const u8, kaflang: []con
 fn quickPart(settings: Maker) *std.Build.Step.Compile {
     var maker: Maker = .{ .b = settings.b, .target = settings.target, .mode = .safe };
     const quick = maker.file(maker.b.path("library/quick.zig"));
-    inline for (.{ .math, .paths, .scene }) |used| quick.addImport(@tagName(used), maker.module(used));
+    inline for (.{ .math, .paths, .physics, .scene }) |used| quick.addImport(@tagName(used), maker.module(used));
     return maker.b.addObject(.{ .name = "quick", .root_module = quick });
 }
 

@@ -15,7 +15,8 @@ pub struct Part {
 }
 
 pub fn draw(_ parts: [Part], at: vec3<m>, facing: Look) {
-    for part in parts { box(at + facing * part.at, part.size, part.color, facing.tilted(part.tilt)) }
+    let axes = facing.axes()
+    for part in parts { box(at + axes * part.at, part.size, part.color, facing.tilted(part.tilt)) }
 }
 
 /// Something soft that shines and comes to a point: fire, a spark, or something quick with its trail. Colours above 1 dazzle.

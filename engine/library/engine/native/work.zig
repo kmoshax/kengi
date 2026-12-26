@@ -8,6 +8,8 @@ const World = worlds.World;
 pub var shared: *Shared = undefined;
 /// The world as it is.
 pub var now: *World = undefined;
+/// The same when the last tick began.
+pub var before: *World = undefined;
 
 pub const Work = struct {
     who: At = .{ .thing = 0, .slot = 0, .life = 0 },
@@ -28,9 +30,9 @@ pub var current: Work = undefined;
 /// What somebody does, from beginning to end. Nothing happens where nobody handles it.
 pub fn do(next: Work, handler: anytype, given: anytype) Answer(@TypeOf(handler)) {
     const known = if (@typeInfo(@TypeOf(handler)) == .optional) handler orelse return else handler;
-    const before = current;
+    const interrupted = current;
     current = next;
-    defer current = before;
+    defer current = interrupted;
     return @call(.auto, known, .{next.who} ++ given);
 }
 
@@ -52,12 +54,12 @@ pub fn Answer(comptime Handler: type) type {
 /// It is in the middle of something, and may be waiting for others.
 pub fn isBusy(at: At) bool {
     var next: ?*const Work = &current;
-    while (next) |work| : (next = work.asker) if (std.meta.eql(work.who, at)) return true;
+    while (next) |work| : (next = work.asker) if (work.who.is(at)) return true;
     return false;
 }
 
-pub fn worldOf(at: At) *World {
-    return if (std.meta.eql(at, current.who)) current.own else current.others;
+pub inline fn worldOf(at: At) *World {
+    return if (at.is(current.who)) current.own else current.others;
 }
 
 /// Only the server decides that.

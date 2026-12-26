@@ -1,4 +1,5 @@
 //! What the engine's library does in Zig.
+const around = @import("native/around.zig");
 const drawing = @import("native/drawing.zig");
 const keys = @import("native/keys.zig");
 const marked = @import("native/marked.zig");
@@ -19,6 +20,9 @@ pub const Keys = keys.Keys;
 pub const noKeys = keys.noKeys;
 pub const isDown = keys.isDown;
 pub const down = keys.down;
+
+pub const nearTo = around.nearTo;
+pub const mayBeOnWay = around.mayBeOnWay;
 
 pub const slide = walls.slide;
 pub const hasRoom = walls.hasRoom;

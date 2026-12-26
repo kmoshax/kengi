@@ -1,0 +1,41 @@
+//! A meadow with a hedge around it, and a fold at its end that is open on one side.
+import building.*
+import engine.*
+
+const grass = Material(color: rgb(0x6f7f43), surface: .grass)
+const hedge = Material(color: rgb(0x2f4a22), surface: .leaves)
+const wood = Material(color: rgb(0x8a6a45), surface: .planks)
+
+const high = 1.3m
+const wide = 80m
+const long = 60m
+
+fn main() {
+    let level = newLevel()
+    level.block(from: (-wide * 5, -1m, -long * 5), to: (wide * 5, 0m, long * 5), grass)
+    for side in [-1, 1] {
+        level.block(from: (side * wide, 0m, -long - 1.4m), to: (side * (wide + 1.4m), 2m, long + 1.4m), hedge)
+        level.block(from: (-wide, 0m, side * long), to: (wide, 2m, side * (long + 1.4m)), hedge)
+    }
+
+    // The fold, and two arms before its door that lead everybody in.
+    for side in [-1, 1] {
+        fence(level, (40, side * 24)m, (80, side * 24)m)
+        fence(level, (40, side * 24)m, (40, side * 7)m)
+        fence(level, (40, side * 7)m, (26, side * 20)m)
+    }
+    level.save("maps/meadow")
+}
+
+/// Posts and two rails. Nobody gets through between them.
+fn fence(_ level: Level, _ from: vec2<m>, _ to: vec2<m>) {
+    let way = to - from
+    let count = round(way.length / 2m)
+    for i in 0..=count {
+        let foot = from + way * (i / count)
+        level.stand((foot.x, 0m, foot.y), size: (0.14m, high, 0.14m), wood)
+    }
+    for rail in [0.45m, 0.95m] {
+        level.beam(from: (from.x, rail, from.y), to: (to.x, rail, to.y), thick: 0.1m, wood)
+    }
+}

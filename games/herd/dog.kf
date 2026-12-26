@@ -1,0 +1,90 @@
+import engine.*
+import math.*
+import walking.*
+
+const run: [Key] = [.leftShift]
+const jump: [Key] = [.space]
+
+/// Whom the sheep run away from.
+entity Dog(max: 16) {
+    using body = Walker(size: (0.5, 0.7, 0.5)m, eyes: 0.6m)
+    /// Where it is on its way to, when nobody plays it.
+    goal: vec3<m> = 0
+
+    bounds: Box? => body.body
+
+    on join {
+        stand(at: (-60m, 0.1m, (slot % 8 - 3.5) * 8m))
+    }
+
+    on update(input, dt) {
+        if input.isBot {
+            think()
+            let way = flat(goal - position)
+            look = Look(yaw: toward(way))
+            walk(way.direction * min(way.length / 0.3s, 9m/s), dt)
+        } else {
+            look = input.look
+            walk(input.way * (input.holds(run) ? 9m/s : 4m/s), dt, jumps: input.holds(jump))
+        }
+    }
+
+    /// Stands behind those around it, as the fold sees it, or fetches the one who is farthest from them.
+    fn think() {
+        var middle: vec3<m> = 0
+        var count = 0
+        for sheep in flock() {
+            middle += sheep.place
+            count += 1
+        }
+        if count == 0 {
+            goal = 0
+            return
+        }
+
+        middle /= count
+        var lost = middle
+        for sheep in flock() {
+            if (sheep.place - middle).length > (lost - middle).length { lost = sheep.place }
+        }
+
+        let isApart = (lost - middle).length > 4m + power(count, 0.5) * 1m
+        goal = isApart ? behind(lost, from: middle) : behind(middle, from: door, by: 4m + power(count, 0.5) * 0.5m)
+    }
+
+    fn flock() -> [Sheep] {
+        var found: [Sheep] = []
+        for entity in nearTo(position, reach: 25m) {
+            let sheep = entity as? Sheep ?? continue
+            if !sheep.isHome { found.append(sheep) }
+        }
+        return found
+    }
+
+    on view {
+        if isLocal {
+            Camera(position - look.flat * 7m + up * 4m, Look(yaw: look.yaw, pitch: look.pitch - 0.35rad)).show()
+            sky(sun: Look(yaw: 0.7rad, pitch: 0.6rad), dust: 0.15)
+        }
+        let trot = sin(clock / 1s * 14rad) * min(velocity.length / 6m/s, 1) * 0.12m
+        draw(dogOf(trot), at: feet, facing: Look(yaw: look.yaw))
+    }
+}
+
+/// On the far side of a place, seen from another.
+fn behind(_ place: vec3<m>, from: vec3<m>, by: m = 3m) -> vec3<m> => place + flat(place - from).direction * by
+
+const coat = rgb(0x2b2622)
+const chest = rgb(0xe9e2d6)
+
+fn dogOf(_ trot: m) -> [Part] => [
+    Part(at: (0, 0.42, 0)m, size: (0.24, 0.26, 0.7)m, coat),
+    Part(at: (0, 0.44, 0.3)m, size: (0.2, 0.24, 0.14)m, chest),
+    Part(at: (0, 0.62, 0.45)m, size: (0.18, 0.2, 0.26)m, coat),
+    Part(at: (0, 0.56, 0.6)m, size: (0.09, 0.09, 0.14)m, chest),
+    Part(at: (0, 0.55, -0.45)m, size: (0.07, 0.07, 0.34)m, coat, tilt: -0.5rad),
+    Part(at: (-0.08m, 0.15m, 0.26m + trot), size: (0.07, 0.3, 0.07)m, chest),
+    Part(at: (0.08m, 0.15m, 0.26m - trot), size: (0.07, 0.3, 0.07)m, chest),
+    Part(at: (-0.08m, 0.15m, -0.26m - trot), size: (0.07, 0.3, 0.07)m, coat),
+    Part(at: (0.08m, 0.15m, -0.26m + trot), size: (0.07, 0.3, 0.07)m, coat),
+]

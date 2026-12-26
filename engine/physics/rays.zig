@@ -77,8 +77,7 @@ pub fn hit(world: anytype, from: V3, direction: V3, reach: f32) ?Hit {
     if (distance >= reach) return null;
 
     const place = from + direction * splat(distance);
-    var near: Near = .{};
-    near.find(world, place - splat(Near.touching), place + splat(Near.touching));
+    const near: *const Near = .between(world, place - splat(Near.touching), place + splat(Near.touching));
     const side = near.sideAt(place, direction) orelse return .{ .distance = distance, .out = -direction, .stuff = .unknown };
     return .{ .distance = distance, .out = side.out, .stuff = side.stuff };
 }

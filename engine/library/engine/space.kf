@@ -12,18 +12,34 @@ pub struct Look {
     pub forward: vec3 => flat * cos(pitch) + up * sin(pitch)
     /// Forward along the ground.
     pub flat: vec3 => (-sin(yaw), 0, -cos(yaw))
-    pub right: vec3 => aside * cos(roll) + aside.cross(forward) * sin(roll)
-    pub above: vec3 => right.cross(forward)
-    aside: vec3 => (cos(yaw), 0, -sin(yaw))
+    pub right: vec3 => axes().right
+    pub above: vec3 => axes().above
+
+    /// All three at once, for whoever needs them more often.
+    pub fn axes() -> Axes {
+        let ahead = forward
+        let aside: vec3 = (cos(yaw), 0, -sin(yaw))
+        let right = aside * cos(roll) + aside.cross(ahead) * sin(roll)
+        return Axes(right, above: right.cross(ahead), forward: ahead)
+    }
 
     /// A place that is so far to the right, up and forward.
-    pub fn *(_ away: vec3<m>) -> vec3<m> => right * away.x + above * away.y + forward * away.z
+    pub fn *(_ away: vec3<m>) -> vec3<m> => axes() * away
 
     /// The same, looking up a little more.
     pub fn tilted(_ by: rad) -> Look => Look(yaw: yaw, pitch: pitch + by, roll: roll)
 
     /// The same, leaning to the left a little more.
     pub fn leaning(_ by: rad) -> Look => Look(yaw: yaw, pitch: pitch, roll: roll + by)
+}
+
+/// The ways to the right, up and forward of whoever looks somewhere.
+pub struct Axes {
+    pub right: vec3
+    pub above: vec3
+    pub forward: vec3
+
+    pub fn *(_ away: vec3<m>) -> vec3<m> => right * away.x + above * away.y + forward * away.z
 }
 
 pub struct Box {
@@ -50,7 +66,7 @@ pub enum Stuff { unknown, stone, wood, metal, earth, sand, snow, grass, leaves, 
 /// The first thing on this way, as whoever sends it out saw the world. It goes through `past`.
 pub fn ray(from: vec3<m>, along: vec3, reach: m, past: Entity? = null) -> Hit? {
     var found = firstWall(from, along, reach)
-    for entity in Entity.all {
+    for entity in mayBeOnWay(from, along, reach) {
         if entity == past { continue }
         let bounds = entity.bounds ?? continue
         let distance = distanceToBox(from, along, bounds) ?? continue
@@ -66,6 +82,13 @@ pub fn firstWall(_ from: vec3<m>, _ along: vec3, _ reach: m) -> Hit? {
     let distance, out, stuff = wallOnWay(from, along, reach, .unknown) ?? return null
     return Hit(place: from + along * distance, distance: distance, out: out, stuff: stuff)
 }
+
+/// Everybody whose `bounds` came nearer to a place than `reach` when this tick began, in the order of `Entity.all`. It asks only those
+/// around, so a thousand may ask in every tick. Nobody has a place yet in `on start`.
+pub native fn nearTo(_ place: vec3<m>, reach: m) -> [Entity]
+
+/// Everybody who may stand on this way, and some beside it.
+native fn mayBeOnWay(_ from: vec3<m>, _ along: vec3, _ reach: m) -> [Entity]
 
 /// `reach` when nothing is in the way.
 pub native fn distanceToWall(_ from: vec3<m>, _ along: vec3, reach: m) -> m

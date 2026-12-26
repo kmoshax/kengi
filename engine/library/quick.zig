@@ -3,6 +3,7 @@
 const std = @import("std");
 const math = @import("math");
 const paths = @import("paths");
+const physics = @import("physics");
 const Region = @import("scene").Region;
 const Solids = @import("scene").Solids;
 
@@ -12,6 +13,19 @@ pub const panic = std.debug.simple_panic;
 export fn kengi_noise(x: f32, y: f32, z: f32, octaves: u32) f32 {
     const point: math.V3 = .{ x, y, z };
     return if (octaves == 1) math.noise(point) else math.roughNoise(point, octaves);
+}
+
+export fn kengi_gather(crowd: *physics.Crowd) void {
+    crowd.gather();
+}
+
+/// What it found is in the crowd.
+export fn kengi_near(crowd: *physics.Crowd, place: *const [3]f32, reach: f32) void {
+    _ = crowd.near(place.*, reach);
+}
+
+export fn kengi_on_way(crowd: *physics.Crowd, from: *const [3]f32, along: *const [3]f32, reach: f32) void {
+    _ = crowd.onWay(from.*, along.*, reach);
 }
 
 /// Ways, and all that they are made of.

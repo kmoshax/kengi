@@ -46,6 +46,7 @@ pub const help =
     \\  --opening <file>                   for check, a sheet of what is on the screen from the first moment until the world is there
     \\  --change <seconds>                 for check, the match goes on in the next level after so long
     \\  --blind                            for check, draw nothing: movement, the network and sound need no graphics card
+    \\  --profile                          for check, say which functions of the game take its time
     \\  --heard <file>                     a .wav file with what the first player heard, for check
     \\  --problems <folder>                where check puts a picture of everything that looks wrong, and a file of that moment
     \\  --again <file>                     for check, play such a moment again with the code as it is now. A --film shows it
@@ -108,6 +109,7 @@ pub const Options = struct {
     picture: []const u8 = "",
     heard: []const u8 = "",
     blind: bool = false,
+    profile: bool = false,
     film: ?Film = null,
     problems: []const u8 = "",
     all_eyes: [max_eyes]Camera = undefined,
@@ -148,6 +150,10 @@ pub const Options = struct {
             }
             if (std.mem.eql(u8, argument, "--blind")) {
                 options.blind = true;
+                continue;
+            }
+            if (std.mem.eql(u8, argument, "--profile")) {
+                options.profile = true;
                 continue;
             }
             if (std.mem.eql(u8, argument, "--fast")) {

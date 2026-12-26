@@ -26,29 +26,26 @@ pub const Moved = extern struct {
 
 /// Whether an upright box touches nothing there.
 pub fn hasRoom(world: anytype, position: V3, size: V3) bool {
-    var near: Near = .{};
-    near.find(world, position - size, position + size);
-    return !near.touches(position, size);
+    return !Near.between(world, position - size, position + size).touches(position, size);
 }
 
 /// Moves an upright box through the world. It slides along what it touches and climbs steps up to `step_up`.
 pub fn slide(world: anytype, from: V3, velocity: V3, size: V3, step_up: f32, dt: f32) Moved {
     const beside = @max(step_depth, size[0] * 0.5) + 0.05;
     const reach = @abs(velocity) * splat(dt) + size * splat(0.5) + V3{ beside, @max(step_up, floor_rise) + 0.05, beside };
-    var near: Near = .{};
-    near.find(world, from - reach, from + reach);
+    const near: *const Near = .between(world, from - reach, from + reach);
 
-    const position = freed(&near, risen(&near, from, size, dt), size);
+    const position = freed(near, risen(near, from, size, dt), size);
     const on_ground = near.touches(position - V3{ 0, ground_gap, 0 }, size);
 
-    var flat = push(&near, position, velocity, size, dt);
-    if (on_ground and velocity[1] <= 0 and !flat.grounded and step_up > 0) stayDown(&near, &flat, size, step_up, dt);
+    var flat = push(near, position, velocity, size, dt);
+    if (on_ground and velocity[1] <= 0 and !flat.grounded and step_up > 0) stayDown(near, &flat, size, step_up, dt);
 
     const wanted = velocity[0] * velocity[0] + velocity[2] * velocity[2];
     const got = flat.velocity[0] * flat.velocity[0] + flat.velocity[2] * flat.velocity[2];
     const stopped = got < wanted * 0.999;
     if (!stopped or !on_ground or step_up <= 0) return flat;
-    return climb(&near, position, velocity, size, step_up, dt, flat) orelse flat;
+    return climb(near, position, velocity, size, step_up, dt, flat) orelse flat;
 }
 
 /// On top of a floor that has come up into the feet, like the deck of a ship. Otherwise nobody could move there.
