@@ -30,6 +30,8 @@ entity Player(max: 64) {
     /// Which way the last bullet pushed that hit us.
     blow: Moment<vec3>? = null
     fall: Moment<Fall>? = null
+    /// From where they see how they lie. It is chosen once, so that nobody who walks past can move the picture.
+    seat: vec3<m> = 0
 
     /// The gun jumps up at each shot, and a little to one side. Bullets go where it points.
     fn sight() -> Look {
@@ -133,6 +135,7 @@ entity Player(max: 64) {
 
         fn die(_ how: Fall) {
             fall = now(how)
+            seat = bestPlaceToWatch()
             deaths += 1
             state = .dead
         }
@@ -265,12 +268,10 @@ entity Player(max: 64) {
     fn watchBody() {
         let far = ramp(blow?.age ?? 1s, from: 0s, to: 0.6s)
         let part = far * far * (3 - 2 * far)
-        let push = blow?.what ?? 0
-        let guess = feet + push * distanceToWall(position, push, reach: 0.7m)
-        let body = people.placeOfFallen() ?? guess
+        let body = people.placeOfFallen() ?? placeToFall()
         let back = ramp(blow?.age ?? 1s, from: 0s, to: 0.2s)
         let begin = eye + (up * 0.5m - look.flat * 0.8m) * smooth(back)
-        let place = inFrontOfWalls(mix(begin, to: bestPlaceToWatch(guess, push), part))
+        let place = inFrontOfWalls(mix(begin, to: seat, part))
         let way = mix(eye + look.forward * 3m, to: body + up * 0.3m, part) - place
         let level: vec2<m> = (way.x, way.z)
         camera(place, Look(yaw: angle((-way.z, -way.x)), pitch: angle((level.length, way.y))))
@@ -278,14 +279,21 @@ entity Player(max: 64) {
         if people.count > 0 && back > 0.5 { drawPerson() }
     }
 
+    /// The bullet pushes them there.
+    fn placeToFall() -> vec3<m> {
+        let push = blow?.what ?? 0
+        return feet + push * distanceToWall(position, push, reach: 0.7m)
+    }
+
     /// Around the body, from low and from high, where there is room and something to see.
-    fn bestPlaceToWatch(_ body: vec3<m>, _ push: vec3) -> vec3<m> {
+    fn bestPlaceToWatch() -> vec3<m> {
+        let body = placeToFall()
         var best = eye
         var highest = -99.0
         for i in 0..<32 {
             let toward = Look(yaw: i * 22.5deg).forward
             let place = inFrontOfWalls(body - toward * 2.9m + up * (i < 16 ? 1.5m : 2.5m))
-            let worth = worthOf(place, body, toward, push)
+            let worth = worthOf(place, body, toward, push: blow?.what ?? 0)
             if worth > highest {
                 highest = worth
                 best = place
@@ -296,7 +304,7 @@ entity Player(max: 64) {
 
     /// Best is a place that sees the body wherever it comes to rest, and whoever shot behind it. Where nothing stands far and wide the
     /// world ends.
-    fn worthOf(_ place: vec3<m>, _ body: vec3<m>, _ toward: vec3, _ push: vec3) -> float {
+    fn worthOf(_ place: vec3<m>, _ body: vec3<m>, _ toward: vec3, push: vec3) -> float {
         var worth = (body - place).length / 3.1m * 2 - toward.dot(push) * 1.5 + toward.dot(look.flat) * 0.2
         for i in 0..<9 {
             let aside = toward.cross(up) * ((i % 3 - 1) * 0.6m) + toward * ((i / 3 - 1) * 0.6m)

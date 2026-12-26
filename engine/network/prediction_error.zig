@@ -8,12 +8,16 @@ pub const PredictionError = struct {
     worst: f32 = 0,
     sum: f32 = 0,
     guess: math.V3 = @splat(0),
+    /// When that was. What moves by itself, such as the view of whoever has fallen, is no mistake.
+    clock: f64 = 0,
 
     /// The first answers place us in the world, which is not a correction.
     const settling = 30;
 
     pub fn begin(self: *PredictionError, host: *Host) void {
-        if (self.measures) self.guess = eyeOf(host);
+        if (!self.measures) return;
+        self.clock = host.shared.clock_ahead;
+        self.guess = eyeOf(host, self.clock);
     }
 
     pub fn end(self: *PredictionError, host: *Host) void {
@@ -21,7 +25,7 @@ pub const PredictionError = struct {
         self.count += 1;
         if (self.count <= settling) return;
 
-        const distance = math.length(eyeOf(host) - self.guess);
+        const distance = math.length(eyeOf(host, self.clock) - self.guess);
         self.worst = @max(self.worst, distance);
         self.sum += distance;
     }
@@ -31,13 +35,14 @@ pub const PredictionError = struct {
     }
 
     /// Where our own player looks from after the newest tick. Nobody sees this picture, so no time passes for it.
-    fn eyeOf(host: *Host) math.V3 {
+    fn eyeOf(host: *Host, clock: f64) math.V3 {
         const shared = host.shared;
         const blend = shared.blend;
         const dt = shared.picture_dt;
-        shared.blend, shared.picture_dt = .{ 1, 0 };
+        const clock_ahead = shared.clock_ahead;
+        shared.blend, shared.picture_dt, shared.clock_ahead = .{ 1, 0, clock };
         host.call(.view);
-        shared.blend, shared.picture_dt = .{ blend, dt };
+        shared.blend, shared.picture_dt, shared.clock_ahead = .{ blend, dt, clock_ahead };
         return shared.camera.position;
     }
 };
