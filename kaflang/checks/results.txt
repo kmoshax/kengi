@@ -2879,3 +2879,53 @@ fn say(text: string) {
 -- 1:15: this is no JSON
 -- 1:9: name: this is no JSON
 -- true
+
+== bytes become smaller and come back
+import deflate
+
+fn main() {
+    var text = ""
+    for i in 0..<1000 { text += "line {i % 7}\n" }
+    let plain = text.bytes
+
+    for form in deflate.Form.all {
+        let smaller = deflate.pack(plain, form: form)
+        let back = deflate.unpack(smaller, form: form) catch []
+        print("{form} {smaller.count < 200} {back == plain} {(deflate.unpack(deflate.pack([], form: form), form: form) catch [1]).count}")
+
+        say(smaller[0..<smaller.count / 2], form, most: null)
+        say(smaller, form, most: 6999)
+        say(smaller, form, most: 7000)
+        say("this is not packed".bytes, form, most: null)
+        if form == .bare { continue }
+
+        var changed = smaller
+        changed[changed.count - 1] ^= 1
+        say(changed, form, most: null)
+    }
+}
+
+fn say(bytes: [u8], form: deflate.Form, most: int?) {
+    let back = deflate.unpack(bytes, form: form, atMost: most) catch why {
+        print("  {why.message}")
+        return
+    }
+    print("  {back.count}")
+}
+-- bare true true 0
+--   the packed bytes end too early
+--   there are more than 6999 bytes in there
+--   7000
+--   these bytes are not packed like that
+-- zlib true true 0
+--   the packed bytes end too early
+--   there are more than 6999 bytes in there
+--   7000
+--   these bytes are not packed like that
+--   something has changed on the way, because the sum of the bytes is another
+-- gzip true true 0
+--   the packed bytes end too early
+--   there are more than 6999 bytes in there
+--   7000
+--   these bytes are not packed like that
+--   something has changed on the way, because the sum of the bytes is another

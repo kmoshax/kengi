@@ -19,8 +19,8 @@ pub fn checkAll(checker: *Checker) error{OutOfMemory}!void {
 }
 
 fn checkMark(checker: *Checker, needed: Needed) error{OutOfMemory}!void {
-    // Nobody knows who answers, and what is generic may wait for others.
-    const is_open = needed.asked != null or needed.scope.given.len > 0;
+    // Nobody knows who answers, what is generic may wait for others, and so may what is broken.
+    const is_open = needed.asked != null or needed.scope.given.len > 0 or needed.isUnsure();
     const waits = needed.mayWait();
     if (needed.mark) |mark| if (waits or is_open) {
         checker.waits.items[mark].is_needed = true;

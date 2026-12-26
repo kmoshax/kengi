@@ -1,0 +1,9 @@
+/// What stands around packed bytes: nothing, as inside of ZIP files, or a few bytes that say whether everything arrived, as in PNG (`zlib`)
+/// and in files that end with `.gz` (`gzip`).
+pub enum Form { bare, zlib, gzip }
+
+/// Makes bytes smaller with the method called deflate (RFC 1951), when there is something in them that repeats.
+pub native fn pack(_ bytes: [u8], form: Form = .bare) -> [u8]
+
+/// The bytes as they were. A few packed ones can become very many, so with those of a stranger, say how many there may be `atMost`.
+pub native fn unpack(_ bytes: [u8], form: Form = .bare, atMost: int? = null) -> [u8]!

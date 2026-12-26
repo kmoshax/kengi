@@ -77,6 +77,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - `import json` turns values into JSON and back: `let settings: Settings = try json.read(text)`. The type that is wanted says what has to stand
   there, and a text that does not fit says where: `2:57: guns[2].weight: wanted a number, found "heavy"`. `Data` in `<T: Data>` is every
   type that is made only of numbers and texts, without anybody saying so.
+- `import deflate` makes bytes smaller with `deflate.pack(bytes)`, and gives them back with `try deflate.unpack(packed)`. `form: .zlib` and
+  `.gzip` have a sum behind the bytes, and `unpack` says so when it is wrong. `atMost` keeps the bytes of a stranger from filling the memory.
 - `import program.*` starts other programs: `try wait Program("git", ["status"]).run()`, and `wait (a.run(), b.run())` two at once. They
   are ended with the program that started them, together with what they have started, also by a crash or Ctrl-C, but not by `kill -9`.
 - One thing does one job at a time, even while it waits, so no two handlers ever meet in its fields. Whatever comes meanwhile stands in line.

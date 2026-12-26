@@ -248,6 +248,8 @@ pub const Function = struct {
     changes_state: bool = false,
     /// Others may be at work before it ends.
     waits: bool = false,
+    /// It calls something that has a mistake in it, so nobody knows whether that waits.
+    is_unsure: bool = false,
     /// The same, unless a handler has called it. What a handler sends arrives when that has ended.
     sends: bool = false,
     /// Filled when it is written inside another one.

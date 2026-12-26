@@ -1521,3 +1521,22 @@ fn c() {
 -- 16:35 [Button] is no Data, because its look.pressed is a fn(int) -> int
 -- 18:22 Button is no Data, because its look.pressed is a fn(int) -> int
 -- 21:17 nothing here says what T is. Say what is wanted, such as let a: ... =
+
+== who waits is not said when something else is wrong
+import file
+
+fn main() {
+    wait work()
+    wait outer()
+    wait nothing()
+}
+
+fn outer() { wait work() }
+
+fn nothing() {}
+
+fn work() {
+    let _text = wait file.read("a") catch missing
+}
+-- 14:43 there is no missing here
+-- 6:5 nothing here waits

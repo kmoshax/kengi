@@ -51,6 +51,13 @@ pub const Needed = struct {
         return if (self.called) |function| function.waits else !self.is_send and !self.is_contents;
     }
 
+    /// There is a mistake in what is called, or in what that calls.
+    pub fn isUnsure(self: Needed) bool {
+        const function = self.called orelse return false;
+        const is_broken = function.body == null and !function.native;
+        return is_broken or function.is_unsure;
+    }
+
     fn maySend(self: Needed) bool {
         if (self.asked) |asked| return asked.does(.sends);
         return if (self.called) |function| function.sends else self.is_send;
@@ -233,6 +240,10 @@ fn findWhatFunctionsDo(checker: *Checker) void {
         found_more = false;
         for (checker.changes.items) |needed| if (needed.by) |by| {
             if (needed.happens() and learn(by, needed)) found_more = true;
+            if (needed.isUnsure() and !by.is_unsure) {
+                by.is_unsure = true;
+                found_more = true;
+            }
         };
     }
 }

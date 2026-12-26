@@ -281,6 +281,7 @@ const Outside = union(enum) { module: *Module, type: *const Type };
 
 /// When what stands before the dot is no value: a library, or a type.
 pub fn outsideName(body: *Body, written: *const tree.Expr) Error!?Outside {
+    if (written.is == .member) return typeInModule(body, written.is.member, written.span);
     if (written.is != .name) return null;
     const name = written.is.name;
     if (try body.use(name.text) != null) return null;
@@ -289,12 +290,23 @@ pub fn outsideName(body: *Body, written: *const tree.Expr) Error!?Outside {
     switch (found) {
         .module => |module| return .{ .module = module },
         .given => |given| return if (given.is == .type) .{ .type = given.is.type } else null,
-        .declared => |declared| {
-            const given = try names.givenTypes(body.checker, body.scope, name.types);
-            const type_ = try declarations.typeOfItem(body.checker, body.scope, declared, given, written.span) orelse return null;
-            return .{ .type = type_ };
-        },
+        .declared => |declared| return typeOutside(body, declared, name.types, written.span),
     }
+}
+
+/// `files.Kind` in `files.Kind.folder`
+fn typeInModule(body: *Body, member: @FieldType(tree.Expr.Is, "member"), span: Span) Error!?Outside {
+    if (member.maybe) return null;
+    const around = try outsideName(body, member.of) orelse return null;
+    if (around != .module) return null;
+    const declared = names.publicName(around.module, member.name.text) orelse return null;
+    return typeOutside(body, declared, member.types, span);
+}
+
+fn typeOutside(body: *Body, declared: Module.Declared, types: []const tree.Type.Of, span: Span) Error!?Outside {
+    const given = try names.givenTypes(body.checker, body.scope, types);
+    const type_ = try declarations.typeOfItem(body.checker, body.scope, declared, given, span) orelse return null;
+    return .{ .type = type_ };
 }
 
 pub fn valueMember(body: *Body, of: *const Expr, name: []const u8, span: Span) Error!*const Expr {
