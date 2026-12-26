@@ -70,6 +70,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   somebody keeps to call it later, and constants never wait.
 - What takes long is written in Zig as `native on`: `try wait file.read(path)`. Whoever waits stays where it is, and everybody else goes on.
   All code in kaflang runs on one thread, one after another, so nothing needs a lock. Only what is slow runs beside it.
+- `import program.*` starts other programs: `try wait Program("git", ["status"]).run()`, and `wait (a.run(), b.run())` two at once. None of
+  them outlives the program that started it, and neither does what they have started.
 - One thing does one job at a time, even while it waits, so no two handlers ever meet in its fields. Whatever comes meanwhile stands in line.
   Two that wait for each other are a broken program.
 - The program ends when `main` has ended and nobody waits any more. A library that keeps the things of a kind itself, in Zig, gives nobody

@@ -2709,3 +2709,48 @@ fn say(number: int) -> string! => "{try half(number)}"
 -- 2
 -- no, 3 is odd
 -- nothing
+
+== other programs
+import program.*
+import time.*
+
+fn main() {
+    wait work() catch why { print(why.message) }
+}
+
+fn work() -> void! {
+    let shell = try wait Program("sh", ["-c", "echo $WORD; echo no >&2; cat; exit 3"], environment: ["WORD": "hi"], input: "in".bytes).run()
+    print("{shell.code} {shell.isGood} {shell.printed.bytes} {shell.complained.trimmed()}")
+    print("{(try wait Program("pwd", folder: "/").run()).printed.trimmed()} {environment["PATH"] == null}")
+
+    let start = now
+    let first, second = try wait (Program("sleep", ["0.3"]).run(), Program("sleep", ["0.3"]).run())
+    print("{first.isGood} {second.isGood} {now - start < 0.55s}")
+
+    var long: [u8] = []
+    for i in 0..<100_000 { long += u32(i).bytes }
+    print("{(try wait Program("cat", input: long).run()).printed.bytes == long}")
+
+    let server = try Program("sh", ["-c", "echo ready; echo again; sleep 100"]).start()
+    print("{wait server.line()} {wait server.line()}")
+    server.stop()
+    print("{wait server.line()} {(try wait server.finish()).code}")
+
+    print(wait said(Program("sleep", ["5"], patience: 50ms)))
+    print(wait said(Program("ls", folder: "/nowhere")))
+    print(wait said(Program("nobody-has-this")))
+}
+
+fn said(by: Program) -> string {
+    let ended = wait by.run() catch why { return why.message }
+    return ended.printed
+}
+-- 3 false [104, 105, 10, 105, 110] no
+-- / false
+-- true true true
+-- true
+-- ready again
+-- null 143
+-- sleep took longer than 0.05s, so it was ended
+-- cannot start ls in /nowhere: there is no such folder
+-- cannot start nobody-has-this: there is no such program

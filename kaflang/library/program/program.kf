@@ -1,0 +1,59 @@
+import time.*
+
+/// What this program was given by whoever started it: `environment["HOME"]`.
+pub native environment: [string: string]
+
+/// Another program, and how it is started: `try wait Program("git", ["status"]).run()`.
+pub struct Program {
+    pub name: string
+    pub arguments: [string] = []
+    /// Where it runs.
+    pub folder = "."
+    /// Besides everything that this program was given.
+    pub environment: [string: string] = [:]
+    /// What it can read. It has no keyboard.
+    pub input: [u8] = []
+    /// It prints where this program prints, and nobody keeps it.
+    pub isShown = false
+    /// It is ended when it takes longer.
+    pub patience: s? = null
+
+    /// Goes on beside this program, and never outlives it.
+    pub fn start() -> Running! => try begin(name, arguments, folder, environment, input, isShown, patience)
+
+    /// Fails when it could not begin, or lost our patience. Look at `isGood` for everything else.
+    pub fn run() -> Ended! {
+        let running = try start()
+        return try wait running.finish()
+    }
+}
+
+native fn begin(_ name: string, _ arguments: [string], _ folder: string, _ environment: [string: string], _ input: [u8], _ isShown: bool, _ patience: s?) -> Running!
+
+/// How a program ended.
+pub struct Ended {
+    /// 0 when all is well. After a signal it is that and 128, as in a shell.
+    pub code: int
+    /// Its `bytes` are exactly what came, also when that is no text.
+    pub printed: string
+    /// The same for what it printed as mistakes.
+    pub complained: string
+
+    pub isGood: bool => code == 0
+}
+
+/// A program that was started.
+pub native struct Running {
+    /// The next line that it prints, or nothing when it has ended. That line is not in `printed` then.
+    pub native on line() -> string?
+
+    /// Stays until it has ended. This can be done once.
+    pub fn finish() -> Ended! {
+        let code, printed, complained = try wait end()
+        return Ended(code, printed, complained: complained)
+    }
+    native on end() -> (int, string, string)!
+
+    /// Ends it, together with everything that it has started.
+    pub native fn stop()
+}
