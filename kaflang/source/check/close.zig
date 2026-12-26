@@ -1,5 +1,6 @@
 //! What was probably meant by a name that does not exist: `count` when somebody wrote `cuont`.
 const std = @import("std");
+const habits = @import("../habits.zig");
 const tree = @import("../tree.zig");
 const members = @import("members.zig");
 const program = @import("program.zig");
@@ -14,12 +15,22 @@ pub const Close = struct {
     wrong: []const u8,
     best: ?[]const u8 = null,
     best_distance: usize = 0,
+    /// What this is for people who know other languages.
+    sentence: ?[]const u8 = null,
 
     pub fn format(self: Close, out: *std.Io.Writer) std.Io.Writer.Error!void {
-        if (self.best) |name| try out.print(", but there is {s}", .{name});
+        if (self.best) |name| return out.print(", but there is {s}", .{name});
+        if (self.sentence) |said| try out.print(": {s}", .{said});
+    }
+
+    pub fn orElsewhere(self: Close) Close {
+        var found = self;
+        found.sentence = habits.sentenceFor(self.wrong);
+        return found;
     }
 
     fn look(self: *Close, name: []const u8) void {
+        if (self.isHabit(name)) return;
         const limit = @min(2, self.wrong.len / 3);
         const letters = distanceOf(self.wrong, name, limit) orelse return;
         // Types begin with a large letter, so for `lists` a `list` comes before a `List`.
@@ -29,6 +40,16 @@ pub const Close = struct {
         if (!is_better) return;
         self.best = name;
         self.best_distance = distance;
+    }
+
+    /// Another language calls it so.
+    fn isHabit(self: *Close, name: []const u8) bool {
+        for (habits.namesFor(self.wrong)) |ours| if (std.mem.eql(u8, ours, name)) {
+            self.best = name;
+            self.best_distance = 0;
+            return true;
+        };
+        return false;
     }
 
     fn isLarge(name: []const u8) bool {
@@ -74,9 +95,12 @@ pub fn inModule(wrong: []const u8, module: *const Module) Close {
     return close;
 }
 
+const built_in = [_][]const u8{ "int", "float", "string", "char", "bool", "u8" };
+
 /// Whatever can stand alone inside a function.
 pub fn toValue(body: *Body, wrong: []const u8) Close {
     var close: Close = .{ .wrong = wrong };
+    for (built_in ++ .{ "null", "true", "false" }) |name| close.look(name);
     for (body.locals.items) |local| close.look(local.name);
     if (body.function) |function| if (function.self) |self| lookInside(body.checker, &close, self.type);
     for (body.used.items) |local| lookInside(body.checker, &close, local.type);
@@ -97,7 +121,7 @@ pub fn toMember(checker: *Checker, wrong: []const u8, type_: *const Type) Close 
 
 pub fn toType(checker: *const Checker, scope: Scope, wrong: []const u8) Close {
     var close: Close = .{ .wrong = wrong };
-    for ([_][]const u8{ "int", "float", "string", "char", "bool" }) |name| close.look(name);
+    for (built_in) |name| close.look(name);
     for (scope.given) |given| close.look(given.name);
     close.lookAtItems(scope.module, .types);
     for (scope.file.open.items) |module| close.lookAtItems(module, .public_types);

@@ -196,7 +196,7 @@ const a = "\q"
 fn f() {
     let a = b as Circle
 }
--- 2:18 wanted as?, because it may be something else, found Circle
+-- 2:13 wanted as?, because it may be something else. A number changes with its new type: float(3)
 
 == half a map
 const a = [1: 2, 3]
@@ -281,3 +281,41 @@ fn f() {
     }
 }
 -- 3:9 one value is matched at a time, and the next one behind => with a match of its own
+
+== habits from other languages
+func a() {}
+fn b() { if 1 == 1 and true {} }
+fn c() { throw 3 }
+fn d() { x++ }
+fn e(int a) {}
+fn f(a: int): int { return a }
+fn g() { let a = new A() }
+fn h() { let a = A { x: 1 } }
+fn i() { let a = {"a": 1} }
+fn j() { a! }
+fn k() { let (a, b) = c }
+fn l() { print(a = 3) }
+fn m() { let a = |x| x + 1 }
+fn n(self) {}
+fn o() { try { p() } }
+fn p() { match a { _ => 3 } }
+fn q() { /* one */ }
+fn r() { let a = 3 as float }
+-- 1:1 there is no func here: a function begins with fn
+-- 2:20 there is no and here: write &&
+-- 3:10 there is no throw here: write fail, as in fail Failure("why")
+-- 4:10 write += 1
+-- 5:10 wanted a type, as in size: int, or a value, as in size = 3, found a
+-- 6:13 what a function gives stands behind ->, found :
+-- 7:18 there is no new here: Shop() makes one, without a word before it
+-- 8:20 only a call that stands alone has contents in { }. A value is made with its name: Point(x: 1, y: 2)
+-- 9:18 a value does not begin with {. A map is written [key: value], and an empty one [:]
+-- 10:10 this line does nothing
+-- 11:14 names stand side by side without brackets, as in let x, y = place
+-- 12:18 a name stands before a :, as in Point(x: 1, y: 2)
+-- 13:18 a function without a name is written n => n + 1, or (a, b) => a + b
+-- 14:6 self is always there, and nobody has to receive it
+-- 15:14 try stands right before what may fail, as in try read(path), and catch why { ... } behind it
+-- 16:20 else answers whatever is left
+-- 17:10 a comment begins with //, and goes to the end of the line
+-- 18:18 wanted as?, because it may be something else. A number changes with its new type: float(3)

@@ -64,6 +64,16 @@ fn withoutSpan(reader: *Reader) Error!Statement.Is {
     return changeOrCall(reader);
 }
 
+fn saysNothing(reader: *Reader, from: u32, first: *const Expr) Error {
+    try reader.lookForHabits();
+    const has_signs_twice = reader.sameLine() and reader.now().tag == reader.next().tag and reader.nextTouches();
+    if (has_signs_twice and reader.at(.@"+")) return reader.refuse(from, "write += 1");
+    if (has_signs_twice and reader.at(.@"-")) return reader.refuse(from, "write -= 1");
+    const has_type_before = first.is == .name and reader.sameLine() and reader.at(.name);
+    if (has_type_before) return reader.refuse(from, "a type stands behind the name, as in let size: int = 3, or only size: int in a struct");
+    return reader.refuse(from, "this line does nothing");
+}
+
 fn changeOrCall(reader: *Reader) Error!Statement.Is {
     const from = reader.now().span.from;
     const first = try expressions.single(reader);
@@ -84,7 +94,7 @@ fn changeOrCall(reader: *Reader) Error!Statement.Is {
     };
     const may_go_on = first.is == .minus or first.is == .lend;
     if (!does_something and may_go_on) return reader.refuse(from, "this line does nothing. If it goes on with the one before, put this sign at the end of that");
-    if (!does_something) return reader.refuse(from, "this line does nothing");
+    if (!does_something) return saysNothing(reader, from, first);
     return .{ .do = if (reader.follows(.@"catch")) try expressions.rest(reader, first) else first };
 }
 
@@ -146,6 +156,7 @@ fn valueFor(reader: *Reader, places: usize) Error!*const Expr {
 }
 
 fn commaNames(reader: *Reader) Error![]const tree.Name {
+    if (reader.at(.@"(")) return reader.refuse(reader.now().span.from, "names stand side by side without brackets, as in let x, y = place");
     var names: std.ArrayList(tree.Name) = .empty;
     while (true) {
         try names.append(reader.arena, try reader.smallName());

@@ -37,6 +37,11 @@ pub fn value(reader: *Reader) Error!*const Expr {
             const name = try reader.name();
             return node(reader, from, .{ .name = .{ .text = name.text, .types = try givenTypes(reader, name) } });
         },
+        .@"{" => if (reader.position > 0 and reader.before().tag == .@"try") {
+            return reader.refuse(from, "try stands right before what may fail, as in try read(path), and catch why { ... } behind it");
+        } else return reader.refuse(from, "a value does not begin with {. A map is written [key: value], and an empty one [:]"),
+        .@"fn", .@"|" => return reader.refuse(from, "a function without a name is written n => n + 1, or (a, b) => a + b"),
+        .@"/" => return reader.refuse(from, "a comment begins with //, and goes to the end of the line"),
         else => return reader.fail("wanted a value"),
     }
 }

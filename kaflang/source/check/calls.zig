@@ -103,7 +103,7 @@ fn onNamedMember(body: *Body, of: *const Expr, name: tree.Name, given: Arguments
     const found = try values.memberFrom(body, of, name.text) orelse {
         if (of.type.is == .maybe) return body.fail(name.span, "{f} may be missing. Write ?.{s}", .{ of.type, name.text });
         if (of.type.isThing() and body.waited != null) return handlers.answered(body, of, name, given, span);
-        return body.fail(name.span, "{f} has no {s}{f}", .{ of.type, name.text, close.toMember(body.checker, name.text, of.type) });
+        return body.fail(name.span, "{f} has no {s}{f}", .{ of.type, name.text, close.toMember(body.checker, name.text, of.type).orElsewhere() });
     };
     return onMember(body, of, found, name.text, given, wanted, name.span, span);
 }
@@ -181,6 +181,7 @@ fn onItem(body: *Body, declared: Module.Declared, types: []const tree.Type.Of, g
         .enumeration => return body.fail(span, "say which one, such as {s}.{s}", .{ name, declared.item.is.enumeration.cases[0].name.text }),
         .thing => return make(body, try things.typeOf(body.checker, declared), given, span),
         .constant => return onFunctionValue(body, (try constants.constantOf(body.checker, declared)).value, given, span),
+        .unit => return body.fail(span, "a unit stands behind what it counts, such as (length){s}", .{name}),
         else => return body.fail(span, "{s} cannot be called", .{name}),
     }
 }

@@ -3,6 +3,16 @@ import time.*
 /// What this program was given by whoever started it: `environment["HOME"]`.
 pub native environment: [string: string]
 
+/// The next line that somebody types, or that another program sends here. Missing when nothing more will come.
+pub native on readLine() -> string?
+
+/// Writes one line where mistakes go. Whoever keeps what this program prints does not find it in there.
+pub native fn complain(_ line: string)
+
+/// Ends this program at once, and whatever it has started. 0 says that all is well. A `main` that ends by itself, or fails, says so without
+/// this.
+pub native fn end(_ code: int)
+
 /// Another program, and how it is started: `try wait Program("git", ["status"]).run()`.
 pub struct Program {
     pub name: string

@@ -144,6 +144,10 @@ fn calculated(body: *Body, operator: Operator, of: *const Expr, with: *const Exp
 
     const left = try sideBySide(body, of, span);
     const right = try sideBySide(body, with, right_span);
+    for ([_]*const Expr{ left, right }) |side| if (side.type.is == .maybe) {
+        return body.fail(span, "{f} may be missing. Say what counts then, as in (a ?? 0), or ask first: if let there = a", .{side.type});
+    };
+    if (left.type.is == .text) return body.fail(right_span, "wanted string, found {f}. A text takes in any value: \"{{price}} EGP\"", .{right.type});
     if (left.type.is == .letter) return body.fail(span, "a letter is no number, but int(letter) is one, and char(number) the way back", .{});
     const first = left.type.number() orelse return body.fail(span, "{f} has no {t}", .{ left.type, operator });
     const second = right.type.number() orelse return body.fail(right_span, "wanted a number, found {f}", .{right.type});

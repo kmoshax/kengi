@@ -211,6 +211,7 @@ const Cutter = struct {
         const from = self.at;
         self.at += std.unicode.utf8ByteSequenceLength(self.text[from]) catch 1;
         self.stayInside();
+        if (self.text[from] == '#') return self.fail(from, "a comment begins with //");
         return self.fail(from, "this sign means nothing here");
     }
 

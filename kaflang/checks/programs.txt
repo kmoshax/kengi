@@ -32,7 +32,7 @@ fn f(a: u32, b: i32) => a + b
 
 == text plus number
 fn f(a: string) => a + 1
--- 1:20 string has no +
+-- 1:24 wanted string, found int. A text takes in any value: "{price} EGP"
 
 == letter into text
 fn f(a: string) => a + '!'
@@ -1929,3 +1929,36 @@ fn main() {
 == a letter is no number
 fn next(_ letter: char) -> char => letter + 1
 -- 1:36 a letter is no number, but int(letter) is one, and char(number) the way back
+
+== habits of names from other languages
+fn main() {
+    println("a")
+    print([1].length)
+    print("abc".length)
+    var all = [1]
+    all.push(2)
+    let a: String = "a"
+    let b = nil
+    print(len(all))
+    print(all[-1])
+    print(3.toString())
+    let c: int? = 3
+    if c { print(c + 1) }
+    print(1 + c)
+    print("a" + 1)
+}
+
+class Shape {}
+-- 2:5 there is no println here, but there is print
+-- 3:15 [int] has no length, but there is count
+-- 4:17 string has no length, but there is letters
+-- 6:9 [int] has no push, but there is append
+-- 7:12 there is no type called String, but there is string
+-- 8:13 there is no nil here: write null
+-- 9:11 there is no len here: a list has a count: names.count
+-- 10:15 a list begins at 0. Its last one is .last
+-- 11:13 int has no toString: a text takes in any value: "{value}"
+-- 13:8 int? is no answer. Ask whether it is there, as in user != null, or if let there = user
+-- 14:11 int? may be missing. Say what counts then, as in (a ?? 0), or ask first: if let there = a
+-- 15:17 wanted string, found int. A text takes in any value: "{price} EGP"
+-- 18:1 there is no kind called class here: a type of your own is a struct

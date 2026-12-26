@@ -28,6 +28,7 @@ pub const Result = @import("native/result.zig").Result;
 pub const print = process.print;
 pub const start = process.start;
 pub const end = process.end;
+pub const leave = process.leave;
 pub const flush = process.flush;
 pub const complain = process.complain;
 pub const crash = crash_.crash;

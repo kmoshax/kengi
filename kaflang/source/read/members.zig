@@ -131,6 +131,7 @@ pub fn fieldsInBrackets(reader: *Reader) Error![]const tree.Field {
 
 /// `name: Type`, `name = value`, `name: Type = value` or `name => value`.
 pub fn field(reader: *Reader) Error!tree.Field {
+    if (reader.at(.self)) return reader.refuse(reader.now().span.from, "self is always there, and nobody has to receive it");
     const using = reader.atWord("using", &.{.name});
     if (using) _ = reader.take();
     const unnamed = reader.at(.name) and std.mem.eql(u8, reader.textOf(reader.now()), "_") and reader.next().tag == .name;
@@ -145,7 +146,7 @@ pub fn field(reader: *Reader) Error!tree.Field {
     }
 
     const says_nothing = found.type == null and found.value == null and found.worked_out == null;
-    if (says_nothing) return reader.fail("wanted a type or a value");
+    if (says_nothing) return reader.fail("wanted a type, as in size: int, or a value, as in size = 3");
     return found;
 }
 
@@ -191,6 +192,8 @@ fn functionHead(reader: *Reader, public: bool, has_body: HasBody) Error!tree.Fun
     }
     found.receives = try reader.list(tree.Field, .@")", field);
     if (reader.eat(.@"->")) found.gives = try types.full(reader);
+    const says_otherwise = found.gives == null and reader.sameLine() and reader.atAny(&.{ .@":", .name });
+    if (says_otherwise) return reader.fail("what a function gives stands behind ->");
     return found;
 }
 

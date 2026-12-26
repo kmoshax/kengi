@@ -4146,3 +4146,29 @@ fn main() {
 -- null
 -- ["so,", "it", "is", "good"]
 -- copies of values with memory: 2
+
+== a loop without an end can be left from inside of a value
+fn first(of: [int]) -> string {
+    var i = 0
+    while true {
+        let n = i < of.count ? of[i] : break
+        i += 1
+        let half = halved(n) ?? {
+            if n > 100 { break }
+            continue
+        }
+        if half > 2 { return "found {half}" }
+    }
+    return "nothing in {i}"
+}
+
+fn halved(_ n: int) -> int? => n % 2 == 0 ? n / 2 : null
+
+fn main() {
+    print(first(of: [1, 2, 3, 8, 9]))
+    print(first(of: [1, 2]))
+    print(first(of: [1, 101, 8]))
+}
+-- found 4
+-- nothing in 2
+-- nothing in 2

@@ -26,6 +26,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   a library used in every line, and `file.read` as well. Your own names win, and a clash between two libraries must be written out.
 - `kaf check` says everything that is wrong at once, the first thing of each line, and leaves out what only follows from something else. When
   nothing is wrong, it also names the imports that nothing needs. That is a note, and never holds anything up.
+- Whoever comes from another language hears what a thing is called here: `there is no elif here: write else if`. `source/habits.zig` knows
+  these words, and nobody looks into it before something is wrong, so they are all free as names.
 - A folder in a program is a module too: `import gun` is the folder `gun`, or the library when there is no such folder, and
   `import gun.sight` the folder `sight` in that. It means the same in every file of the program. Folders may need each other in a circle,
   and `import shop` in the program `shop` is what lies in none of them. Only what is imported is read, so pictures, sounds and other

@@ -36,7 +36,7 @@ pub fn typeOf(checker: *Checker, declared: Module.Declared) Error!*const Type {
 /// The kind that a word in front of a name stands for.
 pub fn called(checker: *Checker, scope: Scope, word: tree.Name) Error!*Kind {
     const declared = try find(checker, scope, word) orelse
-        return checker.fail(scope, word.span, "there is no kind called {s} here{f}", .{ word.text, close.toKind(scope, word.text) });
+        return checker.fail(scope, word.span, "there is no kind called {s} here{f}", .{ word.text, close.toKind(scope, word.text).orElsewhere() });
     const kind = (try typeOf(checker, declared)).is.kind;
     try ready(checker, kind);
     return kind;

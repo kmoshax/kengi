@@ -202,7 +202,7 @@ pub fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
 
     const found = try names.find(body.checker, body.scope, name, span) orelse
         try names.findHidden(body.checker, body.scope, name, span) orelse
-        return body.fail(span, "there is no {s} here{f}", .{ name, close.toValue(body, name) });
+        return body.fail(span, "there is no {s} here{f}", .{ name, close.toValue(body, name).orElsewhere() });
     switch (found) {
         .given => |given| switch (given.is) {
             .number => |number| return body.expr(try body.checker.types.number(.int), .{ .whole = number }),
@@ -374,7 +374,7 @@ pub fn valueMember(body: *Body, of: *const Expr, name: []const u8, span: Span) E
     }
     const found = try memberFrom(body, of, name) orelse {
         if (of.type.is == .maybe) return body.fail(span, "{f} may be missing. Write ?.{s}", .{ of.type, name });
-        return body.fail(span, "{f} has no {s}{f}", .{ of.type, name, close.toMember(body.checker, name, of.type) });
+        return body.fail(span, "{f} has no {s}{f}", .{ of.type, name, close.toMember(body.checker, name, of.type).orElsewhere() });
     };
     return ofValue(body, of, found, name, span);
 }
@@ -459,6 +459,7 @@ fn indexed(body: *Body, written: *const tree.Expr, given: []const tree.Argument,
     const place = given[0].value;
     const int = try body.checker.types.number(.int);
     const at = try adapted(body, place, int);
+    if (at.is == .whole and at.is.whole < 0) return body.fail(place.span, "a list begins at 0. Its last one is .last", .{});
     if (at.type.is != .range) return body.expr(item, .{ .item = .{ .of = of, .at = try fit(body, at, int, place.span) } });
 
     if (at.is != .range) return body.fail(place.span, "write the range here, such as 0..<3", .{});

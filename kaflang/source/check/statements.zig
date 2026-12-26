@@ -3,7 +3,9 @@ const std = @import("std");
 const tree = @import("../tree.zig");
 const changes = @import("changes.zig");
 const code = @import("code.zig");
+const fit = @import("fit.zig").fit;
 const handlers = @import("handlers.zig");
+const inside_ = @import("inside.zig");
 const interfaces = @import("interfaces.zig");
 const names = @import("names.zig");
 const nested = @import("nested.zig");
@@ -75,16 +77,34 @@ fn isForever(condition: code.Condition) bool {
 
 /// A `break` of this loop, and not of one inside it.
 fn hasBreak(inside: code.Block) bool {
-    for (inside.statements) |each| switch (each) {
-        .leave => |leave| if (leave == .@"break") return true,
-        .choice => |choice| if (hasBreak(choice.then) or hasBreak(choice.otherwise)) return true,
-        .do => |value| if (value.is == .match) for (value.is.match.arms) |arm| {
-            if (hasBreak(arm.body)) return true;
-        },
-        else => {},
-    };
-    return false;
+    var breaks: Breaks = .{};
+    try breaks.block(inside);
+    return breaks.found;
 }
+
+const Breaks = struct {
+    found: bool = false,
+
+    pub fn value(self: *Breaks, other: *const Expr) error{}!void {
+        if (other.is == .leave and other.is.leave == .@"break") self.found = true;
+        try inside_.ofValue(other, self);
+    }
+
+    pub fn block(self: *Breaks, other: code.Block) error{}!void {
+        try inside_.ofBlock(other, self);
+    }
+
+    pub fn statement(self: *Breaks, other: code.Statement) error{}!void {
+        switch (other) {
+            .leave => |leave| if (leave == .@"break") {
+                self.found = true;
+            },
+            .repeat, .count, .each => return,
+            else => {},
+        }
+        try inside_.ofStatement(other, self);
+    }
+};
 
 fn statement(body: *Body, written: tree.Statement) Error!code.Statement {
     body.at = written.span.from;
@@ -160,9 +180,18 @@ const Asked = struct {
     }
 };
 
+fn answer(body: *Body, written: *const tree.Expr) Error!*const Expr {
+    const boolean = try body.plain(.boolean);
+    const value = try values.gladly(body, written, boolean);
+    if (value.type.is == .maybe and value.type.is.maybe != boolean) {
+        return body.fail(written.span, "{f} is no answer. Ask whether it is there, as in user != null, or if let there = user", .{value.type});
+    }
+    return fit(body, value, boolean, written.span);
+}
+
 /// The names of `if let` live until `leave`, which the caller calls.
 fn conditionOf(body: *Body, written: tree.Condition) Error!Asked {
-    if (written.names.len == 0) return .{ .is = .{ .value = try values.settled(body, written.value, try body.plain(.boolean)) } };
+    if (written.names.len == 0) return .{ .is = .{ .value = try answer(body, written.value) } };
 
     const value = try values.settled(body, written.value, null);
     if (value.type.is != .maybe) return body.fail(written.value.span, "{f} is never missing", .{value.type});
@@ -336,5 +365,5 @@ fn changePlaces(body: *Body, to: []const *const Expr, change: tree.Change, span:
     };
     const before = try body.expr(to[0].type, .before);
     const value = try operators.withLeft(body, operator, before, change.to[0].span, change.value, span);
-    return .{ .change = .{ .to = to, .value = try @import("fit.zig").fit(body, value, to[0].type, span) } };
+    return .{ .change = .{ .to = to, .value = try fit(body, value, to[0].type, span) } };
 }

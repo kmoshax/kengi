@@ -71,6 +71,13 @@ pub fn end() void {
     if (lost > 0) std.debug.print("{d} pieces of memory were never given back\n", .{lost});
 }
 
+/// From wherever it is.
+pub fn leave(code: u8) noreturn {
+    flush();
+    if (before_end) |do| do();
+    std.process.exit(code);
+}
+
 pub fn flush() void {
     out.interface.flush() catch {};
 }

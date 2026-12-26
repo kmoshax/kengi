@@ -2,6 +2,7 @@
 const std = @import("std");
 const tree = @import("../tree.zig");
 const tokens = @import("tokens.zig");
+const habits = @import("../habits.zig");
 const Source = @import("../source.zig").Source;
 const Span = @import("../source.zig").Span;
 const Mistakes = @import("../source.zig").Mistakes;
@@ -166,7 +167,12 @@ pub const Reader = struct {
         var found: std.ArrayList(T) = .empty;
         while (!self.eat(close)) {
             try found.append(self.arena, try each(self));
-            if (!self.at(close) and !self.eat(.@",")) return self.fail("wanted , or " ++ @tagName(close));
+            if (self.at(close) or self.eat(.@",")) continue;
+
+            const from = self.now().span.from;
+            if (self.at(.@"=")) return self.refuse(from, "a name stands before a :, as in Point(x: 1, y: 2)");
+            if (self.at(.@"!")) return self.refuse(from, no_sign_behind);
+            return self.fail("wanted , or " ++ @tagName(close));
         }
         return found.items;
     }
@@ -188,13 +194,26 @@ pub const Reader = struct {
             if (self.at(.end)) return self.mistakes.fail(self.source, open.span, "this {{ is never closed", .{});
             self.start = self.position;
             try found.append(self.arena, try each(self));
-            if (!self.now().first and !self.at(.@"}")) return self.fail("wanted a new line");
+            if (!self.now().first and !self.at(.@"}")) return self.wantNewLine();
         }
         return found.items;
     }
 
+    fn wantNewLine(self: *Reader) Error {
+        const from = self.now().span.from;
+        return switch (self.now().tag) {
+            .@"->" => self.refuse(from, "a function without a name is written n => n + 1, or (a, b) => a + b"),
+            .@"{" => self.refuse(from, "only a call that stands alone has contents in { }. A value is made with its name: Point(x: 1, y: 2)"),
+            .@"!" => self.refuse(from, no_sign_behind),
+            else => self.fail("wanted a new line"),
+        };
+    }
+
+    const no_sign_behind = "a ! stands only behind a type. a ?? b says what counts when a is missing";
+
     /// Says what was found instead.
     pub fn fail(self: *Reader, comptime what: []const u8) Error {
+        try self.lookForHabits();
         const token = self.now();
         if (token.tag == .end) return self.mistakes.fail(self.source, self.lastSpan(), "{s}, but the file ends here", .{what});
         if (token.tag == .@";") return self.mistakes.fail(self.source, token.span, "a line ends by itself, without ;", .{});
@@ -206,6 +225,17 @@ pub const Reader = struct {
         }
 
         return self.mistakes.fail(self.source, token.span, "{s}, found {s}", .{ what, self.textOf(token) });
+    }
+
+    /// Somebody may have written what another language calls this: here, just before, or at the beginning of the line.
+    pub fn lookForHabits(self: *Reader) Error!void {
+        var first = self.position;
+        while (first > 0 and !self.tokens[first].first) first -= 1;
+        for ([_]usize{ self.position, self.position -| 1, first }) |place| {
+            const token = self.tokens[place];
+            const sentence = if (token.tag == .name and place >= first) habits.sentenceFor(self.textOf(token)) else null;
+            if (sentence) |said| return self.mistakes.fail(self.source, token.span, "there is no {s} here: {s}", .{ self.textOf(token), said });
+        }
     }
 
     /// The same, about everything since `from`.

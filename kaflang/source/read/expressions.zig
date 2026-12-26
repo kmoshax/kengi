@@ -238,7 +238,7 @@ fn hanging(reader: *Reader, of: *const Expr) Error!?Expr.Is {
     }
     if (reader.follows(.as)) {
         _ = reader.take();
-        if (!reader.eat(.@"?")) return reader.fail("wanted as?, because it may be something else");
+        if (!reader.eat(.@"?")) return reader.refuse(of.span.from, "wanted as?, because it may be something else. A number changes with its new type: float(3)");
         return .{ .as = .{ .of = of, .type = try types.plain(reader) } };
     }
     return null;

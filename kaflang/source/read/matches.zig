@@ -65,6 +65,7 @@ fn pattern(reader: *Reader) Error!Pattern {
     if (reader.at(.@".")) return reader.fail("a case is written without a dot here");
     if (reader.at(.name)) {
         const name = try reader.name();
+        if (std.mem.eql(u8, name.text, "_")) return reader.refuse(name.span.from, "else answers whatever is left");
         const carries = if (reader.eat(.@"(")) try reader.list(tree.Name, .@")", Reader.name) else &.{};
         return .{ .case = .{ .name = name, .carries = carries } };
     }
