@@ -262,3 +262,22 @@ entity Door {
 == the parts of a tuple have no numbers
 fn main() { print(pair.0) }
 -- 1:24 the parts of a tuple have no numbers. Take it apart: let first, second = ...
+
+== a text of several lines
+const a = "one
+two"
+-- 1:11 this text does not end in its line. One of several lines stands between """ and """
+
+== types of what a function receives
+fn main() {
+    let big = (n: int, m: [int]) => n > 9
+}
+-- 2:15 what a function receives has no types here. They stand where it goes: let isBig: fn(int) -> bool = n => n > 9
+
+== two values matched at once
+fn f() {
+    match (a, b) {
+        (one, two) => 3
+    }
+}
+-- 3:9 one value is matched at a time, and the next one behind => with a match of its own

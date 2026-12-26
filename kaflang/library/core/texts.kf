@@ -7,14 +7,22 @@ pub native struct Text {
     pub native fn startsWith(_ part: string) -> bool
     pub native fn endsWith(_ part: string) -> bool
 
-    /// What stands between spaces and signs.
+    /// What stands between spaces and the ends of lines, with all its signs.
     pub native fn words() -> [string]
     pub native fn split(_ between: string) -> [string]
+    /// What stands before the first `at` and behind it, as in `if let name, value = line.cut(at: "=")`. Missing when it is not there.
+    pub native fn cut(at: string) -> (string, string)?
+    /// The rest of a text that begins and ends with these, as in `if let name = path.without(end: ".kf")`. Missing when it does not.
+    pub native fn without(start: string = "", end: string = "") -> string?
     /// Every `part` in it has become something else, from the first to the last. What came in that way is not looked at again.
     pub native fn replaced(_ part: string, by: string) -> string
     pub native fn trimmed() -> string
     pub native fn lowercased() -> string
     pub native fn uppercased() -> string
+
+    /// So many letters at least, with others before it, as in `"{minutes}".paddedStart(to: 2, with: '0')`.
+    pub fn paddedStart(to: int, with: char = ' ') -> string => [with; max(to - letters.count, 0)].joined() + self
+    pub fn paddedEnd(to: int, with: char = ' ') -> string => self + [with; max(to - letters.count, 0)].joined()
 
     pub native fn toInt() -> int?
     pub native fn toFloat() -> float?

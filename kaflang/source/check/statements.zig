@@ -167,6 +167,7 @@ fn conditionOf(body: *Body, written: tree.Condition) Error!Asked {
     const value = try values.settled(body, written.value, null);
     if (value.type.is != .maybe) return body.fail(written.value.span, "{f} is never missing", .{value.type});
     const there = value.type.is.maybe;
+    if (written.lent) return .{ .is = .{ .local = try lentPart(body, written, value, there), .value = value } };
     if (written.names.len == 1) return .{ .is = .{ .local = try body.declare(written.names[0], there, false), .value = value } };
 
     const whole = try values.hidden(body, there, written.value.span);
@@ -193,6 +194,15 @@ fn makeWhile(body: *Body, repeat: tree.While) Error!code.Statement {
     const inside = try asked.first(body, try loopBody(body, repeat.body));
     if (asked.is.local) |local| try watch.end(body, asked.is.value, &.{local});
     return .{ .repeat = .{ .condition = asked.is, .body = inside } };
+}
+
+/// `if let &user = users[id]`
+fn lentPart(body: *Body, written: tree.Condition, whole: *const Expr, type_: *const Type) Error!*Local {
+    if (written.names.len > 1) return body.fail(written.names[1].span, "only one can be lent here", .{});
+    try changes.need(body, whole, body.checker.newId(), null, written.value.span);
+    const local = try body.declare(written.names[0], type_, false);
+    local.lent = true;
+    return local;
 }
 
 fn loopBody(body: *Body, written: []const tree.Statement) Error!code.Block {
@@ -282,12 +292,37 @@ fn returned(body: *Body, value: ?*const tree.Expr, span: Span) Error!?*const Exp
     return try values.settled(body, written, wanted);
 }
 
+/// `user?.name = "Mona"` does nothing when there is no user.
+fn changeWhenThere(body: *Body, change: tree.Change, span: Span) Error!code.Statement {
+    const member = change.to[0].is.member;
+    const whole = try values.beforeDot(body, member.of);
+    if (whole.type.is != .maybe) return body.fail(change.to[0].span, "{f} is never missing", .{whole.type});
+    if (whole.is == .there) return body.fail(member.of.span, "only one ?. may stand in what changes. Begin with if let &name = ...", .{});
+
+    const local = try values.hidden(body, whole.type.is.maybe, member.of.span);
+    local.part_of = whole;
+    const watch = changes.watch(body);
+    const place = try values.valueMember(body, try body.expr(local.type, .{ .local = local }), member.name.text, member.name.span);
+    const inside = try changePlaces(body, try body.checker.arena.dupe(*const Expr, &.{place}), change, span);
+    try watch.end(body, whole, &.{local});
+    return .{ .choice = .{
+        .condition = .{ .local = local, .value = whole },
+        .then = .{ .statements = try body.checker.arena.dupe(code.Statement, &.{inside}) },
+        .otherwise = .{ .statements = &.{} },
+    } };
+}
+
 fn makeChange(body: *Body, change: tree.Change, span: Span) Error!code.Statement {
+    const may_be_missing = change.to.len == 1 and change.to[0].is == .member and change.to[0].is.member.maybe;
+    if (may_be_missing) return changeWhenThere(body, change, span);
+
     const to = try body.checker.arena.alloc(*const Expr, change.to.len);
-    for (change.to, to) |written, *place| {
-        place.* = try values.settled(body, written, null);
-        try changes.need(body, place.*, body.checker.newId(), null, written.span);
-    }
+    for (change.to, to) |written, *place| place.* = try values.settled(body, written, null);
+    return changePlaces(body, to, change, span);
+}
+
+fn changePlaces(body: *Body, to: []const *const Expr, change: tree.Change, span: Span) Error!code.Statement {
+    for (change.to, to) |written, place| try changes.need(body, place, body.checker.newId(), null, written.span);
 
     if (to.len > 1) {
         if (change.with != null) return body.fail(span, "only = can change several at once", .{});

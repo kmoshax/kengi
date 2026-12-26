@@ -88,6 +88,11 @@ pub fn Map(comptime Key: type, comptime Value: type) type {
             return table.values[table.find(key) orelse return null];
         }
 
+        pub fn known(self: *Self, key: Key) ?*Value {
+            const table = self.table orelse return null;
+            return &table.values[table.find(key) orelse return null];
+        }
+
         /// The value belongs to the map from now on, and the key is copied when it is new. Without a value the key goes.
         pub fn set(self: *Self, key: Key, value: ?Value) void {
             const present = value orelse return owning.discard(self.without(key));

@@ -89,17 +89,17 @@ pub const Body = struct {
     }
 
     pub fn addLocal(self: *Body, local: *Local) Error!void {
-        const is_taken = self.find(local.name) != null or self.isAround(local.name);
-        if (is_taken) return self.fail(local.span, "there is already a {s}", .{local.name});
+        const other: ?*const Local = self.known(local.name) orelse self.around(local.name);
+        if (other) |taken| return self.checker.failTaken(self.scope, local.name, local.span, taken.span);
         try hiding.declare(self.checker, self.scope, local);
         try self.locals.append(self.checker.arena, local);
     }
 
-    fn isAround(self: *const Body, name: []const u8) bool {
-        const function = self.function orelse return false;
-        const around = function.around orelse return false;
-        for (around.names) |each| if (std.mem.eql(u8, each, name)) return true;
-        return false;
+    fn around(self: *const Body, name: []const u8) ?*const Local {
+        const function = self.function orelse return null;
+        const outside = function.around orelse return null;
+        for (outside.names) |each| if (std.mem.eql(u8, each.name, name)) return each;
+        return null;
     }
 
     fn find(self: *const Body, name: []const u8) ?usize {

@@ -50,8 +50,10 @@ fn withoutSpan(reader: *Reader) Error!Statement.Is {
         },
         .@"fn" => return .{ .function = try members.function(reader, false, .must) },
         .name => {
-            if (reader.atWord("send", &.{ .name, .self })) {
-                _ = reader.take();
+            // `send(page)` calls a function of that name.
+            const has_bracket = reader.atWord("send", &.{.@"("}) and !reader.nextTouches();
+            if (has_bracket or reader.atWord("send", &.{ .name, .self })) {
+                _ = reader.takeAs(.word);
                 return .{ .send = try call(reader) };
             }
             if (reader.atWord("on", &.{.name})) return .{ .handler = try members.handler(reader) };
@@ -91,7 +93,7 @@ fn change(reader: *Reader, to: []const *const Expr) Error!?Statement.Is {
     if (!reader.sameLine()) return null;
     const sign = changes.get(@tagName(reader.now().tag)) orelse return null;
     _ = reader.take();
-    return .{ .change = .{ .to = try reader.arena.dupe(*const Expr, to), .with = sign.with, .value = try expressions.expression(reader) } };
+    return .{ .change = .{ .to = try reader.arena.dupe(*const Expr, to), .with = sign.with, .value = try valueFor(reader, to.len) } };
 }
 
 const ChangeSign = struct { with: ?tree.Operator };
@@ -135,7 +137,12 @@ fn variable(reader: *Reader) Error!tree.Variable {
     const names = try commaNames(reader);
     const its_type = if (reader.eat(.@":")) try types.full(reader) else null;
     if (!reader.eat(.@"=")) return reader.fail("wanted = and a value");
-    return .{ .names = names, .changes = may_change, .type = its_type, .value = try expressions.expression(reader) };
+    return .{ .names = names, .changes = may_change, .type = its_type, .value = try valueFor(reader, names.len) };
+}
+
+/// Several places take several values: `a, b = b, a`.
+fn valueFor(reader: *Reader, places: usize) Error!*const Expr {
+    return if (places > 1) sideBySide(reader) else expressions.expression(reader);
 }
 
 fn commaNames(reader: *Reader) Error![]const tree.Name {
@@ -161,9 +168,11 @@ fn otherwise(reader: *Reader) Error![]const Statement {
 }
 
 fn condition(reader: *Reader) Error!tree.Condition {
-    const names = if (reader.eat(.let)) try commaNames(reader) else return .{ .value = try expressions.head(reader) };
+    if (!reader.eat(.let)) return .{ .value = try expressions.head(reader) };
+    const lent = reader.eat(.@"&");
+    const names = try commaNames(reader);
     try reader.need(.@"=");
-    return .{ .names = names, .value = try expressions.head(reader) };
+    return .{ .names = names, .lent = lent, .value = try expressions.head(reader) };
 }
 
 fn loop(reader: *Reader) Error!tree.For {
@@ -182,7 +191,7 @@ pub fn leave(reader: *Reader) Error!tree.Leave {
     const word = reader.take();
     const may_have_value = word.tag == .@"return" or word.tag == .fail;
     const at_end = reader.now().first or reader.atAny(&.{ .@"}", .@")", .@",", .end });
-    const value = if (may_have_value and !at_end) try leaveValue(reader) else null;
+    const value = if (may_have_value and !at_end) try sideBySide(reader) else null;
 
     return switch (word.tag) {
         .@"return" => .{ .how = .@"return", .value = value },
@@ -193,7 +202,7 @@ pub fn leave(reader: *Reader) Error!tree.Leave {
 }
 
 /// `return at, true` gives back two values, as a tuple.
-fn leaveValue(reader: *Reader) Error!*const Expr {
+fn sideBySide(reader: *Reader) Error!*const Expr {
     const from = reader.now().span.from;
     const first = try expressions.expression(reader);
     const has_more = reader.open_brackets == 0 and reader.at(.@",");

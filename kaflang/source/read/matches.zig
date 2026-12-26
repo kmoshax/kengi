@@ -69,6 +69,8 @@ fn pattern(reader: *Reader) Error!Pattern {
         return .{ .case = .{ .name = name, .carries = carries } };
     }
 
+    if (reader.at(.@"(")) return reader.refuse(reader.now().span.from, "one value is matched at a time, and the next one behind => with a match of its own");
+
     const at_value = reader.atAny(&.{ .number, .text, .letter, .@"-", .true, .false, .null });
     if (!at_value) return reader.fail("wanted a case or a value");
     const first = try expressions.single(reader);

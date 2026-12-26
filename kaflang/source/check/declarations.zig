@@ -204,7 +204,7 @@ fn needDifferentNames(checker: *Checker, scope: Scope, list: []const tree.Member
         const name = nameOf(member) orelse continue;
         for (list[0..i]) |earlier| {
             const other = nameOf(earlier) orelse continue;
-            if (std.mem.eql(u8, name.text, other.text)) return checker.fail(scope, name.span, "there is already a {s}", .{name.text});
+            if (std.mem.eql(u8, name.text, other.text)) return checker.failTaken(scope, name.text, name.span, other.span);
         }
     }
 }
@@ -341,8 +341,8 @@ fn needDifferentCases(checker: *Checker, enumeration: *program.Enum) Error!void 
     const declared = enumeration.declared;
     try needDifferentNames(checker, enumeration.scope, declared.members);
     for (declared.cases, 0..) |case, i| {
-        const is_known = enumeration.caseIndex(case.name.text).? != i;
-        if (is_known) return checker.fail(enumeration.scope, case.name.span, "there is already a {s}", .{case.name.text});
+        const first = enumeration.caseIndex(case.name.text).?;
+        if (first != i) return checker.failTaken(enumeration.scope, case.name.text, case.name.span, declared.cases[first].name.span);
     }
     if (holds(enumeration.type, enumeration.type)) {
         return checker.fail(enumeration.scope, declared.name.span, "a {s} would hold itself, and never end. Put the inner ones in a list", .{enumeration.name});

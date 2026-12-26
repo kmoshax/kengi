@@ -53,7 +53,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - What is wanted reaches everything inside, through lists, brackets, choices and functions: in `let line: [vec3<m>] = marks.map(at => (at.x,
   0m, at.y))` every `(x, y, z)` is a vector. It never changes what a name already is, and only fills in what is still open. Where nothing is
   wanted, a list takes the type that holds all of its items, so `[0, 0.25]` are two floats.
-- `&buffer` lends something to be changed for the length of a call, and `for &item in items` for one round. It cannot be kept, and nothing
+- `&buffer` lends something to be changed for the length of a call, `for &item in items` for one round, and `if let &user = users[id]` for as
+  long as it is there. `users[id]?.age += 1` and `users[id]?.rename("Mona")` do the same for one change. It cannot be kept, and nothing
   can be lent twice at once. There are no other pointers.
 - Whoever receives a function says what happens with it. `change: &fn(T) -> To` is only lent: it can be called and lent on, but not kept. So
   what stands in `names.map(name => ...)`, or in the braces behind a call, looks at everything around it where that is, copies nothing, and
@@ -123,7 +124,9 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - **Ranges** say where they end: `0..<10` stops before, `1..=9` reaches it. A bare `..` is a mistake. With sums in it, it has spaces:
   `top - 3 ..< top`. Something that receives one says `Range<int>`.
 - **Texts** hold code in `{ }`, and `\{` is a brace. `"""` begins a long one. A text has no `[0]` and no length of its own: `text.letters`
-  or `text.bytes` says which is meant. `'a'` is one letter, and goes into a text by itself.
+  or `text.bytes` says which is meant. `'a'` is one letter, and goes into a text by itself. It is no number, but `int('a')` is one.
+- `text.words()` is what stands between spaces, and `split(", ")` what stands between these. `if let name, value = line.cut(at: "=")` takes
+  apart what is there once, and `if let name = path.without(end: ".kf")` takes off an end or a start.
 - **Lists** answer the usual questions: `people.sorted(by: person => person.age)`, `prices.largest()`, `goods.sum(good => good.price)`,
   `names.find(name => name.isEmpty)`, `names.joined(", ")`. `ages.keys` and `ages.values` of a map are lists, and a range can be asked too, as in `(0..<3).map(row => row * 2)`. What may be sorted
   is `Ordered`: numbers, letters, texts, `bool`, and several of them side by side, so `by: person => (person.town, person.name)`. There is
@@ -145,7 +148,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   between two of them must be written out. A function may also receive something with `using`.
 - A struct may define `+ - * / <` for itself. No new symbols can be made. `==` and printing work by themselves.
 - `fn(int) -> bool` is a type, and so is `(vec3<m>, bool)`. `let name, age = split(line)` takes one apart,
-  and so do `if let word, count = next()` and `for x, y in places`. Its parts have no numbers, because `.0` tells nobody what it is.
+  and so do `if let word, count = next()` and `for x, y in places`. Several places take several values,
+  as in `a, b = b, a`. Its parts have no numbers, because `.0` tells nobody what it is.
 - What has a `<T>` finds it in what it is given: `Box(3)` is a `Box<int>`. Where nothing shows it, `Box<int>()` or `let box: Box<int> = Box()`
   says it.
 - **`state open { }`** holds fields, functions and handlers that exist only in that state. From elsewhere it is something that may be

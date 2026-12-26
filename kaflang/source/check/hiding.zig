@@ -24,7 +24,7 @@ pub fn use(checker: *Checker, scope: Scope, declared: Module.Declared, how: @Fie
 pub fn declare(checker: *Checker, scope: Scope, local: *const Local) Error!void {
     const declared = scope.module.names.get(local.name) orelse return;
     const is_told_apart = declared.item.is == .function and !isCalled(local);
-    if (declared.file == scope.file and !is_told_apart) return checker.fail(scope, local.span, "there is already a {s}", .{local.name});
+    if (declared.file == scope.file and !is_told_apart) return checker.failTaken(scope, local.name, local.span, declared.item.name().span);
     try checker.hidings.append(checker.arena, .{ .local = local, .scope = scope, .by = declared });
 }
 

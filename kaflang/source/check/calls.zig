@@ -93,8 +93,10 @@ fn byMember(body: *Body, member: Member, given: Arguments, wanted: ?*const Type,
     if (of.type.is != .maybe) return body.fail(member.of.span, "{f} is never missing", .{of.type});
     const local = try values.hidden(body, of.type.is.maybe, member.of.span);
     local.part_of = of;
-    const there = try body.expr(local.type, .{ .local = local });
-    return values.whenThere(body, of, local, try onNamedMember(body, there, member.name, given, wanted, span));
+    const watch = changes.watch(body);
+    const inside = try onNamedMember(body, try body.expr(local.type, .{ .local = local }), member.name, given, wanted, span);
+    try watch.end(body, of, &.{local});
+    return values.whenThere(body, of, local, inside);
 }
 
 fn onNamedMember(body: *Body, of: *const Expr, name: tree.Name, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {

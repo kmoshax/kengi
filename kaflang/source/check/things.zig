@@ -207,7 +207,7 @@ pub const Names = struct {
     scope: Scope,
     kind: ?*const program.Kind = null,
     outside: ?*const Names = null,
-    known: std.StringHashMapUnmanaged(void) = .empty,
+    known: std.StringHashMapUnmanaged(Span) = .empty,
 
     pub fn addMember(self: *Names, member: tree.Member) Error!void {
         switch (member) {
@@ -225,11 +225,11 @@ pub const Names = struct {
             return self.checker.fail(self.scope, name.span, "every {s} has a {s} already", .{ kind.declared.name.text, name.text });
         };
         const is_built_in = std.mem.eql(u8, name.text, "state") or std.mem.eql(u8, name.text, "remove");
-        const is_outside = self.outside != null and self.outside.?.known.contains(name.text);
-        const entry = try self.known.getOrPut(self.checker.arena, name.text);
-        if (is_built_in or is_outside or entry.found_existing) {
-            return self.checker.fail(self.scope, name.span, "there is already a {s}", .{name.text});
-        }
+        if (is_built_in) return self.checker.fail(self.scope, name.span, "every {s} has a {s} already", .{ if (self.kind) |kind| kind.declared.name.text else "thing", name.text });
+
+        const other = self.known.get(name.text) orelse if (self.outside) |outside| outside.known.get(name.text) else null;
+        if (other) |taken| return self.checker.failTaken(self.scope, name.text, name.span, taken);
+        try self.known.put(self.checker.arena, name.text, name.span);
     }
 };
 

@@ -48,7 +48,7 @@ pub fn ownerOf(w: *const Writer, value: *const Expr) Owner {
 
         .choice => |choice| ownerOf(w, choice.yes).with(ownerOf(w, choice.no)),
         .missing => |missing| ownerOf(w, missing.of).with(ownerOfBlock(w, missing.then)),
-        .there => |there| if (ownerOf(w, there.of) == .receiver) .receiver else ownerOf(w, there.then),
+        .there => |there| if (ownerOf(w, there.of) == .receiver or there.local.disturbed) .receiver else ownerOf(w, there.then),
         .match => |match| if (ownerOf(w, match.of) == .receiver or copiesParts(match)) .receiver else ownerOfAnswers(w, match.arms),
         .questions => |questions| ownerOfAnswers(w, questions),
 
@@ -183,6 +183,7 @@ const Changing = struct {
             .wait, .together => self.othersWork(),
             .remove => if (self.sends_now) self.othersWork(),
             .named => |function| if (self.letsOthersWork(function)) self.othersWork(),
+            .there => |there| if (there.local.lent) self.changed(there.of),
             else => {},
         }
         if (!self.found) try inside.ofValue(other, self);
@@ -192,6 +193,7 @@ const Changing = struct {
         switch (other) {
             .change => |change| for (change.to) |place| self.changed(place),
             .each => |each| if (each.lent) self.changed(each.of),
+            .choice => |choice| if (choice.condition.local) |local| if (local.lent) self.changed(choice.condition.value),
             .send => if (self.sends_now) self.othersWork(),
             else => {},
         }

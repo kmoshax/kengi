@@ -61,10 +61,21 @@ fn function(reader: *Reader) Error!?*const Expr {
     } else if (reader.at(.@"(") and isFunction(reader)) {
         _ = reader.take();
         receives = try reader.list(tree.Name, .@")", Reader.name);
-    } else return null;
+    } else {
+        if (hasTypes(reader)) return reader.refuse(from, "what a function receives has no types here. They stand where it goes: let isBig: fn(int) -> bool = n => n > 9");
+        return null;
+    }
 
     try reader.need(.@"=>");
     return try node(reader, from, .{ .function = .{ .receives = receives, .body = try code.shortBody(reader) } });
+}
+
+/// `(n: int) => ...`
+fn hasTypes(reader: *const Reader) bool {
+    if (!reader.at(.@"(") or reader.next().tag != .name or reader.tokens[reader.position + 2].tag != .@":") return false;
+    var i = reader.position + 3;
+    while (reader.tokens[i].tag != .@")") : (i += 1) if (reader.tokens[i].tag == .end or reader.tokens[i].tag == .@"(") return false;
+    return reader.tokens[i + 1].tag == .@"=>";
 }
 
 /// Whether the bracket that opens here holds only names, and `=>` comes after it.

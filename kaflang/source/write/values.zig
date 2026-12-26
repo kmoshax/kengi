@@ -318,12 +318,16 @@ fn back(w: *Writer, value: *const Expr) Error!void {
 fn ifThere(w: *Writer, there: @FieldType(Expr.Is, "there"), want: Want) Error!void {
     const is_own = borrowing.ownerOf(w, there.of) == .receiver;
     try w.print("(if (", .{});
-    try present(w, there.of, if (is_own) .kept else .seen);
-    try w.print(") |", .{});
-    if (is_own) {
+    if (there.local.lent) {
+        try placeThere(w, there.of);
+    } else {
+        try present(w, there.of, if (is_own) .kept else .seen);
+        try w.print(") |", .{});
+    }
+    if (is_own or there.local.disturbed) {
         const number = w.helper();
         try w.print("shared_{d}| there_{d}: {{\n", .{ there.local.id, number });
-        try statements.settle(w, there.local, .moved);
+        try statements.settle(w, there.local, if (is_own) .moved else .copied);
         try w.print("break :there_{d} ", .{number});
         try kept(w, there.then);
         return w.print(";\n}} else null)", .{});
@@ -332,6 +336,23 @@ fn ifThere(w: *Writer, there: @FieldType(Expr.Is, "there"), want: Want) Error!vo
     try w.print("| ", .{});
     try wanted(w, there.then, want);
     try w.print(" else null)", .{});
+}
+
+/// Zig gives a pointer to what is in this place, if there is something. Ends where the name for that follows.
+pub fn placeThere(w: *Writer, value: *const Expr) Error!void {
+    const is_whole_entry = value.is == .entry and value.is.entry.default == null;
+    if (!is_whole_entry) {
+        try place(w, value);
+        return w.print(") |*", .{});
+    }
+    const entry = value.is.entry;
+    const home = try homes.open(w, null, &.{ .{ .value = entry.of, .how = .lent }, .{ .value = entry.key } });
+    try place(w, entry.of);
+    try w.print(".known(", .{});
+    try write(w, entry.key);
+    try w.print(")", .{});
+    try homes.close(w, home);
+    try w.print(") |", .{});
 }
 
 /// It may be missing. A thing that is gone is missing too, wherever it was kept.

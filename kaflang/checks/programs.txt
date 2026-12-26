@@ -95,7 +95,7 @@ fn f(a: A) => a.y
 fn f(a: int) {
     let a = 3
 }
--- 2:9 there is already a a
+-- 2:9 there is already a a, in line 1
 
 == hidden function
 const wide = 2
@@ -108,9 +108,9 @@ fn f() {
     fn g() {}
 }
 fn i(g: &fn()) {}
--- 7:9 there is already a wide
--- 8:8 there is already a g
--- 10:6 there is already a g
+-- 7:9 there is already a wide, in line 1
+-- 8:8 there is already a g, in line 5
+-- 10:6 there is already a g, in line 2
 -- 6:9 this file also uses the h of :3, so one of the two needs another name
 
 == two of the same name
@@ -123,7 +123,7 @@ struct A {
     x: int
     x: float
 }
--- 3:5 there is already a x
+-- 3:5 there is already a x, in line 2
 
 == change a let
 fn f() {
@@ -753,8 +753,8 @@ actor Inside {
 struct Plain {
     on start {}
 }
--- 7:5 there is already a remove
--- 12:17 there is already a value
+-- 7:5 every actor has a remove already
+-- 12:17 there is already a value, in line 11
 -- 15:7 a Carries begins as first, so who needs a value there
 -- 20:23 a state has no states inside
 -- 24:8 only what is made with a kind has handlers and states
@@ -1115,7 +1115,7 @@ kind actor(size: int = 2) {
 }
 
 fn main() {}
--- 5:8 there is already a start
+-- 5:8 there is already a start, in line 4
 
 == a library that keeps its things itself
 import stage.*
@@ -1330,15 +1330,15 @@ struct Box {
         fn grow() {}
     }
 }
--- 2:12 there is already a total
--- 7:12 there is already a total
+-- 2:12 there is already a total, in line 1
+-- 7:12 there is already a total, in line 6
 -- 19:13 there is no one here
 -- 25:24 there is no later here
--- 32:8 there is already a one
+-- 32:8 there is already a one, in line 31
 -- 36:8 a function inside of another one has no types of its own, so write this one outside
 -- 40:43 say what down gives, because it needs itself
--- 45:9 there is already a one
--- 50:24 there is already a total
+-- 45:9 there is already a one, in line 44
+-- 50:24 there is already a total, in line 48
 -- 13:16 total belongs to the outside, and in here is only a copy of it
 -- 57:9 count belongs to the outside, and in here is only a copy of it
 
@@ -1872,3 +1872,60 @@ fn main() {
 -- 19:18 say which types it has, such as Box<int>( )
 -- 20:18 nothing here says what T is. Say what is wanted, such as let a: ... =
 -- 14:37 this has no place where a change would stay
+
+== what may be missing changes only where it is kept
+struct Good {
+    count: int
+
+    fn sell(_ wanted: int) { count -= wanted }
+}
+
+struct Shop {
+    best: Good? = null
+    all: [Good] = []
+}
+
+fn taken(_ good: &Good?) -> int {
+    good = null
+    return 1
+}
+
+fn main() {
+    let fixed: Good? = Good(1)
+    fixed?.count = 2
+    fixed?.sell(1)
+    var shop: Shop? = Shop()
+    shop?.best?.count = 3
+    shop?.all.first?.count = 3
+    if let all = shop?.all { all.first?.sell(1) }
+    var good: Good? = Good(3)
+    good?.sell(taken(&good))
+    good?.count = taken(&good)
+    if let &one = good { good = null }
+    if let &a, b = good {}
+    if let &one = Good(3) {}
+    if let &one = taken { }
+    var sure = Good(2)
+    sure?.count = 2
+    (good, sure) = 3
+    good, sure = 4
+}
+-- 22:5 only one ?. may stand in what changes. Begin with if let &name = ...
+-- 23:15 [Good]? may be missing. Write ?.first
+-- 29:16 only one can be lent here
+-- 30:19 Good is never missing
+-- 31:19 fn(Good?) -> int is never missing
+-- 33:5 Good is never missing
+-- 34:20 wanted (Good?, Good), found int
+-- 35:18 wanted (Good?, Good), found int
+-- 26:22 what stands before ?. is a part of this, so it cannot change now
+-- 27:25 what stands before ?. is a part of this, so it cannot change now
+-- 28:26 one is a part of this, so it cannot change now
+-- 19:5 fixed cannot change. Make it with var, or receive it as &
+-- 20:12 fixed cannot change. Make it with var, or receive it as &
+-- 24:41 this has no place where a change would stay
+-- 34:5 this has no place where a change would stay
+
+== a letter is no number
+fn next(_ letter: char) -> char => letter + 1
+-- 1:36 a letter is no number, but int(letter) is one, and char(number) the way back

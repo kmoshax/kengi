@@ -315,7 +315,8 @@ const Cutter = struct {
             }
         }
         self.stayInside();
-        return self.fail(from, "this text is never closed");
+        if (is_long) return self.fail(from, "this text is never closed");
+        return self.fail(from, "this text does not end in its line. One of several lines stands between \"\"\" and \"\"\"");
     }
 
     /// Code inside the `{ }` of a text may hold texts of its own.

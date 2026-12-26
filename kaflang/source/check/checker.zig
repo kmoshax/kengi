@@ -189,6 +189,12 @@ pub const Checker = struct {
         return self.mistakes.fail(scope.file.source, span, what, args);
     }
 
+    /// Both are in the same file.
+    pub fn failTaken(self: *Checker, scope: program.Scope, name: []const u8, span: Span, other: Span) Error {
+        const line, _ = scope.file.source.lineAndColumn(other.from);
+        return self.fail(scope, span, "there is already a {s}, in line {d}", .{ name, line });
+    }
+
     /// The same for the same declaration and types.
     pub fn keyOf(self: *Checker, declared: *const anyopaque, owner: ?*const Type, given: []const program.Given, types: []const *const Type) error{OutOfMemory}![]const u8 {
         var key: std.Io.Writer.Allocating = .init(self.arena);

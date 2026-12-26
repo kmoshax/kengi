@@ -68,10 +68,10 @@ fn whatItUses(body: *Body, written: *const tree.Function) Error!Function.Around 
     return .{ .receives = receives.items, .functions = others.items, .names = try namesHere(body) };
 }
 
-fn namesHere(body: *Body) Error![]const []const u8 {
+fn namesHere(body: *Body) Error![]const *const Local {
     const arena = body.checker.arena;
-    var found: std.ArrayList([]const u8) = .empty;
-    for (body.locals.items) |local| try found.append(arena, local.name);
+    var found: std.ArrayList(*const Local) = .empty;
+    for (body.locals.items) |local| try found.append(arena, local);
     if (body.function) |function| if (function.around) |around| try found.appendSlice(arena, around.names);
     return found.items;
 }

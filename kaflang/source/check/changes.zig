@@ -36,6 +36,8 @@ pub const Needed = struct {
     is_kept: bool = false,
     /// The place belongs to the function around this one, which gave away a copy.
     outside: bool,
+    /// It changes because this part of it does.
+    part: ?*const Local = null,
     by: ?*Function,
     scope: Scope,
     span: Span,
@@ -101,15 +103,24 @@ pub fn isAtWork(by: ?*const Function) bool {
 }
 
 pub fn need(body: *Body, place: *const Expr, call: usize, called: ?*const Function, span: Span) Error!void {
+    return needThrough(body, null, place, call, called, span);
+}
+
+fn needThrough(body: *Body, part: ?*const Local, place: *const Expr, call: usize, called: ?*const Function, span: Span) Error!void {
     try body.checker.changes.append(body.checker.arena, .{
         .place = place,
         .call = call,
         .called = called,
         .outside = isOutside(body, place),
+        .part = part,
         .by = body.function,
         .scope = body.scope,
         .span = span,
     });
+
+    const root = rootOf(place) orelse return;
+    const is_part = root.isUnnamed() and root.part_of != null and !root.type.isThing();
+    if (is_part) try needThrough(body, root, root.part_of.?, call, called, span);
 }
 
 /// `wait` stands here.
@@ -227,6 +238,7 @@ pub const Contents = struct {
 
 pub fn checkAll(checker: *Checker) error{OutOfMemory}!void {
     findWhatFunctionsDo(checker);
+    lendUnnamed(checker);
     together.findWhoRunsAtOnce(checker);
     for (checker.watched.items) |watched| try checkWatched(checker, watched);
     for (checker.changes.items, 0..) |needed, i| if (needed.place != null and needed.happens()) {
@@ -260,6 +272,16 @@ fn findWhatFunctionsDo(checker: *Checker) void {
     }
 }
 
+/// `user?.rename()` changes the user itself, if that is what it does.
+fn lendUnnamed(checker: *Checker) void {
+    for (checker.changes.items) |needed| {
+        const place = needed.place orelse continue;
+        const root = rootOf(place) orelse continue;
+        const is_changed = needed.happens() and root.isUnnamed() and !root.type.isThing();
+        if (is_changed) root.lent = true;
+    }
+}
+
 /// Whether something new is known about the function that does this.
 fn learn(by: *Function, needed: Needed) bool {
     const place = needed.place orelse {
@@ -285,9 +307,12 @@ pub fn isState(place: *const Expr) bool {
 fn checkWatched(checker: *Checker, watched: Watched) error{OutOfMemory}!void {
     for (checker.changes.items[watched.from..watched.to]) |needed| {
         if (!needed.happens() or needed.isLater() or !mayMeet(needed.place, watched.place)) continue;
+        if (needed.part != null and needed.part == watched.locals[0]) continue;
         for (watched.locals) |local| {
             local.disturbed = true;
-            if (local.lent) try checker.mistakes.add(watched.scope.file.source, needed.span, "{s} is a part of this, so it cannot change now", .{local.name});
+            if (!local.lent) continue;
+            const name = if (local.isUnnamed()) "what stands before ?." else local.name;
+            try checker.mistakes.add(watched.scope.file.source, needed.span, "{s} is a part of this, so it cannot change now", .{name});
         }
         return;
     }
@@ -339,7 +364,7 @@ pub fn thingOf(place: *const Expr) ?*const Expr {
 }
 
 /// The variable that a place is in.
-pub fn rootOf(place: *const Expr) ?*const Local {
+pub fn rootOf(place: *const Expr) ?*Local {
     if (place.is == .local) return place.is.local;
     return rootOf(outer(place) orelse return null);
 }

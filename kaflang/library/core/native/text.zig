@@ -10,6 +10,8 @@ pub const Letter = written.Letter;
 
 const Bytes = []const u8;
 
+const spaces = " \t\r\n";
+
 pub const Text = struct {
     start: [*]const u8 = "",
     size: Size = .{},
@@ -105,22 +107,21 @@ pub const Text = struct {
     }
 
     pub fn words(self: Text) List(Text) {
-        const all = self.slice();
         var found: List(Text) = .{};
-        var going: Going = .{ .text = all };
-        var start: ?usize = null;
-        while (true) {
-            const at = going.at;
-            const letter = going.next();
-            const is_inside = letter != null and (Letter.isLetter(letter.?) or written.isDigit(letter.?));
-            if (is_inside) {
-                if (start == null) start = at;
-                continue;
-            }
-            if (start) |from| found.append(.part(all[from..at]));
-            start = null;
-            if (letter == null) return found;
-        }
+        var parts = std.mem.tokenizeAny(u8, self.slice(), spaces);
+        while (parts.next()) |word| found.append(.part(word));
+        return found;
+    }
+
+    pub noinline fn cut(self: Text, sign: Text) ?struct { Text, Text } {
+        if (sign.size.count == 0) crash("a text is cut at something");
+        const before, const behind = std.mem.cut(u8, self.slice(), sign.slice()) orelse return null;
+        return .{ .part(before), .part(behind) };
+    }
+
+    pub fn without(self: Text, start: Text, end: Text) ?Text {
+        const behind = std.mem.cutPrefix(u8, self.slice(), start.slice()) orelse return null;
+        return .part(std.mem.cutSuffix(u8, behind, end.slice()) orelse return null);
     }
 
     /// Not put into its caller, whose line would be lost when this stops the program.
@@ -145,7 +146,7 @@ pub const Text = struct {
     }
 
     pub fn trimmed(self: Text) Text {
-        return .part(std.mem.trim(u8, self.slice(), " \t\r\n"));
+        return .part(std.mem.trim(u8, self.slice(), spaces));
     }
 
     pub fn lowercased(self: Text) Text {

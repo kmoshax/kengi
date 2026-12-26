@@ -276,7 +276,7 @@ pub const Function = struct {
         /// Others from there that it can call, and itself.
         functions: []const *Local,
         /// Everything that has a name there, so that nothing in here hides it.
-        names: []const []const u8,
+        names: []const *const Local,
     };
 
     pub const Declared = union(enum) {
@@ -320,4 +320,9 @@ pub const Local = struct {
     function: ?*Function = null,
     /// It is only another name for a part of this.
     part_of: ?*const code.Expr = null,
+
+    /// What stands before `?.`, once it is there.
+    pub fn isUnnamed(self: *const Local) bool {
+        return self.name.len == 0;
+    }
 };

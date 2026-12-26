@@ -358,7 +358,7 @@ fn main() {
     print("quote \" brace \{ back \\ {[ "a": 'b' ]}")
 }
 -- straße, ωmega и مرحبا STRAßE, ΩMEGA И مرحبا
--- ["Straße", "Ωmega", "и", "مرحبا"] 21 29
+-- ["Straße,", "Ωmega", "и", "مرحبا"] 21 29
 -- ["a", "b", "", "c"]
 -- [x] 12 1.5 null
 -- true true true true
@@ -3967,3 +3967,182 @@ fn main() {
 -- 0
 -- [1, 2]
 -- Named<int>(name: "x", value: 3)
+
+== what may be missing changes where it is
+struct Good {
+    name: string
+    count: int
+    tags: [string] = []
+
+    fn sell(_ wanted: int = 1) -> int {
+        count -= wanted
+        return count
+    }
+
+    fn rename(_ to: string) { name = to + "!" }
+    fn show(_ more: string) -> string => "{name} {count} {more}"
+}
+
+struct Shop {
+    best: Good? = null
+    stock: [string: Good] = [:]
+    shelf: [Good?] = [null, null]
+
+    fn restock() {
+        best?.count += 10
+        stock["tea"]?.count += 10
+        stock["no" + "thing"]?.count += 10
+        shelf[1]?.rename("second")
+        if let &tea = stock["t" + "ea"] {
+            tea.tags.append("fresh")
+            tea.tags.append("green")
+            tea.count += 1
+        }
+    }
+}
+
+fn main() {
+    var one: Good? = Good("one", count: 1)
+    one?.count = 5
+    one?.name += "s"
+    one?.tags = ["a", "b"]
+    print(one?.sell(2))
+    one?.rename("uno")
+    print(one)
+
+    var none: Good? = null
+    none?.count = 5
+    none?.rename("x")
+    print("{none?.sell()} {none}")
+
+    var shop = Shop()
+    shop.restock()
+    print(shop)
+    shop.best = one
+    shop.stock["tea"] = Good("tea", count: 3)
+    shop.shelf[1] = Good("x", count: 0)
+    shop.restock()
+    print(shop)
+    if let &best = shop.best {
+        best.count = 0
+        best.rename("best")
+    } else {
+        print("no best")
+    }
+    print(shop.best)
+    print(one)
+
+    var lists: [string: [int]] = ["a": [3, 1]]
+    lists["a"]?.append(7)
+    lists["b"]?.append(7)
+    print(lists)
+    let name = one?.show(renamed(&one))
+    print(name)
+}
+
+fn renamed(_ good: &Good?) -> string {
+    good = Good("gone", count: 9)
+    return "after"
+}
+-- 3
+-- Good(name: "uno!", count: 3, tags: ["a", "b"])
+-- null null
+-- Shop(best: null, stock: [:], shelf: [null, null])
+-- Shop(best: Good(name: "uno!", count: 13, tags: ["a", "b"]), stock: ["tea": Good(name: "tea", count: 14, tags: ["fresh", "green"])], shelf: [null, Good(name: "second!", count: 0, tags: [])])
+-- Good(name: "best!", count: 0, tags: ["a", "b"])
+-- Good(name: "uno!", count: 3, tags: ["a", "b"])
+-- ["a": [3, 1, 7]]
+-- uno! 3 after
+-- copies of values with memory: 4
+
+== something is sent to whoever is there
+kind actor {
+    on start
+}
+
+actor Printer(name: string) {
+    count = 0
+    on show(what: string) {
+        count += 1
+        print("{name}: {what}")
+    }
+    on total -> int => count
+}
+
+struct Desk { best: Printer? }
+
+fn main() {
+    let first: Printer? = Printer("a")
+    let none: Printer? = null
+    send first?.show("one")
+    send none?.show("two")
+    let any: Actor = Printer("b")
+    send (any as? Printer)?.show("three")
+    let desk: Desk? = Desk(best: first)
+    send desk?.best?.show("four")
+    if let there = first { print(wait there.total()) }
+    print(wait first?.total())
+    print(wait none?.total() ?? -1)
+}
+-- a: one
+-- b: three
+-- a: four
+-- 2
+-- 2
+-- -1
+
+== several places take several values
+fn pair() -> (int, string) {
+    return 1, "one"
+}
+
+fn main() {
+    var a, b = 1, 2
+    a, b = b, a
+    print("{a} {b}")
+    let n, name = pair()
+    print("{n} {name}")
+    var list = [3, 1, 2]
+    list[0], list[2] = list[2], list[0]
+    print(list)
+    var words = ["x" + "y", "z" + "w"]
+    words[0], words[1] = words[1], words[0]
+    print(words)
+    let from, to = words[0], words[1]
+    print("{from} {to}")
+}
+-- 2 1
+-- 1 one
+-- [2, 1, 3]
+-- ["zw", "xy"]
+-- zw xy
+-- copies of values with memory: 3
+
+== texts are cut and filled up
+fn main() {
+    for seconds in [5, 65, 3600] { print("{seconds / 60}:{"{seconds % 60}".paddedStart(to: 2, with: '0')}") }
+    print("|{"é".paddedEnd(to: 3)}|{"long".paddedStart(to: 3)}|{"".paddedStart(to: 0)}|")
+
+    if let name, value = "path=/home=x".cut(at: "=") { print("{name} is {value}") }
+    print("nothing".cut(at: "="))
+    print("a.b.".cut(at: "."))
+
+    print("main.kf".without(end: ".kf"))
+    print("main.kf".without(start: "main", end: ".kf"))
+    print("main.kf".without(start: "x"))
+    print("aba".without(start: "ab", end: "ba"))
+    print("  so,  it is\n\tgood ".words())
+}
+-- 0:05
+-- 1:05
+-- 60:00
+-- |é  |long||
+-- path is /home=x
+-- null
+-- ("a", "b.")
+-- main
+-- 
+-- null
+-- null
+-- ["so,", "it", "is", "good"]
+-- copies of values with memory: 2

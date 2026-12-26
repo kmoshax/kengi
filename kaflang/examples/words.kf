@@ -5,7 +5,8 @@ fn main(args: [string]) -> void! {
     var counts: [string: int] = [:]
     for path in args {
         let text = try wait file.read(path)
-        for word in text.lowercased().words() {
+        let letters = text.lowercased().letters.map(letter => letter.isLetter ? letter : ' ')
+        for word in letters.joined().words() {
             counts[word, default: 0] += 1
         }
     }

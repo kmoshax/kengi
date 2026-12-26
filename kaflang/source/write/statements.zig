@@ -181,6 +181,16 @@ fn beginVariable(w: *Writer, local: *const Local) Error!void {
 
 /// Also writes what is done then.
 fn condition(w: *Writer, asked: code.Condition, then: code.Block) Error!void {
+    if (asked.local) |local| if (local.lent) {
+        try w.print("(", .{});
+        try values.placeThere(w, asked.value);
+        try w.name(local.name, local.id);
+        try w.print("| {{\n", .{});
+        try use(w, local);
+        try all(w, then.statements);
+        return w.print("}}", .{});
+    };
+
     const has_owner = asked.local == null or borrowing.ownerOf(w, asked.value) != .receiver;
     try w.print("(", .{});
     try values.present(w, asked.value, if (has_owner) .seen else .kept);
