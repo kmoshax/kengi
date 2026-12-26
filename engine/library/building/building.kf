@@ -1,0 +1,166 @@
+//! Builds maps out of simple shapes. A program that does so stands in the folder `workshop` of a game, and whatever it saves can be
+//! played in.
+import engine.*
+import math.*
+
+/// Everything in it is drawn, catches light, and stops whoever walks and whatever flies.
+pub fn newLevel() -> Level => beginLevel()
+
+native fn beginLevel() -> Level
+
+pub native struct Level {
+    /// Writes it down: `maps/station` is a map, and `shapes/crate` is a shape that the game can draw anywhere.
+    pub native fn save(_ name: string)
+
+    /// Somewhere that the game finds again by this name, and which way to look there.
+    pub native fn mark(_ name: string, _ place: vec3<m>, yaw: rad = 0)
+    /// `light` is what falls on a wall one metre away. It reaches no farther than `reach`.
+    pub native fn lamp(_ place: vec3<m>, reach: m, light: vec3 = (6, 4.32, 2.52))
+
+    /// Any shape without dents, from its flat sides. The order of their corners does not matter. Nobody bumps into it when it is not `solid`.
+    pub native fn shape(_ sides: [[vec3<m>]], _ material: Material, solid: bool = true)
+    /// Something round, as if made on a lathe. `profile` says how far along it is and how thick there, from one end to the other, and may
+    /// come back inside of it. It is only there for the eye.
+    pub native fn turned(_ begin: vec3<m>, along: vec3, profile: [vec2<m>], _ material: Material, sides: int = 16)
+
+    /// Between two outlines that have the same number of corners.
+    pub fn between(_ first: [vec3<m>], _ second: [vec3<m>], _ material: Material, solid: bool = true) {
+        var sides = [first, second]
+        for i in 0..<first.count {
+            let next = (i + 1) % first.count
+            sides.append([first[i], first[next], second[next], second[i]])
+        }
+        shape(sides, material, solid)
+    }
+
+    /// An outline on the ground, given as x and z, from the height `low` up to `high`.
+    pub fn column(_ outline: [vec2<m>], low: m, high: m, _ material: Material, solid: bool = true) {
+        between(outline.map(at => raised(at, low)), outline.map(at => raised(at, high)), material, solid)
+    }
+
+    /// From one corner to the opposite one.
+    pub fn block(from: vec3<m>, to: vec3<m>, _ material: Material, solid: bool = true) {
+        let outline = rectangle((min(from.x, to.x), min(from.z, to.z)), (max(from.x, to.x), max(from.z, to.z)))
+        column(outline, low: min(from.y, to.y), high: max(from.y, to.y), material, solid)
+    }
+
+    /// Stands on `foot`, turned to the left by `yaw`.
+    pub fn stand(_ foot: vec3<m>, size: vec3<m>, _ material: Material, yaw: rad = 0) {
+        let half: vec2<m> = (size.x / 2, size.z / 2)
+        let middle: vec2<m> = (foot.x, foot.z)
+        column(rectangle(-half, half).map(corner => middle + turnedLeft(corner, yaw)), low: foot.y, high: foot.y + size.y, material)
+    }
+
+    pub fn round(_ foot: vec3<m>, radius: m, height: m, _ material: Material, sides: int = 12) {
+        var outline: [vec2<m>] = []
+        for i in 0..<sides {
+            let angle = i / float(sides) * 2 * pi * 1rad
+            outline.append((foot.x + cos(angle) * radius, foot.z + sin(angle) * radius))
+        }
+        column(outline, low: foot.y, high: foot.y + height, material)
+    }
+
+    /// A straight beam, as thick to the side as up.
+    pub fn beam(from: vec3<m>, to: vec3<m>, thick: m, _ material: Material) {
+        let along = (to - from).direction
+        let side = along.cross(abs(along.y) > 0.9 ? (1, 0, 0) : up).direction
+        let above = side.cross(along)
+
+        let corners = rectangle((-1, -1)m, (1, 1)m).map(corner => (side * corner.x + above * corner.y) * (thick / 2m))
+        between(corners.map(corner => from + corner), corners.map(corner => to + corner), material)
+    }
+
+    /// Steps up from `foot`. Each goes on by `run`, whose sign says which way.
+    pub fn stairs(_ foot: vec3<m>, along: Axis, wide: m, count: int, rise: m, run: m, _ material: Material) {
+        for i in 0..<count {
+            let top = foot.y + (i + 1) * rise
+            let bottom = max(foot.y, top - rise * 2.2)
+            let begin = i * run
+            let end = (i + 1) * run
+
+            match along {
+                x => block(from: (foot.x + begin, bottom, foot.z - wide / 2), to: (foot.x + end, top, foot.z + wide / 2), material)
+                z => block(from: (foot.x - wide / 2, bottom, foot.z + begin), to: (foot.x + wide / 2, top, foot.z + end), material)
+            }
+        }
+    }
+
+    /// From one place on the ground to another, given as x and z, with doors, windows and arches in it.
+    pub fn wall(from: vec2<m>, to: vec2<m>, low: m, high: m, thick: m, _ material: Material, _ openings: [Opening] = []) {
+        let wall = Wall(from, along: (to - from).direction, thick, material)
+        let long = (to - from).length
+
+        var built = 0m
+        for opening in openings.sorted(.ascending, by: opening => opening.at) {
+            let begin = opening.at - opening.wide / 2
+            let end = opening.at + opening.wide / 2
+            if begin < built - 1e-6m || end > long + 1e-6m { crash("the opening at {opening.at} does not fit into its wall") }
+
+            fill(wall, (built, low), (begin, high))
+            fill(wall, (begin, low), (end, low + opening.bottom))
+            if opening.isArch {
+                fillAbove(opening, low, high, wall)
+            } else {
+                fill(wall, (begin, low + opening.top), (end, high))
+            }
+            built = end
+        }
+        fill(wall, (built, low), (long, high))
+    }
+
+    /// A part of a wall, measured along it and up. Nothing when there is no room for it.
+    fn fill(_ wall: Wall, _ from: vec2<m>, _ to: vec2<m>) {
+        if to.x - from.x > 1mm && to.y - from.y > 1mm { piece(wall, rectangle(from, to)) }
+    }
+
+    fn piece(_ wall: Wall, _ outline: [vec2<m>]) {
+        between(outline.map(at => wall.at(at, -wall.thick / 2)), outline.map(at => wall.at(at, wall.thick / 2)), wall.material)
+    }
+
+    fn fillAbove(_ arch: Opening, low: m, high: m, _ wall: Wall) {
+        let radius = arch.wide / 2
+        let middle: vec2<m> = (arch.at, low + arch.top - radius)
+        let pieces = 8
+
+        for i in 0..<pieces {
+            let begin = onArch(middle, radius, i / float(pieces))
+            let end = onArch(middle, radius, (i + 1) / float(pieces))
+            piece(wall, [begin, end, (end.x, high), (begin.x, high)])
+        }
+    }
+}
+
+pub enum Axis { x, z }
+
+/// A door, a window or an arch. `at` is its middle, measured from the beginning of its wall, and its heights are from the foot of it.
+pub struct Opening {
+    pub at: m
+    pub wide: m
+    pub bottom: m = 0
+    pub top: m
+    pub isArch = false
+}
+
+struct Wall {
+    from: vec2<m>
+    along: vec2
+    thick: m
+    material: Material
+
+    fn at(_ place: vec2<m>, _ aside: m) -> vec3<m> {
+        return (from.x + along.x * place.x - along.y * aside, place.y, from.y + along.y * place.x + along.x * aside)
+    }
+}
+
+fn onArch(_ middle: vec2<m>, _ radius: m, _ part: float) -> vec2<m> {
+    let angle = part * pi * 1rad
+    return (middle.x - cos(angle) * radius, middle.y + sin(angle) * radius)
+}
+
+fn raised(_ place: vec2<m>, _ height: m) -> vec3<m> => (place.x, height, place.y)
+
+fn turnedLeft(_ place: vec2<m>, _ yaw: rad) -> vec2<m> {
+    return (cos(yaw) * place.x + sin(yaw) * place.y, cos(yaw) * place.y - sin(yaw) * place.x)
+}
+
+pub fn rectangle(_ low: vec2<m>, _ high: vec2<m>) -> [vec2<m>] => [low, (high.x, low.y), high, (low.x, high.y)]

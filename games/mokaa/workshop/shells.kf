@@ -1,0 +1,40 @@
+//! What guns throw out.
+import building.*
+import engine.*
+
+const ahead: vec3 = (0, 0, -1)
+
+const brass = Material(color: rgb(0xe6ca8f), surface: .steel)
+const burnt = Material(color: rgb(0x615547), surface: .steel)
+const redPaper = Material(color: rgb(0x983e34), surface: .plaster)
+
+/// Brass that gets narrow where the bullet was, open and black inside.
+fn makeLongShell() {
+    let shell = newLevel()
+    let begin: vec3<m> = (0, 0, -30)mm
+    shell.turned(begin, along: -ahead, profile: [
+        (0, 0)mm, (0, 6)mm, (1.2, 6)mm, (1.4, 5.2)mm, (2.3, 5.2)mm, (3.2, 6)mm, (49.5, 5.6)mm, (54, 4.3)mm, (61, 4.3)mm, (61, 3.8)mm,
+    ], brass)
+    shell.turned(begin, along: -ahead, profile: [(61, 3.8)mm, (45, 3.8)mm, (45, 0)mm], burnt)
+    shell.save("shapes/longshell")
+}
+
+/// That of a pistol is short and straight.
+fn makeShortShell() {
+    let shell = newLevel()
+    let begin: vec3<m> = (0, 0, -11)mm
+    shell.turned(begin, along: -ahead, profile: [
+        (0, 0)mm, (0, 5.5)mm, (1.2, 5.5)mm, (1.4, 4.7)mm, (2.2, 4.7)mm, (3, 5.5)mm, (22, 5.4)mm, (22, 4.9)mm,
+    ], brass)
+    shell.turned(begin, along: -ahead, profile: [(22, 4.9)mm, (4, 4.9)mm, (4, 0)mm], burnt)
+    shell.save("shapes/shortshell")
+}
+
+/// What a shotgun is loaded with and throws out: a tube of red paper on a foot of brass.
+fn makeShotShell() {
+    let shell = newLevel()
+    let begin: vec3<m> = (0, 0, 32)mm
+    shell.turned(begin, along: ahead, profile: [(0, 0)mm, (0, 11.2)mm, (1.5, 11.2)mm, (2, 10.4)mm, (16, 10.4)mm, (16.5, 10.1)mm], brass)
+    shell.turned(begin, along: ahead, profile: [(16.5, 10.1)mm, (62.5, 10.1)mm, (64.5, 8.5)mm, (63, 7.5)mm, (63, 0)mm], redPaper)
+    shell.save("shapes/shotshell")
+}

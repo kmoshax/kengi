@@ -1,4 +1,4 @@
-//! .kengi files. authoring/ writes them, and takes the structs below as the description of what goes where.
+//! .kengi files. The structs below are what is in them, for whoever reads one and for whoever makes one.
 //! The bytes are used where they are: nothing is converted here.
 //!
 //! A file starts with "KENGI002" and the number of sections. Then comes for each its name, place and size, and the mark of its items.
@@ -8,6 +8,7 @@ const math = @import("math");
 const physics = @import("physics");
 pub const solids = @import("solids.zig");
 pub const Solids = solids.Solids;
+pub const Making = @import("making.zig").Making;
 
 pub const Map = File(struct {
     vertices: gpu.Vertex,
@@ -196,10 +197,11 @@ pub fn File(comptime Sections: type) type {
         bytes: []align(16) const u8,
 
         const Self = @This();
-        const Section = std.meta.FieldEnum(Sections);
-        const Entry = extern struct { name: [8]u8, at: u32, size: u32, mark: u32, unused: [3]u32 };
+        pub const Section = std.meta.FieldEnum(Sections);
+        pub const Header = extern struct { name: [8]u8 = "KENGI002".*, sections: u32, unused: u32 = 0 };
+        pub const Entry = extern struct { name: [8]u8, at: u32, size: u32, mark: u32, unused: [3]u32 = @splat(0) };
 
-        const header_size = 16;
+        const header_size = @sizeOf(Header);
         const most_sections = 64;
 
         /// Afterwards no section reaches outside the file. Numbers inside a section are for the caller to check.
@@ -241,7 +243,7 @@ pub fn File(comptime Sections: type) type {
             }
         }
 
-        fn Item(comptime section: Section) type {
+        pub fn Item(comptime section: Section) type {
             return @FieldType(Sections, @tagName(section));
         }
 
@@ -262,8 +264,8 @@ pub fn File(comptime Sections: type) type {
     };
 }
 
-/// Changes with every field, so that a file from before the change is never taken for one from after it. authoring/pack.ts makes the same.
-fn markOf(comptime Item: type) u32 {
+/// Changes with every field, so that a file from before the change is never taken for one from after it.
+pub fn markOf(comptime Item: type) u32 {
     @setEvalBranchQuota(100_000);
     var text: []const u8 = "";
     switch (@typeInfo(Item)) {

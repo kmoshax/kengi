@@ -1,0 +1,35 @@
+//! A box of planks in a frame of darker ones, held together at its corners by iron. Nobody bumps into a shape, so none of it is solid.
+import building.*
+import engine.*
+
+const pine = Material(color: rgb(0xa08565), surface: .planks)
+const frame = Material(color: rgb(0x7b634a), surface: .planks)
+const corners = Material(color: rgb(0x7b726c), surface: .metal)
+
+fn makeCrate() {
+    let chest = newLevel()
+    let far = 0.4m
+    let thick = 75mm
+    let side = far - 22mm
+    chest.block(from: (-side, -side, -side), to: (side, side, side), pine, solid: false)
+
+    let near = far - thick
+    for a in [-far, near] {
+        for b in [-far, near] {
+            chest.block(from: (a, -far, b), to: (a + thick, far, b + thick), frame, solid: false)
+            chest.block(from: (-near, a, b), to: (near, a + thick, b + thick), frame, solid: false)
+            chest.block(from: (a, b, -near), to: (a + thick, b + thick, near), frame, solid: false)
+        }
+    }
+
+    let plate: vec3<m> = (far - 11cm, far - thick * 0.6, far - 11cm)
+    for x in bothSides {
+        for y in bothSides {
+            for z in bothSides {
+                let corner: vec3 = (x, y, z)
+                chest.block(from: corner * (far + 4mm), to: corner * plate, corners, solid: false)
+            }
+        }
+    }
+    chest.save("shapes/crate")
+}

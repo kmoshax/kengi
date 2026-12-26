@@ -1,0 +1,10 @@
+//! Makes the map and the shapes of this game that are described in code.
+fn main() {
+    buildStation()
+    makeCrate()
+    makeLongShell()
+    makeShortShell()
+    makeShotShell()
+    makePineapple()
+    makeStickGrenade()
+}

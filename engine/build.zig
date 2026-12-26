@@ -84,6 +84,7 @@ const libraries = .{
     .physics = .{ .math, .physics },
     .paths = .{ .scene, .paths },
     .sound = .{ .math, .sound },
+    .building = .{ .scene, .shaders },
 };
 
 /// What the world can be made of. This is the only list of them, and the order in which they are asked and drawn. Water comes

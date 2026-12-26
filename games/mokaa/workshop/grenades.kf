@@ -1,0 +1,75 @@
+//! What is thrown.
+import building.*
+import engine.*
+import math.*
+
+const olive = Material(color: rgb(0x4f513c), surface: .metal)
+const lever = Material(color: rgb(0x94918a), surface: .steel)
+const grey = Material(color: rgb(0x4c504a), surface: .metal)
+const handle = Material(color: rgb(0xa08361), surface: .planks)
+const cap = Material(color: rgb(0x94918d), surface: .steel)
+
+/// Half as long as the body of the pineapple, and how wide it is at most.
+const half = 38mm
+const widest = 29mm
+const columns = 8
+
+/// That of the allies: a body of iron cut into squares, with a lever along its side.
+fn makePineapple() {
+    let grenade = newLevel()
+    grenade.turned((0m, 0m, half), along: ahead, profile: outlineOfBody(), olive)
+
+    let rings = 5
+    let long = 0.76 / rings
+    for ring in 0..<rings {
+        for column in 0..<columns { cutSquare(grenade, middle: 0.12 + (ring + 0.5) * long, column) }
+    }
+
+    grenade.turned((0m, 0m, 4mm - half), along: ahead, profile: [(0, 11.5)mm, (12, 11.5)mm, (14, 8.5)mm, (22, 8.5)mm, (22, 0)mm], lever)
+    for low, high in [
+        ((-6mm, 6mm, -half - 20mm), (6mm, 17.5mm, -half - 12mm)),
+        ((-6mm, 16.5mm, -half - 20mm), (6mm, 19mm, -half + 12mm)),
+        ((-6mm, 29.5mm, -half + 10mm), (6mm, 32mm, 26mm)),
+        ((-6mm, 16.5mm, -half + 10mm), (6mm, 32mm, -half + 12.5mm)),
+    ] {
+        grenade.block(from: low, to: high, lever, solid: false)
+    }
+    grenade.save("shapes/pineapple")
+}
+
+/// How wide the body is at a part of its length, from 0 to 1.
+fn wideAt(_ part: float) -> float => sqrt(max(0, 1 - power(abs(part * 2 - 1), 2.6)))
+
+fn outlineOfBody() -> [vec2<m>] {
+    let steps = 14
+    var outline: [vec2<m>] = [(0m, 0m)]
+    for i in 1..<steps {
+        let part = i / float(steps)
+        outline.append((part * half * 2, wideAt(part) * (widest - 3.5mm)))
+    }
+    outline.append((half * 2, 0m))
+    return outline
+}
+
+/// One piece of the shell, with a groove around it.
+fn cutSquare(_ grenade: Level, middle: float, _ column: int) {
+    let turn = column / float(columns) * 2 * pi * 1rad
+    let away = wideAt(middle) * widest - 2mm
+    let wide = tan(pi / columns * 1rad) * away * 0.84
+    let out: vec3 = (cos(turn), sin(turn), 0)
+
+    let begin = out * away - ahead * (half - middle * half * 2)
+    grenade.turned(begin, along: out, profile: [(-3mm, wide * 1.1), (1.2mm, wide * 1.05), (2.4mm, wide * 0.8), (2.4mm, 0m)], olive)
+}
+
+/// That of the axis: a can of steel on a long handle of wood.
+fn makeStickGrenade() {
+    let grenade = newLevel()
+    grenade.turned((0, 0, -30)mm, along: ahead, profile: [
+        (0, 0)mm, (0, 31)mm, (2, 33)mm, (6, 33)mm, (7, 31.5)mm, (70, 31.5)mm, (71, 33)mm, (75, 33)mm, (78, 30)mm, (78, 0)mm,
+    ], grey)
+    grenade.turned((0, 0, -30)mm, along: -ahead, profile: [(0, 18)mm, (12, 16.5)mm, (20, 12.5)mm], grey)
+    grenade.turned((0, 0, -12)mm, along: -ahead, profile: [(0, 12.5)mm, (60, 11.5)mm, (130, 12.2)mm, (200, 14.2)mm], handle)
+    grenade.turned((0, 0, 188)mm, along: -ahead, profile: [(0, 14.8)mm, (18, 14.8)mm, (21, 13)mm, (21, 0)mm], cap)
+    grenade.save("shapes/stickgrenade")
+}

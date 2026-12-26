@@ -1,0 +1,375 @@
+//! Qantara Station: our own first map. An old railway station with a sunken track, a tunnel below it, and a market on the south side.
+//!
+//! The track runs along x. North is -z: the station building is there, and the market is across the track. The ground is at height 0.
+import building.*
+import engine.*
+import math.*
+
+const sand = Material(color: rgb(0xcdb89a), surface: .soil)
+const ballast = Material(color: rgb(0xa09a94), surface: .gravel)
+const paving = Material(color: rgb(0xc2b7a4), surface: .tiles)
+const ochre = Material(color: rgb(0xd9ba91), surface: .plaster)
+const lime = Material(color: rgb(0xd9d3c4), surface: .plaster)
+const blue = Material(color: rgb(0x8db0ba), surface: .plaster)
+const clay = Material(color: rgb(0xc4a48a), surface: .plaster)
+const stone = Material(color: rgb(0xbdb5a4), surface: .concrete)
+const brick = Material(color: rgb(0xbd947b), surface: .brick)
+const timber = Material(color: rgb(0xa08365), surface: .planks)
+const darkTimber = Material(color: rgb(0x806855), surface: .planks)
+const greenTimber = Material(color: rgb(0x729888), surface: .planks)
+const iron = Material(color: rgb(0x949698), surface: .metal)
+const rustyIron = Material(color: rgb(0xaca096), surface: .metal)
+const box = Material(color: rgb(0xc7ac85), surface: .framed)
+const gate = Material(color: rgb(0x7ba0a4), surface: .boards)
+const drum = Material(color: rgb(0x7594ac), surface: .ribbed)
+
+/// The map reaches this far from the middle, along x and along z.
+const farX = 30m
+const farZ = 24m
+
+/// The outer walls of the station building.
+const west = -12m
+const east = 12m
+const north = -21m
+const south = -14m
+const front = -11.4m
+
+const bothSides = [-1, 1]
+
+const level = newLevel()
+
+fn buildStation() {
+    for side in bothSides { groundBeside(side) }
+    trenchAndTunnel()
+
+    track()
+    wagon(-7.5m, isOpen: true)
+    wagon(1.2m, isOpen: false)
+    wagon(13m, isOpen: true)
+
+    groundFloor()
+    upperFloor()
+    arcade()
+    stationLamps()
+    stationFurniture()
+    looseCrates()
+    for side in bothSides {
+        for x in [-15m, 15m] { platform(x, side) }
+    }
+
+    house((-22, 12)m, size: (7, 3.2, 5)m, clay, doors: Doors(north: 2m, east: 3m))
+    house((-12.5, 12)m, size: (6, 3.6, 5)m, blue, doors: Doors(north: 3m, south: 2m))
+    house((-4, 13)m, size: (7, 3.3, 6)m, lime, doors: Doors(north: 3.5m, west: 4m, east: 2m))
+    house((5.5, 12)m, size: (6, 3.4, 5)m, clay, doors: Doors(north: 2m, south: 4m))
+    house((14, 12)m, size: (8, 3.6, 6)m, ochre, doors: Doors(north: 4m, south: 5m, west: 3m))
+    marketStall((-8, 10.2)m, cloth: rgb(0xc26f61))
+    marketStall((8, 10.2)m, cloth: rgb(0xd9bd7b))
+    marketStall((18, 10.2)m, cloth: rgb(0x759cac))
+    marketStall((-18, 10.2)m, cloth: rgb(0xcdc4ac))
+    backLaneWalls()
+
+    waterTower((22, -15)m)
+    crates()
+    drums()
+    goodsShed()
+
+    outerWalls()
+    trackGates()
+    startingPlaces()
+
+    level.save("maps/station")
+}
+
+/// One side of the track, with a hole for the stairs down to the tunnel. `side` is the sign of z.
+fn groundBeside(side: int) {
+    level.block(from: (-farX, -1.3m, 3m * side), to: (farX, 0m, 4m * side), stone)
+    for end in bothSides { level.block(from: (farX * end, -0.5m, 4m * side), to: (2m * end, 0m, 9.4m * side), paving) }
+    level.block(from: (-farX, -0.5m, 9.4m * side), to: (farX, 0m, farZ * side), sand)
+
+    level.stairs((0, -3.6, 4 * side)m, along: .z, wide: 4m, count: 18, rise: 20cm, run: 30cm * side, stone)
+    for end in bothSides {
+        level.block(from: (2 * end, -3.6, 4 * side)m, to: (2.4 * end, -0.5, 9.4 * side)m, brick)
+        // Low walls around the hole, so nobody falls in by accident.
+        level.block(from: (2 * end, 0, 4.2 * side)m, to: (2.3 * end, 0.9, 9.4 * side)m, stone)
+    }
+    level.block(from: (-2.3, 0, 4 * side)m, to: (2.3, 0.9, 4.3 * side)m, stone)
+}
+
+fn trenchAndTunnel() {
+    level.block(from: (-farX, -1.6m, -3m), to: (farX, -1m, 3m), ballast)
+
+    level.block(from: (-2.4, -4, -9.4)m, to: (2.4, -3.6, 9.4)m, stone)
+    for side in bothSides { level.block(from: (2 * side, -3.6, -4)m, to: (2.4 * side, -1.3, 4)m, brick) }
+    for z in [-3.2, 0, 3.2] { level.lamp((0, -1.75, z)m, reach: 6m) }
+}
+
+fn track() {
+    for z in [-0.75m, 0.75m] { level.block(from: (-farX, -0.95m, z - 4cm), to: (farX, -0.8m, z + 4cm), rustyIron) }
+    for i in 0..<80 {
+        let x = -farX + 0.4m + i * 0.75m
+        level.block(from: (x - 12cm, -1m, -1.3m), to: (x + 12cm, -0.94m, 1.3m), darkTimber)
+    }
+
+    wayOut(-16m, side: -1)
+    wayOut(16m, side: 1)
+    wayOut(-24m, side: 1)
+    wayOut(24m, side: -1)
+}
+
+fn wayOut(_ x: m, side: int) {
+    level.stairs((x, -1m, 1.5m * side), along: .z, wide: 2m, count: 5, rise: 20cm, run: 30cm * side, stone)
+}
+
+/// A goods wagon. With its doors open it is cover and a way across.
+fn wagon(_ x: m, isOpen: bool) {
+    let begin = x - 4m
+    let end = x + 4m
+
+    level.block(from: (begin, -0.45m, -1.35m), to: (end, -0.2m, 1.35m), iron)
+    for wheel in [-2.9m, -2m, 2m, 2.9m] {
+        for z in [-0.75m, 0.75m] { level.block(from: (x + wheel - 38cm, -0.95m, z - 7cm), to: (x + wheel + 38cm, -0.45m, z + 7cm), iron) }
+    }
+
+    level.block(from: (begin, -0.2m, -1.35m), to: (end, -0.1m, 1.35m), darkTimber)
+    let doors = isOpen ? [Opening(at: 4m, wide: 2.2m, top: 2.1m)] : []
+    for z in [-1.3m, 1.3m] { level.wall(from: (begin, z), to: (end, z), low: -0.1m, high: 2.3m, thick: 10cm, greenTimber, doors) }
+    for wall in [-3.95m, 3.95m] { level.block(from: (x + wall - 5cm, -0.1m, -1.25m), to: (x + wall + 5cm, 2.3m, 1.25m), greenTimber) }
+    level.block(from: (x - 4.1m, 2.3m, -1.5m), to: (x + 4.1m, 2.42m, 1.5m), iron)
+}
+
+fn groundFloor() {
+    level.block(from: (west - 0.3m, 0m, north - 0.3m), to: (east + 0.3m, 0.12m, -11.2m), paving)
+
+    let low = 0.12m
+    let high = 4m
+    var openings = archedWindows([2m, 6m, 18m, 22m])
+    for at in [10m, 14m] { openings.append(Opening(at, wide: 1.6m, top: 2.7m, isArch: true)) }
+    level.wall(from: (west, south), to: (east, south), low, high, thick: 40cm, ochre, openings)
+    level.wall(from: (west, north), to: (east, north), low, high, thick: 40cm, ochre, [
+        Opening(at: 4m, wide: 1.4m, top: 2.4m),
+        Opening(at: 12m, wide: 1.4m, bottom: 1m, top: 2.4m),
+        Opening(at: 20m, wide: 1.4m, top: 2.4m),
+    ])
+    for x in [west, east] {
+        level.wall(from: (x, north), to: (x, south), low, high, thick: 40cm, ochre, [Opening(at: 3.5m, wide: 1.5m, top: 2.5m, isArch: true)])
+    }
+
+    level.wall(from: (-4m, north), to: (-4m, south), low, high, thick: 25cm, lime, [Opening(at: 5m, wide: 1.5m, top: 2.4m)])
+    level.wall(from: (4m, north), to: (4m, south), low, high, thick: 25cm, lime, [Opening(at: 2m, wide: 1.5m, top: 2.4m)])
+}
+
+fn upperFloor() {
+    // The floor is open above the stairs in the east room.
+    level.block(from: (west, 4m, north), to: (6.2m, 4.25m, south), timber)
+    level.block(from: (6.2m, 4m, north), to: (east, 4.25m, -18.6m), timber)
+    level.block(from: (6.2m, 4m, -17m), to: (east, 4.25m, south), timber)
+    level.stairs((6.2 + 5.4, 0.12, -17.8)m, along: .x, wide: 1.5m, count: 18, rise: 0.2294m, run: -30cm, darkTimber)
+
+    let low = 4.25m
+    let high = 7.6m
+    let northWindows = [4m, 12m, 20m].map(at => Opening(at, wide: 1.4m, bottom: 1m, top: 2.4m))
+    level.wall(from: (west, south), to: (east, south), low, high, thick: 40cm, ochre, archedWindows([2m, 6m, 10m, 14m, 18m, 22m]))
+    level.wall(from: (west, north), to: (east, north), low, high, thick: 40cm, ochre, northWindows)
+    level.wall(from: (west, north), to: (west, south), low, high, thick: 40cm, ochre, [Opening(at: 3.5m, wide: 1.3m, top: 2.3m)])
+    level.wall(from: (east, north), to: (east, south), low, high, thick: 40cm, ochre, [Opening(at: 3.5m, wide: 1.3m, bottom: 0.9m, top: 2.3m)])
+    level.wall(from: (-2m, north), to: (-2m, south), low, high, thick: 25cm, lime, [Opening(at: 5.2m, wide: 1.5m, top: 2.3m)])
+
+    level.block(from: (west - 0.5m, 7.6m, north - 0.5m), to: (east + 0.5m, 7.9m, south + 0.5m), stone)
+}
+
+fn archedWindows(_ places: [m]) -> [Opening] => places.map(at => Opening(at, wide: 1.3m, bottom: 0.9m, top: 2.4m, isArch: true))
+
+/// A covered walk in front of the building, with a balcony above it.
+fn arcade() {
+    let arches = [2m, 6m, 10m, 14m, 18m, 22m].map(at => Opening(at, wide: 3m, top: 3.1m, isArch: true))
+    level.wall(from: (west, front), to: (east, front), low: 0.12m, high: 3.8m, thick: 45cm, lime, arches)
+
+    level.block(from: (west - 0.2m, 3.8m, -11.7m), to: (east + 0.2m, 4m, -14.2m), stone)
+    level.wall(from: (west, front), to: (east, front), low: 4m, high: 4.9m, thick: 25cm, lime)
+    level.stairs((west - 6.2m, 0m, -12.7m), along: .x, wide: 1.8m, count: 20, rise: 20cm, run: 30cm, stone)
+}
+
+fn stationLamps() {
+    for at in [(-8, 3.6, -17.5), (0, 3.6, -17.5), (9, 3.6, -15.5)] { level.lamp(at * 1m, reach: 7m) }
+    for x in [-10, -2, 6] { level.lamp((x, 3.4, -12.7)m, reach: 5m) }
+}
+
+fn stationFurniture() {
+    // The ticket desk.
+    level.block(from: (-2.6, 0.12, -19.2)m, to: (2.6, 1.2, -18.6)m, timber)
+
+    // Benches.
+    for x in [-10, -7] { level.block(from: (x, 0.12, -16)m, to: (x + 2, 0.55, -15.4)m, darkTimber) }
+
+    level.stand((-9.5, 4.25, -19)m, size: (1.1, 1.1, 1.1)m, box, yaw: 0.2rad)
+    level.stand((2.5, 4.25, -16)m, size: (1.1, 1.1, 1.1)m, box, yaw: -0.4rad)
+}
+
+/// Half a platform: a canopy on iron posts, a bench and luggage. `side` is the sign of z.
+fn platform(_ x: m, _ side: int) {
+    for post in [-6m, 0m, 6m] {
+        level.block(from: (x + post - 9cm, 0m, 5.4m * side - 9cm), to: (x + post + 9cm, 3.2m, 5.4m * side + 9cm), iron)
+    }
+    canopy(from: (x - 7m, 3.4m * side), to: (x + 7m, 7.4m * side))
+
+    level.block(from: (x - 1.2m, 0m, 6.6m * side), to: (x + 1.2m, 0.45m, 7.1m * side), timber)
+    level.stand((x + 3.4m, 0m, 6.3m * side), size: (1, 0.9, 1)m, box, yaw: 0.3rad)
+    level.stand((x - 3.8m, 0m, 6.7m * side), size: (0.9, 0.5, 0.6)m, darkTimber, yaw: 0.7rad)
+}
+
+/// A roof that rises from its side at the track to the one far from it.
+fn canopy(from: vec2<m>, to: vec2<m>) {
+    level.between(sloping(from, to, low: 3.2m, high: 3.6m), sloping(from, to, low: 3.32m, high: 3.72m), greenTimber)
+}
+
+/// Four corners of something flat that rises along z.
+fn sloping(from: vec2<m>, to: vec2<m>, low: m, high: m) -> [vec3<m>] {
+    return [(from.x, low, from.y), (to.x, low, from.y), (to.x, high, to.y), (from.x, high, to.y)]
+}
+
+/// Where the door is in each wall that has one, from its west or north end.
+struct Doors {
+    north: m? = null
+    south: m? = null
+    west: m? = null
+    east: m? = null
+}
+
+/// `corner` is its north west one, given as x and z.
+fn house(_ corner: vec2<m>, size: vec3<m>, _ material: Material, doors: Doors) {
+    let northEast: vec2<m> = (corner.x + size.x, corner.y)
+    let southWest: vec2<m> = (corner.x, corner.y + size.z)
+    let southEast: vec2<m> = (corner.x + size.x, corner.y + size.z)
+    let high = size.y
+
+    level.wall(from: corner, to: northEast, low: 0m, high, thick: 35cm, material, openingsOf(doors.north, size.x))
+    level.wall(from: southWest, to: southEast, low: 0m, high, thick: 35cm, material, openingsOf(doors.south, size.x))
+    level.wall(from: corner, to: southWest, low: 0m, high, thick: 35cm, material, openingsOf(doors.west, size.z))
+    level.wall(from: northEast, to: southEast, low: 0m, high, thick: 35cm, material, openingsOf(doors.east, size.z))
+
+    let roof = high + 0.2m
+    level.block(from: (corner.x - 0.2m, high, corner.y - 0.2m), to: (southEast.x + 0.2m, roof, southEast.y + 0.2m), timber)
+    level.wall(from: corner, to: northEast, low: roof, high: roof + 0.5m, thick: 30cm, material)
+    level.wall(from: southWest, to: southEast, low: roof, high: roof + 0.5m, thick: 30cm, material)
+    level.wall(from: corner, to: southWest, low: roof, high: roof + 0.5m, thick: 30cm, material)
+    level.wall(from: northEast, to: southEast, low: roof, high: roof + 0.5m, thick: 30cm, material)
+
+    level.lamp((corner.x + size.x / 2, high - 0.4m, corner.y + size.z / 2), reach: 6m)
+}
+
+/// A wall with a door also gets a window, where there is room for it.
+fn openingsOf(_ door: m?, _ long: m) -> [Opening] {
+    let at = door ?? return []
+    var openings = [Opening(at, wide: 1.4m, top: 2.3m, isArch: true)]
+
+    let window = long * 0.78
+    if long > 5m && abs(at - window) > 1.6m { openings.append(Opening(at: window, wide: 1m, bottom: 1m, top: 2.1m)) }
+    return openings
+}
+
+/// A table under a cloth roof on two poles.
+fn marketStall(_ at: vec2<m>, cloth: vec3) {
+    let x = at.x
+    let z = at.y
+    let pole = z - 0.8m
+
+    for side in bothSides { level.beam(from: (x + 1.6m * side, 0m, pole), to: (x + 1.6m * side, 2.2m, pole), thick: 8cm, darkTimber) }
+    level.beam(from: (x - 1.8m, 2.25m, pole), to: (x + 1.8m, 2.25m, pole), thick: 6cm, darkTimber)
+
+    let from: vec2<m> = (x - 1.8m, z - 0.9m)
+    let to: vec2<m> = (x + 1.8m, z + 1.7m)
+    let sides = [sloping(from, to, low: 2.25m, high: 2.8m), sloping(from, to, low: 2.29m, high: 2.84m)]
+    level.shape(sides, Material(color: cloth, surface: .planks), solid: false)
+
+    level.block(from: (x - 1.2m, 0m, z - 0.4m), to: (x + 1.2m, 0.85m, z + 0.4m), timber)
+}
+
+fn backLaneWalls() {
+    level.wall(from: (-14, 19)m, to: (-14, 24)m, low: 0m, high: 3.4m, thick: 60cm, brick, [Opening(at: 2.5m, wide: 2.2m, top: 2.7m, isArch: true)])
+    level.wall(from: (13, 19.2)m, to: (13, 24)m, low: 0m, high: 3.4m, thick: 60cm, brick, [Opening(at: 2.3m, wide: 2.2m, top: 2.7m, isArch: true)])
+}
+
+fn waterTower(_ at: vec2<m>) {
+    let middle: vec3<m> = (at.x, 0m, at.y)
+    let legs: [vec3] = [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)]
+
+    for leg in legs { level.beam(from: middle + leg * 2m, to: middle + leg * 1.5m + up * 6m, thick: 25cm, iron) }
+    for i in 0..<legs.count {
+        let next = legs[(i + 1) % legs.count]
+        level.beam(from: middle + legs[i] * 1.9m + up * 1.2m, to: middle + next * 1.55m + up * 5.4m, thick: 10cm, iron)
+    }
+
+    level.round(middle + up * 6m, radius: 2.7m, height: 0.2m, darkTimber)
+    level.round(middle + up * 6.2m, radius: 2.3m, height: 2.8m, rustyIron, sides: 16)
+}
+
+fn crates() {
+    crate((-22, 0, -14)m, large: 1.3m, yaw: 0.1rad)
+    crate((-20.6, 0, -14.4)m, large: 1.3m, yaw: -0.2rad)
+    crate((-21.4, 1.3, -14.2)m, large: 1m, yaw: 0.4rad)
+    crate((-25, 0, -9.5)m, large: 1.3m, yaw: 0.8rad)
+    crate((17, 0, -20)m, large: 1.3m, yaw: 0.3rad)
+    crate((26, 0, -8.5)m, large: 1.3m, yaw: 0.1rad)
+    crate((26.2, 0, -6.9)m, large: 1m, yaw: 0.5rad)
+    crate((-26, 0, 9)m, large: 1.3m, yaw: 0.2rad)
+    crate((25.5, 0, 10.5)m, large: 1.3m, yaw: -0.3rad)
+    crate((0.5, 0, 10.8)m, large: 1.1m, yaw: 0.2rad)
+}
+
+fn crate(_ foot: vec3<m>, large: m, yaw: rad) {
+    level.stand(foot, size: (large, large, large), box, yaw)
+}
+
+fn drums() {
+    let places: [vec2<m>] = [(-23.6, -18)m, (-22.9, -18.5)m, (18.6, -10.5)m, (19.4, -10.2)m, (-27, 14)m, (26.5, 16)m, (5, 20.6)m]
+    for at in places { level.round((at.x, 0m, at.y), radius: 32cm, height: 95cm, drum) }
+}
+
+/// A roof on a brick wall and two posts.
+fn goodsShed() {
+    level.wall(from: (-27, -20)m, to: (-19, -20)m, low: 0m, high: 2.8m, thick: 30cm, brick, [Opening(at: 4m, wide: 2m, top: 2.3m)])
+    level.block(from: (-27, 2.8, -20.2)m, to: (-19, 2.95, -16.6)m, iron)
+    for x in [-26.8, -19.2] { level.block(from: (x - 0.1, 0, -16.9)m, to: (x + 0.1, 2.8, -16.7)m, iron) }
+}
+
+fn outerWalls() {
+    for side in bothSides {
+        level.wall(from: (-farX, farZ * side), to: (farX, farZ * side), low: 0m, high: 4.5m, thick: 60cm, brick)
+        for x in [-farX, farX] {
+            level.wall(from: (x, 3m * side), to: (x, farZ * side), low: 0m, high: 4.5m, thick: 60cm, brick)
+            level.block(from: (x - 0.4m, -1m, 2.6m * side), to: (x + 0.4m, 5.4m, 3.4m * side), stone)
+        }
+    }
+}
+
+fn trackGates() {
+    for x in [-farX, farX] {
+        level.block(from: (x - 0.4m, 4.6m, -3.4m), to: (x + 0.4m, 5.4m, 3.4m), stone)
+        level.block(from: (x - 0.1m, -1m, -2.6m), to: (x + 0.1m, 4.6m, 2.6m), gate)
+    }
+}
+
+/// Two stacks beside the stairs to the tunnel.
+fn looseCrates() {
+    for i in 0..<8 {
+        let isWest = i % 2 == 0
+        let height = (0.5 + i / 2) * 0.8m
+        level.mark("crate", isWest ? (-4.4m, height, 7.2m) : (4.6m, height, 6.6m), yaw: i * 0.21rad)
+    }
+}
+
+/// Everybody starts looking at the middle of the map.
+fn startingPlaces() {
+    let insideStation: [vec2<m>] = [(-10, -18)m, (0, -16)m, (9, -19.5)m]
+    let outside: [vec2<m>] = [
+        (-24, -12)m, (17, -17.5)m, (-17, -7.5)m, (10, -8)m, (-18.5, 14.5)m, (-9.5, 14.5)m, (-0.5, 16)m,
+        (8.5, 14.5)m, (18, 15)m, (-20, 21)m, (0, 21.5)m, (21, 21)m, (-26, 5.5)m, (26, 5.5)m,
+    ]
+    // The middle of a standing player, not the feet.
+    for at in insideStation { start(at, 1.04m) }
+    for at in outside { start(at, 0.92m) }
+}
+
+fn start(_ at: vec2<m>, _ height: m) {
+    level.mark("anybody", (at.x, height, at.y), yaw: angle((at.y, at.x)))
+}

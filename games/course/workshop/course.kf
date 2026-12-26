@@ -1,0 +1,24 @@
+//! Everything that gives feet trouble: low stairs up, a platform with an edge, steep stairs down, a slope, a hole, and a narrow lane.
+import building.*
+import engine.*
+
+const stone = Material(color: (0.743, 0.709, 0.644), surface: .concrete)
+const tiles = Material(color: (0.762, 0.716, 0.644), surface: .tiles)
+
+fn main() {
+    let level = newLevel()
+
+    level.block(from: (-30, -1, -12)m, to: (30, 0, 12)m, tiles)
+    level.stairs((-4, 0, 0)m, along: .x, wide: 6m, count: 8, rise: 18cm, run: 30cm, stone)
+    level.block(from: (-1.6, 0, -3)m, to: (1, 1.44, 3)m, stone)
+    level.stairs((2.68, 0, 0)m, along: .x, wide: 6m, count: 6, rise: 24cm, run: -28cm, stone)
+
+    level.between(slope(6m), slope(4m), stone)
+
+    level.block(from: (-6, 0, -5)m, to: (6, 2.2, -4.8)m, stone)
+    level.block(from: (-6, 0, -6)m, to: (6, 2.2, -5.8)m, stone)
+    level.mark("start", (0, 1, 8)m)
+    level.save("maps/course")
+}
+
+fn slope(_ z: m) -> [vec3<m>] => [(-4m, 0m, z), (-1m, 1.2m, z), (1m, 1.2m, z), (4m, 0m, z)]
