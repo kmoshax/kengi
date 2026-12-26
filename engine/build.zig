@@ -74,6 +74,9 @@ const made_by = .{
 /// On which side of the borders around the fast parts something is compiled, or whether there are no borders.
 const Side = enum { inside, outside, whole };
 
+/// What a game can import from the language itself. Each may use its `core`.
+const libraries_of_kaflang = [_][]const u8{ "math", "time", "file", "program" };
+
 /// What a game can import from library/, and the packages that the Zig in there may use. Each may also use kaflang's `core`, and
 /// the libraries before it.
 const libraries = .{
@@ -288,12 +291,14 @@ fn buildGame(settings: Maker, name: []const u8, code: []const u8, kaflang: []con
     const b = maker.b;
 
     const core = maker.file(.{ .cwd_relative = b.pathJoin(&.{ kaflang, "core/core.zig" }) });
-    const math = maker.file(.{ .cwd_relative = b.pathJoin(&.{ kaflang, "math/math.zig" }) });
-    math.addImport("core", core);
 
     const game = maker.file(.{ .cwd_relative = code });
     game.addImport("core", core);
-    game.addImport("math", math);
+    for (libraries_of_kaflang) |own| {
+        const library = maker.file(.{ .cwd_relative = b.pathJoin(&.{ kaflang, own, b.fmt("{s}.zig", .{own}) }) });
+        library.addImport("core", core);
+        game.addImport(own, library);
+    }
 
     const known = comptime std.meta.fieldNames(@TypeOf(libraries));
     var earlier: [known.len]*Module = undefined;
