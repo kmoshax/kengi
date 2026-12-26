@@ -11,8 +11,11 @@ memory, not opened. Times of others are on their cards. Ours are from an RTX 405
   nothing left to halve.
 - **The review's 20.7 ms were half a clock.** Its commit takes 10.3 ms here on the same map. When `finish` takes 2 ms and not 1.07, the card
   runs slowly to save power, and no time of that run can be compared with another.
-- **All 23 maps take 6.3 ms on average**, the slowest 8.2 ms, and the dearest of 230 places 12.5 ms.
+- **All 23 maps take 6.9 ms on average, each in its own weather**, the slowest 8.9 ms, and the dearest of 230 places 13.6 ms. Dry they were
+  6.3, 8.2 and 12.5 ms; before this work 8.5, 11.1 and 13.0.
 - **A map that was never opened stands after 3 to 4 s**, because nothing has to be perfect in the first second. It gets finer while one plays.
+  That is `--release` on a quiet computer: Anzio 3.0 s and Berlin 3.9, where it was 9.4 and 7.7. Beside fifteen busy programs Anzio takes 4.0 s,
+  and 4.5 in the usual build. When the disk has no time either, even a map that is kept takes 10 s.
 
 ## Bounced light in rooms
 
@@ -61,7 +64,9 @@ how quick a computer is.
 1. **Nothing finer than the probes bounces.** id and Lumen send rays from the screen. Under a table there is only the guess of corner shade.
 2. **Mirrors know only the probes.** Wet stone stays flat.
 3. **The very first start on a computer takes 8 s** until the world is there, because the driver has 31 s of work with all pipelines.
-4. **Bounced light is unsettled for a second after the eye jumps.** Each probe had only two turns then, so one ray that hits a wall beside a red
+4. **One place is dearer than before.** Where many lamps meet in `obj_team2`, `lit` takes 9.3 of 13.6 ms, for the rays at the edges of their
+   shadows.
+5. **Bounced light is unsettled for a second after the eye jumps.** Each probe had only two turns then, so one ray that hits a wall beside a red
    lamp could colour the ground: seen once in twelve times, 70 % too red. Now each has four turns within 0.4 s. From one start to the next the
    light differs by 3.6 % and not by 7.5, and by 3 % once it is settled.
 
