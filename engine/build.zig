@@ -16,7 +16,7 @@ const packages = .{
     .kept = .{ "kept/kept.zig", .{.hot} },
     .images = .{ "images/images.zig", .{.hot} },
     .outlines = .{ "outlines/outlines.zig", .{ .hot, .shaders } },
-    .scans = .{ "scans/scans.zig", .{.images} },
+    .scans = .{ "scans/scans.zig", .{ .hot, .images } },
     .scene = .{ "scene/scene.zig", .{ .math, .shaders, .physics } },
     .paths = .{ "paths/paths.zig", .{ .math, .physics, .scene } },
     .crew = .{ "crew/crew.zig", .{} },
@@ -36,8 +36,10 @@ const packages = .{
     .vrm = .{ "vrm/vrm.zig", .{ .images, .shaders, .people } },
     .tailor = .{ "tailor/tailor.zig", .{ .hot, .images, .shaders, .people, .vrm } },
     .vulkan = .{ "vulkan/vulkan.zig", .{ .shaders, .c } },
-    .drawing = .{ "drawing/drawing.zig", .{ .math, .kept, .watch, .shaders, .bridge, .vulkan } },
-    .map_drawing = .{ "pieces/map/drawing.zig", .{ .math, .meshes, .shaders, .scene, .bridge, .vulkan, .drawing, .map } },
+    .drawing = .{ "drawing/drawing.zig", .{ .math, .balls, .kept, .watch, .shaders, .bridge, .vulkan } },
+    .balls = .{ "drawing/ball.zig", .{ .math, .shaders } },
+    .map_cutting = .{ "pieces/map/cutting.zig", .{ .math, .hot, .meshes, .shaders, .scene, .balls, .map } },
+    .map_drawing = .{ "pieces/map/drawing.zig", .{ .shaders, .scene, .bridge, .vulkan, .drawing, .map, .map_cutting } },
     .people_drawing = .{ "pieces/people/drawing.zig", .{ .math, .images, .shaders, .bridge, .vulkan, .drawing, .people, .moving } },
     .block_shapes = .{ "pieces/blocks/shape.zig", .{ .math, .hot, .blocks } },
     .block_choice = .{ "pieces/blocks/choice.zig", .{ .math, .hot, .blocks } },
@@ -49,17 +51,18 @@ const packages = .{
     .foam = .{ "pieces/water/foam.zig", .{.hot} },
     .water_drawing = .{ "pieces/water/drawing.zig", .{ .foam, .math, .shaders, .bridge, .vulkan, .drawing, .water } },
     .puffs = .{ "renderer/puffs.zig", .{ .math, .hot, .shaders } },
-    .renderer = .{ "renderer/renderer.zig", .{ .math, .kept, .puffs, .watch, .images, .outlines, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces } },
-    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .kept, .versions, .images, .outlines, .scans, .scene, .sound, .bridge, .host, .network, .people, .moving, .water, .vrm, .vulkan, .renderer } },
+    .renderer = .{ "renderer/renderer.zig", .{ .math, .kept, .puffs, .watch, .images, .outlines, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces, .layouts } },
+    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .kept, .versions, .images, .outlines, .scans, .scene, .sound, .bridge, .host, .network, .people, .moving, .water, .shaders, .vrm, .vulkan, .map_cutting, .renderer } },
 };
 const Package = std.meta.FieldEnum(@TypeOf(packages));
 
 /// What LLVM compiles into fast parts, each apart from the others and only when something in it has changed. The files in hot/ say which
 /// functions of these packages others can ask for.
 const hot_parts = .{
-    .pictures = .{ .images, .foam },
+    .pictures = .{ .images, .foam, .scans },
     .characters = .{.people},
     .sounds = .{.sound},
+    .maps = .{.map_cutting},
     .bodies = .{ .people, .moving, .bridge },
     .lists = .{ .block_shapes, .block_choice, .puffs, .outlines, .difference, .kept },
 };
@@ -179,6 +182,7 @@ const Maker = struct {
             .versions => self.versions(),
             .pieces => self.drawnPieces(),
             .shares => self.shares(),
+            .layouts => self.layouts(),
             else => self.module(used),
         });
         return new;

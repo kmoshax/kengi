@@ -222,9 +222,6 @@ pub const Puff = extern struct {
 };
 pub const PuffKind = enum(u32) { smoke, glow, flame };
 
-/// Light arriving at one point. `side` holds how it changes with direction: x, y, z. The w parts hold the usual
-/// distance to a wall the same way. `ahead` and `back` are the exact distances to the level along x, y and z.
-/// Together they stop light from leaking through walls.
 /// An eye is used to the picture as a whole, and each part of it a little to the light that is there.
 pub const Adapted = extern struct {
     /// How bright the picture is made, and the time that was decided.
@@ -243,15 +240,29 @@ pub const area_columns = 32;
 pub const area_rows = 18;
 pub const area_steps = 24;
 
+/// Light arriving at one point. `side` holds how it changes with direction: x, y, z. The w parts hold the usual
+/// distance to a wall the same way. `ahead` and `back` are the exact distances to the level along x, y and z.
+/// Together they stop light from leaking through walls.
 pub const Probe = extern struct {
     all: [4]f32,
     side: [3][4]f32,
     ahead: [3]f32,
-    count: f32,
+    /// The smaller, the sooner it is its turn: fewer times, or longer ago.
+    measured: u32,
     back: [3]f32,
-    /// Which place it was measured for, because probes may move along with the eye.
+    /// Which place it was measured for, because probes may move along with the eye. With `inside_something` nobody uses it.
     tag: u32,
 };
+
+/// Added to the tag of a probe that stands in a wall or below the ground.
+pub const inside_something = 1 << 31;
+/// `Probe.measured` holds in which picture it was measured last, and from this bit on how often.
+pub const measured_times = 24;
+/// Nobody counts any further, because then each new measurement changes only so small a part of what is known.
+pub const most_times = 24;
+
+/// Every second probe in each direction, and every fourth, stand in for finer ones that are in walls or have not measured yet.
+pub const coarsest_step = 4;
 
 /// Something small that gives light in every direction.
 pub const Lamp = extern struct {
@@ -415,9 +426,14 @@ pub const Frame = extern struct {
     tick: u32 = 0,
     /// Boxes that light can hit.
     traced: u32 = 0,
-    /// The probes to measure now.
-    first: u32 = 0,
-    updates: u32 = 0,
+    /// Probes to measure now, among those around the eye.
+    near_updates: u32 = 0,
+    near: [3]i32 = @splat(0),
+    near_count: [3]i32 = @splat(0),
+    /// And among all, of which only every so many-th counts: the first in this picture.
+    far_updates: u32 = 0,
+    far_first: u32 = 0,
+    far_step: i32 = 1,
     /// Boxes that never move.
     level: u32 = 0,
     /// What the eye is used to.
@@ -464,7 +480,7 @@ pub const Frame = extern struct {
 
     /// Below the horizon, where nothing is built.
     ground: [3]f32 = @splat(0),
-    /// How much of the light a probe finds replaces what it knew.
+    /// At least so much of what a probe knew is replaced by the light it finds.
     fresh: f32 = 0,
     /// So many steps before the last probe, the light of the open land takes over.
     border: f32 = 0,

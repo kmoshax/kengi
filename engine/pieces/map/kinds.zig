@@ -3,7 +3,7 @@ const std = @import("std");
 const math = @import("math");
 const meshes = @import("meshes");
 const scene = @import("scene");
-const Ball = @import("drawing").Ball;
+const Ball = @import("balls").Ball;
 const Vertex = @import("shaders").Vertex;
 const V3 = math.V3;
 

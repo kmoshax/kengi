@@ -13,7 +13,7 @@
 //!
 //! A piece with `looks_behind` finds everything solid in the pictures `behind` and `depth` while it draws what is clear.
 //!
-//! Where a ray hits a piece is asked on the GPU, by `trace<Name>` in its rays.slang.
+//! Whether a piece `stops_rays` is said in its layout.zig, and where a ray hits it by `trace<Name>` in its rays.slang.
 const std = @import("std");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
@@ -29,7 +29,7 @@ pub const depth_format = @import("pipelines.zig").depth_format;
 pub const hdr_format = @import("pipelines.zig").hdr_format;
 pub const screen_format = @import("pipelines.zig").screen_format;
 pub const screen_drawn_format = @import("pipelines.zig").screen_drawn_format;
-pub const Ball = @import("ball.zig").Ball;
+pub const Ball = @import("balls").Ball;
 pub const solid_formats = @import("pipelines.zig").solid_formats;
 pub const Bindings = @import("bindings.zig").Bindings;
 pub const turns = @import("bindings.zig").turns;

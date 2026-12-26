@@ -24,9 +24,10 @@ uint probeTag(int3 cell) {
     return ((cell.x & 1023) | (cell.y & 1023) << 10 | (cell.z & 1023) << 20) + 1;
 }
 
-/// How much one probe counts at a point. `share` is how near it is along x, y and z, from 0 to 1.
+/// How much one probe counts at a point. `share` is how near it is along x, y and z, from 0 to 1. Whether it sees the point is known to
+/// about `soft` metres.
 [ForceInline] // Otherwise every probe is read twice.
-float probeWeight(Probe probe, float3 from_probe, float3 normal, float3 share) {
+float probeWeight(Probe probe, float3 from_probe, float3 normal, float3 share, float soft) {
     float far = max(length(from_probe), 1e-3);
     from_probe /= far;
     float weight = share.x * share.y * share.z + 1e-4;
@@ -36,7 +37,7 @@ float probeWeight(Probe probe, float3 from_probe, float3 normal, float3 share) {
     weight *= facing >= 0.5 ? facing * facing : 1e-3;
 
     float open = probe.all.w + from_probe.x * probe.side[0].w + from_probe.y * probe.side[1].w + from_probe.z * probe.side[2].w;
-    float seen = saturate(1 - (far - open) / (0.4 * frame.spacing));
+    float seen = saturate(1 - (far - open) / soft);
 
     // A flat wall between the probe and the point.
     float3 way = from_probe * far;
@@ -65,48 +66,52 @@ struct Gathered {
     Probe sum;
     float total;
 
-    /// Asks the probe of a cell. `share` is how near it is along x, y and z, and `trust` how much it counts besides that.
+    /// Asks the eight probes around a place, of which only every `step`-th counts, and trusts them so much. Gives which share of them has not
+    /// measured yet.
     [mutating]
-    void ask(int3 cell, float3 position, float3 side, float3 share, float trust) {
-        cell = clamp(cell, frame.window, frame.window + frame.grid - 1);
-        Probe probe = frame.probes[probeIndex(cell)];
-        if (probe.count == 0 || probe.tag != probeTag(cell)) return;
+    float ask(float3 position, float3 side, int step, float trust) {
+        float3 in_front = position + side * frame.spacing * step * 0.25;
+        float3 in_grid = (in_front - frame.corner) / (frame.spacing * step);
+        int3 base = int3(floor(in_grid));
+        float3 inside = in_grid - base;
 
-        float3 from_probe = position + side * 0.05 - (frame.corner + cell * frame.spacing);
-        float weight = trust * probeWeight(probe, from_probe, side, share);
-        add(sum, probe, weight);
-        total += weight;
+        float unknown = 0;
+        for (int i = 0; i < 8; i++) {
+            int3 offset = int3(i & 1, i >> 1 & 1, i >> 2);
+            int3 cell = clamp((base + offset) * step, frame.window, frame.window + frame.grid - 1);
+            float3 share = lerp(1 - inside, inside, offset);
+            Probe probe = frame.probes[probeIndex(cell)];
+            if (probe.tag != probeTag(cell)) {
+                if (probe.tag != (probeTag(cell) | inside_something)) unknown += share.x * share.y * share.z;
+                continue;
+            }
+
+            float3 from_probe = position + side * 0.05 - (frame.corner + cell * frame.spacing);
+            float weight = trust * probeWeight(probe, from_probe, side, share, 0.4 * frame.spacing * step);
+            add(sum, probe, weight);
+            total += weight;
+        }
+        return unknown;
     }
 };
 
-/// What a probe at this place would know, from the eight around it. Probes behind a wall count for almost nothing, and `side` is the side
-/// of the wall where the place is, or nothing where there is no wall.
+/// What a probe at this place would know, from those around it. Probes behind a wall count for almost nothing, and `side` is the side of
+/// the wall where the place is, or nothing where there is no wall.
 Probe probeBeside(float3 position, float3 side) {
     static const float least_weight = 1e-10;
     // Where no probe could look around, not much of the sky is seen.
     static const float seen_from_inside = 0.25;
 
-    float3 in_grid = (position + side * frame.spacing * 0.25 - frame.corner) / frame.spacing;
-    float beyond = beyondProbes(in_grid);
+    float beyond = beyondProbes((position - frame.corner) / frame.spacing);
     if (beyond == 1) return *frame.open;
 
-    int3 base = int3(floor(in_grid));
-    float3 inside = in_grid - base;
-
+    // At the foot of a wall all eight can be beyond it or inside furniture. Then those farther apart know more, on this side of the wall.
+    static const float enough = 3e-2;
     Gathered found = {};
-    for (int i = 0; i < 8; i++) {
-        int3 offset = int3(i & 1, i >> 1 & 1, i >> 2);
-        found.ask(base + offset, position, side, lerp(1 - inside, inside, offset), 1);
-    }
-
-    // At the foot of a wall all eight can be beyond it or inside furniture. Then those around them know more, on this side of the wall.
-    static const float too_little = 1e-2;
-    static const float trust_around = 1e-3;
-    if (found.total < too_little) {
-        for (int i = 0; i < 64; i++) {
-            int3 offset = int3(i & 3, i >> 2 & 3, i >> 4) - 1;
-            found.ask(base + offset, position, side, saturate(1 - abs(offset - inside) / 2), trust_around);
-        }
+    float trust = 1;
+    for (int step = 1; step <= coarsest_step && trust > 0; step *= 2) {
+        float unknown = found.ask(position, side, step, trust);
+        trust = max(enough - found.total, unknown);
     }
 
     Probe here = {};

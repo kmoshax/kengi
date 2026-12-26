@@ -29,18 +29,6 @@ float3 lightAlong(float3 from, float3 direction, Hit hit) {
     return light;
 }
 
-/// The exact distances to the parts of the level that never move.
-void measureWalls(float3 from, inout Probe probe) {
-    static const float reach = 100;
-
-    for (int axis = 0; axis < 3; axis++) {
-        float3 direction = 0;
-        direction[axis] = 1;
-        probe.ahead[axis] = trace(from, direction, reach, frame.level).far;
-        probe.back[axis] = trace(from, -direction, reach, frame.level).far;
-    }
-}
-
 /// One of `count` directions that are spread evenly over a ball. `turned` is a different way to turn all of them, from 0 to 1.
 float3 spreadDirection(uint i, uint count, float2 turned) {
     float height = 1 - 2 * frac((i + 0.5) / count + turned.y);
@@ -65,59 +53,128 @@ void lookAtSky() {
     *frame.open = probe;
 }
 
-[shader("compute")] [numthreads(16, 1, 1)]
-void updateProbes(uint3 id : SV_DispatchThreadID) {
-    uint probe_count = frame.grid.x * frame.grid.y * frame.grid.z;
-    if (id.x >= min(frame.updates, probe_count)) return;
+/// One of the cells that fill a box, row after row.
+int3 cellOf(uint which, int3 count) {
+    return int3(which % count.x, which / count.x % count.y, which / (count.x * count.y));
+}
 
-    uint which = (frame.first + id.x) % probe_count;
-    int3 cell = int3(which % frame.grid.x, which / frame.grid.x % frame.grid.y, which / (frame.grid.x * frame.grid.y));
-    cell = frame.window + wrapped(cell - frame.window);
+/// Which of the probes around the eye it is the turn of. Each of `updates` has some of them for itself, and takes the one that was measured
+/// the fewest times, or longest ago.
+int3 nearCell(uint turn, uint updates) {
+    uint count = frame.near_count.x * frame.near_count.y * frame.near_count.z;
+    int3 chosen = 0;
+    uint least = 0xffffffff;
+    for (uint i = turn; i < count; i += updates) {
+        int3 cell = frame.near + cellOf(i, frame.near_count);
+        uint measured = isOf(frame.probes[probeIndex(cell)].tag, cell) ? frame.probes[probeIndex(cell)].measured : 0;
+        if (measured >= least) continue;
+
+        least = measured;
+        chosen = cell;
+    }
+    return chosen;
+}
+
+/// Whether a probe was measured for this cell, inside something or not.
+bool isOf(uint tag, int3 cell) {
+    return (tag & ~inside_something) == probeTag(cell);
+}
+
+bool isNear(int3 cell) {
+    return all(cell >= frame.near) && all(cell < frame.near + frame.near_count);
+}
+
+/// Along each axis a probe looks ahead and back, to know exactly how far it is to what never moves.
+static const uint wall_rays = 6;
+static const uint most_rays = 48;
+/// On a weak GPU many rays hold up the whole picture, so it takes fewer and needs more time to settle.
+static const uint ray_count = is_strong ? most_rays : 24;
+
+// One group measures one probe, and each of its threads follows one ray. If a thread followed all of them, the whole GPU would wait for the
+// one that has the longest way.
+groupshared int3 cell;
+groupshared bool is_wanted;
+/// Light in rgb and distance in w, as in Probe.
+groupshared float4 brought[most_rays];
+groupshared float walls[wall_rays];
+groupshared uint back_sides;
+groupshared uint is_inside;
+
+[shader("compute")] [numthreads(wall_rays + most_rays, 1, 1)]
+void updateProbes(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
+    if (thread == 0) choose(group.x);
+    GroupMemoryBarrierWithGroupSync();
+    if (!is_wanted) return;
+
+    uint which = probeIndex(cell);
     float3 from = frame.corner + cell * frame.spacing;
-
-    // On a weak GPU one long row of rays holds up the whole picture, so it takes fewer and needs more time to settle.
-    uint ray_count = is_strong ? 48u : 24u;
     // The same even spread of directions, turned a different way every time.
     float2 turned = float2(hash(float3(which % 977, frame.tick % 1009, 1)), hash(float3(which % 983, frame.tick % 1013, 2)));
 
-    // Light in rgb and distance in w, as in Probe.
-    float4 all = 0;
-    float4 along_x = 0;
-    float4 along_y = 0;
-    float4 along_z = 0;
-    uint back_sides = 0;
-    for (uint i = 0; i < ray_count; i++) {
-        float3 direction = spreadDirection(i, ray_count, turned);
-        Hit hit = trace(from, direction, probe_ray_reach, frame.traced);
-        if (hit.far == 0) {
-            // Inside something solid. Without a count nobody uses it.
-            frame.probes[which].count = 0;
-            frame.probes[which].tag = probeTag(cell);
-            return;
-        }
-        if (hit.is_back) back_sides++;
+    if (thread < wall_rays) walls[thread] = distanceToWall(from, thread);
+    else if (thread < wall_rays + ray_count) follow(from, spreadDirection(thread - wall_rays, ray_count, turned), thread - wall_rays);
+    GroupMemoryBarrierWithGroupSync();
 
-        float4 found = float4(lightAlong(from, direction, hit), min(hit.far, frame.spacing * 2));
-        all += found;
-        along_x += found * direction.x * 3;
-        along_y += found * direction.y * 3;
-        along_z += found * direction.z * 3;
-    }
-    if (back_sides > ray_count / 4) {
-        frame.probes[which].count = 0;
+    if (thread == 0) learn(frame.probes[which], turned);
+}
+
+void choose(uint turn) {
+    back_sides = 0;
+    is_inside = 0;
+    is_wanted = true;
+    if (turn < frame.near_updates) {
+        cell = nearCell(turn, frame.near_updates);
         return;
     }
 
-    Probe probe = frame.probes[which];
-    if (probe.tag != probeTag(cell)) probe.count = 0;
+    int3 count = (frame.grid + frame.far_step - 1) / frame.far_step;
+    cell = frame.window + cellOf(frame.far_first + turn - frame.near_updates, count) * frame.far_step;
+    // Those around the eye have their own turn, and none may be measured twice at the same time.
+    is_wanted = frame.near_updates == 0 || !isNear(cell);
+}
+
+float distanceToWall(float3 from, uint ray) {
+    static const float reach = 100;
+
+    float3 direction = 0;
+    direction[ray / 2] = ray % 2 == 0 ? 1 : -1;
+    return trace(from, direction, reach, frame.level).far;
+}
+
+void follow(float3 from, float3 direction, uint ray) {
+    Hit hit = trace(from, direction, probe_ray_reach, frame.traced);
+    if (hit.far == 0) InterlockedOr(is_inside, 1);
+    if (hit.is_back) InterlockedAdd(back_sides, 1);
+    brought[ray] = float4(lightAlong(from, direction, hit), min(hit.far, frame.spacing * coarsest_step));
+}
+
+/// Adds what all rays brought to what the probe knew.
+void learn(inout Probe probe, float2 turned) {
+    if (!isOf(probe.tag, cell)) probe.measured = 0;
+    uint times = min((probe.measured >> measured_times) + 1, most_times);
+    probe.measured = times << measured_times | (frame.tick & ((1 << measured_times) - 1));
+
+    if (is_inside != 0 || back_sides > ray_count / 4) {
+        probe.tag = probeTag(cell) | inside_something;
+        return;
+    }
+
+    // Whoever stood in something knows nothing yet.
+    bool is_known = probe.tag == probeTag(cell);
+    float mix = is_known ? max(1.0 / times, frame.fresh) : 1;
     probe.tag = probeTag(cell);
 
-    float mix = max(1 / (probe.count + 1), frame.fresh);
-    probe.all = lerp(probe.all, all / ray_count, mix);
-    probe.side[0] = lerp(probe.side[0], along_x / ray_count, mix);
-    probe.side[1] = lerp(probe.side[1], along_y / ray_count, mix);
-    probe.side[2] = lerp(probe.side[2], along_z / ray_count, mix);
-    measureWalls(from, probe);
-    probe.count = min(probe.count + 1, 1000);
-    frame.probes[which] = probe;
+    Probe now = {};
+    for (uint i = 0; i < ray_count; i++) {
+        float3 direction = spreadDirection(i, ray_count, turned);
+        float4 light = brought[i] / ray_count;
+        now.all += light;
+        for (int axis = 0; axis < 3; axis++) now.side[axis] += light * direction[axis] * 3;
+    }
+    probe.all = lerp(probe.all, now.all, mix);
+    for (int axis = 0; axis < 3; axis++) {
+        probe.side[axis] = lerp(probe.side[axis], now.side[axis], mix);
+        probe.ahead[axis] = walls[axis * 2];
+        probe.back[axis] = walls[axis * 2 + 1];
+    }
 }

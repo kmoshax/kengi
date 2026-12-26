@@ -2,6 +2,9 @@
 const gpu = @import("shaders");
 const At = gpu.At;
 
+/// They throw shadows through the shadow map, and light passes through them.
+pub const stops_rays = false;
+
 /// One character in one picture.
 pub const Cast = extern struct {
     vertices: At(gpu.Vertex),

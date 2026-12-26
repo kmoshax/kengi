@@ -30,7 +30,8 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 A piece is something that many games want and none must have. It has one folder in `pieces/`. `build.zig` has its two packages and its
 name in the list `pieces`, and the renderer and the shaders get it from there. In the folder:
 - `<piece>.zig` is the package that anybody may use, with a `Share`: what a game says about it, found in the bridge as `pieces.<piece>`.
-- `layout.zig` is what its shaders read, `rays.slang` what a ray hits (`trace<Piece>`), and `drawing.slang` how it looks.
+- `layout.zig` is what its shaders read and whether it `stops_rays`, `rays.slang` where it does (`trace<Piece>`), and `drawing.slang` how
+  it looks.
 - `drawing.zig` has the `Piece` that the renderer asks.
 
 A game pays only for the pieces that it uses: their code is left out while the pipelines are made.

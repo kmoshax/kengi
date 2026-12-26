@@ -75,14 +75,15 @@ fn planAround(eye: V3, version: u32, strong: bool) drawing.Plan {
         .spacing = if (strong) 3.5 else 5,
         .count = if (strong) .{ 36, 14, 36 } else .{ 20, 10, 20 },
     };
-    const nearest: @Vector(3, i32) = @intFromFloat(@floor(eye / math.splat(grid.spacing)));
+    const window = grid.cellAt(eye) - @as(@Vector(3, i32), grid.count) / @as(@Vector(3, i32), @splat(2));
     const usual: u32 = if (strong) 1024 else 64;
     return .{
         .grid = grid,
-        .window = nearest - @as(@Vector(3, i32), grid.count) / @as(@Vector(3, i32), @splat(2)),
+        .window = window,
+        .near = window,
+        .near_count = grid.count,
         .at_first = if (strong) 3072 else usual,
         .first_rounds = 4,
         .usual = usual,
-        .settled = usual,
     };
 }

@@ -10,6 +10,7 @@ pub const Part = files.Part;
 pub const Name = files.Name;
 pub const Order = files.Order;
 pub const textOf = files.textOf;
+pub const pack = making.pack;
 
 pub const Shelf = struct {
     gpa: std.mem.Allocator,
@@ -102,6 +103,12 @@ pub const Shelf = struct {
     pub fn stampOf(self: *const Shelf, name: []const u8) ?u64 {
         var folder: Path = undefined;
         return making.stampOf(self.io, std.fmt.bufPrint(&folder, "{s}/{s}", .{ self.pictures, name }) catch return null);
+    }
+
+    /// Whether there is nothing in some places of it. Its pictures say so, before anything was made.
+    pub fn hasHoles(self: *const Shelf, name: []const u8) bool {
+        var folder: Path = undefined;
+        return making.has(self.io, std.fmt.bufPrint(&folder, "{s}/{s}", .{ self.pictures, name }) catch return false, .cover);
     }
 
     /// Nothing before it was made.

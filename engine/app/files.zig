@@ -8,6 +8,7 @@ const versions = @import("versions");
 const vrm = @import("vrm");
 const Shown = @import("renderer").Shown;
 const Options = @import("options.zig").Options;
+const cutMap = @import("scans.zig").cutMap;
 const scansOfFiles = @import("scans.zig").scansOfFiles;
 
 pub const Files = struct {
@@ -104,6 +105,7 @@ pub const Files = struct {
         _ = self.levels[self.level].reset(.free_all);
         self.options.map = try self.levels[self.level].allocator().dupe(u8, path);
         self.options.world = null;
+        self.options.cut = null;
         self.count = 1;
         self.done.store(0, .monotonic);
     }
@@ -135,6 +137,13 @@ pub const Files = struct {
         const path = self.options.map;
         if (path.len == 0) return;
         self.options.world = scene.readMap(self.levels[self.level].allocator(), self.io, path) catch |reason| return complain("map", path, reason);
+    }
+
+    /// Once everything was read.
+    pub fn cutWorld(self: *Files) anyerror!void {
+        const options = self.options;
+        const map = options.world orelse return;
+        if (!options.blind) options.cut = try cutMap(self.levels[self.level].allocator(), self.gpa, self.io, options.*, map);
     }
 
     fn readShape(self: *Files, path: []const u8, shape: *scene.Map) anyerror!void {

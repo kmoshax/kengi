@@ -2,6 +2,9 @@
 const gpu = @import("shaders");
 const At = gpu.At;
 
+/// Whoever draws it follows what is mirrored and bent on its surface.
+pub const stops_rays = false;
+
 pub const group_count = 4;
 pub const waves_in_group = 64;
 

@@ -2,6 +2,8 @@
 const gpu = @import("shaders");
 const At = gpu.At;
 
+pub const stops_rays = true;
+
 /// Hills, for their own shaders. How high they are is in `Frame.heights`.
 pub const Hills = extern struct {
     /// How much of each soil but the first lies at every point, with 8 bits each.

@@ -45,6 +45,7 @@ const device = vk.device;
 
 /// What the world is made of. The app fills in what a piece needs from it.
 pub const Pieces = @import("pieces").Pieces;
+const layouts = @import("layouts");
 pub const Part = @import("clock.zig").Part;
 pub const viewFrom = view.look;
 
@@ -311,7 +312,7 @@ pub const Renderer = struct {
 
         var shop = self.workshop();
         inline for (piece_names, 0..) |name, place| {
-            shop.constants.uses[place] = @intFromBool(@field(self.pieces, name).isUsed(shared));
+            if (@field(layouts, name).stops_rays) shop.constants.uses[place] = @intFromBool(@field(self.pieces, name).isUsed(shared));
         }
 
         try self.air.pipelines.refresh(&shop);
@@ -575,7 +576,7 @@ pub const Renderer = struct {
         frame.lamp_count = lamps.count;
         self.lamp_cells.describe(&frame);
         gpu.who = "probes";
-        try self.light.describe(gpu, &frame, plan orelse self.planFor(level));
+        try self.light.describe(gpu, &frame, plan orelse self.planFor(level, frame.eye));
         return frame;
     }
 
@@ -592,10 +593,10 @@ pub const Renderer = struct {
         return places.address;
     }
 
-    fn planFor(self: *const Renderer, level: []const shaders.Box) Plan {
+    fn planFor(self: *const Renderer, level: []const shaders.Box, eye: [3]f32) Plan {
         const number = std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(level));
         const grid: Grid = if (number == self.light.grid.level) self.light.grid else .overBoxes(level, number);
-        return .still(grid, 2048, self.gpu.strong);
+        return .still(grid, eye, 2048, self.gpu.strong);
     }
 
     /// Tells the GPU what to draw, in this order.
@@ -617,7 +618,7 @@ pub const Renderer = struct {
         canvas.say(0, .{ 0, 0 });
         self.air.compute(commands);
         self.lamp_cells.compute(commands, frame.lamp_count);
-        self.light.compute(commands, frame.updates);
+        self.light.compute(commands, frame);
         clock.finish(commands, .light);
 
         self.drawSolid(&canvas, counts);

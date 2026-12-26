@@ -26,7 +26,7 @@ fn layoutOf(comptime piece: []const u8, comptime place: usize) []const u8 {
     return warning ++ "__exported import gpu;\n\n" ++ where ++ declarations(@field(pieces, piece));
 }
 
-/// `traceWorld` asks each piece that is in the world what a ray hits, and `isDry` those with `has_dry_places` whether a
+/// `traceWorld` asks each piece that is in the world and `stops_rays` what a ray hits, and `isDry` those with `has_dry_places` whether a
 /// place is one. Whoever has just come into the world or left it may still find pipelines that were made without this change.
 fn questions() []const u8 {
     @setEvalBranchQuota(1_000_000);
@@ -35,6 +35,7 @@ fn questions() []const u8 {
     var calls: []const u8 = "";
     var answers: []const u8 = "";
     for (namesIn(pieces), 0..) |name, place| {
+        if (!@field(pieces, name).stops_rays) continue;
         const Name = .{std.ascii.toUpper(name[0])} ++ name[1..];
         imports = imports ++ print("import {s}.rays;\n", .{name});
         constants = constants ++ print("[vk::constant_id({d})] const bool uses_{s} = false;\n", .{ place + 1, name });

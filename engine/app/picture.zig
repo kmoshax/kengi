@@ -32,7 +32,7 @@ pub fn worldOf(gpa: std.mem.Allocator, io: std.Io, options: Options) World {
         .shelf = shelfOf(gpa, io, options),
         .scans = options.scans,
         .pieces = .{
-            .map = .{ .file = options.world, .scans_before = scansBeforeMap(options) },
+            .map = .{ .file = if (options.world) |map| .{ .map = map, .cut = options.cut.? } else null, .scans_before = scansBeforeMap(options) },
             .people = .{ .models = options.models, .scans_before = scansBeforePeople(options) },
             .shapes = .{ .files = options.shape_files, .level = options.world, .scans_before = scansBeforeMap(options) },
         },

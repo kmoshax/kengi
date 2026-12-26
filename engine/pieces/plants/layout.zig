@@ -2,6 +2,8 @@
 const gpu = @import("shaders");
 const At = gpu.At;
 
+pub const stops_rays = true;
+
 /// Everything that grows, for its own shaders.
 pub const Plants = extern struct {
     /// What grows in each square, with 8 bits for each part of `Square` in plants.zig.

@@ -37,7 +37,7 @@ pub const Start = struct {
     following: Beside(Files, void, Files.readLevel) = .{},
     tuning: Beside(Start, void, startHearing) = .{},
     hosting: Beside(Start, void, startMatch) = .{},
-    preparing: Beside(Start, void, makeScans) = .{},
+    preparing: Beside(Start, void, makeReady) = .{},
 
     /// What everybody waits for now. While `joining`, time has to pass for the match too.
     const Step = enum { opening, reading, preparing, drawing, joining, done };
@@ -170,8 +170,12 @@ pub const Start = struct {
         if (has_own_time) try match.goOn();
     }
 
-    fn makeScans(self: *Start) !void {
-        try prepareScans(self.gpa, self.clock.io, self.options.*, self.player.host.shared);
+    /// What else has to be worked out from the files before the GPU gets them.
+    fn makeReady(self: *Start) !void {
+        var cutting = self.clock.io.async(Files.cutWorld, .{self.files});
+        const scans = prepareScans(self.gpa, self.clock.io, self.options.*, self.player.host.shared);
+        try cutting.await(self.clock.io);
+        try scans;
     }
 };
 

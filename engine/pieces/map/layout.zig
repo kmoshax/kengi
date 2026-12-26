@@ -2,6 +2,8 @@
 const gpu = @import("shaders");
 const At = gpu.At;
 
+pub const stops_rays = true;
+
 /// A map, for its own shaders.
 pub const Map = extern struct {
     vertices: At(gpu.Vertex),

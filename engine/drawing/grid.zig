@@ -5,7 +5,7 @@ const V3 = math.V3;
 const splat = math.splat;
 
 /// The most light probes a grid may have.
-pub const max_probes = 32768;
+pub const max_probes = 1 << 18;
 
 /// Where the light probes stand: an even grid over the whole level.
 pub const Grid = struct {
@@ -47,13 +47,27 @@ pub const Grid = struct {
 
     /// The first probe in each direction, for an eye that moves through a world of this height. Moves in whole steps.
     pub fn firstNear(self: Grid, eye: V3, world_height: i32) [3]i32 {
-        const steps = std.math.clamp((eye - self.corner) / splat(self.spacing), splat(-1e6), splat(1e6));
-        const nearest: @Vector(3, i32) = @intFromFloat(@floor(steps));
-        var first: [3]i32 = nearest - @divTrunc(@as(@Vector(3, i32), self.count), @as(@Vector(3, i32), @splat(2)));
+        var first: [3]i32 = self.cellAt(eye) - @divTrunc(@as(@Vector(3, i32), self.count), @as(@Vector(3, i32), @splat(2)));
 
         const highest = @max(0, @divTrunc(world_height, 2) - self.count[1]);
         first[1] = std.math.clamp(first[1], 0, highest);
         return first;
+    }
+
+    /// The probe at or before a place in each direction, also where none stands.
+    pub fn cellAt(self: Grid, place: V3) @Vector(3, i32) {
+        const steps = std.math.clamp((place - self.corner) / splat(self.spacing), splat(-1e6), splat(1e6));
+        return @intFromFloat(@floor(steps));
+    }
+
+    /// Only every so many-th probe in each direction.
+    pub fn every(self: Grid, step: i32) Grid {
+        const count: @Vector(3, i32) = self.count;
+        const steps: @Vector(3, i32) = @splat(step);
+        var fewer = self;
+        fewer.count = @divTrunc(count + steps - @as(@Vector(3, i32), @splat(1)), steps);
+        fewer.spacing *= @floatFromInt(step);
+        return fewer;
     }
 
     pub fn total(self: Grid) u32 {

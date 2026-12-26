@@ -1,7 +1,9 @@
 //! Makes of the pictures of a scan, or of a painted picture, what the GPU wants, with all smaller sizes.
 const std = @import("std");
 const images = @import("images");
+const hot = @import("hot");
 const about_file = @import("about.zig");
+const About = about_file.About;
 const Painted = about_file.Painted;
 const Colors = @import("colors.zig").Colors;
 const Fourth = @import("colors.zig").Fourth;
@@ -48,6 +50,27 @@ pub fn make(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, stamp: u64) 
     }
 
     const about = try about_file.read(gpa, io, folder);
+    return pack(gpa, &pictures, about, stamp) catch |reason| return complain(folder, .color, reason);
+}
+
+/// Looks at every pixel many times. All pictures have the same size, and one of them is the colour. The caller frees the result.
+pub const pack = hot.function("scans.pack", packNow);
+
+const Mistake = error{ OutOfMemory, OnlyOneOfCoverGlassAndSecond };
+
+fn packNow(gpa: std.mem.Allocator, pictures: *const Pictures, about: About, stamp: u64) Mistake![]const u8 {
+    const color = pictures.get(.color).?;
+    var head = headOf(pictures, color, about, stamp);
+    const all = try gpa.alloc(u8, @sizeOf(files.Head) + head.size());
+    errdefer gpa.free(all);
+    const parts = all[@sizeOf(files.Head)..];
+    const size = parts.len / head.part_count;
+    head.average = if (about.painted) |painted| try packPainted(gpa, pictures, painted, about.wide, parts, size) else try packScan(gpa, pictures, parts, size);
+    all[0..@sizeOf(files.Head)].* = std.mem.toBytes(head);
+    return all;
+}
+
+fn headOf(pictures: *const Pictures, color: Picture, about: About, stamp: u64) files.Head {
     var head: files.Head = .{
         .width = color.width,
         .height = color.height,
@@ -66,35 +89,17 @@ pub fn make(gpa: std.mem.Allocator, io: std.Io, folder: []const u8, stamp: u64) 
         head.has_glass = @intFromBool(pictures.get(.glass) != null);
         head.shining = painted.shining;
     }
-
-    const all = try gpa.alloc(u8, @sizeOf(files.Head) + head.size());
-    errdefer gpa.free(all);
-    const parts = all[@sizeOf(files.Head)..];
-    head.average = if (about.painted) |painted|
-        makePainted(gpa, &pictures, painted, about.wide, parts, parts.len / head.part_count) catch |reason| return complain(folder, .color, reason)
-    else
-        try makeScan(gpa, io, &pictures, parts);
-    all[0..@sizeOf(files.Head)].* = std.mem.toBytes(head);
-    return all;
+    return head;
 }
 
-fn makeScan(gpa: std.mem.Allocator, io: std.Io, pictures: *const Pictures, parts: []u8) ![3]f32 {
+fn packScan(gpa: std.mem.Allocator, pictures: *const Pictures, parts: []u8, size: usize) Mistake![3]f32 {
     const fourth: Fourth = if (pictures.get(.cover)) |cover| .{ .cover = cover } else if (pictures.get(.height)) |height| .{ .height = height } else .nothing;
-    const size = parts.len / std.enums.values(files.Part).len;
-
-    var average: anyerror![3]f32 = undefined;
-    var bumps: anyerror!void = undefined;
-    var group: std.Io.Group = .init;
-    defer group.cancel(io);
-    group.async(io, runColors, .{ gpa, pictures.get(.color).?, fourth, parts[0..size], &average });
-    group.async(io, runBumps, .{ gpa, pictures, parts[size..], &bumps });
-    try group.await(io);
-    try bumps;
-    return average;
+    try Bumps.pack(gpa, pictures, parts[size..]);
+    return Colors.pack(gpa, pictures.get(.color).?, fourth, parts[0..size]);
 }
 
 /// Its scans are made by themselves.
-fn makePainted(gpa: std.mem.Allocator, pictures: *const Pictures, painted: Painted, wide: f32, parts: []u8, size: usize) ![3]f32 {
+fn packPainted(gpa: std.mem.Allocator, pictures: *const Pictures, painted: Painted, wide: f32, parts: []u8, size: usize) Mistake![3]f32 {
     const color = pictures.get(.color).?;
     const uses_of_fourth = [_]bool{ pictures.get(.cover) != null, pictures.get(.glass) != null, painted.second != null };
     if (std.mem.countScalar(bool, &uses_of_fourth, true) > 1) return error.OnlyOneOfCoverGlassAndSecond;
@@ -122,14 +127,6 @@ fn makePainted(gpa: std.mem.Allocator, pictures: *const Pictures, painted: Paint
     return average;
 }
 
-fn runColors(gpa: std.mem.Allocator, color: Picture, fourth: Fourth, out: []u8, result: *anyerror![3]f32) void {
-    result.* = Colors.pack(gpa, color, fourth, out);
-}
-
-fn runBumps(gpa: std.mem.Allocator, pictures: *const Pictures, out: []u8, result: *anyerror!void) void {
-    result.* = Bumps.pack(gpa, pictures, out);
-}
-
 /// Down to the size of one packed square.
 fn levelsOf(picture: Picture) u32 {
     const longest = @max(picture.width, picture.height);
@@ -153,6 +150,16 @@ pub fn stampOf(io: std.Io, folder: []const u8) ?u64 {
     const path = std.fmt.bufPrint(&name, "{s}/{s}", .{ folder, about_file.file_name }) catch return null;
     if (std.Io.Dir.cwd().statFile(io, path, .{})) |about| hasher.update(std.mem.asBytes(&about.mtime.nanoseconds)) else |_| {}
     return if (has_color) hasher.final() else null;
+}
+
+/// Whether a scan has such a picture.
+pub fn has(io: std.Io, folder: []const u8, kind: Kind) bool {
+    for (endings) |ending| {
+        var name: [512]u8 = undefined;
+        const path = std.fmt.bufPrint(&name, "{s}/{t}.{s}", .{ folder, kind, ending }) catch continue;
+        if (std.Io.Dir.cwd().statFile(io, path, .{})) |_| return true else |_| {}
+    }
+    return false;
 }
 
 fn readAll(gpa: std.mem.Allocator, io: std.Io, folder: []const u8) !Pictures {

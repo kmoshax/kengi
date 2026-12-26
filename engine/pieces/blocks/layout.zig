@@ -2,6 +2,8 @@
 const gpu = @import("shaders");
 const At = gpu.At;
 
+pub const stops_rays = true;
+
 /// Below the water there are caves, and holes that somebody dug.
 pub const has_dry_places = true;
 

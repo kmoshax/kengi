@@ -65,7 +65,8 @@ engine/
   Whoever finds something nearer writes the whole hit.
 - **The look is numbers** in the frame: the ground, guessed light, shade in corners, murk. The game or a piece sets them. Nobody asks what the
   world is made of.
-- **A missing answer does not compile.** Even people have a `rays.slang`. It says that light passes through them.
+- **A missing answer does not compile.** Even people say in their `layout.zig` that they stop no rays. Whoever stops none has no
+  `rays.slang`, and the pipelines need not be made again when they come.
 
 ## What it costs and brings
 **Speed.** Before is `240f91a`, which had blocks as a piece already. After is the same with the lamps that remember, the map and the people.

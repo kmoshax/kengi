@@ -90,15 +90,17 @@ fn planAround(eye: V3, world: Cells, just_changed: bool, strong: bool) Plan {
 
     const usual: u32 = if (strong) 1024 else 64;
     const now = if (just_changed) usual * 2 else usual;
+    const window = grid.firstNear(eye, world.height);
     return .{
         .grid = grid,
-        .window = grid.firstNear(eye, world.height),
+        .window = window,
+        .near = window,
+        .near_count = grid.count,
         .at_first = if (strong) 3072 else now,
         .first_rounds = 4,
         .usual = now,
-        .settled = now,
         // What the probes knew is then worth less.
-        .fresh = if (just_changed) 0.2 else 0.04,
+        .fresh = if (just_changed) 0.2 else 0,
     };
 }
 

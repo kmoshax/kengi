@@ -4,7 +4,7 @@ const scene = @import("scene");
 const V3 = @import("math").V3;
 const Node = @import("map").layout.Node;
 const Triangle = @import("map").layout.Triangle;
-const Way = @import("mesh.zig").Way;
+const Way = @import("cutting.zig").Way;
 const Kinds = @import("kinds.zig").Kinds;
 
 /// A box with this few triangles is not divided any further.
@@ -18,28 +18,20 @@ pub const Tree = struct {
     nodes: []Node,
     triangles: []Triangle,
 
-    pub fn build(gpa: std.mem.Allocator, map: scene.Map, ways: []const Way, kinds: Kinds) !Tree {
-        const triangles = try readTriangles(gpa, map, ways, kinds);
-        errdefer gpa.free(triangles);
-
-        var builder: Builder = .{ .gpa = gpa, .triangles = triangles };
-        errdefer builder.nodes.deinit(gpa);
-        try builder.nodes.append(gpa, undefined);
+    /// The result lives in `arena`.
+    pub fn build(arena: std.mem.Allocator, map: scene.Map, ways: []const Way, kinds: Kinds) !Tree {
+        const triangles = try readTriangles(arena, map, ways, kinds);
+        var builder: Builder = .{ .arena = arena, .triangles = triangles };
+        try builder.nodes.append(arena, undefined);
         try builder.divide(0, 0, triangles.len);
-        return .{ .nodes = try builder.nodes.toOwnedSlice(gpa), .triangles = triangles };
-    }
-
-    pub fn free(self: Tree, gpa: std.mem.Allocator) void {
-        gpa.free(self.nodes);
-        gpa.free(self.triangles);
+        return .{ .nodes = builder.nodes.items, .triangles = triangles };
     }
 };
 
 /// Rays see the roughest form of a copy.
-fn readTriangles(gpa: std.mem.Allocator, map: scene.Map, ways: []const Way, kinds: Kinds) ![]Triangle {
+fn readTriangles(arena: std.mem.Allocator, map: scene.Map, ways: []const Way, kinds: Kinds) ![]Triangle {
     const vertices = map.list(.vertices);
     var triangles: std.ArrayList(Triangle) = .empty;
-    errdefer triangles.deinit(gpa);
 
     for (scene.ownParts(map)) |part| {
         if (ways[part.material] != .whole) continue;
@@ -47,7 +39,7 @@ fn readTriangles(gpa: std.mem.Allocator, map: scene.Map, ways: []const Way, kind
         for (0..indices.len / 3) |i| {
             var corners: [3]V3 = undefined;
             for (&corners, indices[i * 3 ..][0..3]) |*corner, index| corner.* = vertices[index].position;
-            try triangles.append(gpa, triangleOf(corners, part.material));
+            try triangles.append(arena, triangleOf(corners, part.material));
         }
     }
     for (map.list(.copies)) |copy| for (kinds.all[copy.kind]) |portion| {
@@ -56,10 +48,10 @@ fn readTriangles(gpa: std.mem.Allocator, map: scene.Map, ways: []const Way, kind
         for (0..indices.len / 3) |i| {
             var corners: [3]V3 = undefined;
             for (&corners, indices[i * 3 ..][0..3]) |*corner, index| corner.* = Kinds.placed(copy, kinds.vertices[index].position);
-            try triangles.append(gpa, triangleOf(corners, portion.material));
+            try triangles.append(arena, triangleOf(corners, portion.material));
         }
     };
-    return triangles.toOwnedSlice(gpa);
+    return triangles.items;
 }
 
 fn triangleOf(corners: [3]V3, material: u32) Triangle {
@@ -120,7 +112,7 @@ fn middleOf(triangle: Triangle) V3 {
 }
 
 const Builder = struct {
-    gpa: std.mem.Allocator,
+    arena: std.mem.Allocator,
     triangles: []Triangle,
     nodes: std.ArrayList(Node) = .empty,
 
@@ -134,7 +126,7 @@ const Builder = struct {
 
         const half = first + (if (bestCut(inside)) |cut| sort(inside, cut) else inside.len / 2);
         const children = self.nodes.items.len;
-        try self.nodes.appendNTimes(self.gpa, undefined, 2);
+        try self.nodes.appendNTimes(self.arena, undefined, 2);
         self.nodes.items[node].first = @intCast(children);
         self.nodes.items[node].count = 0;
         try self.divide(children, first, half);

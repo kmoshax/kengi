@@ -3,6 +3,9 @@ const std = @import("std");
 const bridge = @import("bridge");
 const Shared = bridge.Shared;
 const Scan = bridge.Scan;
+const cutting = @import("map_cutting");
+const scene = @import("scene");
+const shaders = @import("shaders");
 const Shelf = @import("scans").Shelf;
 const Options = @import("options.zig").Options;
 
@@ -31,6 +34,23 @@ pub fn scansBeforeMap(options: Options) usize {
     var count = scansBeforePeople(options);
     for (options.models) |model| count += model.parts.scans.len;
     return count;
+}
+
+/// Cuts a map into what the GPU draws. The result lives in `arena`.
+pub fn cutMap(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, options: Options, map: scene.Map) !cutting.Cut {
+    const materials = map.list(.material);
+    const ways = try gpa.alloc(cutting.Way, materials.len);
+    defer gpa.free(ways);
+    for (materials, ways) |material, *way| way.* = wayOf(material, map.list(.scans), shelfOf(gpa, io, options));
+    return cutting.cut(arena, gpa, map, ways);
+}
+
+fn wayOf(material: shaders.Material, scans: []const Scan, shelf: ?Shelf) cutting.Way {
+    if (material.kind == .glass) return .clear;
+    const kind = @backingInt(material.kind);
+    if (kind < shaders.first_scan) return .whole;
+    const known = shelf orelse return .whole;
+    return if (known.hasHoles(scans[kind - shaders.first_scan].text())) .with_holes else .whole;
 }
 
 /// Whoever is dressed says a colour for the whole cloth, whatever colour the scanned one had.

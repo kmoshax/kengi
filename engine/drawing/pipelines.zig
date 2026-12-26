@@ -177,7 +177,8 @@ fn isComplete(code: []const u8) bool {
 pub const Constants = extern struct {
     /// Whether the GPU has plenty of speed.
     is_strong: u32,
-    /// Whether each piece is in the world, by its place in the list.
+    /// Whether each piece that stops rays is in the world, by its place in the list. Of the others no shader has to know, and the
+    /// pipelines stay the same when one of them comes.
     uses: [shaders.piece_places]u32 = @splat(0),
 
     const entries = made: {

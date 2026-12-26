@@ -3,6 +3,7 @@ const std = @import("std");
 const net = @import("network");
 const scene = @import("scene");
 const Camera = @import("bridge").Camera;
+const Cut = @import("map_cutting").Cut;
 const Model = @import("people").Model;
 const Film = @import("film.zig").Film;
 const Patience = @import("host").Patience;
@@ -65,6 +66,8 @@ pub const Options = struct {
 
     map: []const u8 = "",
     world: ?scene.Map = null,
+    /// The same, cut into what the GPU draws. Nothing when nothing is drawn.
+    cut: ?Cut = null,
     characters: []const u8 = "",
     /// Read from those files, wherever there is a picture to draw.
     models: []const Model = &.{},

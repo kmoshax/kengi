@@ -1,12 +1,15 @@
 //! How a map is drawn, and what it does to the light. drawing.zig in `drawing` says what the renderer asks.
+const std = @import("std");
 const shaders = @import("shaders");
 const scene = @import("scene");
 const vk = @import("vulkan");
 const drawing = @import("drawing");
 const layout = @import("map").layout;
 const Shared = @import("bridge").Shared;
+const max_scans = @import("bridge").max_scans;
 const Mesh = @import("mesh.zig").Mesh;
-const Way = @import("mesh.zig").Way;
+const Cut = @import("map_cutting").Cut;
+const Way = @import("map_cutting").Way;
 const Computing = drawing.Computing;
 const Drawing = drawing.Drawing;
 const Range = drawing.Things.Range;
@@ -25,9 +28,12 @@ const Pipelines = drawing.Pipelines("map", .{
     .shadow_of_holes = Drawing{ .vertex = "holeShadowVertex", .pixel = "holeShadowPixel", .shadow = true },
 });
 
+/// A map as the file has it, and cut into what the GPU draws.
+pub const File = struct { map: scene.Map, cut: Cut };
+
 pub const Piece = struct {
     /// Nothing when the game has no map. It must live as long as this does.
-    file: ?scene.Map = null,
+    file: ?File = null,
     /// So many scans of shapes and people come before those that the map names.
     scans_before: usize = 0,
     /// Its files are still being read. What it is drawn with can already be made ready.
@@ -60,11 +66,11 @@ pub const Piece = struct {
     }
 
     pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
-        if (self.mesh == null) self.mesh = try .init(shot.gpa, shot.gpu, self.file.?, self.scans_before, shot.scans);
+        if (self.mesh == null) self.mesh = try self.meshOf(shot.gpa, shot.gpu, self.file.?);
         const mesh = &self.mesh.?;
 
         const strong = shot.gpu.strong;
-        shot.measure(.still(mesh.grid, if (strong) 192 else 48, strong));
+        shot.measure(.still(mesh.grid, shot.frame.eye, if (strong) 192 else 48, strong));
         shot.frame.traced = @min(shot.frame.traced, most_boxes);
         self.things = try shot.things.add(mesh.things);
         self.first_lamp = try shot.lamps.add(mesh.lamps);
@@ -72,6 +78,17 @@ pub const Piece = struct {
         const here = shot.room.take(layout.Map, 1) orelse return error.NoRoom;
         here.items[0] = mesh.describe();
         return here.address.as(u32);
+    }
+
+    /// The renderer lists the scans of the world after all that a game could name.
+    fn meshOf(self: *const Piece, gpa: std.mem.Allocator, gpu: *vk.Gpu, file: File) !Mesh {
+        const materials = try gpa.dupe(shaders.Material, file.map.list(.material));
+        defer gpa.free(materials);
+        for (materials) |*material| {
+            const kind = @backingInt(material.kind);
+            if (kind >= shaders.first_scan) material.kind = @fromBackingInt(@intCast(kind + max_scans + self.scans_before));
+        }
+        return .init(gpa, gpu, file.cut, materials, file.map.list(.lamps));
     }
 
     /// Before the first picture every lamp looks around. It never has to again, because nothing in a map moves.
