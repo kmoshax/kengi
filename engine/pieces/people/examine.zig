@@ -144,16 +144,38 @@ const Examiner = struct {
         return !nowhere;
     }
 
-    /// No bone has a wall between its two ends.
+    /// No joint is behind a wall, seen from the one before it.
     fn fallen(self: Examiner, world: anytype) void {
         var each: Bones = .{ .examiner = self };
+        var wall: ?Face = null;
         while (each.next()) |line| {
             const from, const to = line;
-            const far = math.length(to - from);
-            const free = physics.ray(world, from, math.normalize(to - from), far);
-            self.tell("a fallen body goes through a wall", far - free, 0.1, to);
+            const next = Face.between(world, from, to);
+            const is_inside = each.joint > 1 and next != null and next.?.isAt(from);
+            if (!is_inside) wall = next;
+            self.tell("a fallen body goes through a wall", if (wall) |face| face.depthOf(to) else 0, 0.1, to);
         }
     }
+
+    /// Where a way goes into something solid.
+    const Face = struct {
+        at: V3,
+        out: V3,
+
+        fn between(world: anytype, from: V3, to: V3) ?Face {
+            const way = math.normalize(to - from);
+            const hit = physics.hit(world, from, way, math.length(to - from)) orelse return null;
+            return .{ .at = from + way * splat(hit.distance), .out = hit.out };
+        }
+
+        fn isAt(self: Face, place: V3) bool {
+            return @reduce(.And, self.at == place);
+        }
+
+        fn depthOf(self: Face, place: V3) f32 {
+            return @max(0, math.dot(self.at - place, self.out));
+        }
+    };
 
     fn foot(self: Examiner, world: anytype, side: Side) void {
         const body = self.body;
@@ -183,9 +205,8 @@ const Examiner = struct {
 
     /// How far a point is behind the side of something, seen from the middle of the body.
     fn besides(self: Examiner, world: anytype, point: V3) f32 {
-        const middle = V3{ self.body.feet[0], point[1], self.body.feet[2] };
-        const far = math.length(point - middle);
-        return far - physics.ray(world, middle, math.normalize(point - middle), far);
+        const face = Face.between(world, .{ self.body.feet[0], point[1], self.body.feet[2] }, point) orelse return 0;
+        return face.depthOf(point);
     }
 
     fn knee(self: Examiner, side: Side) void {
@@ -198,11 +219,9 @@ const Examiner = struct {
 
     fn hand(self: Examiner, world: anytype, side: Side) void {
         const at = self.bone(gait.armOf(side).limb.end);
-        const chest = self.bone(.chest);
-        const far = math.length(at - chest);
-        const free = physics.ray(world, chest, math.normalize(at - chest), far);
+        const wall = Face.between(world, self.bone(.chest), at);
         // Whoever leans against a wall presses the hands flat, which nobody can do here yet.
-        self.tell("a hand is inside a wall", far - free, 0.2, at);
+        self.tell("a hand is inside a wall", if (wall) |face| face.depthOf(at) else 0, 0.1, at);
 
         self.grip(side);
     }
