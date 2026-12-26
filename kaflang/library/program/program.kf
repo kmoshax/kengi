@@ -18,7 +18,8 @@ pub struct Program {
     /// It is ended when it takes longer.
     pub patience: s? = null
 
-    /// Goes on beside this program, and never outlives it.
+    /// Goes on beside this program, and is ended with it, also by a crash or Ctrl-C. Only when this one is killed with `kill -9`, which no
+    /// program can notice, it goes on alone.
     pub fn start() -> Running! => try begin(name, arguments, folder, environment, input, isShown, patience)
 
     /// Fails when it could not begin, or lost our patience. Look at `isGood` for everything else.

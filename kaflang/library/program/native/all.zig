@@ -1,4 +1,4 @@
-//! Every program that was started. None of them outlives this one, also when a signal ends it.
+//! Every program that was started. They are ended with this one, also by a crash or a signal, but not by KILL, which nobody can catch.
 const std = @import("std");
 const core = @import("core");
 const Kept = @import("kept.zig").Kept;
