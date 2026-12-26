@@ -1,0 +1,94 @@
+import building.*
+import engine.*
+import math.*
+import original.*
+import rules.*
+
+struct Water {
+    name: string
+    bounds: Bounds
+}
+
+/// There it is a part without anything solid inside, and what is painted on top of it says what kind of water it is.
+fn addWaters(_ original: Original, _ level: Level) {
+    let tops = paintedTops(original)
+    var waters: [Water] = []
+    for brush in original.brushes {
+        if !original.paints[brush.paint].isWater { continue }
+
+        // Slanted sides are not kept: what is outside of them is inside of a wall.
+        let bounds = boundsOf(planesOf(original, brush, at: 0))
+        waters.append(Water(nameOf(bounds, tops), bounds))
+    }
+    for water in joined(waters) { level.water(water.name, low: water.bounds.low, high: water.bounds.high) }
+}
+
+struct Top {
+    name: string
+    place: vec3<m>
+}
+
+/// The corners of all painted water.
+fn paintedTops(_ original: Original) -> [Top] {
+    var tops: [Top] = []
+    for patch in original.patches {
+        let name = waterFor(original.paints[patch.paint].name) ?? continue
+        tops += original.pointsOf(patch).map(point => Top(name, placeHere(point.place)))
+    }
+    return tops
+}
+
+/// The painted corner that is nearest to its top knows best.
+fn nameOf(_ water: Bounds, _ tops: [Top]) -> string {
+    fn beside(_ value: m, _ low: m, _ high: m) -> m => max(low - value, max(0m, value - high))
+
+    var nearestTop = 1e9m
+    var name = "water"
+    for top in tops {
+        let place = top.place
+        let away: vec3<m> = (
+            beside(place.x, water.low.x, water.high.x),
+            place.y - water.high.y,
+            beside(place.z, water.low.z, water.high.z),
+        )
+        if away.length < nearestTop {
+            nearestTop = away.length
+            name = top.name
+        }
+    }
+    return name
+}
+
+/// Two that lie side by side and are together a box again become one, so that no seam shows between them.
+fn joined(_ waters: [Water]) -> [Water] {
+    for i in 0..<waters.count {
+        for j in i + 1 ..< waters.count {
+            if !isOneBox(waters[i], waters[j]) { continue }
+
+            let both = Water(waters[i].name, around([waters[i].bounds, waters[j].bounds]))
+            return joined(waters[0..<i] + waters[i + 1 ..< j] + waters[j + 1 ..< waters.count] + [both])
+        }
+    }
+    return waters
+}
+
+/// So far apart still counts as the same height or side.
+const nearEnough = 3cm
+
+/// From here to there along one way.
+struct Span {
+    low: m
+    high: m
+
+    fn isLike(_ other: Span) -> bool => abs(low - other.low) < nearEnough && abs(high - other.high) < nearEnough
+    fn meets(_ other: Span) -> bool => low <= other.high + nearEnough && other.low <= high + nearEnough
+}
+
+fn isOneBox(_ one: Water, _ other: Water) -> bool {
+    if one.name != other.name || abs(one.bounds.high.y - other.bounds.high.y) >= nearEnough { return false }
+
+    fn across(_ bounds: Bounds) -> Span => Span(bounds.low.x, high: bounds.high.x)
+    fn along(_ bounds: Bounds) -> Span => Span(bounds.low.z, high: bounds.high.z)
+    return across(one.bounds).isLike(across(other.bounds)) && along(one.bounds).meets(along(other.bounds)) ||
+        along(one.bounds).isLike(along(other.bounds)) && across(one.bounds).meets(across(other.bounds))
+}

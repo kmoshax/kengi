@@ -1,0 +1,129 @@
+import building.*
+import engine.*
+import things.*
+
+/// What the original paints on boxes that are doors, crates or windows, and what we have for them.
+struct Kind {
+    pictures: Names
+    /// Larger ones are walls with a picture on them.
+    least: vec3<m>
+    most: vec3<m>
+    /// Each of its sides can be in front.
+    hasNoFront = false
+    make: fn(vec3<m>, int) -> Thing
+
+    fn fits(_ size: vec3<m>) -> bool {
+        return size.x >= least.x && size.y >= least.y && size.z >= least.z && size.x <= most.x && size.y <= most.y && size.z <= most.z
+    }
+}
+
+/// The first that fits is taken.
+const kinds = [
+    windowed("mohcommon/jh_window1", blueWindow),
+    windowed("panedwindow1", creamWindow),
+    windowed("jh_gtwindow1", whiteWindow),
+    windowed("jh_window2", greenWindow),
+    windowed("hollwindow_f1", greyWindow),
+    windowed("jh_warewindow1", hallWindow),
+    windowed("jh_warewindow3", hallWindow),
+    windowed("window4_noalpha", pineWindow),
+
+    boxed(Names(having: ["crate_reinforced"]), isStrapped: true),
+    boxed(Names(having: ["crate"], but: ["crater"]), isStrapped: false),
+
+    hung(Names(having: ["cellardoor", "afrikadoorwrk"]), (size, seed) => plankDoor(size, oak, seed: seed)),
+    panelled(Names(ending: ["doorold_1a"]), oak, twoByTwo, hasStuds: true),
+    panelled(Names(having: ["doorold_1awntr"]), greyPine, twoByTwo, hasStuds: true),
+    panelled(Names(having: ["door_offwhite2"]), creamPaint, painted),
+    panelled(Names(ending: ["door_rorng2"]), redPaint, painted),
+    panelled(Names(ending: ["interior_door1", "interior_door2", "doubledoor2a", "jh_door1"]), oak, twoPanels),
+    panelled(Names(ending: ["snodoor3", "SnoDoor3"]), greenPaint, painted),
+    panelled(Names(ending: ["frenchdoor_wood1"]), stainedPine, glazed),
+    panelled(Names(ending: ["mohtest/door5"]), creamPaint, glazed),
+    hung(Names(ending: bunkerDoors), (size, seed) => steelDoor(size, greySteel, seed: seed)),
+
+    shuttered("shutter_set2", fadedPaint),
+    shuttered("shutter_w", greyPine),
+    shuttered("general_structure/shutter", greenPaint),
+]
+const bunkerDoors = [
+    "bunkerdoor2", "bunkerdoor3", "bunkerdoor4", "bunkerdoor2a", "bunkerdoor3a", "bunkerdoor4a",
+    "bunker_door2", "bunker_door3", "bunker_door4", "bunker_door2a", "bunker_door3a", "bunker_door4a",
+]
+
+fn windowed(_ picture: string, _ form: Window) -> Kind {
+    return Kind(
+        Names(ending: [picture]),
+        least: (0.5, 0.7, 0.03)m,
+        most: (1.9, 3, 0.62)m,
+        make: (size, seed) => window(size, form, seed: seed * 10),
+    )
+}
+
+fn boxed(_ pictures: Names, isStrapped: bool) -> Kind {
+    return Kind(
+        pictures,
+        least: (0.2, 0.2, 0.2)m,
+        most: (3, 3, 3)m,
+        hasNoFront: true,
+        make: (size, seed) => crate(size, isStrapped: isStrapped, seed: seed),
+    )
+}
+
+fn hung(_ pictures: Names, _ make: fn(vec3<m>, int) -> Thing) -> Kind {
+    return Kind(pictures, least: (0.6, 1.7, 0.03)m, most: (1.7, 3.2, 0.16)m, make: make)
+}
+
+fn panelled(_ pictures: Names, _ wood: Material, _ rows: [Row], hasStuds: bool = false) -> Kind {
+    return hung(pictures, (size, seed) => panelDoor(size, wood, rows, hasStuds: hasStuds, seed: seed))
+}
+
+fn shuttered(_ picture: string, _ wood: Material) -> Kind {
+    return Kind(
+        Names(ending: [picture]),
+        least: (0.3, 0.7, 0.03)m,
+        most: (1.6, 3, 0.16)m,
+        make: (size, seed) => shutter(size, wood, seed: seed),
+    )
+}
+
+const blueWindow = Window(
+    frame: bluePaint,
+    border: 3cm,
+    sash: bluePaint,
+    bar: 2cm,
+    leaves: 2,
+    columns: 1,
+    rows: [0.18, 0.21, 0.2, 0.2, 0.21],
+    glass: strawBlind,
+)
+const creamWindow = Window(frame: stainedPine, border: 7cm, sash: creamPaint, columns: 3, rows: evenRows(5))
+const whiteWindow = Window(frame: whitewash, border: 9cm, sash: whitewash, columns: 4, rows: evenRows(6))
+const greenWindow = Window(
+    frame: whitewash,
+    border: 12cm,
+    sash: greenPaint,
+    leaves: 2,
+    columns: 1,
+    rows: evenRows(4),
+    glass: curtains,
+)
+const greyWindow = Window(
+    frame: greyPine,
+    border: 6cm,
+    sash: creamPaint,
+    leaves: 2,
+    columns: 1,
+    rows: evenRows(4),
+    glass: curtains,
+)
+const hallWindow = Window(
+    frame: blackIron,
+    border: 35mm,
+    sash: blackIron,
+    bar: 14mm,
+    columns: 5,
+    rows: evenRows(3),
+    glass: frosted,
+)
+const pineWindow = Window(frame: greyPine, border: 9cm, sash: stainedPine, columns: 4, rows: evenRows(4))

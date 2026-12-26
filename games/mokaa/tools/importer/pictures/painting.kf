@@ -1,0 +1,119 @@
+import engine.*
+import file
+import json
+import math.*
+import original.*
+import rules.*
+
+/// What is painted, and what lies under it.
+struct Wanted {
+    paint: string
+    script: Script?
+    /// Where its picture is in the packs.
+    path: string
+    under: Under
+    wide: m
+    /// The name of its material.
+    name: string
+    clear: Clear => script?.clear ?? .nothing
+
+    /// A bare wall, on which every small crack of a coarse picture looks worse than nothing.
+    isWall: bool => under.scan.stuff == .stone && paint.startsWith("textures/") && !hasPattern(paint) && [Clear.nothing, .mirror].contains(clear)
+}
+
+/// Makes painted materials of the pictures in the original, each in a folder of its own among our scans, which lie under them.
+pub fn paintAll(_ levels: [Original], _ packs: Packs, scans: string) -> [string: Painting]! {
+    let all = try wait wantedIn(levels, packs)
+    try haveOwnNames(all)
+
+    var paintings: [string: Painting] = [:]
+    let painted = try wait paintSome(all, packs, scans: scans, sideBySide: 16)
+    for i in 0..<all.count { paintings[all[i].paint] = painted[i] }
+    print("{all.count} painted materials")
+    return paintings
+}
+
+/// ImageMagick works on so many at the same time.
+fn paintSome(_ some: [Wanted], _ packs: Packs, scans: string, sideBySide: int) -> [Painting]! {
+    if sideBySide > 1 {
+        let half = some.count / 2
+        let first, second = try wait (
+            paintSome(some[0..<half], packs, scans: scans, sideBySide: sideBySide / 2),
+            paintSome(some[half..<some.count], packs, scans: scans, sideBySide: sideBySide / 2),
+        )
+        return first + second
+    }
+
+    var painted: [Painting] = []
+    for wanted in some { painted.append(try wait make(wanted, packs, folder: "{scans}/{wanted.name}")) }
+    return painted
+}
+
+fn wantedIn(_ levels: [Original], _ packs: Packs) -> [Wanted]! {
+    let scripts = try wait readScripts(packs)
+    var all: [Wanted] = []
+    for paint, laid in (try wait laidIn(levels, packs)).sorted(.ascending, by: (paint, _) => paint) {
+        let script = scripts[paint]
+        if isLeftOut(paint) || (script?.onlyShines ?? false) { continue }
+
+        let flags = laid.flags == 0 ? (script?.flags ?? 0) : laid.flags
+        let path = pathFor(paint, script, packs) ?? continue
+        let under = underPicture(paint, flags: flags, isClear: (script?.clear ?? .nothing) != .nothing) ?? continue
+        all.append(Wanted(paint, script, path: path, under: under, wide: laid.wide, name: nameFor(paint)))
+    }
+    return all
+}
+
+/// The end of a long name says more than its beginning.
+fn nameFor(_ paint: string) -> string {
+    var letters: [char] = []
+    for letter in paint.letters {
+        let isKept = letter.isDigit || (letter >= 'a' && letter <= 'z')
+        if isKept || letters.last != '_' { letters.append(isKept ? letter : '_') }
+    }
+
+    var name = "mohaa_"
+    for letter in letters[max(0, letters.count - 41) ..< letters.count] { name += "{letter}" }
+    return name
+}
+
+fn haveOwnNames(_ all: [Wanted]) -> void! {
+    var paints: [string: string] = [:]
+    for wanted in all {
+        if let other = paints[wanted.name] { fail Failure("{wanted.paint} and {other} would have the same folder") }
+        paints[wanted.name] = wanted.paint
+    }
+}
+
+/// What the engine reads beside the pictures of a material.
+struct About {
+    wide: m
+    /// The scan that lies under it.
+    over: string
+    seams: m? = null
+    shining: float? = null
+}
+
+/// So much light is behind a window that is lit.
+const lightBehind = 1.6
+
+fn make(_ wanted: Wanted, _ packs: Packs, folder: string) -> Painting! {
+    try file.removeFolder(folder)
+    try file.makeFolder(folder)
+    let picture = try wait pictureAt(wanted.path, packs)
+    let canvas = Canvas(folder, picture, size: try wait picture.size())
+    try wait canvas.drawColour()
+
+    let isLit = try wait drawGlass(canvas, wanted, packs)
+    if isPaper(wanted.paint) { try wait canvas.brighten() }
+    if wanted.under.takesOnlyPatches {
+        try wait canvas.keepPatches()
+    } else if wanted.isWall {
+        try wait canvas.takeOutNarrow(wanted.wide)
+    }
+
+    let scan = wanted.under.scan
+    let about = About(wanted.wide, scan.name, seams: scan.stuff == .wood ? 6mm : null, shining: isLit ? lightBehind : null)
+    try wait file.write(json.write(about).bytes, to: "{folder}/about.json")
+    return Painting(wanted.name, wanted.wide, scan.stuff, hasPane: wanted.clear == .pane)
+}

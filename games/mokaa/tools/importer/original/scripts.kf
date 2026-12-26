@@ -1,0 +1,101 @@
+/// What a .shader file says about a surface: which picture it shows, and what it is made of.
+pub struct Script {
+    /// Mirrored surroundings are not it.
+    pub picture: string? = null
+    /// It adds light to what is behind it: the glow around a lamp, a ray of light.
+    pub onlyShines = false
+    pub flags = 0
+    pub clear: Clear = .nothing
+    /// A picture of the light that comes out of it.
+    pub glow: string? = null
+}
+
+/// What the clear parts of a picture are: a hole, a pane that mirrors and hides what is behind it, or a pane to look through.
+pub enum Clear { nothing, hole, mirror, pane }
+
+/// Several of them are drawn over each other to make a surface.
+struct Layer {
+    picture: string? = null
+    isMirrored = false
+    shines = false
+    blends = false
+    isCut = false
+}
+
+/// By the name of the surface, which stands outside of all brackets. Its own words are inside of one, those of a layer inside of two.
+pub fn readScripts(_ packs: Packs) -> [string: Script]! {
+    var scripts: [string: Script] = [:]
+    for file in packs.names(from: "scripts/", ending: ".shader") {
+        if file.split("/").count == 2 { readScript(try wait packs.words(file), &scripts) }
+    }
+    return scripts
+}
+
+fn readScript(_ text: string, _ scripts: &[string: Script]) {
+    var depth = 0
+    var name = ""
+    var flags = 0
+    var layers: [Layer] = []
+    for words in linesOf(text).map(words => words.map(&plain)) {
+        match {
+            words[0] == "\{" => {
+                depth += 1
+                if depth == 2 { layers.append(Layer()) }
+            }
+            words[0] == "}" => {
+                depth -= 1
+                if depth == 0 {
+                    scripts[name] = scriptOf(layers, flags)
+                    flags = 0
+                    layers = []
+                }
+            }
+            depth == 0 => { name = words[0] }
+            depth == 1 && words[0] == "surfaceparm" => { flags = flags | flagOf(wordAt(words, 1)) }
+            depth == 2 => readLayer(&layers[layers.count - 1], words)
+            else => { }
+        }
+    }
+}
+
+fn readLayer(_ layer: &Layer, _ words: [string]) {
+    let second = wordAt(words, 1)
+    match words[0] {
+        "map", "clampmap" => {
+            if !second.startsWith("$") { layer.picture = layer.picture ?? second }
+        }
+        "animmap" => { layer.picture = layer.picture ?? wordAt(words, 2) }
+        "tcgen" => { layer.isMirrored = layer.isMirrored || second == "environment" }
+        "blendfunc" => {
+            let how = "{second} {wordAt(words, 2)}".trimmed()
+            layer.shines = ["add", "gl_one gl_one", "gl_src_alpha gl_one"].contains(how)
+            layer.blends = ["blend", "gl_src_alpha gl_one_minus_src_alpha"].contains(how)
+        }
+        "alphafunc" => { layer.isCut = true }
+        else => { }
+    }
+}
+
+fn scriptOf(_ layers: [Layer], _ flags: int) -> Script {
+    let shown = layers.filter(layer => layer.picture != null && !layer.isMirrored)
+    var glow: string? = null
+    for i in 1 ..< max(1, shown.count) {
+        if shown[i].shines { glow = glow ?? shown[i].picture }
+    }
+    return Script(
+        picture: shown.first?.picture,
+        onlyShines: !shown.isEmpty && !shown.any(layer => !layer.shines),
+        flags: flags,
+        clear: clearPartsOf(layers, shown.first),
+        glow: glow,
+    )
+}
+
+fn clearPartsOf(_ layers: [Layer], _ shown: Layer?) -> Clear {
+    let layer = shown ?? return .nothing
+    if !layer.isCut && !layer.blends { return .nothing }
+
+    let mirrored = layers.filter(each => each.isMirrored)
+    if mirrored.isEmpty { return .hole }
+    return layers[0].isMirrored && !layers[0].blends ? .mirror : .pane
+}

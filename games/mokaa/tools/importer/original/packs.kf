@@ -1,0 +1,73 @@
+import deflate
+import file
+
+/// All files of the original. They are in packs, which are ZIP files, and a later pack replaces what an earlier one had.
+pub struct Packs {
+    entries: [string: Entry]
+
+    pub fn has(_ name: string) -> bool => entries[plain(name)] != null
+
+    pub fn names(from: string, ending: string) -> [string] {
+        var found: [string] = []
+        for name, _ in entries {
+            if name.startsWith(from) && name.endsWith(ending) { found.append(name) }
+        }
+        return found
+    }
+
+    pub fn read(_ name: string) -> [u8]! {
+        let entry = entries[plain(name)] ?? fail Failure("the original game has no {name}")
+
+        let pack = try file.open(entry.pack)
+        defer pack.close()
+
+        // Before the bytes stands their name once more, and it may be followed by something else than in the list.
+        let head = try wait pack.readBytes(at: entry.at, count: 30)
+        let begin = entry.at + 30 + head.u16(at: 26) + head.u16(at: 28)
+        let bytes = try wait pack.readBytes(at: begin, count: entry.size)
+        return entry.isPacked ? try deflate.unpack(bytes) : bytes
+    }
+
+    pub fn words(_ name: string) -> string! => (try wait read(name)).latin1
+}
+
+struct Entry {
+    pack: string
+    at: int
+    size: int
+    isPacked: bool
+}
+
+pub fn openPacks(_ game: string) -> Packs! {
+    var entries: [string: Entry] = [:]
+    for folder in ["main", "mainta", "maintt"] {
+        for path in try file.list("{game}/{folder}") {
+            if path.endsWith(".pk3") { try wait addEntries(&entries, path) }
+        }
+    }
+    return Packs(entries)
+}
+
+const endMark = 0x06054b50
+const endSize = 22
+
+/// The list of what is in a ZIP file stands at its end, and is followed only by where it is.
+fn addEntries(_ entries: &[string: Entry], _ path: string) -> void! {
+    let pack = try file.open(path)
+    defer pack.close()
+
+    let size = try pack.size()
+    let tailSize = min(size, 0x10000 + endSize)
+    let tail = try wait pack.readBytes(at: size - tailSize, count: tailSize)
+    var end = tail.count - endSize
+    while tail.i32(at: end) != endMark { end -= 1 }
+
+    let list = try wait pack.readBytes(at: tail.i32(at: end + 16), count: tail.i32(at: end + 12))
+    var at = 0
+    for _ in 0 ..< tail.u16(at: end + 10) {
+        let nameSize = list.u16(at: at + 28)
+        let name = plain(list[at + 46 ..< at + 46 + nameSize].latin1)
+        entries[name] = Entry(path, at: list.i32(at: at + 42), size: list.i32(at: at + 20), isPacked: list.u16(at: at + 10) == 8)
+        at += 46 + nameSize + list.u16(at: at + 30) + list.u16(at: at + 32)
+    }
+}

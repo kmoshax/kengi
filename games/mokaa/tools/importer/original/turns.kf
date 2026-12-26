@@ -1,0 +1,21 @@
+/// A turn in four numbers: a quaternion.
+fn quadAt(_ data: [u8], _ at: int) -> vec4 => (data.f32(at: at), data.f32(at: at + 4), data.f32(at: at + 8), data.f32(at: at + 12))
+
+/// They write the angle the other way round.
+fn turnedBack(_ turn: vec4) -> vec4 => (turn.x, turn.y, turn.z, -turn.w)
+
+fn turned(_ way: vec3, by: vec4) -> vec3 {
+    let axis: vec3 = (by.x, by.y, by.z)
+    let aside = axis.cross(way) * 2
+    return way + aside * by.w + axis.cross(aside)
+}
+
+/// First the second, then the first.
+fn combined(_ a: vec4, _ b: vec4) -> vec4 {
+    return (
+        a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+    )
+}

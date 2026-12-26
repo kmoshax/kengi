@@ -1,0 +1,59 @@
+//! Brings levels, colours and guns of the original game here. What it writes is made from files that belong to somebody else, so it only
+//! goes where git leaves files alone. In the folder of kengi:
+//!
+//!     engine/kengi run games/mokaa importer colours <game> local/levels/colours.json <level.bsp>...
+//!     engine/kengi run games/mokaa importer paint   <game> local/materials local/levels/painted.json <level.bsp>...
+//!     engine/kengi run games/mokaa importer levels  <game> local/levels local/mokaa <level.bsp>...
+//!     engine/kengi run games/mokaa importer guns    <game> local/guns.json games/mokaa/shapes
+//!
+//! `<game>` is the folder of the original. Levels need what `colours` and `paint` have written, and gun-pictures.py needs the guns.json.
+import file
+import guns.*
+import json
+import level.*
+import original.*
+import pictures.*
+import rules.*
+
+fn main(args: [string]) -> void! {
+    if args.count < 4 { fail Failure("importer colours, paint, levels or guns, then the folder of the original and what main.kf says") }
+
+    let packs = try wait openPacks(args[1])
+    match args[0] {
+        "colours" => {
+            let colours = try wait coloursOf(try wait readLevels(args[3..<args.count]), packs)
+            try wait file.write(json.write(colours, indent: 1).bytes, to: args[2])
+        }
+        "paint" => {
+            try wait takeOutTwigs(args[2])
+            let paintings = try wait paintAll(try wait readLevels(args[4..<args.count]), packs, scans: args[2])
+            try wait file.write(json.write(paintings, indent: 1).bytes, to: args[3])
+        }
+        "levels" => try wait importLevels(args[4..<args.count], measured: args[2], to: args[3], packs)
+        "guns" => {
+            let guns = try wait gunsIn(packs)
+            try wait file.write(json.write(guns).bytes, to: args[2])
+            try wait saveGuns(guns, to: args[3])
+        }
+        else => fail Failure("the importer knows colours, paint, levels and guns, and not {args[0]}")
+    }
+}
+
+fn readLevels(_ paths: [string]) -> [Original]! {
+    var levels: [Original] = []
+    for path in paths { levels.append(try wait readLevel(path)) }
+    return levels
+}
+
+fn importLevels(_ paths: [string], measured: string, to: string, _ packs: Packs) -> void! {
+    let surfaces = Surfaces(
+        try json.read(try wait file.read("{measured}/colours.json")),
+        painted: try json.read(try wait file.read("{measured}/painted.json")),
+    )
+    for path in paths {
+        let name = file.name(of: path).split(".")[0]
+        let ours = try wait importLevel(try wait readLevel(path), surfaces, packs)
+        ours.level.save("{to}/{name}")
+        for model in ours.missing { print("    {model} has no shape") }
+    }
+}

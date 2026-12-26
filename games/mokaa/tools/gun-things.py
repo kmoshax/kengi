@@ -1,4 +1,4 @@
-# The guns with round edges as plain triangles, for gun-things.ts, which runs this:
+# The guns with round edges as plain triangles, for `importer guns`, which runs this:
 #   blender -b -P games/mokaa/tools/gun-things.py -- <guns.json> <out.json>
 import json
 import os

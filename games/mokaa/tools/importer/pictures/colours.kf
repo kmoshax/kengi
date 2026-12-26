@@ -1,0 +1,80 @@
+import original.*
+import program.*
+import rules.*
+
+const averagesAtOnce = 32
+
+/// The average colour of every surface in these levels, and what the original says that it is made of. Our own materials are dyed with it.
+/// Of the original pictures nothing else is kept.
+pub fn coloursOf(_ levels: [Original], _ packs: Packs) -> [string: Known]! {
+    let scripts = try wait readScripts(packs)
+    var paths: [string: string] = [:]
+    var missing: [string] = []
+    for paint in try wait paintsOf(levels, packs) {
+        if let path = pathFor(paint, scripts[paint], packs) { paths[paint] = path } else { missing.append(paint) }
+    }
+
+    let averages = try wait averagesOf(paths, packs)
+    var known: [string: Known] = [:]
+    for paint, path in paths.sorted(.ascending, by: (paint, _) => paint) {
+        let script = scripts[paint]
+        known[paint] = Known(averages[path] ?? 0, flags: script?.flags ?? 0, onlyShines: script?.onlyShines ?? false)
+    }
+    print("{known.count} colours, {missing.count} surfaces without a picture: {missing.take(8)}")
+    return known
+}
+
+/// Those of the levels, and of what stands around in them.
+fn paintsOf(_ levels: [Original], _ packs: Packs) -> [string]! {
+    var paints: [string: bool] = [:]
+    var models: [string: bool] = [:]
+    for level in levels {
+        for paint in level.paints { paints[plain(paint.name)] = true }
+        for prop in level.props { models[prop.model] = true }
+    }
+    for model, _ in models {
+        let form = try wait readForm(packs, model) ?? continue
+        for part in form.parts {
+            if !part.paint.isEmpty { paints[part.paint] = true }
+        }
+    }
+    return namesIn(paints)
+}
+
+fn namesIn(_ seen: [string: bool]) -> [string] {
+    var names: [string] = []
+    for name, _ in seen { names.append(name) }
+    return names
+}
+
+/// By the paths of the pictures. Many surfaces share one.
+fn averagesOf(_ paths: [string: string], _ packs: Packs) -> [string: vec3]! {
+    var seen: [string: bool] = [:]
+    for _, path in paths { seen[path] = true }
+    let pictures = namesIn(seen)
+
+    var averages: [string: vec3] = [:]
+    for round in 0 ..< (pictures.count + averagesAtOnce - 1) / averagesAtOnce {
+        let some = pictures[round * averagesAtOnce ..< min((round + 1) * averagesAtOnce, pictures.count)]
+        var running: [Running] = []
+        for path in some { running.append(try averaging(try wait pictureAt(path, packs)).start()) }
+        for i in 0..<some.count { averages[some[i]] = try averageIn(try wait running[i].finish(), some[i]) }
+    }
+    return averages
+}
+
+/// Added up as light and not as numbers in a file. What is clear counts for nothing.
+fn averaging(_ picture: Picture) -> Program {
+    let format = "%[fx:s.r] %[fx:s.g] %[fx:s.b]"
+    return Program(
+        "magick",
+        [picture.source, "-colorspace", "RGB", "-scale", "1x1!", "-format", format, "info:"],
+        input: picture.bytes,
+    )
+}
+
+fn averageIn(_ ended: Ended, _ path: string) -> vec3! {
+    let parts = ended.printed.split(" ").map(word => word.trimmed().toFloat() ?? 0)
+    if !ended.isGood || parts.count != 3 { fail Failure("{path} has no average: {ended.complained}") }
+    return (parts[0], parts[1], parts[2])
+}

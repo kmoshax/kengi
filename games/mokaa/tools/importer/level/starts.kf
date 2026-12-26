@@ -1,0 +1,24 @@
+import building.*
+import engine.*
+import math.*
+import original.*
+
+/// The original says where the feet are, and a place is the middle of whoever stands there.
+const feetToMiddle: vec3<u> = (0, 0, 47)u
+
+fn addStarts(_ original: Original, _ level: Level) {
+    for note in original.notes {
+        let name = whoStartsAt(note.kind) ?? continue
+        // Yaw 0 looks along x there and along -z here.
+        level.mark(name, placeHere(note.place + feetToMiddle), yaw: (note.number("angle", usual: 0) - 90) * 1deg)
+    }
+}
+
+fn whoStartsAt(_ kind: string) -> string? {
+    return match kind {
+        "info_player_deathmatch" => "anybody"
+        "info_player_allied" => "allies"
+        "info_player_axis" => "axis"
+        else => null
+    }
+}

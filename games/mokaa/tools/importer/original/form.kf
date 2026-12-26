@@ -1,0 +1,155 @@
+/// Something that stands around in the levels, or a gun. A .tik describes it, a .skd has its triangles, and a .skc says how its bones stand.
+pub struct Form {
+    pub parts: [FormPart]
+}
+
+pub struct FormPart {
+    pub name: string
+    /// By the name of its picture, or empty.
+    pub paint: string
+    pub points: [Point]
+    /// Three points for each triangle.
+    pub indices: [int]
+    /// The name of the bone that holds each point.
+    pub holders: [string]
+}
+
+/// Nothing for a thing that has no shape, such as the shine around a lamp. `packed` is how all of its bones are turned, for one whose
+/// bones are in a packed file, which is not read.
+pub fn readForm(_ packs: Packs, _ model: string, packed: vec4? = null) -> Form?! {
+    let path = model.startsWith("models/") ? model : "models/" + model
+    if !packs.has(path) { return null }
+
+    let known = describe(try wait packs.words(path))
+    if !packs.has(known.shape) || !packs.has(known.pose) { return null }
+
+    let pose = poseIn(try wait packs.read(known.pose))
+    return formIn(try wait packs.read(known.shape), pose, known, packed)
+}
+
+struct Description {
+    size = 1.0
+    folder = ""
+    shape = ""
+    pose = ""
+    /// What each part of the shape shows, by its name.
+    paints: [string: string] = [:]
+}
+
+fn describe(_ tik: string) -> Description {
+    var known = Description()
+    for words in linesOf(tik.lowercased()) {
+        let second = wordAt(words, 1)
+        match words[0] {
+            "scale" => { known.size = second.toFloat() ?? 1 }
+            "path" => { known.folder = second }
+            "skelmodel" => {
+                if known.shape.isEmpty { known.shape = "{known.folder}/{second}" }
+            }
+            "surface" => {
+                if wordAt(words, 2) == "shader" { known.paints[second] = wordAt(words, 3) }
+            }
+            else => {
+                if second.endsWith(".skc") && known.pose.isEmpty { known.pose = "{known.folder}/{second}" }
+            }
+        }
+    }
+    return known
+}
+
+/// How each bone stands in the first picture of a movement. Nothing when the file is of the packed kind.
+fn poseIn(_ data: [u8]) -> [string: vec4]? {
+    if data.i32(at: 4) != 13 { return null }
+
+    let names = data.i32(at: 40)
+    let values = data.i32(at: 48 + 44)
+    var pose: [string: vec4] = [:]
+    for i in 0 ..< data.i32(at: 36) { pose[textAt(data, names + i * 32, size: 32)] = quadAt(data, values + i * 16) }
+    return pose
+}
+
+struct Bone {
+    name: string
+    turn: vec4
+    place: vec3
+
+    fn placed(_ inner: vec3) -> vec3 => turned(inner, by: turn) + place
+}
+
+/// Shapes are drawn lying down, and nearly all of them stand up like this.
+const upright: vec4 = (0.5, 0.5, 0.5, -0.5)
+
+fn formIn(_ data: [u8], _ pose: [string: vec4]?, _ known: Description, _ packed: vec4?) -> Form? {
+    // Two shapes of the expansions have the older kind, "SKL ".
+    if textAt(data, 0, size: 4) != "SKMD" { return null }
+
+    let boneCount = data.i32(at: 76)
+    if pose == null && packed == null && boneCount > 1 { return null }
+
+    let bones = bonesIn(data, boneCount, pose, usual: packed ?? upright) ?? return null
+    var parts: [FormPart] = []
+    var at = data.i32(at: 84)
+    for _ in 0 ..< data.i32(at: 72) {
+        parts.append(partAt(data, at, bones, known))
+        at += data.i32(at: at + 92)
+    }
+    return Form(parts)
+}
+
+/// Nothing when one of them does not say itself how it is turned, but is worked out from its neighbours.
+fn bonesIn(_ data: [u8], _ count: int, _ pose: [string: vec4]?, usual: vec4) -> [Bone]? {
+    var bones: [Bone] = []
+    var places: [string: int] = [:]
+    var at = data.i32(at: 80)
+    for i in 0..<count {
+        let name = textAt(data, at, size: 32)
+        var bone = Bone(name.trimmed(), turn: turnedBack(usual), place: 0)
+        if let known = pose {
+            if data.i32(at: at + 64) != 1 { return null }
+            let turn = known["{name} rot"] ?? return null
+            let place = known["{name} pos"] ?? return null
+            bone = Bone(name.trimmed(), turn: turnedBack(turn), place: (place.x, place.y, place.z))
+            if let parent = places[textAt(data, at + 32, size: 32)] { bone = held(bone, by: bones[parent]) }
+        }
+        bones.append(bone)
+        places[name] = i
+        at += data.i32(at: at + 80)
+    }
+    return bones
+}
+
+fn held(_ bone: Bone, by: Bone) -> Bone => Bone(bone.name, turn: combined(by.turn, bone.turn), place: by.placed(bone.place))
+
+fn partAt(_ data: [u8], _ at: int, _ bones: [Bone], _ known: Description) -> FormPart {
+    let name = textAt(data, at + 4, size: 64).lowercased()
+    let first = at + data.i32(at: at + 80)
+    var indices: [int] = []
+    for i in 0 ..< data.i32(at: at + 68) * 3 { indices.append(data.i32(at: first + i * 4)) }
+
+    var points: [Point] = []
+    var holders: [string] = []
+    var next = at + data.i32(at: at + 84)
+    for _ in 0 ..< data.i32(at: at + 72) {
+        let weights = data.i32(at: next + 20)
+        let begin = next + 28 + data.i32(at: next + 24) * 16
+        let holder = bones[data.i32(at: begin)]
+        points.append(Point(
+            place: placeAt(data, begin, weights: weights, bones) * known.size * 1u,
+            out: turned(vectorAt(data, next), by: holder.turn),
+            on: (data.f32(at: next + 12), data.f32(at: next + 16)),
+        ))
+        holders.append(holder.name)
+        next = begin + weights * 20
+    }
+    return FormPart(name, paint: known.paints[name] ?? "", points: points, indices: indices, holders: holders)
+}
+
+/// Every bone that pulls at a point says where it wants to have it.
+fn placeAt(_ data: [u8], _ at: int, weights: int, _ bones: [Bone]) -> vec3 {
+    var place: vec3 = 0
+    for i in 0..<weights {
+        let own = at + i * 20
+        place += bones[data.i32(at: own)].placed(vectorAt(data, own + 8)) * data.f32(at: own + 4)
+    }
+    return place
+}

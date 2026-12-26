@@ -1,0 +1,190 @@
+import engine.*
+import greenery.*
+import original
+import original.*
+
+/// What takes the place of a surface of the original.
+pub struct Cover {
+    pub material: Material
+    /// Its picture shows one whole thing, so it keeps how it was fitted.
+    pub isFitted = false
+    pub stuff: Stuff
+    /// One looks through a pane in the holes of its picture.
+    pub hasPane = false
+}
+
+/// What was measured of a surface. Our own materials are dyed with its colour, which is as light adds up, and not as a screen shows it.
+pub struct Known {
+    pub color: vec3
+    pub flags: int
+    /// Our own light does what such a surface pretends.
+    pub onlyShines = false
+}
+
+/// A material that was painted over one of our scans with a picture of the original.
+pub struct Painting {
+    /// Of its folder.
+    pub name: string
+    pub wide: m
+    pub stuff: Stuff
+    pub hasPane = false
+}
+
+/// By the names of the surfaces.
+pub struct Surfaces {
+    pub known: [string: Known]
+    pub painted: [string: Painting]
+}
+
+const bricks = scanned("brick_wall_02", wide: 2m, .stone)
+const fieldStones = scanned("rustic_stone_wall_02", wide: 1.5m, .stone)
+const cobbles = scanned("cobblestone_floor_08", wide: 2m, .stone)
+const clayTiles = scanned("clay_roof_tiles_02", wide: 2.5m, .stone)
+const shingles = scanned("roof_slates_02", wide: 3m, .wood)
+const plaster = scanned("plaster_grey_04", wide: 1.5m, .stone)
+const concrete = scanned("concrete_floor_worn_001", wide: 3m, .stone)
+const roughConcrete = scanned("concrete_wall_006", wide: 2m, .stone)
+const cliff = scanned("rock_face_03", wide: 2.7m, .stone)
+const floorBoards = scanned("wood_floor_worn", wide: 2m, .wood)
+const weatheredBoards = scanned("weathered_planks", wide: 2m, .wood)
+const beams = scanned("rough_wood", wide: 0.5m, .wood)
+const furniture = scanned("wood_table_001", wide: 1.5m, .wood)
+const paintedMetal = scanned("green_metal_rust", wide: 1m, .metal)
+const rustyMetal = scanned("rusty_metal_02", wide: 1m, .metal)
+const corrugatedIron = scanned("corrugated_iron", wide: 1.12m, .metal)
+const carpets = scanned("dirty_carpet", wide: 0.6m, .cloth)
+const rubble = scanned("brown_mud_dry", wide: 1.3m, .earth)
+const pebbles = scanned("gravelly_sand", wide: 2.48m, .earth)
+const earth = scanned("brown_mud_03", wide: 1.3m, .earth)
+const shortGrass = scanned("sparse_grass", wide: 2m, .grass)
+const beach = scanned("damp_beach_sand", wide: 2m, .sand)
+const freshSnow = scanned(withoutTwigs, wide: 2m, .snow)
+
+/// Twigs lie in the snow of the first of these scans. The second is made of it.
+pub const withTwigs = "snow_02"
+pub const withoutTwigs = "fresh_snow"
+
+const metal = Material(surface: .metal)
+const planks = Material(surface: .planks)
+const leaves = Material(surface: .leaves)
+const clearGlass = Material(surface: .glass)
+pub const pane = Cover(clearGlass, stuff: .glass)
+
+/// Below hedges and trees.
+pub const woodland = Cover(scanned("brown_mud_leaves_01", wide: 2m).matching(shown((0.085, 0.066, 0.042))), stuff: .earth)
+pub const snowyWoodland = Cover(freshSnow.matching(shown((0.75, 0.78, 0.82))), stuff: .snow)
+
+/// Only where the picture of the original shows one whole thing.
+const fitted = [
+    (Names(having: ["fence", "grate", "railing"]), metal),
+    (Names(having: ["crate"], beginning: ["cr1_"], but: ["crater"]), planks),
+    (Names(having: ["door", "gate"], but: ["corrugate"]), planks),
+    (Names(beginning: ["black_"]), metal),
+]
+
+/// To the original every wall is stone.
+const walls = [
+    (Names(having: ["corrugat"]), corrugatedIron),
+    (Names(having: ["ibeam"]), rustyMetal),
+    (Names(having: ["interiorwall", "wlppr", "wpaper", "floralwall", "tudor", "nrmndy", "remgn_wall"]), plaster),
+    (Names(having: ["shingle", "shngl"]), shingles),
+    (Names(having: ["tileroof", "roof"]), clayTiles),
+    (Names(having: ["stonewall", "rockwall", "stonebrick", "stonwal"]), fieldStones),
+    (Names(having: ["cobb", "stset", "brickstreet", "patterntile"]), cobbles),
+    (Names(having: ["brick"]), bricks),
+    (Names(having: ["beam", "joist", "post", "timber"]), beams),
+    (Names(having: ["rubble", "rbl", "rbbl", "crater"]), rubble),
+    (Names(having: ["riverbed"]), pebbles),
+    (Names(having: ["cliff", "rock", "boulder"]), cliff),
+    (Names(having: ["bunk", "pier", "jeff-conc", "crackedconc"]), roughConcrete),
+]
+
+/// What is left of the walls and floors.
+const others = [
+    (Names(having: ["conc", "cement", "whsflr", "platestone", "floor", "flr", "street", "sidewalk", "strctr", "tile"]), concrete),
+    (Names(having: ["metal", "iron", "steel", "hull", "rust"]), paintedMetal),
+]
+
+/// What is painted on top of water, and the name under which the game says what such water looks like.
+const waters = [
+    (Names(beginning: ["canal_water"]), "canal"),
+    (Names(beginning: ["canal_sludge"]), "sludge"),
+    (Names(beginning: ["subpen_water", "subpen_opaque", "subpen_clear", "subpen_transition"]), "dock"),
+    (Names(beginning: ["deepbluesea"]), "sea"),
+]
+
+pub fn waterFor(_ paint: string) -> string? => firstFor(waters, lastName(paint))
+
+/// Where a wall is broken off. The original paints it nearly black, but it shows of what the wall was built.
+fn isBrokenOff(_ name: string) -> bool {
+    let letters = name.letters
+    return name.contains("wallcore") || (name.startsWith("core") && letters.count > 4 && letters[4].isDigit)
+}
+
+fn lastName(_ paint: string) -> string => plain(paint).split("/").last ?? ""
+
+/// Before it has a colour.
+fn madeOf(_ name: string, _ flags: int) -> Material {
+    if isBrokenOff(name) { return fieldStones }
+    if let wall = firstFor(walls, name) { return wall }
+
+    fn isMade(_ part: int) -> bool => flags & part != 0
+
+    return match {
+        isMade(original.wood) => woodFor(name)
+        isMade(original.metal) => Names(having: ["rust", "dirty"]).hold(name) ? rustyMetal : paintedMetal
+        isMade(original.grill) => metal
+        isMade(original.carpet) => carpets
+        isMade(original.snow) => freshSnow
+        isMade(original.sand) => beach
+        isMade(original.grass) => shortGrass
+        isMade(original.foliage) => leaves
+        isMade(original.gravel) => pebbles
+        isMade(original.dirt) => rubble
+        isMade(original.mud) => earth
+        isMade(original.glass) => clearGlass
+        isMade(original.puddle) => earth
+        isMade(original.paper) => plaster
+        else => firstFor(others, name) ?? plaster
+    }
+}
+
+fn woodFor(_ name: string) -> Material {
+    return match {
+        Names(having: ["fl", "deck"]).hold(name) => floorBoards
+        Names(having: ["plank", "board", "siding"]).hold(name) => weatheredBoards
+        else => furniture
+    }
+}
+
+/// The original paints it nearly black.
+const masonry: vec3 = (0.2, 0.175, 0.14)
+const unknownColor: vec3 = (0.2, 0.19, 0.17)
+
+/// Whether anybody sees it. Our own light, plants and water stand where the original has painted some.
+pub fn isShown(_ paint: Paint, _ surfaces: Surfaces) -> bool {
+    if !paint.isDrawn || waterFor(paint.name) != null || isLeafyWall(paint.name) || isBrokenPane(paint.name) { return false }
+    return !(surfaces.known[plain(paint.name)]?.onlyShines ?? false)
+}
+
+/// The original shows it in place of a window that somebody has shot at.
+fn isBrokenPane(_ paint: string) -> bool {
+    let behind = lastName(paint).split("window")
+    return behind[1 ..< behind.count].any(word => word.contains("broken"))
+}
+
+/// What stands around says nothing about what it is made of, so it has no flags.
+pub fn coverFor(_ paint: string, _ surfaces: Surfaces, flags: int = 0) -> Cover {
+    let name = lastName(paint)
+    let known = surfaces.known[plain(paint)]
+    let average = isBrokenOff(name) ? masonry : (known?.color ?? unknownColor)
+    if let painting = surfaces.painted[plain(paint)] {
+        let painted = scanned(painting.name, wide: painting.wide, painting.stuff).dyed(shown(brighterFor(average)))
+        return Cover(painted, isFitted: true, stuff: painting.stuff, hasPane: painting.hasPane)
+    }
+
+    let whole = firstFor(fitted, name)
+    let material = whole ?? madeOf(name, flags == 0 ? (known?.flags ?? 0) : flags)
+    let tint = tintOf(material == shortGrass ? greener(average) : average)
+    return Cover(material.matching(shown(tint)), isFitted: whole != null, stuff: material.surface.stuff)
+}

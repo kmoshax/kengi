@@ -1,0 +1,53 @@
+import building.*
+import engine.*
+import math.*
+import original.*
+import rules.*
+
+/// The level itself, and what stands apart from it, like a barrel. Those parts are stored around zero.
+fn addModels(_ source: Source, _ ours: &Converted) {
+    for number in 0..<source.original.models.count {
+        let model = source.original.models[number]
+        let owner = source.original.notes.filter(note => note.model == number).last
+        let kind = owner?.kind ?? ""
+        let place = owner?.place ?? 0
+
+        let isDoor = kind == "func_rotatingdoor" && addDoor(source, &ours, model, place)
+        if !isDoor && !isOnlyRegion(kind) { addModel(source, &ours, model, place) }
+    }
+}
+
+/// They only say where something happens: where it rains, where somebody can open a door. Everybody walks and shoots through them.
+fn isOnlyRegion(_ kind: string) -> bool => kind.startsWith("trigger_") || kind == "func_rain" || kind == "func_ladder"
+
+/// The game opens and shuts it. Gives false for a gate that stays where it is.
+fn addDoor(_ source: Source, _ ours: &Converted, _ model: Model, _ at: vec3<u>) -> bool {
+    let brushes = source.original.brushesOf(model)
+    let door = ours.stock.door(source.original, brushes, at: at, number: ours.doorCount) ?? return false
+
+    let hinge = placeHere(at)
+    let isOnLeft = (hinge - door.box.middle).dot(door.box.frame.right) < 0m
+    let frame = isOnLeft ? door.box.frame : turnedAround(door.box.frame)
+    var sides: [Side] = []
+    for brush in brushes { sides += source.original.sidesOf(brush) }
+
+    ours.level.loosen("door", door.thing, frame, size: door.box.size, hinge: hinge, stuffOf(source, sides))
+    ours.doorCount += 1
+    return true
+}
+
+fn turnedAround(_ frame: Frame) -> Frame => Frame(frame.at, right: -frame.right, above: frame.above, ahead: -frame.ahead)
+
+fn addModel(_ source: Source, _ ours: &Converted, _ model: Model, _ at: vec3<u>) {
+    for brush in source.original.brushesOf(model) {
+        let found = ours.stock.box(source.original, brush, at: at, number: ours.replaced.count) ?? continue
+        ours.replaced.append(found)
+        ours.level.put(found.thing, found.box.frame)
+    }
+
+    for patch in source.original.patchesOf(model) { addPatch(source, &ours, patch, at) }
+
+    for brush in source.original.brushesOf(model) {
+        if source.original.paints[brush.paint].stopsPlayers { addBrush(source, ours.level, brush, at) }
+    }
+}

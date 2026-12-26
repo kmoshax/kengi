@@ -1,0 +1,146 @@
+import engine.*
+import math.*
+import original.*
+
+/// A plant that the game knows by its name.
+pub struct Plant {
+    pub kind: Green
+    pub foot: vec3<u>
+    pub yaw: rad
+    pub high: m
+
+    /// Compared with how high it is in greenery.kf.
+    pub size: float => high / kind.grown
+}
+
+pub enum Green {
+    hazel, hawthorn, oak, beech, bush, spruce, pole, palm, yucca, tuft
+
+    /// How high each of them is in greenery.kf.
+    pub grown: m => match self {
+        hazel => 5m
+        hawthorn => 4.5m
+        oak => 15m
+        beech => 18m
+        bush => 1.6m
+        spruce => 14m
+        pole => 16m
+        palm => 8m
+        yucca => 4.8m
+        tuft => 0.4m
+    }
+}
+
+pub fn isPlant(_ model: string) -> bool => model.contains("/tree_") || model.contains("/bush_")
+
+fn greenOf(_ model: string) -> Green {
+    fn says(_ word: string) -> bool => model.contains(word)
+
+    return match {
+        says("tree_oak") => .oak
+        says("tree_winter_") && says("trunk") => .pole
+        says("tree_winter") || says("tree_juniper") => .spruce
+        says("tree_") && says("palm") => .palm
+        says("tree_") && says("yucca") => .yucca
+        says("tree_") => .beech
+        says("bush_full") => .hazel
+        says("bush_buckthorn") => .hawthorn
+        else => .bush
+    }
+}
+
+/// A row of plants along a wall.
+struct Row {
+    apart: m
+    /// How far behind the wall they stand, and by how much that varies.
+    behind: m
+    varies: m
+    /// Compared with the wall.
+    lowest: float
+    highest: float
+    kinds: [Green]
+    /// Not where a hedge stands in front, because nobody would see them.
+    isLow = false
+}
+
+fn rowsOf(_ kind: Kind) -> [Row] {
+    return match kind {
+        hedge => [
+            Row(1.4m, behind: 2m, varies: 0.4m, lowest: 0.5, highest: 0.75, kinds: [.hazel, .hawthorn, .hazel]),
+            Row(1.2m, behind: 0.9m, varies: 0.2m, lowest: 0.2, highest: 0.36, kinds: [.bush, .bush, .hawthorn]),
+            // Grass hangs over the edge of the bank.
+            Row(0.7m, behind: 0.5m, varies: 0.5m, lowest: 0.05, highest: 0.09, kinds: [.tuft]),
+        ]
+        // Below the crowns bushes close a wood at its edge.
+        wood => [
+            Row(7m, behind: 4m, varies: 1m, lowest: 0.6, highest: 0.9, kinds: [.oak, .beech]),
+            Row(2.4m, behind: 1.5m, varies: 0.6m, lowest: 0.15, highest: 0.28, kinds: [.hazel, .hawthorn, .hazel], isLow: true),
+        ]
+        snowyWood => [
+            Row(4m, behind: 1.5m, varies: 1.2m, lowest: 0.45, highest: 0.9, kinds: [.spruce]),
+            Row(5m, behind: 6m, varies: 1.5m, lowest: 0.8, highest: 1.1, kinds: [.spruce]),
+        ]
+    }
+}
+
+pub fn plantsAlong(_ walls: [LeafyWall]) -> [Plant] {
+    let hedges = walls.filter(wall => wall.kind == .hedge)
+    var plants: [Plant] = []
+    for wall in walls {
+        let isHidden = isBehind(wall, hedges)
+        for row in rowsOf(wall.kind) {
+            if !(isHidden && row.isLow) { plant(wall, row, &plants) }
+        }
+    }
+    return plants
+}
+
+fn isBehind(_ wall: LeafyWall, _ hedges: [LeafyWall]) -> bool {
+    let middle = wall.posts[wall.posts.count / 2]
+    return hedges.any(hedge => distanceTo(hedge.posts, from: middle.foot, along: -middle.back) < there(8m))
+}
+
+fn plant(_ wall: LeafyWall, _ row: Row, _ plants: &[Plant]) {
+    for i in 1..<wall.posts.count {
+        let count = max(1, nearest(here(apartOf(wall.posts[i - 1], wall.posts[i])) / row.apart))
+        for post in postsBetween(wall.posts[i - 1], to: wall.posts[i], count: count) {
+            let differs = uneven((post.foot.x, post.foot.y) / 1u)
+            let behind = row.behind + (differs.x * 2 - 1) * row.varies
+            if there(behind) > post.deep { continue }
+
+            let foot = post.foot + post.back * there(behind) + (0u, 0u, there(earthBehind(wall.kind, behind)))
+            let high = here(post.high) * mix(row.lowest, to: row.highest, differs.y)
+            let kind = row.kinds[floor(differs.z * row.kinds.count)]
+            let isCrowded = plants.any(other => isTogether(other, foot, high, row.apart))
+            if !isCrowded { plants.append(Plant(kind, foot, yaw: differs.x * 7rad, high: high)) }
+        }
+    }
+}
+
+/// Where walls meet, plants keep their distance.
+fn isTogether(_ other: Plant, _ foot: vec3<u>, _ high: m, _ apart: m) -> bool {
+    let way: vec2<u> = (other.foot.x - foot.x, other.foot.y - foot.y)
+    return here(way.length) < apart * 0.5 && other.high > high * 0.7 && other.high < high * 1.4
+}
+
+/// Those that stand by themselves. They keep their height.
+pub fn plantsAmong(_ props: [Prop], _ packs: Packs) -> [Plant]! {
+    var heights: [string: u] = [:]
+    var plants: [Plant] = []
+    for prop in props.filter(prop => isPlant(prop.model)) {
+        let known = heights[prop.model] ?? try wait heightOf(packs, prop.model)
+        heights[prop.model] = known
+        plants.append(Plant(greenOf(prop.model), prop.place, yaw: prop.angles.y * 1deg, high: here(known * prop.size)))
+    }
+    return plants
+}
+
+/// Above its own foot.
+fn heightOf(_ packs: Packs, _ model: string) -> u! {
+    var highest = 1u
+    let shape = try wait readForm(packs, model) ?? return highest
+    for part in shape.parts {
+        for point in part.points { highest = max(highest, point.place.z) }
+    }
+    return highest
+}

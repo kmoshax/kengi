@@ -1,0 +1,60 @@
+import engine.*
+import original
+import original.*
+
+/// These look better alone than under a small picture of the same.
+const betterAlone = [
+    cobbles, cliff, floorBoards, weatheredBoards, corrugatedIron, rubble, pebbles, earth, shortGrass, beach, freshSnow,
+]
+/// Of these only the large patches of the picture are wanted: every wall has its own, and they hide that a scan repeats.
+const onlyPatches = [bricks, fieldStones, clayTiles, shingles]
+
+/// Windows, and not winter or wind.
+const windows = Names(having: ["win"], but: ["winter", "wind_", "wintr", "winnt"])
+
+/// What lies under the picture of a surface, and how much is taken from the picture.
+pub struct Under {
+    pub scan: Scan
+    pub takesOnlyPatches = false
+}
+
+/// Nothing when the picture is not needed.
+pub fn underPicture(_ paint: string, flags: int, isClear: bool) -> Under? {
+    let name = lastName(paint)
+    if isBrokenOff(name) || waterFor(name) != null { return null }
+
+    fn isMade(_ part: int) -> bool => flags & part != 0
+    if firstFor(fitted, name) != null || isMade(original.grill | original.glass) {
+        let isMetal = isMade(original.metal | original.grill) && !isMade(original.wood | original.glass)
+        return allOf(isMetal ? paintedMetal : furniture)
+    }
+
+    let material = madeOf(name, flags)
+    if scanOf(material) == null { return isClear ? allOf(furniture) : null }
+
+    let hasHoles = isClear && material != rubble
+    if hasHoles || windows.hold(name) { return allOf(material) }
+    if betterAlone.contains(material) { return null }
+    return onlyPatches.contains(material) ? Under(scanOf(material) ?? return null, takesOnlyPatches: true) : allOf(material)
+}
+
+fn allOf(_ material: Material) -> Under? => Under(scanOf(material) ?? return null)
+
+fn scanOf(_ material: Material) -> Scan? => match material.surface {
+    scanned(scan) => scan
+    else => null
+}
+
+/// Neither a treeline nor a sky is a wall, and nobody needs a flag.
+pub fn isLeftOut(_ paint: string) -> bool => Names(having: ["treeline", "sky", "nazi"]).hold(paint)
+
+/// No paper is as black as it is painted.
+pub fn isPaper(_ paint: string) -> bool => Names(having: papers).hold(paint)
+const papers = ["interiorwall", "wlppr", "wpaper", "wallpaper", "floral"]
+
+/// Without their small parts these would be nothing.
+pub fn hasPattern(_ paint: string) -> bool => isPaper(paint) || Names(having: patterns).hold(paint)
+const patterns = ["tudor", "nrmndy", "nromndy", "remgn", "advert", "sign", "poster", "facade"]
+
+/// Other things only have a sheen.
+pub fn hasGlass(_ paint: string) -> bool => windows.hold(paint) || Names(having: ["glass", "door1simpl"]).hold(paint)

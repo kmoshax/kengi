@@ -1,0 +1,35 @@
+/// What the original says that a surface is made of. Its numbers are bits of its flags.
+pub const paper = 0x2000
+pub const wood = 0x4000
+pub const metal = 0x8000
+pub const dirt = 0x20000
+pub const grill = 0x40000
+pub const grass = 0x80000
+pub const mud = 0x100000
+pub const puddle = 0x200000
+pub const glass = 0x400000
+pub const gravel = 0x800000
+pub const sand = 0x1000000
+pub const foliage = 0x2000000
+pub const snow = 0x4000000
+pub const carpet = 0x8000000
+
+fn flagOf(_ word: string) -> int {
+    return match word {
+        "paper" => paper
+        "wood" => wood
+        "metal" => metal
+        "dirt" => dirt
+        "grill" => grill
+        "grass" => grass
+        "mud" => mud
+        "puddle" => puddle
+        "glass" => glass
+        "gravel" => gravel
+        "sand" => sand
+        "foliage" => foliage
+        "snow" => snow
+        "carpet" => carpet
+        else => 0
+    }
+}

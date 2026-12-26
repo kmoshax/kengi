@@ -1,0 +1,44 @@
+import building.*
+import engine.*
+import greenery.*
+import math.*
+import original.*
+import rules.*
+
+fn addPatch(_ source: Source, _ ours: &Converted, _ patch: Patch, _ at: vec3<u>) {
+    let points = source.original.pointsOf(patch)
+    let places = points.map(point => placeHere(point.place + at))
+    if ours.replaced.any(one => one.hides(patch.paint, places)) { return }
+
+    if patch.isCurved { addNet(source, &ours, flattened(points, wide: patch.wide), patch.paint, at) }
+    if patch.isFlat { addSurface(source, &ours, cornersOf(points, at), source.original.indicesOf(patch), patch.paint) }
+}
+
+fn addGrounds(_ source: Source, _ ours: &Converted) {
+    for ground in groundNets(source.original.grounds) { addNet(source, &ours, ground.net, ground.paint, 0) }
+}
+
+fn addNet(_ source: Source, _ ours: &Converted, _ net: Net, _ paint: int, _ at: vec3<u>) {
+    let corners = cornersOf(net.points, at)
+    addSurface(source, &ours, corners, net.triangles, paint)
+    if source.original.paints[paint].stopsPlayers { addCrust(ours.level, corners, net.cells, stuffIn(source, paint)) }
+}
+
+/// Where a part of the original is here, when it stands at `at`.
+fn cornersOf(_ points: [Point], _ at: vec3<u>) -> [Corner] {
+    return points.map(point => Corner(placeHere(point.place + at), out: wayHere(point.out), on: point.on))
+}
+
+fn addSurface(_ source: Source, _ ours: &Converted, _ corners: [Corner], _ indices: [int], _ paint: int) {
+    let cover = source.covers[paint] ?? return
+    if cover.stuff == .grass { ours.lawns += lawnsIn(corners, indices) }
+    draw(ours.level, cover, corners, indices)
+}
+
+fn lawnsIn(_ corners: [Corner], _ indices: [int]) -> [Lawn] {
+    var lawns: [Lawn] = []
+    for i in 0 ..< indices.count / 3 {
+        lawns.append(Lawn(corners[indices[i * 3]].place, b: corners[indices[i * 3 + 1]].place, c: corners[indices[i * 3 + 2]].place))
+    }
+    return lawns
+}

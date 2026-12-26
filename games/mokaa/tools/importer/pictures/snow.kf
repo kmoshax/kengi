@@ -1,0 +1,25 @@
+import file
+import rules.*
+
+/// Twigs lie in the snow of the scan. A hillside has them every two metres, so whatever is darker than what is around it is taken out.
+pub fn takeOutTwigs(_ scans: string) -> void! {
+    let from = "{scans}/{withTwigs}"
+    let to = "{scans}/{withoutTwigs}"
+    try file.removeFolder(to)
+    for path in try file.list(from) {
+        let name = file.name(of: path)
+        if !name.startsWith("color") { try wait file.write(try wait file.readBytes(path), to: "{to}/{name}") }
+    }
+
+    let colour = Picture(ending: "jpg", bytes: try wait file.readBytes("{from}/color.jpg"))
+    let size = try wait colour.size()
+    let whole = ["-resize", "{size.x}x{size.y}!"]
+    let tiled = ["-virtual-pixel", "tile"]
+    let around = ["(", "+clone", "-resize", "256x256!"] + tiled + ["-statistic", "Median", "41x41", "-blur", "0x6"] + whole + [")"]
+
+    let minus = ["-compose", "mathematics", "-define", "compose:args=0,-1,1,0", "-composite"]
+    let darker = minus + ["-colorspace", "Gray", "-resize", "12.5%"]
+    let grown = tiled + ["-level", "3.5%,6%", "-morphology", "Dilate", "Disk:3", "-blur", "0x2"] + whole
+    let twigs = ["(", "-clone", "1,0"] + darker + grown + [")"]
+    try wait colour.changed(around + twigs + ["-compose", "over", "-composite", "-quality", "95"], to: "{to}/color.jpg")
+}

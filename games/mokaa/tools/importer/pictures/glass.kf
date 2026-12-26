@@ -1,0 +1,36 @@
+import file
+import original.*
+import rules.*
+
+/// Writes where nothing is, or where glass is. Tells whether there is light behind it.
+fn drawGlass(_ canvas: Canvas, _ wanted: Wanted, _ packs: Packs) -> bool! {
+    if let glow = found(wanted.script?.glow ?? "", packs) {
+        let light = try wait pictureAt(glow, packs)
+        let bright = ["-alpha", "off", "-colorspace", "Gray"] + canvas.enlarged + ["-level", "8%,30%"]
+        try wait light.changed(bright + eightBits, to: canvas.glass)
+        return true
+    }
+
+    let picture = canvas.picture
+    if wanted.clear == .mirror && hasGlass(wanted.paint) {
+        let calm = ["-alpha", "extract", "-statistic", "Median", "3x3"] + canvas.enlarged + eightBits
+        let clear = try wait picture.changed(calm, to: "png:-")
+        try wait magick(["-", "-negate", "-level", "8%,24%"] + eightBits + [canvas.glass], input: clear)
+    } else if [Clear.hole, .pane].contains(wanted.clear) && try wait hasHoles(picture) {
+        let cut = ["-alpha", "extract"] + canvas.enlarged + ["-level", "35%,65%"] + eightBits
+        try wait picture.changed(cut, to: "{canvas.folder}/cover.png")
+    } else if hasGlass(wanted.paint) {
+        try wait drawPanes(canvas)
+    }
+    return false
+}
+
+/// Many scripts allow holes where the picture has none.
+fn hasHoles(_ picture: Picture) -> bool! => (try wait picture.numbers("%[fx:minima]", ["-alpha", "extract"]))[0] < 0.5
+
+fn drawPanes(_ canvas: Canvas) -> void! {
+    let size = canvas.largerSize
+    let grey = try wait magick([canvas.colour, "-colorspace", "Gray"] + eightBits + ["gray:-"])
+    let panes = panesOf(Grey(size.x, high: size.y, values: grey)) ?? return
+    try wait magick(["-size", "{size.x}x{size.y}"] + eightBits + ["gray:-", canvas.glass], input: panes.values)
+}

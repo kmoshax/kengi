@@ -1,0 +1,63 @@
+import building.*
+import engine.*
+import math.*
+import original.*
+
+/// The light of the sun has at least this brightness on a level by day.
+const daylight = 40
+
+/// The game looks for it by its name. A dark one shines on a level at night: it is our moon, which is always across from the sun.
+fn addSun(_ original: Original, _ level: Level) {
+    let world = original.notes.filter(note => note.kind == "worldspawn").first ?? return
+    if world.word("sundirection") == null { return }
+
+    let angles = world.numbers("sundirection")
+    let flat = cos(angles.x * 1deg)
+    let toLight = wayHere((flat * cos(angles.y * 1deg), flat * sin(angles.y * 1deg), -sin(angles.x * 1deg)))
+    let color = world.numbers("suncolor", usual: 70)
+    let isNight = max(color.x, max(color.y, color.z)) < daylight
+
+    // Some levels put a dark one under the ground themselves.
+    let isAbove = toLight.y > 0
+    let sun = isNight == isAbove ? -toLight : toLight
+    level.mark("sun", 0, yaw: angle((-sun.z, -sun.x)), pitch: angle((abs(flat), sun.y)))
+}
+
+/// The light one metre in front of a lamp, for each step of its strength there.
+const lampStrength = 0.02
+/// Nobody sees less light than this, so a lamp reaches no farther.
+const dark = 0.03
+
+fn addLamps(_ original: Original, _ level: Level) {
+    for lamp in original.notes.filter(note => note.kind == "light") {
+        let light = lightOf(lamp)
+        let strongest = max(light.x, max(light.y, light.z))
+        if strongest <= 0 { continue }
+
+        let place = placeHere(lamp.place)
+        let reach = sqrt(strongest / dark) * 1m
+        let way = wayOf(original, lamp) ?? 0
+        if way.length == 0m {
+            level.lamp(place, reach: reach, light: light)
+        } else {
+            // It shines into a cone that is `radius` wide when it gets there.
+            let radius = here(lamp.number("radius", usual: 64) * 1u)
+            level.lamp(place, reach: reach, light: light, ahead: way.direction, wide: angle((way.length, radius)))
+        }
+    }
+}
+
+fn lightOf(_ lamp: Note) -> vec3 {
+    let color = lamp.numbers("_color", usual: 1)
+    let strength = lamp.number("light", usual: 300) * lampStrength
+    fn bright(_ part: float) -> float => power(max(part, 0), 2.2) * strength
+
+    return (bright(color.x), bright(color.y), bright(color.z))
+}
+
+/// To what it shines at, if anything.
+fn wayOf(_ original: Original, _ lamp: Note) -> vec3<m>? {
+    let name = lamp.word("target") ?? return null
+    let target = original.notes.filter(note => note.word("targetname") == name).first ?? return null
+    return placeHere(target.place) - placeHere(lamp.place)
+}

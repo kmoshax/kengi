@@ -1,0 +1,206 @@
+import file
+
+/// A compiled level (.bsp). What it consists of points to each other by numbers.
+pub struct Original {
+    pub paints: [Paint]
+    pub sides: [Side]
+    pub brushes: [Brush]
+    pub models: [Model]
+    pub points: [Point]
+    pub indices: [int]
+    pub patches: [Patch]
+    pub grounds: [Ground]
+    pub notes: [Note]
+    pub props: [Prop]
+
+    pub fn sidesOf(_ brush: Brush) -> [Side] => sides[brush.firstSide ..< brush.firstSide + brush.sideCount]
+    pub fn brushesOf(_ model: Model) -> [Brush] => brushes[model.firstBrush ..< model.firstBrush + model.brushCount]
+    pub fn patchesOf(_ model: Model) -> [Patch] => patches[model.firstPatch ..< model.firstPatch + model.patchCount]
+    pub fn pointsOf(_ patch: Patch) -> [Point] => points[patch.firstPoint ..< patch.firstPoint + patch.pointCount]
+    pub fn indicesOf(_ patch: Patch) -> [int] => indices[patch.firstIndex ..< patch.firstIndex + patch.indexCount]
+}
+
+/// What a surface shows, by the name of its picture.
+pub struct Paint {
+    pub name: string
+    pub flags: int
+    pub contents: int
+
+    pub isSky: bool => flags & 0x4 != 0
+    pub isDrawn: bool => flags & 0x84 == 0
+    pub isWater: bool => contents & 0x20 != 0
+    /// Whether it stops bullets, and whether it stops who walks.
+    pub isSolid: bool => contents & 0x1 != 0
+    pub stopsPlayers: bool => contents & 0x10001 != 0
+}
+
+/// One side of a brush: everything solid is behind it.
+pub struct Side {
+    pub out: vec3
+    pub far: u
+    pub paint: int
+}
+
+/// Something solid without dents.
+pub struct Brush {
+    firstSide: int
+    sideCount: int
+    pub paint: int
+}
+
+/// The first model is the level itself. Others stand apart from it, like a door, and a note says where.
+pub struct Model {
+    firstPatch: int
+    patchCount: int
+    firstBrush: int
+    brushCount: int
+}
+
+pub struct Point {
+    pub place: vec3<u>
+    pub out: vec3
+    /// Where it is on its picture.
+    pub on: vec2
+}
+
+/// Something painted. Curved ones are nets of points, `wide` in each row, that pull at what lies between them.
+pub struct Patch {
+    pub paint: int
+    pub isFlat: bool
+    pub isCurved: bool
+    pub wide: int
+    firstPoint: int
+    pointCount: int
+    firstIndex: int
+    indexCount: int
+}
+
+/// A piece of open ground: nine rows of nine heights, 64 apart.
+pub struct Ground {
+    pub corner: vec3<u>
+    pub paint: int
+    pub heights: [u]
+}
+
+/// Furniture, plants and everything else that has a file of its own.
+pub struct Prop {
+    pub model: string
+    pub place: vec3<u>
+    /// In degrees: down, to the left, and leaning to the right.
+    pub angles: vec3
+    pub size: float
+}
+
+/// Words of the original about a lamp, a door or a place where somebody starts.
+pub struct Note {
+    words: [string: string]
+
+    pub fn word(_ name: string) -> string? => words[name]
+    pub fn number(_ name: string, usual: float) -> float => words[name]?.toFloat() ?? usual
+    pub fn numbers(_ name: string, usual: vec3 = 0) -> vec3 => vectorIn(words[name]) ?? usual
+
+    pub kind: string => words["classname"] ?? ""
+    pub place: vec3<u> => numbers("origin") * 1u
+
+    /// Which model it moves around.
+    pub model: int? => words["model"]?.split("*")?.last?.toInt()
+}
+
+fn vectorIn(_ words: string?) -> vec3? {
+    let numbers = (words ?? return null).split(" ").filter(word => !word.isEmpty).map(word => word.toFloat() ?? 0)
+    return numbers.count < 3 ? null : (numbers[0], numbers[1], numbers[2])
+}
+
+pub fn readLevel(_ path: string) -> Original! {
+    let data = try wait file.readBytes(path)
+    let kind = "{textAt(data, 0, size: 4)} {data.i32(at: 4)}"
+    if kind != "2015 19" && kind != "EALA 21" { fail Failure("{path} is no level that can be read, but {kind}") }
+
+    let planes = rows(data, 1, size: 16, at => Side(vectorAt(data, at), far: data.f32(at: at + 12) * 1u, paint: 0))
+    return Original(
+        paints: rows(data, 0, size: 140, at => paintAt(data, at)),
+        sides: rows(data, 11, size: 12, at => {
+            let plane = planes[data.i32(at: at)]
+            return Side(plane.out, plane.far, paint: data.i32(at: at + 4))
+        }),
+        brushes: rows(data, 12, size: 12, at => Brush(data.i32(at: at), sideCount: data.i32(at: at + 4), paint: data.i32(at: at + 8))),
+        models: rows(data, 13, size: 40, at => modelAt(data, at)),
+        points: rows(data, 4, size: 44, at => pointAt(data, at)),
+        indices: rows(data, 5, size: 4, at => int(data.i32(at: at))),
+        patches: rows(data, 3, size: 108, at => patchAt(data, at)),
+        grounds: rows(data, 22, size: 388, at => groundAt(data, at)),
+        notes: notesIn(data),
+        props: rows(data, 25, size: 164, at => propAt(data, at)),
+    )
+}
+
+/// The file has many tables, and says at its beginning where each of them is and how long.
+fn rows<Row>(_ data: [u8], _ table: int, size: int, _ read: &fn(int) -> Row) -> [Row] {
+    let begin = data.i32(at: 12 + table * 8)
+    var found: [Row] = []
+    for i in 0 ..< data.i32(at: 16 + table * 8) / size { found.append(read(begin + i * size)) }
+    return found
+}
+
+fn paintAt(_ data: [u8], _ at: int) -> Paint {
+    return Paint(textAt(data, at, size: 64), flags: data.i32(at: at + 64), contents: data.i32(at: at + 68))
+}
+
+fn modelAt(_ data: [u8], _ at: int) -> Model {
+    return Model(
+        firstPatch: data.i32(at: at + 24),
+        patchCount: data.i32(at: at + 28),
+        firstBrush: data.i32(at: at + 32),
+        brushCount: data.i32(at: at + 36),
+    )
+}
+
+fn pointAt(_ data: [u8], _ at: int) -> Point {
+    return Point(vectorAt(data, at) * 1u, out: vectorAt(data, at + 28), on: (data.f32(at: at + 12), data.f32(at: at + 16)))
+}
+
+fn patchAt(_ data: [u8], _ at: int) -> Patch {
+    let kind = data.i32(at: at + 8)
+    return Patch(
+        paint: data.i32(at: at),
+        isFlat: kind == 1,
+        isCurved: kind == 2,
+        wide: data.i32(at: at + 96),
+        firstPoint: data.i32(at: at + 12),
+        pointCount: data.i32(at: at + 16),
+        firstIndex: data.i32(at: at + 20),
+        indexCount: data.i32(at: at + 24),
+    )
+}
+
+fn groundAt(_ data: [u8], _ at: int) -> Ground {
+    var heights: [u] = []
+    for i in 0..<81 { heights.append(data[at + 304 + i] * 2u) }
+    let corner = (data.i8(at: at + 36) * 64u, data.i8(at: at + 37) * 64u, data.i16(at: at + 38) * 1u)
+    return Ground(corner, paint: data.u16(at: at + 40), heights: heights)
+}
+
+fn propAt(_ data: [u8], _ at: int) -> Prop {
+    return Prop(
+        model: plain(textAt(data, at, size: 128)),
+        place: vectorAt(data, at + 128) * 1u,
+        angles: vectorAt(data, at + 140),
+        size: data.f32(at: at + 152),
+    )
+}
+
+/// `\{ "classname" "light" "origin" "0 0 0" }`, one after the other.
+fn notesIn(_ data: [u8]) -> [Note] {
+    let begin = data.i32(at: 12 + 14 * 8)
+    let text = textAt(data, begin, size: data.i32(at: 16 + 14 * 8))
+
+    var notes: [Note] = []
+    for block in text.split("\{") {
+        // Between the quotes stand a name, its value, the next name and so on.
+        let quoted = block.split("\"")
+        var words: [string: string] = [:]
+        for i in 0 ..< quoted.count / 4 { words[quoted[i * 4 + 1]] = quoted[i * 4 + 3] }
+        if !words.isEmpty { notes.append(Note(words)) }
+    }
+    return notes
+}

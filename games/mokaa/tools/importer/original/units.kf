@@ -1,0 +1,18 @@
+//! Reads the files of the original game. Everything stays in its own units and directions: there z is up and x is ahead.
+import engine.*
+
+/// People are 94 of these tall there and 1.8 m here.
+pub unit u
+
+const metres = 1.8m / 94u
+
+pub fn here(_ long: u) -> m => long * metres
+
+/// The nearest whole centimetre. A hundredth is no exact number, and a sum with it can end beside the one that was meant.
+pub fn inCentimetres(_ long: m) -> m => floor(long / 1cm + 0.5) / 100.0 * 1m
+
+pub fn there(_ long: m) -> u => long / metres
+
+pub fn placeHere(_ place: vec3<u>) -> vec3<m> => (place.x * metres, place.z * metres, -(place.y * metres))
+
+pub fn wayHere(_ way: vec3) -> vec3 => (way.x, way.z, -way.y)

@@ -1,0 +1,155 @@
+//! Nets of points, which is what curved patches and open ground are made of.
+import math.*
+
+pub struct Net {
+    pub points: [Point]
+    /// The four points around each cell.
+    pub cells: [vec4<int>]
+
+    /// Three points for each triangle. A cell is cut in two from its first point to its third.
+    pub triangles: [int] => trianglesOf(cells)
+}
+
+fn trianglesOf(_ cells: [vec4<int>]) -> [int] {
+    var indices: [int] = []
+    for cell in cells {
+        for point in [cell.x, cell.y, cell.z, cell.x, cell.z, cell.w] { indices.append(point) }
+    }
+    return indices
+}
+
+/// So far may a flat cell lie beside the true curve.
+const tolerance = 0.4u
+const mostStrips = 12
+
+/// Every three by three points of a curved patch bend one smooth piece of it. It has `wide` of them in each row.
+pub fn flattened(_ points: [Point], wide: int) -> Net {
+    let deep = points.count / wide
+    let bent = Bent(points, wide, deep)
+    let stripsAcross = stripsFor(bent, isAcross: true)
+    let stripsDown = stripsFor(bent, isAcross: false)
+    let across = (wide - 1) / 2 * stripsAcross
+    let down = (deep - 1) / 2 * stripsDown
+
+    var flat: [Point] = []
+    for y in 0..=down {
+        for x in 0..=across { flat.append(bent.at(x / float(stripsAcross), y / float(stripsDown))) }
+    }
+
+    var cells: [vec4<int>] = []
+    for y in 0..<down {
+        for x in 0..<across {
+            let first = y * (across + 1) + x
+            let below = first + across + 1
+            cells.append((first, below, below + 1, first + 1))
+        }
+    }
+    return Net(flat, cells)
+}
+
+struct Bent {
+    points: [Point]
+    wide: int
+    deep: int
+
+    fn point(_ column: int, _ row: int) -> Point => points[row * wide + column]
+
+    /// `x` and `y` count smooth pieces.
+    fn at(_ x: float, _ y: float) -> Point {
+        let column = min(floor(x), (wide - 3) / 2)
+        let row = min(floor(y), (deep - 3) / 2)
+        let across = sharesAt(x - column)
+        let down = sharesAt(y - row)
+
+        var place: vec3<u> = 0
+        var out: vec3 = 0
+        var on: vec2 = 0
+        for j in 0..<3 {
+            for i in 0..<3 {
+                let point = point(column * 2 + i, row * 2 + j)
+                let share = down[j] * across[i]
+                place += point.place * share
+                out += point.out * share
+                on += point.on * share
+            }
+        }
+        return Point(place, out: out.direction, on: on)
+    }
+}
+
+/// How much the first, the middle and the last of three points count.
+fn sharesAt(_ along: float) -> [float] {
+    let rest = 1 - along
+    return [rest * rest, 2 * rest * along, along * along]
+}
+
+/// Into how many strips each smooth piece has to be cut. What is straight needs only one.
+fn stripsFor(_ bent: Bent, isAcross: bool) -> int {
+    let lines = isAcross ? bent.deep : bent.wide
+    let pieces = ((isAcross ? bent.wide : bent.deep) - 1) / 2
+    var most = 0u
+    for line in 0..<lines {
+        for piece in 0..<pieces {
+            let three = [0, 1, 2].map(i => isAcross ? bent.point(piece * 2 + i, line) : bent.point(line, piece * 2 + i))
+            most = max(most, bendOf(three[0].place, three[1].place, three[2].place))
+        }
+    }
+    return min(max(ceil(sqrt(most / tolerance)), 1), mostStrips)
+}
+
+/// How far the curve that three points bend goes away from a straight line.
+fn bendOf(_ first: vec3<u>, _ middle: vec3<u>, _ last: vec3<u>) -> u => (first + last - middle * 2).length / 4
+
+/// How many points a piece of open ground has in each row.
+const groundWide = 9
+const groundApart = 64u
+
+pub struct GroundNet {
+    pub paint: int
+    pub net: Net
+}
+
+/// Neighbours share the points between them, so light goes over from one to the next without an edge.
+pub fn groundNets(_ grounds: [Ground]) -> [GroundNet] {
+    let cells = groundCells()
+    let triangles = trianglesOf(cells)
+    var outs: [vec3<u>: vec3<u*u>] = [:]
+    for ground in grounds {
+        let places = placesOf(ground)
+        for i in 0 ..< triangles.count / 3 {
+            let a = places[triangles[i * 3]]
+            let b = places[triangles[i * 3 + 1]]
+            let c = places[triangles[i * 3 + 2]]
+            let out = (b - a).cross(c - a)
+            for place in [a, b, c] { outs[place, default: 0] += out }
+        }
+    }
+
+    return grounds.map(ground => {
+        let points = placesOf(ground).map(place => Point(place, out: (outs[place] ?? 0).direction, on: 0))
+        return GroundNet(ground.paint, Net(points, cells))
+    })
+}
+
+fn placesOf(_ ground: Ground) -> [vec3<u>] {
+    var places: [vec3<u>] = []
+    for row in 0..<groundWide {
+        for column in 0..<groundWide {
+            places.append(ground.corner + (column * groundApart, row * groundApart, ground.heights[row * groundWide + column]))
+        }
+    }
+    return places
+}
+
+/// The line that cuts a cell in two changes its direction from each cell to the next. All of them look up.
+fn groundCells() -> [vec4<int>] {
+    var cells: [vec4<int>] = []
+    for y in 0 ..< groundWide - 1 {
+        for x in 0 ..< groundWide - 1 {
+            let near = y * groundWide + x
+            let far = near + groundWide
+            cells.append((x + y) % 2 == 0 ? (near, near + 1, far + 1, far) : (near + 1, far + 1, far, near))
+        }
+    }
+    return cells
+}

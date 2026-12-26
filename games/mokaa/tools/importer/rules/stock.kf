@@ -1,0 +1,86 @@
+import building.*
+import engine.*
+import math.*
+import original.*
+import things.*
+
+/// So many of each kind differ from each other.
+const variants = 4
+
+/// Everything that was made for a level so far. What is the same stands there many times and is made once. The `number` of a thing says how
+/// many came before it.
+pub struct Stock {
+    made: [string: Thing] = [:]
+
+    /// Nothing if there is none of ours yet.
+    pub fn thing(_ model: string, number: int) -> Thing? {
+        let seed = number % variants
+        let name = "{model} {seed}"
+        let thing = made[name] ?? thingFor(model, seed: seed) ?? return null
+        made[name] = thing
+        return thing
+    }
+
+    /// Nothing if the original really means a wall.
+    pub fn box(_ original: Original, _ brush: Brush, at: vec3<u>, number: int) -> Replaced? {
+        let paints = original.sidesOf(brush).map(side => side.paint)
+        let place = kindFor(paints.map(paint => original.paints[paint].name)) ?? return null
+        let kind = kinds[place]
+
+        // Those in a pile shall not look alike, so the side that is in front changes from one to the next.
+        let front: int? = kind.hasNoFront ? (number + number / variants) % 4 : null
+        let box = boxOf(planesOf(original, brush, at: at), front: front) ?? return null
+        if !kind.fits(box.size) { return null }
+
+        let size: vec3<m> = (inCentimetres(box.size.x), inCentimetres(box.size.y), inCentimetres(box.size.z))
+        let seed = number % variants
+        let name = "{place} {size} {seed}"
+        let thing = made[name] ?? kind.make(size, seed)
+        made[name] = thing
+        return Replaced(thing, box, paints)
+    }
+
+    /// Something that turns in the original, made of all these brushes. Nothing for a gate, which stays where it is.
+    pub fn door(_ original: Original, _ brushes: [Brush], at: vec3<u>, number: int) -> Replaced? {
+        for brush in brushes {
+            if let known = box(original, brush, at: at, number: number) { return known }
+        }
+
+        let whole = boxAround(brushes.map(brush => boundsOf(planesOf(original, brush, at: at))))
+        if whole.size.x > widestDoor { return null }
+
+        let size: vec3<m> = (whole.size.x, whole.size.y, max(whole.size.z, thinnestDoor))
+        let isSteel = brushes.any(brush => original.sidesOf(brush).any(side => steel.hold(original.paints[side.paint].name)))
+        return Replaced(plainDoor(size, isSteel: isSteel, seed: number % variants), whole, paints: [])
+    }
+
+    fn plainDoor(_ size: vec3<m>, isSteel: bool, seed: int) -> Thing {
+        let name = "{isSteel} {size} {seed}"
+        let door = made[name] ?? (isSteel ? steelDoor(size, greySteel, seed: seed) : plankDoor(size, greyPine, seed: seed))
+        made[name] = door
+        return door
+    }
+}
+
+/// What a door is when none of its boxes is of a kind that we know. Wider ones are gates that no hand moves.
+const widestDoor = 2.6m
+const thinnestDoor = 5cm
+const steel = Names(having: ["bunker", "iron", "steel", "metal"])
+
+/// One of our things that stands where the original has a box.
+pub struct Replaced {
+    pub thing: Thing
+    pub box: Box
+    /// The numbers of the pictures on that box.
+    paints: [int]
+
+    /// Whether something painted is a side of the box.
+    pub fn hides(_ paint: int, _ places: [vec3<m>]) -> bool => paints.contains(paint) && !places.any(place => !box.holds(place))
+}
+
+fn kindFor(_ names: [string]) -> int? {
+    for i in 0..<kinds.count {
+        if names.any(name => kinds[i].pictures.hold(name)) { return i }
+    }
+    return null
+}

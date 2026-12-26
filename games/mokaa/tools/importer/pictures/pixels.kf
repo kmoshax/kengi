@@ -1,0 +1,21 @@
+import original.*
+
+/// A picture whose colours can be asked for.
+pub struct Pixels {
+    size: vec2<int>
+    /// Red, green and blue, row by row.
+    values: [u8]
+
+    /// From the left and from the top. Both go from 0 to 1, and beyond that it repeats.
+    pub fn at(_ place: vec2) -> vec3<int> {
+        let pixel = (wrapped(place.y, size.y) * size.x + wrapped(place.x, size.x)) * 3
+        return (int(values[pixel]), int(values[pixel + 1]), int(values[pixel + 2]))
+    }
+}
+
+fn wrapped(_ place: float, _ size: int) -> int => min(size - 1, floor((place - floor(place)) * size))
+
+pub fn paintedPixels(_ path: string, _ packs: Packs) -> Pixels! {
+    let picture = try wait pictureAt(path, packs)
+    return Pixels(try wait picture.size(), try wait picture.changed(["-auto-orient", "-depth", "8"], to: "rgb:-"))
+}

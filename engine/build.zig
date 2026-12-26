@@ -80,7 +80,7 @@ const made_by = .{
 const Side = enum { inside, outside, whole };
 
 /// What a game can import from the language itself. Each may use its `core`.
-const libraries_of_kaflang = [_][]const u8{ "math", "time", "file", "program", "json" };
+const libraries_of_kaflang = [_][]const u8{ "math", "time", "file", "program", "json", "deflate" };
 
 /// What a game can import from library/, and the packages that the Zig in there may use. Each may also use kaflang's `core`, and
 /// the libraries before it.

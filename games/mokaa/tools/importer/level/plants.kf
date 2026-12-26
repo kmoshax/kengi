@@ -1,0 +1,25 @@
+import building.*
+import engine.*
+import greenery.*
+import math.*
+import original.*
+import rules.*
+
+fn addGreenery(_ source: Source, _ ours: Converted, _ packs: Packs) -> void! {
+    let walls = leafyWallsOf(source.original)
+    for wall in walls {
+        let bank = bankOf(wall)
+        draw(ours.level, wall.kind == .snowyWood ? snowyWoodland : woodland, cornersOf(bank.points, 0), bank.triangles)
+    }
+
+    for plant in plantsAlong(walls) + try wait plantsAmong(source.original.props, packs) {
+        ours.level.putKnown("{plant.kind}", grown(placeHere(plant.foot), yaw: plant.yaw, size: plant.size))
+    }
+    for tuft in tuftsBeside(walls, ours.lawns) {
+        ours.level.putKnown("tuft", grown(tuft.foot, yaw: tuft.yaw, size: tuft.size))
+    }
+}
+
+fn grown(_ at: vec3<m>, yaw: rad, size: float) -> Frame {
+    return Frame(at, right: (cos(yaw), 0, -sin(yaw)) * size, above: up * size, ahead: (-sin(yaw), 0, -cos(yaw)) * size)
+}

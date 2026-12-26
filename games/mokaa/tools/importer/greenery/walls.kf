@@ -1,0 +1,174 @@
+//! What grows on a level. The original paints its hedges and the edges of its woods on flat walls, and gives its trees a few leaves. Of all
+//! those only the places are taken.
+import original.*
+
+pub enum Kind { hedge, wood, snowyWood }
+
+/// A wall on which the original paints plants.
+pub struct LeafyWall {
+    pub kind: Kind
+    /// From the left to the right, for whoever sees it.
+    pub posts: [Post]
+}
+
+/// An upright piece of a wall from its foot to its top.
+pub struct Post {
+    pub foot: vec3<u>
+    pub high: u
+    /// Level, and away from whoever sees the wall.
+    pub back: vec3
+    /// How far there is room behind it, until a wall that looks the other way.
+    pub deep: u
+}
+
+const endless = 1e9u
+
+/// Whether a surface is only a picture of plants. It still stops whoever walks into it.
+pub fn isLeafyWall(_ paint: string) -> bool => kindOf(paint) != null
+
+fn kindOf(_ paint: string) -> Kind? {
+    if paint.contains("hedgerow") { return .hedge }
+    if !paint.contains("treeline") && !paint.contains("treerow") { return null }
+
+    return paint.contains("winter") || paint.contains("snow") ? .snowyWood : .wood
+}
+
+pub fn leafyWallsOf(_ original: Original) -> [LeafyWall] {
+    let starts = original.notes.filter(note => note.kind.startsWith("info_player_")).map(note => note.place)
+    var walls: [LeafyWall] = []
+    for patch in original.patches {
+        let kind = kindOf(original.paints[patch.paint].name) ?? continue
+        let posts = postsOf(original.pointsOf(patch), wide: patch.wide)
+        if looksAtPeople(posts, starts) { walls.append(LeafyWall(kind, posts)) }
+    }
+    return withRoom(meeting(walls))
+}
+
+fn postsOf(_ points: [Point], wide: int) -> [Post] {
+    var out: vec3 = 0
+    for point in points { out += point.out }
+    let back = levelled(-out)
+    return columnsOf(points, wide).map(column => postOf(column, back)).sorted(.ascending, by: post => aside(post.foot, back))
+}
+
+/// Points above each other. A curved wall is a net of them, `wide` in each row, and a flat one has them in any order.
+fn columnsOf(_ points: [Point], _ wide: int) -> [[Point]] {
+    if wide == 0 {
+        var above: [string: [Point]] = [:]
+        for point in points { above["{nearest(point.place.x / 1u)} {nearest(point.place.y / 1u)}", default: []].append(point) }
+        var columns: [[Point]] = []
+        for _, column in above { columns.append(column) }
+        return columns
+    }
+
+    var rows: [[Point]] = []
+    var columns: [[Point]] = []
+    let deep = points.count / wide
+    for y in 0..<deep { rows.append(points[y * wide ..< (y + 1) * wide]) }
+    for x in 0..<wide { columns.append(rows.map(row => row[x])) }
+    return rising(columns) > rising(rows) ? columns : rows
+}
+
+fn rising(_ lines: [[Point]]) -> u {
+    var sum = 0u
+    for line in lines { sum += abs(line[line.count - 1].place.z - line[0].place.z) }
+    return sum
+}
+
+fn postOf(_ column: [Point], _ back: vec3) -> Post {
+    var foot = column[0].place
+    var top = foot.z
+    for point in column {
+        if point.place.z < foot.z { foot = point.place }
+        top = max(top, point.place.z)
+    }
+    return Post(foot, high: top - foot.z, back: back, deep: endless)
+}
+
+/// Some walls are painted on both sides. The one that counts looks at where people start, and most at those who start near.
+fn looksAtPeople(_ posts: [Post], _ starts: [vec3<u>]) -> bool {
+    let middle = posts[posts.count / 2]
+    var seen = 0.0
+    for start in starts {
+        let way = (start - middle.foot) / 1u
+        let behind = way.x * middle.back.x + way.y * middle.back.y
+        let sign = behind > 0 ? 1.0 : behind < 0 ? -1.0 : 0.0
+        seen -= sign / (way.x * way.x + way.y * way.y + 1)
+    }
+    return seen >= 0
+}
+
+/// Where two walls meet, both have the same behind them.
+fn meeting(_ walls: [LeafyWall]) -> [LeafyWall] {
+    fn place(_ kind: Kind, _ foot: vec3<u>) -> string => "{kind} {nearest(foot.x / 8u)} {nearest(foot.y / 8u)}"
+
+    var backs: [string: vec3] = [:]
+    for wall in walls {
+        for post in wall.posts { backs[place(wall.kind, post.foot), default: 0] += post.back }
+    }
+    return walls.map(wall => {
+        let posts = wall.posts.map(post => {
+            let back = levelled(backs[place(wall.kind, post.foot)] ?? 0)
+            return Post(post.foot, high: post.high, back: back, deep: post.deep)
+        })
+        return LeafyWall(wall.kind, posts)
+    })
+}
+
+fn withRoom(_ walls: [LeafyWall]) -> [LeafyWall] {
+    return walls.map(wall => {
+        let posts = wall.posts.map(post => Post(post.foot, high: post.high, back: post.back, deep: roomBehind(post, walls)))
+        return LeafyWall(wall.kind, posts)
+    })
+}
+
+fn roomBehind(_ post: Post, _ walls: [LeafyWall]) -> u {
+    var room = endless
+    for wall in walls {
+        if wall.posts[0].back.dot(post.back) < 0 { room = min(room, distanceTo(wall.posts, from: post.foot, along: post.back)) }
+    }
+    return room
+}
+
+/// How far a wall is from a place, seen from above, or endless when it is not on this way.
+fn distanceTo(_ posts: [Post], from: vec3<u>, along: vec3) -> u {
+    var nearestOne = endless
+    for i in 1..<posts.count {
+        let start = posts[i - 1].foot - from
+        let wall = posts[i].foot - posts[i - 1].foot
+        let turned = along.x * wall.y - along.y * wall.x
+        let far = (start.x * wall.y - start.y * wall.x) / turned
+        let share = (start.x * along.y - start.y * along.x) / turned
+        if far > 1u && share >= 0 && share <= 1 { nearestOne = min(nearestOne, far) }
+    }
+    return nearestOne
+}
+
+/// `share` of the way from one to the next.
+fn between(_ from: Post, to: Post, _ share: float) -> Post {
+    return Post(
+        foot: from.foot + (to.foot - from.foot) * share,
+        high: from.high + (to.high - from.high) * share,
+        back: levelled(from.back + (to.back - from.back) * share),
+        deep: min(from.deep, to.deep),
+    )
+}
+
+/// In the middle of as many pieces of the way, or at the beginning of each.
+fn postsBetween(_ from: Post, to: Post, count: int, isMiddle: bool = true) -> [Post] {
+    var posts: [Post] = []
+    for i in 0..<count { posts.append(between(from, to: to, (i + (isMiddle ? 0.5 : 0.0)) / count)) }
+    return posts
+}
+
+fn apartOf(_ from: Post, _ to: Post) -> u {
+    let way: vec2<u> = (to.foot.x - from.foot.x, to.foot.y - from.foot.y)
+    return way.length
+}
+
+fn aside(_ place: vec3<u>, _ back: vec3) -> u => place.x * back.y - place.y * back.x
+
+fn levelled(_ way: vec3) -> vec3 {
+    let flat: vec3 = (way.x, way.y, 0)
+    return flat.direction
+}

@@ -1,0 +1,84 @@
+import engine.*
+import file
+import math.*
+
+/// Small pictures are made larger, so that the edges of panes and frames become as sharp as a pixel of a larger one.
+const sharpSide = 512
+/// Packing wants whole squares, also of the first smaller sizes.
+const square = 16
+
+/// Painted pictures are more colourful than what they show.
+const calmer = ["-modulate", "100,65"]
+const eightBits = ["-depth", "8"]
+
+/// With so many pixels for each metre a picture is as sharp as what our scans lie under it for. With `coarse` of them, cracks and the
+/// joints of bricks are a few soft pixels wide, and look worse than nothing.
+const sharp = 130 / 1m
+const coarse = 70 / 1m
+/// What is narrower than so many pixels is taken out of a coarse picture. Edges of whatever is wider stay as they are.
+const narrow = 5
+/// How far patches go towards the average, and how far those of the coarsest pictures do, which look like clouds.
+const nearer = 0.6
+const nearerWhenCoarse = 0.4
+/// Windows in a wall stay as they are, with so much around them.
+const aroundWindows = 0.3m
+
+/// One material while it is painted.
+struct Canvas {
+    folder: string
+    picture: Picture
+    size: vec2<int>
+
+    colour: string => "{folder}/color.png"
+    glass: string => "{folder}/glass.png"
+    largerSize: vec2<int> => largerThan(size)
+    enlarged: [string] => ["-filter", "Mitchell", "-resize", "{largerSize.x}x{largerSize.y}!"]
+
+    fn drawColour() -> void! {
+        try wait picture.changed(["-alpha", "off"] + enlarged + calmer + eightBits, to: colour)
+    }
+
+    /// As white as paper is at least nearly.
+    fn brighten() -> void! {
+        try wait magick([colour, "+level", "14%,84%"] + eightBits + [colour])
+    }
+
+    /// Neither stones nor joints remain. The patches are brought nearer to the average, or one would see how they repeat along a wall.
+    fn keepPatches() -> void! {
+        let side = 2 * floor(size.x / 25.0 + 0.5) + 1
+        let soft = ["-virtual-pixel", "tile", "-statistic", "Median", "{side}x{side}", "-blur", "0x{size.x / 64.0}"]
+        try wait picture.changed(["-alpha", "off"] + soft + nearerToAverage(nearer) + enlarged + calmer + eightBits, to: colour)
+    }
+
+    /// Keeps only the large patches of a coarse picture, because the scan beneath it says everything small better.
+    fn takeOutNarrow(_ wide: m) -> void! {
+        let share = min(1, (sharp - size.x / wide) / (sharp - coarse))
+        let half = floor(narrow * share + 0.5)
+        if half <= 0 { return }
+
+        let side = 2 * half + 1
+        let median = ["-alpha", "off", "-statistic", "Median", "{side}x{side}"]
+        let how = median + nearerToAverage(nearerWhenCoarse * share) + enlarged + calmer + eightBits
+        if !file.isThere(glass) {
+            try wait picture.changed(how, to: colour)
+            return
+        }
+
+        let around = floor(aroundWindows / wide * largerSize.x + 0.5)
+        let windows = ["(", glass, "-morphology", "Dilate", "Square:{around}", "-blur", "0x3", ")"]
+        let patches = try wait picture.changed(how, to: "png:-")
+        try wait magick(["-", colour] + windows + ["-composite"] + eightBits + [colour], input: patches)
+    }
+
+    fn nearerToAverage(_ share: float) -> [string] {
+        let average = ["(", "+clone", "-scale", "1x1!", "-scale", "{size.x}x{size.y}!", ")"]
+        return average + ["-compose", "blend", "-define", "compose:args={floor(share * 100 + 0.5)}", "-composite"]
+    }
+}
+
+fn largerThan(_ size: vec2<int>) -> vec2<int> {
+    let larger = max(1, sharpSide / float(max(size.x, size.y)))
+    fn inSquares(_ side: int) -> int => max(1, floor(side * larger / square + 0.5)) * square
+
+    return (inSquares(size.x), inSquares(size.y))
+}

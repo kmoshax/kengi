@@ -1,0 +1,211 @@
+import building.*
+import engine.*
+import math.*
+import things.*
+
+/// Which of our own things stands where the original has a model, as large as that is and as far from its zero. Nothing if there is none of
+/// ours yet. Things with different seeds differ from each other.
+fn thingFor(_ model: string, seed: int) -> Thing? {
+    return seatFor(model, seed) ?? furnitureFor(model, seed) ?? bedFor(model, seed) ?? lampFor(model, seed) ?? outsideFor(model, seed)
+}
+
+/// The middle of the original is so far to the right and back from ours.
+fn moved(_ thing: Thing, right: m = 0, back: m = 0) -> Thing {
+    thing.move((right, 0m, back))
+    return thing
+}
+
+fn seatFor(_ model: string, _ seed: int) -> Thing? {
+    let round = Chair(wide: 43cm, ahead: 20cm, behind: 20cm, lean: 6cm, seat: 50cm, high: 98cm, back: .rail, isRound: true)
+
+    return match model {
+        "furniture/simplechair.tik" => {
+            let form = Chair(wide: 43cm, ahead: 14cm, behind: 27cm, lean: 6cm, seat: 50cm, high: 104cm, back: .rail)
+            return chair(form, pine, seed: seed)
+        }
+        "furniture/grillchair.tik" => {
+            let form = Chair(wide: 46cm, ahead: 26cm, behind: 18cm, lean: 8cm, seat: 53cm, high: 110cm, back: .slats)
+            return chair(form, waxedOak, seed: seed)
+        }
+        "furniture/bunkerchair.tik" => moved(chair(round, pine, seed: seed), back: 3cm)
+        "furniture/interrogationchair.tik" => chair(round, stainedPine, seed: seed)
+        "furniture/cardchair.tik" => {
+            let form = Chair(wide: 43cm, ahead: 20cm, behind: 20cm, lean: 6cm, seat: 50cm, high: 98cm, back: .rail, cloth: leather)
+            return chair(form, waxedOak, seed: seed)
+        }
+        "furniture/woodchair.tik" => {
+            let form = Chair(wide: 47cm, ahead: 21cm, behind: 22cm, lean: 9cm, seat: 46cm, high: 115cm, back: .panel)
+            return chair(form, walnut, seed: seed)
+        }
+        "furniture/luxurychair.tik" => {
+            let form = Chair(wide: 53cm, ahead: 31cm, behind: 21cm, lean: 8cm, seat: 47cm, high: 106cm, back: .slats, cloth: redWool)
+            return chair(form, walnut, seed: seed)
+        }
+        "furniture/armchairposh.tik" => {
+            return moved(coveredChair((0.77, 1.28, 0.78)m, seat: 62cm, redWool, legs: walnut, seed: seed), back: 34cm)
+        }
+        "furniture/stoolposh.tik" => stool(wide: 42cm, high: 77cm, walnut, cloth: redWool, seed: seed)
+        "furniture/simplestool.tik" => stool(wide: 42cm, high: 50cm, pine, seed: seed)
+        "static/loveseat.tik" => {
+            return moved(armchair((2.06, 0.9, 0.97)m, seat: 45cm, leather, legs: walnut, seed: seed), right: -35mm, back: 9cm)
+        }
+        "static/bunkerbench.tik" => moved(bench((2.01, 0.44, 0.44)m, pine, seed: seed), back: 2cm)
+        "static/churchpew.tik" => moved(pew((2.16, 1.3, 0.94)m, oak, seed: seed), back: -5cm)
+        else => null
+    }
+}
+
+fn furnitureFor(_ model: string, _ seed: int) -> Thing? {
+    let door = Column(front: .door)
+    let three = Column(front: .drawers(3))
+    let four = Column(front: .drawers(4))
+    let six = Column(front: .shelves(6))
+
+    return match model {
+        "furniture/table.tik" => moved(table((1.36, 0.91, 0.75)m, oak, seed: seed), back: 65mm)
+        "static/square_table.tik" => table((1.16, 0.93, 1.16)m, oak, seed: seed)
+        "static/bunkertable.tik" => table((1.59, 0.98, 1.03)m, pine, apron: 8cm, hasRail: true, seed: seed)
+        "static/night_stand.tik" => table((0.51, 0.85, 0.51)m, walnut, apron: 12cm, leg: 45mm, seed: seed)
+
+        "static/dresser.tik" => {
+            let columns = [door, Column(part: 1.2, front: .drawers(3)), door]
+            return moved(chest((1.9, 0.96, 0.63)m, waxedOak, columns, seed: seed), back: 15mm)
+        }
+        "static/cabinet_large.tik" => chest((1.68, 2.05, 0.6)m, walnut, [door, door, door], foot: 12cm, over: 5cm, seed: seed)
+        "static/cabinet_dark.tik" => {
+            let made = chest((1.38, 1.93, 0.63)m, walnut, [door, door], foot: 12cm, over: 6cm, seed: seed)
+            return moved(made, right: -2cm, back: -85mm)
+        }
+        "static/cabinet_small.tik" => {
+            return moved(chest((0.72, 1.02, 0.34)m, waxedOak, [door, door], foot: 7cm, seed: seed), right: -1cm, back: 6cm)
+        }
+        "static/bookcase.tik" => {
+            return moved(chest((1.04, 2.14, 0.47)m, waxedOak, [six], foot: 5cm, seed: seed), right: 1cm, back: -25mm)
+        }
+        "static/bshelf-tall-thin.tik" => chest((0.66, 2.13, 0.38)m, walnut, [six], foot: 5cm, seed: seed)
+        "static/bunkershelves.tik" => {
+            return chest((1.38, 1.99, 0.46)m, pine, [Column(front: .shelves(5))], foot: 10cm, over: 0cm, seed: seed)
+        }
+        "static/desk.tik" => {
+            let columns = [three, Column(part: 1.1, front: .nothing), three]
+            return moved(chest((1.21, 0.99, 0.64)m, waxedOak, columns, foot: 11cm, over: 3cm, seed: seed), back: 1cm)
+        }
+        "static/large_desk.tik" => {
+            let columns = [four, Column(part: 1.3, front: .nothing), four]
+            return moved(chest((2.48, 1.02, 0.98)m, walnut, columns, foot: 13cm, over: 3cm, seed: seed), right: 1cm, back: 2cm)
+        }
+        "static/metaldesk.tik" => {
+            let columns = [three, Column(part: 1.6, front: .nothing), three]
+            return moved(chest((2.22, 0.97, 0.86)m, fieldSteel, columns, foot: 15cm, seed: seed), back: -2cm)
+        }
+
+        "static/locker.tik" => locker((0.43, 1.87, 0.4)m, fieldSteel, seed: seed)
+        "static/bigfilecabinet.tik" => {
+            return moved(fileCabinet((0.48, 1.75, 0.61)m, greySteel, drawers: 4, seed: seed), right: -1cm, back: -31cm)
+        }
+        "static/smallfilecabinet.tik" => {
+            return moved(fileCabinet((0.49, 0.96, 0.61)m, greySteel, drawers: 2, seed: seed), right: -1cm, back: -31cm)
+        }
+        "static/winecasks.tik" => casks(seed: seed)
+        "static/nazi_crate.tik" => crate((1.1, 0.35, 0.46)m, isStrapped: true, seed: seed)
+        "static/static_cablespool_full.tik" => spool(seed: seed)
+        "static/static_electricbox1.tik" => fuseBox(seed: seed)
+        else => null
+    }
+}
+
+fn bedFor(_ model: string, _ seed: int) -> Thing? {
+    return match model {
+        "static/cot.tik" => cot((0.74, 0.42, 1.91)m, seed: seed)
+        "static/bunkbed.tik" => {
+            let form = Bed(wide: 95cm, deep: 243cm, beds: [36cm, 112cm, 190cm], headHigh: 239cm, footHigh: 185cm, blanket: greyWool)
+            return moved(bed(form, pine, seed: seed), right: -15mm, back: -85mm)
+        }
+        "static/single_bed.tik" => {
+            let form = Bed(wide: 124cm, deep: 255cm, beds: [58cm], headHigh: 121cm, footHigh: 112cm, blanket: greyWool)
+            return moved(bed(form, waxedOak, seed: seed), back: -45mm)
+        }
+        "static/bigbed.tik" => {
+            let form = Bed(wide: 214cm, deep: 245cm, beds: [80cm], headHigh: 148cm, footHigh: 118cm, blanket: redWool, pillows: 2)
+            return moved(bed(form, walnut, seed: seed), back: 445mm)
+        }
+        "static/singlemetalbed.tik" => {
+            let form = Bed(wide: 1m, deep: 204cm, isSteel: true, beds: [52cm], headHigh: 94cm, footHigh: 94cm, blanket: greyWool)
+            return moved(bed(form, blackIron, seed: seed), back: 13cm)
+        }
+        else => null
+    }
+}
+
+fn lampFor(_ model: string, _ seed: int) -> Thing? {
+    return match model {
+        "static/lightbulb_nowire.tik" => bulb()
+        "static/lightbulb_on_wire_short.tik" => bulbOnWire()
+        "static/lightbulb_covered_nowire.tik" => coveredBulb()
+        "static/lightbulb_caged.tik", "lights/lightbulb_caged.tik" => cagedBulb(litGlass)
+        "lights/lightbulb_caged_red.tik" => cagedBulb(redSignal)
+        "lights/lightbulb_caged_green.tik" => cagedBulb(greenSignal)
+        "static/static_cagelight.tik", "static/static_cagelight_shadow.tik" => bulkheadLamp()
+
+        "lights/wallsconce-frosted.tik", "lights/wallsconce-cutglass.tik" => wallTulips()
+        "lights/wallsconce-single.tik" => wallBell()
+        "lights/wallsconce-candle.tik" => wallCandles()
+        "lights/hanglamp.tik" => hangingBowl()
+        "lights/ceilinglamp1.tik" => ceilingBowl()
+        "lights/glasslamp.tik" => tableLamp()
+        "lights/hang3lamp.tik" => chandelier(arms: 3, far: 255mm, high: 79cm)
+        "lights/hang5lamp.tik" => chandelier(arms: 5, far: 255mm, high: 50cm)
+
+        "static/lightpost_sidemounted.tik", "static/lightpost_sidemounted_winter.tik" => lanternOnWall()
+        "static/lightpost_globe.tik" => globeOnPost()
+        "static/lightpost_triple.tik", "static/lightpost_tripler_winter.tik" => lanternsOnPost()
+        "static/german_lantern.tik" => stormLantern()
+        "lights/swinging_lantern.tik" => hangingStormLantern()
+        "static/maltalantern.tik" => lanternOnChain()
+        "static/maltalanternchain.tik" => lanternChain()
+        "static/lightbulb_desertcage.tik" => brassLantern()
+        else => null
+    }
+}
+
+fn outsideFor(_ model: string, _ seed: int) -> Thing? {
+    let straight: [vec2<m>] = [(-102, 0)cm, (102, 0)cm]
+
+    return match model {
+        "static/sandbag_link_main.tik" => moved(sandbags(Course(straight, height: at => 1), high: 102cm, seed: seed), back: 45mm)
+        "static/sandbag_link_topcap.tik" => {
+            let course = Course([(52, 0)cm, (-52, 0)cm], height: at => 1.15 - at)
+            return moved(sandbags(course, high: 102cm, seed: seed), back: 25mm)
+        }
+        "static/sandbag_link_bottomcap.tik" => {
+            let course = Course([(-50, 0)cm, (50, 0)cm], height: at => 1.15 - at)
+            return moved(sandbags(course, high: 102cm, seed: seed), back: 25mm)
+        }
+        "static/sandbag_small_semicircle.tik" => {
+            let path = bow((-5, 60)cm, radius: 125cm, from: 13deg, to: 167deg)
+            return sandbags(Course(path, height: lowAtBothEnds), high: 102cm, seed: seed)
+        }
+        "static/sandbag_large_semicircle.tik" => {
+            let path = bow((-5, 72)cm, radius: 162cm, from: -6deg, to: 186deg)
+            return sandbags(Course(path, height: lowAtBothEnds), high: 102cm, seed: seed)
+        }
+        "static/sandbag_rightangle.tik" => {
+            let path: [vec2<m>] = [(205, -150)cm, (-144, -150)cm, (-144, 198)cm]
+            return sandbags(Course(path, height: lowAtBothEnds), high: 102cm, seed: seed)
+        }
+        "static/flourbag-stack.tik" => flour(count: 3, seed: seed)
+        "static/flourbag-single.tik" => flour(count: 1, seed: seed)
+
+        "static/hedgehog.tik" => hedgehog(seed: seed)
+        "static/barbwire.tik" => coils(from: -2m, to: 2m, seed: seed)
+        "static/barbwire_long.tik" => coils(from: -6.37m, to: 2.41m, seed: seed)
+        "static/barbwire_two_post.tik" => coilsBetweenPosts(from: -2.2m, to: 2.16m, seed: seed)
+        "static/barbwire_long_two_post.tik" => coilsBetweenPosts(from: -4.7m, to: 4.37m, seed: seed)
+        "static/barbwire_post.tik" => leaningPost()
+        "static/barbwire_tetra_post.tik" => threePoles()
+        else => null
+    }
+}
+
+/// Down to the ground at both ends.
+fn lowAtBothEnds(_ at: float) -> float => min(1.0, 0.2 + 5 * min(at, 1 - at))

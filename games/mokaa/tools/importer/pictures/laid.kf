@@ -1,0 +1,58 @@
+import engine.*
+import math.*
+import original.*
+
+/// How large a surface is, and how many pictures lie on it.
+struct Laid {
+    /// What the original says that it is made of.
+    flags: int
+    area: m*m = 0m*m
+    pictures = 0.0
+
+    /// How wide one picture is.
+    wide: m => pictures > 0 ? inCentimetres(clamp(sqrt(area / pictures), 10cm, 20m)) : 1.5m
+
+    fn add(_ points: [Point], _ indices: [int], size: float) {
+        for i in 0 ..< indices.count / 3 {
+            let a = points[indices[i * 3]]
+            let b = points[indices[i * 3 + 1]]
+            let c = points[indices[i * 3 + 2]]
+            let side = placeHere(b.place - a.place) * size
+            let otherSide = placeHere(c.place - a.place) * size
+            area += side.cross(otherSide).length / 2
+
+            let right = b.on - a.on
+            let down = c.on - a.on
+            pictures += abs(right.x * down.y - right.y * down.x) / 2
+        }
+    }
+}
+
+/// By the names of the surfaces: those of the levels, and of what stands around in them.
+fn laidIn(_ levels: [Original], _ packs: Packs) -> [string: Laid]! {
+    var laid: [string: Laid] = [:]
+    var sizes: [string: float] = [:]
+    for level in levels {
+        for prop in level.props { sizes[prop.model] = prop.size }
+        for patch in level.patches {
+            let paint = level.paints[patch.paint]
+            if !paint.isDrawn { continue }
+
+            var known = laid[plain(paint.name)] ?? Laid(paint.flags)
+            if patch.isFlat { known.add(level.pointsOf(patch), level.indicesOf(patch), size: 1) }
+            laid[plain(paint.name)] = known
+        }
+    }
+
+    for model, size in sizes {
+        let form = try wait readForm(packs, model) ?? continue
+        for part in form.parts {
+            if part.paint.isEmpty { continue }
+
+            var known = laid[part.paint] ?? Laid(0)
+            known.add(part.points, part.indices, size: size)
+            laid[part.paint] = known
+        }
+    }
+    return laid
+}

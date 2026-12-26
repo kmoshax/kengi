@@ -1,0 +1,102 @@
+//! Finds the panes of a window that is only painted: what is dark, and as large as a pane.
+
+struct Grey {
+    wide: int
+    high: int
+    /// As a screen shows them, row by row.
+    values: [u8]
+}
+
+const darkest = 46
+/// The least part of the whole picture that a pane is.
+const smallest = 0.0012
+/// Panes hang together where a dark frame is between them. So many pixels are taken away around each, for each 512 of the picture, and
+/// given back after they were told apart.
+const framePixels = 4
+/// Cracks and shadows are dark too, but a pane fills most of the box around it.
+const filled = 0.6
+/// All panes together. Less is a dark picture with a few spots.
+const least = 0.015
+
+/// White where glass is. Nothing when there is none.
+fn panesOf(_ picture: Grey) -> Grey? {
+    let all = picture.values.count
+    let frame = max(1, floor(framePixels * max(picture.wide, picture.high) / 512.0 + 0.5))
+    let isDark = picture.values.map(value => value < darkest ? u8(255) : 0)
+    let dark = spread(Grey(picture.wide, high: picture.high, values: isDark), by: frame, u8(0))
+
+    var panes = picture.values.map(_ => u8(0))
+    var seen = panes
+    var count = 0
+    for start in 0..<all {
+        if seen[start] != 0 || dark.values[start] == 0 { continue }
+
+        let spot = spotAt(dark, &seen, start)
+        if spot.pixels.count < smallest * all || spot.pixels.count < filled * spot.box { continue }
+        for pixel in spot.pixels { panes[pixel] = 255 }
+        count += spot.pixels.count
+    }
+    return count > least * all ? spread(Grey(picture.wide, high: picture.high, values: panes), by: frame, u8(255)) : null
+}
+
+/// Black and white: every pixel that has one of this colour so near to it, along and down, takes that colour.
+fn spread(_ picture: Grey, by: int, _ colour: u8) -> Grey {
+    let along = spreadOneWay(picture.values, by, colour, step: 1, lines: picture.high, long: picture.wide, next: picture.wide)
+    let down = spreadOneWay(along, by, colour, step: picture.wide, lines: picture.wide, long: picture.high, next: 1)
+    return Grey(picture.wide, high: picture.high, values: down)
+}
+
+/// Goes along `lines`, each of which begins `next` behind the one before, and whose pixels are `step` apart.
+fn spreadOneWay(_ values: [u8], _ by: int, _ colour: u8, step: int, lines: int, long: int, next: int) -> [u8] {
+    var changed = values
+    for line in 0..<lines {
+        // Up to here the pixels were given the colour already.
+        var done = 0
+        for i in 0..<long {
+            if values[line * next + i * step] != colour { continue }
+            for near in max(done, i - by) ..< min(i + by + 1, long) { changed[line * next + near * step] = colour }
+            done = i + by + 1
+        }
+    }
+    return changed
+}
+
+struct Spot {
+    pixels: [int]
+    /// How many pixels the box around it has.
+    box: int
+}
+
+/// All that is white and hangs together.
+fn spotAt(_ picture: Grey, _ seen: &[u8], _ start: int) -> Spot {
+    var pixels = [start]
+    var left = picture.wide
+    var right = 0
+    var above = picture.high
+    var below = 0
+    seen[start] = 1
+
+    var next = 0
+    while next < pixels.count {
+        let pixel = pixels[next]
+        let x = pixel % picture.wide
+        let y = pixel / picture.wide
+        next += 1
+        left = min(left, x)
+        right = max(right, x)
+        above = min(above, y)
+        below = max(below, y)
+
+        fn isWhite(_ place: int) -> bool => seen[place] == 0 && picture.values[place] != 0
+        if x > 0 && isWhite(pixel - 1) { take(pixel - 1, &pixels, &seen) }
+        if x < picture.wide - 1 && isWhite(pixel + 1) { take(pixel + 1, &pixels, &seen) }
+        if y > 0 && isWhite(pixel - picture.wide) { take(pixel - picture.wide, &pixels, &seen) }
+        if y < picture.high - 1 && isWhite(pixel + picture.wide) { take(pixel + picture.wide, &pixels, &seen) }
+    }
+    return Spot(pixels, box: (right - left + 1) * (below - above + 1))
+}
+
+fn take(_ pixel: int, _ pixels: &[int], _ seen: &[u8]) {
+    seen[pixel] = 1
+    pixels.append(pixel)
+}

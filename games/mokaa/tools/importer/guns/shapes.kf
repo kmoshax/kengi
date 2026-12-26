@@ -1,0 +1,140 @@
+//! The guns of the original, as things that the game can hold. Blender makes their edges round, because a real thing has no edge without a
+//! small round that catches light.
+import math.*
+import original.*
+import pictures.*
+
+/// Plain triangles, as gun_mesh.py reads them.
+pub struct Gun {
+    points: [vec3] = []
+    triangles: [Triangle] = []
+}
+
+struct Triangle {
+    corners: [int]
+    /// The colour of the original picture says that. Nothing else of that picture is kept.
+    isWood: bool
+    piece: Piece
+}
+
+/// By the names that the game has for them.
+pub fn gunsIn(_ packs: Packs) -> [string: Gun]! {
+    var guns: [string: Gun] = [:]
+    for source in sources {
+        let form = try wait readForm(packs, "models/weapons/{source.model}.tik", packed: source.turn)
+        let picture = try wait paintedPixels("textures/models/weapons/{source.picture}.tga", packs)
+        guns[source.name] = gunOf(source, form ?? fail Failure("the original has no {source.model}"), picture)
+    }
+    return guns
+}
+
+/// How often every triangle asks those beside it.
+const rounds = 6
+
+fn gunOf(_ source: Source, _ form: Form, _ picture: Pixels) -> Gun {
+    var gun = Gun()
+    for part in form.parts {
+        let first = gun.points.count
+        gun.points += part.points.map(point => point.place / 1u)
+        for i in 0 ..< part.indices.count / 3 {
+            let corners = part.indices[i * 3 ..< i * 3 + 3]
+            let bone = part.holders[corners[0]].lowercased()
+            gun.triangles.append(Triangle(
+                corners.map(corner => first + corner),
+                isWood: !source.steel.contains(part.name) && looksWooden(corners.map(corner => part.points[corner].on), picture),
+                piece: source.pieces[part.name] ?? source.pieces[bone] ?? .body,
+            ))
+        }
+    }
+
+    for _ in 0..<rounds { gun.triangles = agreed(gun) }
+    if let grip = source.grip { gun.triangles = gripped(gun, grip) }
+    return Gun(gun.points, gun.triangles.map(triangle => {
+        let isWood = triangle.piece == .body ? triangle.isWood : triangle.piece == .pump
+        return Triangle(triangle.corners, isWood: isWood, piece: triangle.piece)
+    }))
+}
+
+/// Wood has this much more red than blue.
+const wooden = 1.3
+
+/// Asks in the middle of the triangle and near its corners.
+fn looksWooden(_ corners: [vec2], _ picture: Pixels) -> bool {
+    let middle = (corners[0] + corners[1] + corners[2]) / 3
+    var red = 1
+    var blue = 1
+    for place in [middle] + corners.map(corner => (middle + corner) / 2) {
+        let colour = picture.at(place)
+        red += colour.x
+        blue += colour.z
+    }
+    return red / float(blue) > wooden
+}
+
+/// One triangle of steel in the middle of wood is a scratch in the picture and no steel.
+fn agreed(_ gun: Gun) -> [Triangle] {
+    var beside: [Side: [int]] = [:]
+    for i in 0..<gun.triangles.count {
+        for side in sidesOf(gun, gun.triangles[i]) { beside[side, default: []].append(i) }
+    }
+
+    var triangles = gun.triangles
+    for i in 0..<triangles.count {
+        var others: [int] = []
+        for side in sidesOf(gun, gun.triangles[i]) {
+            for other in beside[side] ?? [] {
+                if other != i && !others.contains(other) { others.append(other) }
+            }
+        }
+        let woodenOnes = others.filter(other => gun.triangles[other].isWood).count
+        if woodenOnes * 2 != others.count { triangles[i].isWood = woodenOnes * 2 > others.count }
+    }
+    return triangles
+}
+
+/// Between two places, in hundredths of a unit.
+struct Side {
+    from: vec3<int>
+    to: vec3<int>
+}
+
+/// The same for the triangles on both sides of it, which go along it in opposite ways.
+fn sidesOf(_ gun: Gun, _ triangle: Triangle) -> [Side] {
+    let places = triangle.corners.map(corner => inHundredths(gun.points[corner]))
+    var sides: [Side] = []
+    for i in 0..<3 {
+        let from = places[i]
+        let to = places[(i + 1) % 3]
+        sides.append(isBefore(from, to) ? Side(from, to: to) : Side(to, to: from))
+    }
+    return sides
+}
+
+fn inHundredths(_ place: vec3) -> vec3<int> {
+    return (floor(place.x * 100 + 0.5), floor(place.y * 100 + 0.5), floor(place.z * 100 + 0.5))
+}
+
+fn isBefore(_ a: vec3<int>, _ b: vec3<int>) -> bool {
+    if a.x != b.x { return a.x < b.x }
+    return a.y == b.y ? a.z < b.z : a.y < b.y
+}
+
+/// Down is +z in the original.
+fn gripped(_ gun: Gun, _ grip: Grip) -> [Triangle] {
+    var back = gun.points[0].x
+    var muzzle = back
+    var top = gun.points[0].z
+    for point in gun.points {
+        back = min(back, point.x)
+        muzzle = max(muzzle, point.x)
+        top = min(top, point.z)
+    }
+
+    let long = muzzle - back
+    fn isInGrip(_ corner: int) -> bool {
+        return gun.points[corner].x < back + grip.ahead * long && gun.points[corner].z > top + grip.below * long
+    }
+    return gun.triangles.map(triangle => {
+        return Triangle(triangle.corners, isWood: !triangle.corners.any(corner => !isInGrip(corner)), piece: triangle.piece)
+    })
+}

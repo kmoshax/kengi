@@ -1,0 +1,128 @@
+import building.*
+import engine.*
+import file
+import json
+import math.*
+import program.*
+import rules.*
+
+const steel = Material(color: shown((0.09, 0.092, 0.097)), surface: .steel)
+const brass = Material(color: shown((0.62, 0.42, 0.16)), surface: .steel)
+/// The scan of the wood is a deep red with hardly any green and blue in it. This makes it brown.
+const walnut = scanned("wood_table_001", wide: 0.5m, .wood).matching(shown((0.08, 0.14, 0.07)))
+const darkPlastic = scanned("wood_table_001", wide: 0.5m, .wood).matching(shown((0.022, 0.015, 0.012)))
+
+/// A triangle as Blender gives it back: for each corner its place and which way it looks, each ahead, to the left and up.
+struct Rounded {
+    corners: [[float]]
+    isWood: bool
+}
+
+/// Each piece is a file of its own. Zero is the end of the stock, or the back of a pistol, at the height of the barrel, and the muzzle looks
+/// ahead. All pieces of a gun have the same zero, so that each is in its place where the gun is.
+pub fn saveGuns(_ guns: [string: Gun], to: string) -> void! {
+    for name, pieces in try wait withRoundEdges(guns) {
+        let zero = zeroOf(pieces["body"] ?? [])
+        for piece in Piece.all {
+            if let triangles = pieces["{piece}"] { savePiece(name, piece, triangles.map(triangle => placed(triangle, zero)), to) }
+        }
+    }
+}
+
+/// By the names of the guns and of their pieces.
+fn withRoundEdges(_ guns: [string: Gun]) -> [string: [string: [Rounded]]]! {
+    let folder = try file.makeTemporaryFolder()
+    defer file.removeFolder(folder) catch why => print(why.message)
+
+    try wait file.write(json.write(guns).bytes, to: "{folder}/guns.json")
+    let script = ["-b", "--python-exit-code", "1", "-P", "games/mokaa/tools/gun-things.py", "--"]
+    let ended = try wait Program("blender", script + ["{folder}/guns.json", "{folder}/rounded.json"]).run()
+    if !ended.isGood { fail Failure("Blender says {ended.complained}") }
+    return try json.read(try wait file.read("{folder}/rounded.json"))
+}
+
+/// Where the barrel is and the gun ends, as Blender has them.
+fn zeroOf(_ body: [Rounded]) -> vec3 {
+    var places: [[float]] = []
+    for triangle in body { places += triangle.corners }
+    let back = ends(places.map(place => place[0])).x
+    let front = ends(places.map(place => place[0])).y
+
+    let muzzle = places.filter(place => place[0] > front - 0.002)
+    let aside = ends(muzzle.map(place => place[1]))
+    let high = ends(muzzle.map(place => place[2]))
+    return (back, (aside.x + aside.y) / 2, (high.x + high.y) / 2)
+}
+
+/// The least and the most of them.
+fn ends(_ numbers: [float]) -> vec2 {
+    var least = numbers[0]
+    var most = numbers[0]
+    for number in numbers {
+        least = min(least, number)
+        most = max(most, number)
+    }
+    return (least, most)
+}
+
+struct Facet {
+    corners: [Corner]
+    isWood: bool
+}
+
+fn placed(_ triangle: Rounded, _ zero: vec3) -> Facet {
+    return Facet(
+        triangle.corners.map(corner => grained(
+            (zero.y - corner[1], corner[2] - zero.z, zero.x - corner[0]) * 1m,
+            out: (-corner[4], corner[5], -corner[3]),
+        )),
+        isWood: triangle.isWood,
+    )
+}
+
+/// The grain of the wood runs along the barrel, and that is from left to right in its picture.
+fn grained(_ place: vec3<m>, out: vec3) -> Corner {
+    let across = abs(out.x) > abs(out.y) ? place.y : place.x
+    return Corner(place, out: out, on: (place.z / 1m, across / 1m))
+}
+
+fn savePiece(_ name: string, _ piece: Piece, _ facets: [Facet], _ to: string) {
+    let own = piece == .body ? sightsOf[name] : null
+    let shown = facets.filter(facet => !isInTheWay(facet, own))
+    let level = newLevel()
+
+    var metal = cornersOf(shown.filter(facet => !facet.isWood))
+    if let known = own { metal += cornersOfSights(known) }
+    draw(level, metal, piece == .rounds ? brass : steel)
+    draw(level, cornersOf(shown.filter(facet => facet.isWood)), name == "p38" ? darkPlastic : walnut)
+    level.save("{to}/{fileFor(name, piece)}")
+}
+
+fn isInTheWay(_ facet: Facet, _ sights: Sights?) -> bool {
+    let without = sights?.without ?? return false
+    return !facet.corners.any(corner => !without.holds((corner.place.x, corner.place.y, -corner.place.z)))
+}
+
+fn cornersOf(_ facets: [Facet]) -> [Corner] {
+    var corners: [Corner] = []
+    for facet in facets { corners += facet.corners }
+    return corners
+}
+
+/// Three after each other are a triangle.
+fn draw(_ level: Level, _ corners: [Corner], _ material: Material) {
+    if corners.isEmpty { return }
+    var indices: [int] = []
+    for i in 0..<corners.count { indices.append(i) }
+    level.mesh(corners, indices, material)
+}
+
+fn fileFor(_ name: string, _ piece: Piece) -> string {
+    return match piece {
+        body => name
+        bolt => "{name}Bolt"
+        pump => "{name}Pump"
+        magazine => "{name}Magazine"
+        rounds => "{name}Rounds"
+    }
+}

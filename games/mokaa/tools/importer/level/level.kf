@@ -1,0 +1,49 @@
+//! One level of the original becomes one of ours. Only its shapes, solid parts, lamps and the places where people start are taken. For
+//! everything else there is something of our own, and `rules` says what.
+import building.*
+import engine.*
+import greenery.*
+import original.*
+import rules.*
+
+pub fn importLevel(_ original: Original, _ surfaces: Surfaces, _ packs: Packs) -> Converted! {
+    let source = Source(original, surfaces, covers: original.paints.map(paint => coverIn(paint, surfaces)))
+    var ours = Converted()
+
+    addModels(source, &ours)
+    addGrounds(source, &ours)
+    try wait addProps(source, &ours, packs)
+    try wait addGreenery(source, ours, packs)
+    addSun(original, ours.level)
+    addStarts(original, ours.level)
+    addLamps(original, ours.level)
+    addWaters(original, ours.level)
+    addLadders(original, ours.level)
+
+    return ours
+}
+
+/// What a level is made from.
+struct Source {
+    original: Original
+    surfaces: Surfaces
+    /// By the numbers of the paints. Nothing where nobody sees them.
+    covers: [Cover?]
+}
+
+/// Our level, as far as it is made.
+pub struct Converted {
+    pub level: Level = newLevel()
+
+    stock = Stock()
+    replaced: [Replaced] = []
+    doorCount = 0
+    /// Where grass can grow.
+    lawns: [Lawn] = []
+    /// Models that have no shape in the files of the original.
+    pub missing: [string] = []
+}
+
+fn coverIn(_ paint: Paint, _ surfaces: Surfaces) -> Cover? {
+    return isShown(paint, surfaces) ? coverFor(paint.name, surfaces, flags: paint.flags) : null
+}

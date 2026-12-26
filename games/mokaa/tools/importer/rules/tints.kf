@@ -1,0 +1,39 @@
+import math.*
+
+/// Colours in here are parts of the light that a surface gives back.
+
+/// The original doubles all light, and its pictures are dark for that.
+const brighter = 1.6
+/// Painted pictures are more colourful than what they show.
+const calmer = 0.35
+/// Short grass in summer, with a little of last year's in it.
+const meadow: vec3 = (0.062, 0.078, 0.026)
+/// Nothing real gives back more light, not even snow.
+const brightest = 0.85
+
+/// As a screen shows it, which is how materials say their colour.
+pub fn shown(_ light: vec3) -> vec3 => (power(light.x, 1 / 2.2), power(light.y, 1 / 2.2), power(light.z, 1 / 2.2))
+
+fn brightnessOf(_ color: vec3) -> float => color.dot((0.21, 0.72, 0.07))
+
+fn most(_ color: vec3) -> float => max(color.x, max(color.y, color.z))
+
+/// A painted picture has its own colours already.
+fn brighterFor(_ average: vec3) -> vec3 {
+    let share = inSteps(min(brighter, brightest / most(average)))
+    return (share, share, share)
+}
+
+/// The original paints its grass as yellow as mustard. Only how bright it is counts.
+fn greener(_ average: vec3) -> vec3 => meadow * (brightnessOf(average) / brightnessOf(meadow))
+
+fn tintOf(_ average: vec3) -> vec3 {
+    let grey = brightnessOf(average)
+    let calm = average + ((grey, grey, grey) - average) * calmer
+    let bright = calm * brighter
+    let inReach = bright * min(1, brightest / most(bright))
+    return (inSteps(inReach.x), inSteps(inReach.y), inSteps(inReach.z))
+}
+
+/// Colours that differ by less are drawn together.
+fn inSteps(_ part: float) -> float => floor(part / 0.02 + 0.5) * 0.02

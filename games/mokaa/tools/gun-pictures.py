@@ -1,6 +1,6 @@
 # Renders each gun from its right side, with a clear background, in soft light from above:
 #   blender -b -P games/mokaa/tools/gun-pictures.py -- <guns.json> <materials folder> <out folder> [<gun>...]
-# guns.json comes from gun-shapes.ts.
+# guns.json comes from `importer guns`.
 import json
 import math
 import os

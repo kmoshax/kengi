@@ -1,0 +1,70 @@
+import building.*
+import engine.*
+import greenery.*
+import math.*
+import original.*
+import rules.*
+
+/// What stands around: furniture, lamps, vehicles. Where there is none of ours, the shape of the original stands there for now.
+fn addProps(_ source: Source, _ ours: &Converted, _ packs: Packs) -> void! {
+    var shapes: [string: Form] = [:]
+    var counts: [string: int] = [:]
+    for prop in source.original.props {
+        if isPlant(prop.model) || ours.missing.contains(prop.model) { continue }
+
+        let axes = axesOf(prop.angles)
+        if let thing = ours.stock.thing(prop.model, number: counts[prop.model] ?? 0) {
+            counts[prop.model, default: 0] += 1
+            ours.level.put(thing, axes.frame(placeHere(prop.place), size: prop.size))
+            continue
+        }
+
+        if let shape = shapes[prop.model] ?? try wait readForm(packs, prop.model) {
+            shapes[prop.model] = shape
+            stand(source, ours.level, shape, prop, axes)
+        } else {
+            ours.missing.append(prop.model)
+        }
+    }
+}
+
+fn stand(_ source: Source, _ level: Level, _ shape: Form, _ prop: Prop, _ axes: Axes) {
+    for part in shape.parts {
+        if source.surfaces.known[part.paint]?.onlyShines ?? false { continue }
+
+        let points = part.points.map(point => {
+            return Point(axes.turned(point.place) * prop.size, out: axes.turned(point.out), on: point.on)
+        })
+        draw(level, coverFor(part.paint, source.surfaces), cornersOf(points, prop.place), part.indices)
+    }
+}
+
+/// The ways of something that is turned, as the original counts them.
+struct Axes {
+    ahead: vec3
+    left: vec3
+    above: vec3
+
+    fn turned<T>(_ way: vec3<T>) -> vec3<T> => ahead * way.x + left * way.y + above * way.z
+
+    fn frame(_ at: vec3<m>, size: float) -> Frame {
+        return Frame(at, right: wayHere(-left) * size, above: wayHere(above) * size, ahead: wayHere(ahead) * size)
+    }
+}
+
+/// In degrees: down, to the left, and leaning to the right.
+fn axesOf(_ angles: vec3) -> Axes {
+    let down = angles.x * 1deg
+    let aside = angles.y * 1deg
+    let lean = angles.z * 1deg
+
+    let flat: vec3 = (cos(aside), sin(aside), 0)
+    let left: vec3 = (-sin(aside), cos(aside), 0)
+    let zenith: vec3 = (0, 0, 1)
+    let above = flat * sin(down) + zenith * cos(down)
+    return Axes(
+        flat * cos(down) - zenith * sin(down),
+        left: left * cos(lean) + above * sin(lean),
+        above: above * cos(lean) - left * sin(lean),
+    )
+}

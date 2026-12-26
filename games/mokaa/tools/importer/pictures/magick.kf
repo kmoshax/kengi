@@ -1,0 +1,32 @@
+//! What is taken from the pictures of the original: their average colours, and painted materials that our scans lie under. ImageMagick does
+//! the work, so its words are everywhere in here.
+import program.*
+
+/// A picture, as it stands in a file.
+struct Picture {
+    /// What kind of file it is, such as `tga`.
+    ending: string
+    bytes: [u8]
+
+    /// How ImageMagick is told to read it from its input.
+    source: string => "{ending}:-"
+
+    fn changed(_ how: [string], to: string) -> [u8]! => try wait magick([source] + how + [to], input: bytes)
+
+    /// Numbers that ImageMagick says about it.
+    fn numbers(_ format: string, _ how: [string] = []) -> [float]! {
+        let answer = (try wait changed(how + ["-format", format], to: "info:")).latin1
+        return answer.split(" ").map(word => word.trimmed().toFloat() ?? 0)
+    }
+
+    fn size() -> vec2<int>! {
+        let sides = try wait numbers("%w %h")
+        return (floor(sides[0]), floor(sides[1]))
+    }
+}
+
+fn magick(_ words: [string], input: [u8] = []) -> [u8]! {
+    let ended = try wait Program("magick", words, input: input).run()
+    if !ended.isGood { fail Failure("magick {words} says {ended.complained}") }
+    return ended.printed.bytes
+}

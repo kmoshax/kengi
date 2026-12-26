@@ -45,7 +45,7 @@ pub native struct Thing {
     pub native fn add(_ faces: [Face], _ material: Material)
 
     /// All that is there so far becomes as bright as `share` says for each place, compared with before.
-    pub native fn darken(_ share: fn(vec3<m>) -> float)
+    pub native fn darken(_ share: &fn(vec3<m>) -> float)
 
     /// All of another one, which stands upright in this frame.
     pub native fn take(_ other: Thing, _ frame: Frame = Frame())

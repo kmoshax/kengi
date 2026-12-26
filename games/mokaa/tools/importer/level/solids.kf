@@ -1,0 +1,89 @@
+import building.*
+import engine.*
+import math.*
+import original.*
+import rules.*
+
+/// The sky stands around the whole level and keeps everybody in it, but nobody shoots at it.
+fn addBrush(_ source: Source, _ level: Level, _ brush: Brush, _ at: vec3<u>) {
+    let paint = source.original.paints[brush.paint]
+    let planes = planesOf(source.original, brush, at: at)
+    let bounds = boundsOf(planes)
+    let stuff = stuffOf(source, source.original.sidesOf(brush))
+    level.solid(planes, low: bounds.low, high: bounds.high, stuff, stopsRays: paint.isSolid && !paint.isSky)
+}
+
+/// What most of its visible sides are made of.
+fn stuffOf(_ source: Source, _ sides: [Side]) -> Stuff {
+    var counts: [Stuff: int] = [:]
+    for side in sides {
+        if let cover = source.covers[side.paint] { counts[cover.stuff, default: 0] += 1 }
+    }
+
+    var most = 0
+    var found: Stuff = .unknown
+    for stuff, count in counts {
+        if count > most {
+            most = count
+            found = stuff
+        }
+    }
+    return found
+}
+
+/// Also of what nobody sees, such as an invisible net.
+fn stuffIn(_ source: Source, _ paint: int) -> Stuff {
+    let known = source.original.paints[paint]
+    return (source.covers[paint] ?? coverFor(known.name, source.surfaces, flags: known.flags)).stuff
+}
+
+const crustThick = 0.4m
+const flatEnough = 1cm
+const noLength = 1e-6m
+const noCrustArea = 1e-6m*m
+
+/// Makes what has only a surface solid a little way down, cell by cell.
+fn addCrust(_ made: Level, _ corners: [Corner], _ cells: [vec4<int>], _ stuff: Stuff) {
+    for cell in cells {
+        let a = corners[cell.x].place
+        let b = corners[cell.y].place
+        let c = corners[cell.z].place
+        let d = corners[cell.w].place
+        let out = corners[cell.x].out
+
+        if isFlat([a, b, c, d]) {
+            addSlab(made, [a, b, c, d], out, stuff)
+        } else {
+            addSlab(made, [a, b, c], out, stuff)
+            addSlab(made, [a, c, d], out, stuff)
+        }
+    }
+}
+
+fn isFlat(_ places: [vec3<m>]) -> bool {
+    let across = (places[1] - places[0]).cross(places[2] - places[0])
+    return across.length > noCrustArea && abs(across.direction.dot(places[3] - places[0])) < flatEnough
+}
+
+/// `edge` goes around its upper side.
+fn addSlab(_ made: Level, _ edge: [vec3<m>], _ out: vec3, _ stuff: Stuff) {
+    let across = (edge[1] - edge[0]).cross(edge[2] - edge[0])
+    if across.length < noCrustArea { return }
+
+    let turn = across.dot(out) > 0m*m ? 1 : -1
+    let above = across.direction * turn
+    var top = above.dot(edge[0])
+    for place in edge { top = max(top, above.dot(place)) }
+
+    var planes = [Plane(above, far: top), Plane(-above, far: crustThick - top)]
+    for i in 0..<edge.count {
+        let way = edge[(i + 1) % edge.count] - edge[i]
+        if way.length < noLength { continue }
+        let aside = (way * turn).cross(above).direction
+        planes.append(Plane(aside, far: aside.dot(edge[i])))
+    }
+
+    let below = edge.map(place => place - above * crustThick)
+    let bounds = around((edge + below).map(place => Bounds(place, high: place)))
+    made.solid(planes, low: bounds.low, high: bounds.high, stuff)
+}

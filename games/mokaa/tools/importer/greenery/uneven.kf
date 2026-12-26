@@ -1,0 +1,55 @@
+import math.*
+
+/// Three numbers from 0 to 1 that are always the same for a place: how much a plant there differs from its neighbours.
+fn uneven(_ place: vec2) -> vec3 {
+    let bits = mixed("{nearest(place.x)} {nearest(place.y)}".bytes)
+    return (int(bits & 0xffff), int(bits >> 16 & 0xffff), int(bits >> 32 & 0xffff)) / 65536.0
+}
+
+fn nearest(_ value: float) -> int => floor(value + 0.5)
+
+const firstSecret: u64 = 0xa0761d6478bd642f
+const nextSecret: u64 = 0xe7037ed1a0b428db
+
+/// Turns up to 48 bytes into bits that look like chance (Wang Yi's wyhash, version 4).
+fn mixed(_ bytes: [u8]) -> u64 {
+    let count = bytes.count
+    var state = multiplied(firstSecret, nextSecret)
+    var a: u64 = 0
+    var b: u64 = 0
+    if count > 16 {
+        var at = 0
+        while at + 16 < count {
+            state = multiplied(joined(bytes, at, 8) ^ nextSecret, joined(bytes, at + 8, 8) ^ state)
+            at += 16
+        }
+        a = joined(bytes, count - 16, 8)
+        b = joined(bytes, count - 8, 8)
+    } else if count >= 4 {
+        let quarter = count / 8 * 4
+        a = joined(bytes, 0, 4) << 32 | joined(bytes, quarter, 4)
+        b = joined(bytes, count - 4, 4) << 32 | joined(bytes, count - 4 - quarter, 4)
+    } else {
+        a = u64(bytes[0]) << 16 | u64(bytes[count / 2]) << 8 | u64(bytes[count - 1])
+    }
+
+    let last = b ^ state
+    return multiplied((a ^ nextSecret) *% last ^ firstSecret ^ u64(count), upperHalf(a ^ nextSecret, last) ^ nextSecret)
+}
+
+/// The smallest one comes first.
+fn joined(_ bytes: [u8], _ at: int, _ count: int) -> u64 {
+    var value: u64 = 0
+    for i in 0..<count { value = value | u64(bytes[at + i]) << u64(i * 8) }
+    return value
+}
+
+/// Both halves of what is too long for one number, over each nextSecret.
+fn multiplied(_ a: u64, _ b: u64) -> u64 => a *% b ^ upperHalf(a, b)
+
+fn upperHalf(_ a: u64, _ b: u64) -> u64 {
+    let low: u64 = 0xffffffff
+    let first = (a >> 32) * (b & low) + ((a & low) * (b & low) >> 32)
+    let second = (a & low) * (b >> 32) + (first & low)
+    return (a >> 32) * (b >> 32) + (first >> 32) + (second >> 32)
+}

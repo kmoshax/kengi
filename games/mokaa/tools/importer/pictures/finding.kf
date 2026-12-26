@@ -1,0 +1,28 @@
+import original.*
+
+/// The original leaves it open which of them there is.
+const endings = ["dds", "tga", "jpg"]
+
+/// Where the picture of a surface is in the packs.
+fn pathFor(_ paint: string, _ script: Script?, _ packs: Packs) -> string? => found(script?.picture ?? paint, packs)
+
+fn found(_ picture: string, _ packs: Packs) -> string? {
+    let name = withoutEnding(picture)
+    for ending in endings {
+        if packs.has("{name}.{ending}") { return "{name}.{ending}" }
+    }
+    return null
+}
+
+fn withoutEnding(_ path: string) -> string {
+    let parts = path.split(".")
+    if parts.count < 2 || (parts.last ?? "").contains("/") { return path }
+
+    var name = parts[0]
+    for part in parts[1 ..< parts.count - 1] { name += ".{part}" }
+    return name
+}
+
+fn pictureAt(_ path: string, _ packs: Packs) -> Picture! {
+    return Picture(ending: path.split(".").last ?? "", bytes: try wait packs.read(path))
+}

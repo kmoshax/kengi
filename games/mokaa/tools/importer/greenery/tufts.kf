@@ -1,0 +1,107 @@
+import engine.*
+import math.*
+import original.*
+
+/// Something that grass grows on, in metres and with the height in the middle.
+pub struct Lawn {
+    pub a: vec3<m>
+    pub b: vec3<m>
+    pub c: vec3<m>
+}
+
+pub struct Tuft {
+    pub foot: vec3<m>
+    pub yaw: rad
+    pub high: m
+    pub size: float => high / Green.tuft.grown
+}
+
+/// From one tuft to the next.
+const tuftsApart = 0.55m
+/// So far from a hedge the last ones stand, and the nearer the more there are.
+const tuftsReach = 1.4m
+
+/// Grass that stands high where nobody walks: on the lawns of a level, along its hedges and woods.
+pub fn tuftsBeside(_ walls: [LeafyWall], _ lawns: [Lawn]) -> [Tuft] {
+    let hedges = hedgesAlong(walls)
+    var tufts: [Tuft] = []
+    for lawn in lawns {
+        for place in placesIn(lawn) {
+            let far = hedges.distance(place)
+            if far > tuftsReach { continue }
+
+            let differs = uneven(place / 1mm)
+            let height = heightOn(lawn, place) ?? continue
+            if far > tuftsReach * sqrt(differs.x) { continue }
+
+            let high = (45cm - 0.15 * far) * (0.6 + 0.6 * differs.z)
+            tufts.append(Tuft((place.x, height - 1cm, place.y), yaw: differs.y * 7rad, high: high))
+        }
+    }
+    return tufts
+}
+
+/// About one place for each metre of the walls.
+fn hedgesAlong(_ walls: [LeafyWall]) -> Hedges {
+    var hedges = Hedges()
+    for wall in walls {
+        for i in 1..<wall.posts.count {
+            let count = ceil(apartOf(wall.posts[i - 1], wall.posts[i]) / 50u)
+            for post in postsBetween(wall.posts[i - 1], to: wall.posts[i], count: count) {
+                let foot = placeHere(post.foot)
+                hedges.add((foot.x, foot.z))
+            }
+        }
+    }
+    return hedges
+}
+
+/// Where they stand, seen from above and kept by squares as wide as the reach, so that only those around a place have to be asked.
+struct Hedges {
+    feet: [vec2<int>: [vec2<m>]] = [:]
+
+    fn add(_ foot: vec2<m>) {
+        feet[squareOf(foot), default: []].append(foot)
+    }
+
+    fn distance(_ place: vec2<m>) -> m {
+        var least = 1000m
+        let square = squareOf(place)
+        for x in -1..=1 {
+            for y in -1..=1 {
+                for foot in feet[square + (x, y)] ?? [] { least = min(least, (foot - place).length) }
+            }
+        }
+        return least
+    }
+}
+
+fn squareOf(_ place: vec2<m>) -> vec2<int> => (floor(place.x / tuftsReach), floor(place.y / tuftsReach))
+
+/// On an uneven grid, so that lawns beside each other share it.
+fn placesIn(_ lawn: Lawn) -> [vec2<m>] {
+    let low: vec2<m> = (min(lawn.a.x, min(lawn.b.x, lawn.c.x)), min(lawn.a.z, min(lawn.b.z, lawn.c.z)))
+    let high: vec2<m> = (max(lawn.a.x, max(lawn.b.x, lawn.c.x)), max(lawn.a.z, max(lawn.b.z, lawn.c.z)))
+    var places: [vec2<m>] = []
+    for column in floor(low.x / tuftsApart) - 1 ..= ceil(high.x / tuftsApart) {
+        for row in floor(low.y / tuftsApart) - 1 ..= ceil(high.y / tuftsApart) {
+            let differs = uneven((column, row))
+            places.append((column + differs.x, row + differs.y) * tuftsApart)
+        }
+    }
+    return places
+}
+
+/// Nothing when the place is not on it.
+fn heightOn(_ lawn: Lawn, _ place: vec2<m>) -> m? {
+    let toB = lawn.b - lawn.a
+    let toC = lawn.c - lawn.a
+    let away: vec2<m> = (place.x - lawn.a.x, place.y - lawn.a.z)
+    let area = toB.x * toC.z - toC.x * toB.z
+    if area == 0m*m { return null }
+
+    let second = (away.x * toC.z - toC.x * away.y) / area
+    let third = (toB.x * away.y - away.x * toB.z) / area
+    if second < 0 || third < 0 || second + third > 1 { return null }
+    return lawn.a.y + toB.y * second + toC.y * third
+}

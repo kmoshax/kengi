@@ -1,0 +1,130 @@
+import building.*
+import engine.*
+import math.*
+
+/// Nobody looked along the sights of the original, so many have no post there and no notch. Those are our own. Places are to the right of
+/// the axis of the barrel, above it, and ahead of the back of the gun. A line through `rear` and `front` is where the eye looks along.
+struct Sights {
+    rear: vec3<m>
+    front: vec3<m>
+    boxes: [Block] = []
+    /// A hole to look through, with this radius, in a ring around `rear`.
+    hole: m? = null
+    /// What the original has in here is in the way.
+    without: Block? = null
+}
+
+struct Block {
+    low: vec3<m>
+    high: vec3<m>
+
+    fn holds(_ place: vec3<m>) -> bool {
+        let isAbove = place.x > low.x && place.y > low.y && place.z > low.z
+        return isAbove && place.x < high.x && place.y < high.y && place.z < high.z
+    }
+}
+
+const sightsOf = [
+    "garand": Sights(
+        rear: (0, 32, 346)mm,
+        front: (0, 30.5, 1068)mm,
+        boxes: [post(top: 30.5mm, foot: 6mm, ahead: 1068mm)],
+        hole: 3.2mm,
+        without: Block((-6, 26.9, 300)mm, high: (6, 40, 400)mm),
+    ),
+    "thompson": Sights(
+        rear: (0, 23.5, 283)mm,
+        front: (0, 23.4, 803)mm,
+        hole: 3.5mm,
+        without: Block((-8, 17.5, 200)mm, high: (8, 40, 330)mm),
+    ),
+    "bar": Sights(rear: (0, 30, 345)mm, front: (0, 39.7, 1100)mm, hole: 4.5mm),
+    "colt": Sights(rear: (0, 14.2, 40)mm, front: (0, 15, 205)mm, boxes: notch((0, 14.2, 40)mm, foot: 9mm, half: 4mm)),
+    "kar98": Sights(
+        rear: (0, 16.5, 500)mm,
+        front: (0, 16.5, 1080)mm,
+        boxes: [post(top: 16.5mm, foot: 6mm, ahead: 1080mm)] + notch((0, 16.5, 500)mm, foot: 6mm, half: 7mm),
+    ),
+    "mp40": Sights(
+        rear: (0, 29.2, 412)mm,
+        front: (0, 30.5, 806)mm,
+        boxes: [post(top: 30.5mm, foot: 23mm, ahead: 806mm)],
+    ),
+    "mp44": Sights(rear: (-3.8, 71, 500)mm, front: (-4, 56.7, 923)mm, boxes: notch((-3.8, 71, 500)mm, foot: 60mm, half: 9mm)),
+    "p38": Sights(rear: (0, 11, 22)mm, front: (0, 13.3, 208)mm),
+]
+
+fn post(top: m, foot: m, ahead: m) -> Block => Block((-1mm, foot, ahead - 2mm), high: (1mm, top, ahead + 2mm))
+
+/// A plate that is `half` as wide to either side, with a gap in the middle of the line of sight. The gap ends a little below it.
+fn notch(_ line: vec3<m>, foot: m, half: m) -> [Block] {
+    let gap = half * 0.22
+    let bottom = line.y - 1.8mm
+    let top = line.y + 0.4mm
+    let back = line.z - 1.2mm
+    let front = line.z + 1.2mm
+    return [
+        Block((line.x - half, foot, back), high: (line.x + half, bottom, front)),
+        Block((line.x - half, bottom, back), high: (line.x - gap, top, front)),
+        Block((line.x + gap, bottom, back), high: (line.x + half, top, front)),
+    ]
+}
+
+/// Triangles for the posts, the notch and the ring.
+fn cornersOfSights(_ sights: Sights) -> [Corner] {
+    var corners: [Corner] = []
+    for block in sights.boxes { corners += cornersOfBlock(block) }
+    if let hole = sights.hole { corners += ringAround(sights.rear, hole) }
+    return corners
+}
+
+fn cornersOfBlock(_ block: Block) -> [Corner] {
+    let middle = fromBarrel((block.low + block.high) / 2)
+    let half = (block.high - block.low) / 2
+    fn place(_ way: vec3) -> vec3<m> => middle + (half.x * way.x, half.y * way.y, half.z * way.z)
+
+    var corners: [Corner] = []
+    let ways: [vec3] = [(-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1)]
+    for out in ways {
+        let aside: vec3 = out.y == 0 ? up : (1, 0, 0)
+        let beside = aside.cross(out)
+        corners += flat([-aside - beside, beside - aside, aside + beside, aside - beside].map(way => place(out + way)), out)
+    }
+    return corners
+}
+
+/// Places here are ahead of the back of the gun, and ahead is -z.
+fn fromBarrel(_ place: vec3<m>) -> vec3<m> => (place.x, place.y, -place.z)
+
+/// Two triangles. Its corners go around it against the clock for whoever sees it.
+fn flat(_ places: [vec3<m>], _ out: vec3) -> [Corner] {
+    return [0, 1, 2, 0, 2, 3].map(corner => grained(places[corner], out: out))
+}
+
+const ringSides = 24
+
+/// Around a hole, with a thickness of a part of it. Whoever aims looks along its middle.
+fn ringAround(_ middle: vec3<m>, _ hole: m) -> [Corner] {
+    let outer = hole * 1.4
+    let half = 1.2mm
+    fn way(_ side: int) -> vec3 {
+        let angle = side / float(ringSides) * 2 * pi * 1rad
+        return (cos(angle), sin(angle), 0)
+    }
+    fn place(_ side: int, _ radius: m, _ ahead: m) -> vec3<m> => fromBarrel(middle + way(side) * radius + (0m, 0m, ahead))
+
+    var corners: [Corner] = []
+    for i in 0..<ringSides {
+        let next = i + 1
+        corners += flat([place(i, hole, -half), place(i, outer, -half), place(next, outer, -half), place(next, hole, -half)], (0, 0, 1))
+        corners += flat([place(next, hole, half), place(next, outer, half), place(i, outer, half), place(i, hole, half)], (0, 0, -1))
+        corners += band([place(i, outer, -half), place(i, outer, half), place(next, outer, half), place(next, outer, -half)], way(i), way(next))
+        corners += band([place(next, hole, -half), place(next, hole, half), place(i, hole, half), place(i, hole, -half)], -way(next), -way(i))
+    }
+    return corners
+}
+
+/// The same for a part of something round: the first two corners look one way, and the others another way.
+fn band(_ places: [vec3<m>], _ first: vec3, _ last: vec3) -> [Corner] {
+    return [0, 1, 2, 0, 2, 3].map(corner => grained(places[corner], out: corner < 2 ? first : last))
+}

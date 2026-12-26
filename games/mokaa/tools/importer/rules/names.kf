@@ -1,0 +1,39 @@
+//! Which of our own things and materials take the place of what the original has. Its names say more than anything else about it.
+
+/// Names that hold one of these words, or begin or end with one.
+struct Names {
+    having: [string] = []
+    beginning: [string] = []
+    ending: [string] = []
+    /// Longer words that hold one of the first and mean something else.
+    but: [string] = []
+
+    fn hold(_ name: string) -> bool {
+        return beginning.any(word => name.startsWith(word)) ||
+            ending.any(word => name.endsWith(word)) ||
+            having.any(word => says(name, word))
+    }
+
+    fn says(_ name: string, _ word: string) -> bool {
+        var pieces = [name]
+        for other in but { pieces = piecesOf(pieces, between: other) }
+        return pieces.any(piece => piece.contains(word))
+    }
+}
+
+fn piecesOf(_ texts: [string], between: string) -> [string] {
+    var pieces: [string] = []
+    for text in texts {
+        for piece in text.split(between) { pieces.append(piece) }
+    }
+    return pieces
+}
+
+/// The first that fits is taken.
+fn firstFor<Choice>(_ rules: [(Names, Choice)], _ name: string) -> Choice? {
+    for rule in rules {
+        let names, choice = rule
+        if names.hold(name) { return choice }
+    }
+    return null
+}

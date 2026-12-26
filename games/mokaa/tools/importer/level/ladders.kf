@@ -1,0 +1,54 @@
+import building.*
+import engine.*
+import math.*
+import original.*
+import rules.*
+
+/// The middle of a climber is so near to the ladder.
+const climberReach = 0.85m
+/// Hands also find it from a little beside it.
+const besideLadder = 0.12m
+/// So far above its top the feet still go up, to get over an edge.
+const aboveLadder = 0.15m
+/// Whoever stands so far below its lowest rung still gets hold of it.
+const belowLadder = 0.8m
+/// Other boxes lie flat above a ladder, for whoever climbs down.
+const lowestLadder = 1m
+
+/// The original marks a thin box in front of each ladder, and says where climbers look.
+fn addLadders(_ original: Original, _ level: Level) {
+    for note in original.notes {
+        if note.kind != "func_ladder" { continue }
+
+        let model = original.models[note.model ?? continue]
+        for brush in original.brushesOf(model) {
+            let bounds = boundsOf(planesOf(original, brush, at: note.place))
+            if bounds.high.y - bounds.low.y > lowestLadder { addLadder(level, bounds, ahead: aheadAt(note.number("angle", usual: 0))) }
+        }
+    }
+}
+
+/// In degrees: 0 looks along x, and 90 along -z here. Ladders only look along one of the two.
+fn aheadAt(_ degrees: float) -> vec3 {
+    let along = cos(degrees * 1deg)
+    let aside = sin(degrees * 1deg)
+    if abs(along) > 0.5 { return along > 0 ? (1, 0, 0) : (-1, 0, 0) }
+    return aside > 0 ? (0, 0, -1) : (0, 0, 1)
+}
+
+/// `ahead` is where a climber looks.
+fn addLadder(_ level: Level, _ bounds: Bounds, ahead: vec3) {
+    let whole = bounds.high - bounds.low
+    let looksAlongX = ahead.x != 0
+    let wide = looksAlongX ? whole.z : whole.x
+    let deep = looksAlongX ? whole.x : whole.z
+    let tall = whole.y + belowLadder + aboveLadder
+
+    let middle = (bounds.low + bounds.high) / 2 - ahead * (climberReach / 2)
+    level.region(
+        "ladder",
+        (middle.x, bounds.low.y - belowLadder + tall / 2, middle.z),
+        size: (wide + besideLadder * 2, tall, deep + climberReach),
+        yaw: angle((-ahead.z, -ahead.x)),
+    )
+}

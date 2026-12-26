@@ -1,0 +1,54 @@
+import building.*
+import engine.*
+import math.*
+import rules.*
+
+/// Panes are a little behind their frames.
+const paneBehind = 15mm
+
+/// Triangles with this cover, only for the eye.
+fn draw(_ made: Level, _ cover: Cover, _ corners: [Corner], _ indices: [int]) {
+    if cover.hasPane {
+        draw(made, pane, corners.map(corner => Corner(corner.place - corner.out * paneBehind, out: corner.out)), indices)
+    }
+
+    // Without a place on its picture a material lies over the world and repeats.
+    let fitted = cover.isFitted ? corners : corners.map(corner => Corner(corner.place, out: corner.out))
+    let mended = mendedOf(fitted, indices)
+    made.mesh(mended.corners, mended.indices, cover.material)
+}
+
+struct Mended {
+    corners: [Corner]
+    indices: [int] = []
+}
+
+/// Round things are smooth, so their corners look a little past their sides. More than this is a mistake.
+const slanted = 0.2
+const noArea = 1e-9m*m
+
+/// In the original some triangles have no size, some look away from whoever sees them, and some say that light falls along them and not onto
+/// them.
+fn mendedOf(_ corners: [Corner], _ indices: [int]) -> Mended {
+    var mended = Mended(corners)
+    for i in 0 ..< indices.count / 3 {
+        var three = [indices[i * 3], indices[i * 3 + 1], indices[i * 3 + 2]]
+        let first = corners[three[0]].place
+        let across = (corners[three[1]].place - first).cross(corners[three[2]].place - first)
+        if across.length <= noArea { continue }
+
+        let out = across.direction
+        let agrees = three.map(corner => corners[corner].out.dot(out))
+        let isTurned = agrees[0] + agrees[1] + agrees[2] < 0
+
+        if agrees.any(share => abs(share) <= slanted) {
+            let begin = mended.corners.count
+            for corner in three {
+                mended.corners.append(Corner(corners[corner].place, out: isTurned ? -out : out, on: corners[corner].on))
+            }
+            three = [begin, begin + 1, begin + 2]
+        }
+        mended.indices += isTurned ? [three[0], three[2], three[1]] : three
+    }
+    return mended
+}

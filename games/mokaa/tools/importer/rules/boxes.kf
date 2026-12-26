@@ -1,0 +1,117 @@
+import building.*
+import engine.*
+import original.*
+
+/// A part of a level that is nothing but a box with pictures on it, such as a crate or a door.
+pub struct Box {
+    /// Below its middle, looking at what is in front of it.
+    pub frame: Frame
+    pub middle: vec3<m>
+    /// Its whole width, height and depth, seen from the front.
+    pub size: vec3<m>
+
+    /// Whether a place is in it or on its sides.
+    fn holds(_ place: vec3<m>) -> bool {
+        let away = place - middle
+        fn fits(_ way: vec3, _ long: m) -> bool => abs(away.dot(way)) < long / 2 + 1cm
+
+        return fits(frame.right, size.x) && fits(frame.above, size.y) && fits(frame.ahead, size.z)
+    }
+}
+
+/// The sides of something solid that belongs to what stands at `at`.
+pub fn planesOf(_ original: Original, _ brush: Brush, at: vec3<u>) -> [Plane] {
+    return original.sidesOf(brush).map(side => Plane(wayHere(side.out), far: here(side.far + at.dot(side.out))))
+}
+
+/// Two sides that look away from each other.
+struct Pair {
+    one: Plane
+    other: Plane
+
+    deep: m => one.far + other.far
+    toMiddle: vec3<m> => one.out * ((one.far - other.far) / 2)
+}
+
+/// Any side can be in front: `front` chooses one of the four. Without it the box looks along where it is thinnest.
+fn boxOf(_ planes: [Plane], front: int? = null) -> Box? {
+    let pairs = pairsIn(planes)
+    let above = pairs.filter(pair => pair.one.out.y > 0.999).first ?? return null
+    let upright = pairs.filter(pair => abs(pair.one.out.y) < 0.001)
+
+    // Around a brush that is turned the compiler has put the sides of a box along the axes.
+    let turned = upright.filter(pair => abs(pair.one.out.x) < 0.999 && abs(pair.one.out.z) < 0.999)
+    let beside = turned.isEmpty ? upright : turned
+    if beside.count != 4 { return null }
+
+    let ahead = front == null ? thinnest(beside) : beside[front ?? 0]
+    let right = ahead.one.out.cross(up)
+    let toRight = beside.filter(pair => pair.one.out.dot(right) > 0.999).first ?? return null
+
+    let size: vec3<m> = (toRight.deep, above.deep, ahead.deep)
+    let middle = toRight.toMiddle + above.toMiddle + ahead.toMiddle
+    return Box(standing(middle, size, ahead: ahead.one.out), middle, size)
+}
+
+fn pairsIn(_ planes: [Plane]) -> [Pair] {
+    var pairs: [Pair] = []
+    for one in planes {
+        for other in planes {
+            if one.out.dot(other.out) < -0.999 { pairs.append(Pair(one, other)) }
+        }
+    }
+    return pairs
+}
+
+fn thinnest(_ pairs: [Pair]) -> Pair {
+    var found = pairs[0]
+    for pair in pairs {
+        if pair.deep < found.deep { found = pair }
+    }
+    return found
+}
+
+fn standing(_ middle: vec3<m>, _ size: vec3<m>, ahead: vec3) -> Frame {
+    return lying(middle - (0m, size.y / 2, 0m), above: up, ahead: ahead)
+}
+
+/// Along the axes.
+pub struct Bounds {
+    pub low: vec3<m>
+    pub high: vec3<m>
+}
+
+/// Every solid part of a level has sides along the axes, also where a slanted one cuts something off.
+pub fn boundsOf(_ planes: [Plane]) -> Bounds {
+    let low: vec3<m> = (reach(planes, (-1, 0, 0)), reach(planes, (0, -1, 0)), reach(planes, (0, 0, -1)))
+    return Bounds(-low, high: (reach(planes, (1, 0, 0)), reach(planes, (0, 1, 0)), reach(planes, (0, 0, 1))))
+}
+
+fn reach(_ planes: [Plane], _ way: vec3) -> m {
+    var least: m? = null
+    for plane in planes {
+        if plane.out.dot(way) > 0.9999 { least = min(least ?? plane.far, plane.far) }
+    }
+    return least ?? crash("a solid part has no end")
+}
+
+/// What holds all of these.
+pub fn around(_ parts: [Bounds]) -> Bounds {
+    var low = parts[0].low
+    var high = parts[0].high
+    for part in parts {
+        low = (min(low.x, part.low.x), min(low.y, part.low.y), min(low.z, part.low.z))
+        high = (max(high.x, part.high.x), max(high.y, part.high.y), max(high.z, part.high.z))
+    }
+    return Bounds(low, high)
+}
+
+/// Around all of these, looking along where it is thinner.
+fn boxAround(_ parts: [Bounds]) -> Box {
+    let bounds = around(parts)
+    let middle = (bounds.low + bounds.high) / 2
+    let whole = bounds.high - bounds.low
+    let looksAside = whole.x < whole.z
+    let size: vec3<m> = looksAside ? (whole.z, whole.y, whole.x) : whole
+    return Box(standing(middle, size, ahead: looksAside ? (1, 0, 0) : (0, 0, -1)), middle, size)
+}

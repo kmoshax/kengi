@@ -1,0 +1,76 @@
+import engine.*
+import math.*
+import original.*
+
+/// How high the earth is so far behind the foot of a leafy wall. In between it goes straight.
+const woodland: [vec2<m>] = [(-1.5, -0.2)m, (1, 0.1)m, (4, 0.3)m, (9, 0.2)m, (18, 0)m]
+
+/// An old hedge stands on a bank, which people made when they dug the ditch beside it. It is so high that nobody looks through the stems.
+const bank: [vec2<m>] = [
+    (-0.2, -0.15)m, (0.2, 0.45)m, (0.8, 0.85)m, (1.8, 1.2)m, (2.8, 2)m, (3.6, 1.9)m, (6, 0.6)m, (14, -0.4)m,
+]
+
+fn slopeOf(_ kind: Kind) -> [vec2<m>] => kind == .hedge ? bank : woodland
+
+fn earthBehind(_ kind: Kind, _ behind: m) -> m {
+    let slope = slopeOf(kind)
+    var next = 0
+    while next < slope.count && slope[next].x < behind { next += 1 }
+    if next == 0 { return slope[0].y }
+    if next == slope.count { return slope[next - 1].y }
+
+    let near = slope[next - 1]
+    let far = slope[next]
+    return near.y + (far.y - near.y) * (behind - near.x) / (far.x - near.x)
+}
+
+/// The cross-sections of a bank are so far apart.
+const sectionsApart = 1.2m
+const unevenness = 0.12m
+
+/// The earth on which hedges and woods stand. Behind its painted walls the original has nothing, and one sees through ours.
+pub fn bankOf(_ wall: LeafyWall) -> Net {
+    let sections = sectionsOf(wall.posts)
+    let slope = slopeOf(wall.kind)
+    let deep = slope.count
+
+    var places: [vec3<u>] = []
+    for section in sections {
+        for at in slope { places.append(earthAt(section, behind: at.x, high: at.y)) }
+    }
+
+    var points: [Point] = []
+    for i in 0..<sections.count {
+        for j in 0..<deep {
+            let along = places[min(i + 1, sections.count - 1) * deep + j] - places[max(i - 1, 0) * deep + j]
+            let behind = places[i * deep + min(j + 1, deep - 1)] - places[i * deep + max(j - 1, 0)]
+            let out = along.cross(behind).direction
+            points.append(Point(places[i * deep + j], out: out.z < 0 ? -out : out, on: 0))
+        }
+    }
+
+    var cells: [vec4<int>] = []
+    for i in 0 ..< sections.count - 1 {
+        for j in 0 ..< deep - 1 {
+            let first = i * deep + j
+            cells.append((first, first + 1, first + deep + 1, first + deep))
+        }
+    }
+    return Net(points, cells)
+}
+
+fn sectionsOf(_ posts: [Post]) -> [Post] {
+    var sections: [Post] = []
+    for i in 1..<posts.count {
+        let count = max(1, nearest(here(apartOf(posts[i - 1], posts[i])) / sectionsApart))
+        for section in postsBetween(posts[i - 1], to: posts[i], count: count, isMiddle: false) { sections.append(section) }
+    }
+    sections.append(posts[posts.count - 1])
+    return sections
+}
+
+fn earthAt(_ post: Post, behind: m, high: m) -> vec3<u> {
+    let place = post.foot + post.back * min(there(behind), post.deep)
+    let bump = (uneven((place.x, place.y) / 1u).x * 2 - 1) * unevenness
+    return place + (0u, 0u, there(high + bump))
+}
