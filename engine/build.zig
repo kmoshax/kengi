@@ -64,6 +64,11 @@ const hot_parts = .{
     .lists = .{ .block_shapes, .block_choice, .puffs, .outlines, .difference, .kept },
 };
 
+/// The same for what the workshop of a game makes. Nothing of it is in the engine.
+const hot_parts_of_workshop = .{
+    .tailoring = .{.tailor},
+};
+
 /// What takes long to make and is kept in files, and where the code begins that makes it. When any file changes that this code uses, it is
 /// made again.
 const made_by = .{
@@ -92,6 +97,7 @@ const libraries = .{
     .paths = .{ .scene, .paths },
     .sound = .{ .math, .sound },
     .building = .{ .scene, .shaders },
+    .dressing = .{.tailor},
 };
 
 /// What the world can be made of. This is the only list of them, and the order in which they are asked and drawn. Water comes
@@ -111,7 +117,12 @@ pub fn build(b: *std.Build) void {
         !hasOwnBackend(target.result);
 
     buildEngine(.{ .b = b, .target = target, .mode = engine_mode, .side = if (is_whole) .whole else .outside });
-    if (code) |path| buildGame(.{ .b = b, .target = target, .mode = game_mode }, name, path, kaflang);
+    if (code) |path| {
+        const settings: Maker = .{ .b = b, .target = target, .mode = game_mode };
+        const game = buildGame(settings, name, path, kaflang);
+        b.step("game", "Compile the game").dependOn(&b.addInstallArtifact(game, .{}).step);
+        buildWorkshop(settings, name, path, kaflang);
+    }
     if (b.option([]const u8, "own", "The folder with what was written in Slang for a game")) |own| buildShaders(b, own);
     buildTool(b);
     buildHidden(b);
@@ -265,18 +276,18 @@ fn buildEngine(settings: Maker) void {
 
     const has_borders = maker.side == .outside;
     if (has_borders) inline for (@typeInfo(@TypeOf(hot_parts)).@"struct".field_names) |name| {
-        app.addObject(hotPart(settings, name));
+        app.addObject(hotPart(settings, name, @field(hot_parts, name)));
     };
 
     const engine = b.addExecutable(.{ .name = "kengi", .root_module = app, .use_llvm = !has_borders, .use_lld = !has_borders });
     b.step("engine", "Compile the engine").dependOn(&b.addInstallArtifact(engine, .{}).step);
 }
 
-fn hotPart(settings: Maker, comptime name: []const u8) *std.Build.Step.Compile {
+fn hotPart(settings: Maker, comptime name: []const u8, comptime uses: anytype) *std.Build.Step.Compile {
     var maker: Maker = .{ .b = settings.b, .target = settings.target, .mode = settings.mode, .side = .inside };
     const part = maker.file(maker.b.path("hot/" ++ name ++ ".zig"));
     part.addImport("hot", maker.module(.hot));
-    inline for (@field(hot_parts, name)) |package| part.addImport(@tagName(package), maker.module(package));
+    inline for (uses) |package| part.addImport(@tagName(package), maker.module(package));
     return maker.b.addObject(.{ .name = name, .root_module = part, .use_llvm = true });
 }
 
@@ -285,8 +296,22 @@ fn hasOwnBackend(target: std.Target) bool {
     return target.os.tag == .linux and target.cpu.arch == .x86_64;
 }
 
+/// What the workshop of a game makes once is made by fast code, however quickly the program itself is compiled.
+fn buildWorkshop(settings: Maker, name: []const u8, code: []const u8, kaflang: []const u8) void {
+    var maker = settings;
+    const has_borders = hasOwnBackend(settings.target.result);
+    if (has_borders) maker.side = .outside;
+
+    const program = buildGame(maker, name, code, kaflang);
+    if (has_borders) inline for (@typeInfo(@TypeOf(hot_parts_of_workshop)).@"struct".field_names) |part| {
+        const fast: Maker = .{ .b = settings.b, .target = settings.target, .mode = .fast };
+        program.root_module.addObject(hotPart(fast, part, @field(hot_parts_of_workshop, part)));
+    };
+    settings.b.step("workshop", "Compile what makes the things of a game").dependOn(&settings.b.addInstallArtifact(program, .{}).step);
+}
+
 /// The game is a program of its own, so that it can be replaced while the engine runs.
-fn buildGame(settings: Maker, name: []const u8, code: []const u8, kaflang: []const u8) void {
+fn buildGame(settings: Maker, name: []const u8, code: []const u8, kaflang: []const u8) *std.Build.Step.Compile {
     var maker = settings;
     const b = maker.b;
 
@@ -314,8 +339,7 @@ fn buildGame(settings: Maker, name: []const u8, code: []const u8, kaflang: []con
 
     game.addObject(quickPart(maker));
     game.addObject(tellingPart(maker, kaflang));
-    const program = b.addExecutable(.{ .name = name, .root_module = game });
-    b.step("game", "Compile the game").dependOn(&b.addInstallArtifact(program, .{}).step);
+    return b.addExecutable(.{ .name = name, .root_module = game });
 }
 
 /// The same in every game, however that is compiled.

@@ -1,0 +1,39 @@
+import engine.*
+
+/// What makes one face different from another. All but the first are from 0 to 1.
+pub struct Face {
+    /// How far it goes along with each of the scanned people, the strongest first. Most are between -1.5 and 1.5.
+    pub mix: [float]
+    /// From the palest skin to the darkest.
+    pub tone = 0.2
+    pub freckles = 0.0
+    /// How much blood shows in cheeks, nose, ears and lips.
+    pub blush = 0.6
+    /// From dry skin to skin that shines.
+    pub oil = 0.5
+    pub iris: vec3 = (0.075, 0.095, 0.11)
+    pub hair: vec3 = (0.075, 0.04, 0.022)
+    /// From just shaved to a dark stubble.
+    pub beard = 0.0
+    /// How deep the skin is folded where age folds it.
+    pub age = 0.0
+    pub dirt = 0.0
+}
+
+/// The hair on a head. Brows and lashes are always there.
+pub struct Hair {
+    pub strands: int
+    pub shortest: m
+    pub longest: m
+    pub width: m
+    /// Which way it lies, and how far single hairs go another way.
+    pub combed: vec3
+    pub scatter: vec3 = 0
+    /// How far it stands off the skin.
+    pub lift: m
+    pub darkness: float
+    /// How dark it makes the skin that it grows on.
+    pub shade: float
+    /// How thick it grows somewhere, from 0 to 1. The place is measured from the middle between the ears.
+    pub grows: fn(vec3<m>) -> float
+}

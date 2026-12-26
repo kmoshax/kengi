@@ -1,0 +1,319 @@
+//! Whoever fights for the allies, in the summer of 1944. From far away one knows them by a short pale jacket, pale leggings, a pack with a
+//! blanket on the back, and a round helmet. Beside that there are a wool shirt, wool trousers, and a belt with ten pouches on straps.
+import dressing.*
+import engine.*
+import math.*
+
+const poplin = scanned("rough_linen", wide: 16cm).dyed((0.6, 0.55, 0.41))
+const oliveWool = scanned("poly_wool_herringbone", wide: 30cm).dyed((0.43, 0.36, 0.24))
+const flannel = scanned("rough_linen", wide: 30cm).dyed((0.44, 0.39, 0.27))
+const webbing = scanned("rough_linen", wide: 12cm).dyed((0.5, 0.48, 0.34))
+const paleCanvas = scanned("rough_linen", wide: 20cm).dyed((0.6, 0.57, 0.44))
+const blanket = scanned("poly_wool_herringbone", wide: 25cm).dyed((0.38, 0.34, 0.24))
+const russet = scanned("brown_leather", wide: 30cm).dyed((0.3, 0.19, 0.12))
+const rubber = Material(color: (0.13, 0.12, 0.11))
+const oliveSteel = Material(color: (0.3, 0.3, 0.2))
+const horn = Material(color: (0.2, 0.19, 0.12))
+
+const leggingTop = 36cm
+
+/// Four faces that are nobody's.
+const alliedFaces = [
+    Face(
+        mix: [0.6, -1.2, 0.4, 0.8, -1.5, 0.7, 0.9, -0.6, 1.1, -0.4, 0.8, -1.0],
+        tone: 0.24,
+        freckles: 0.1,
+        blush: 0.55,
+        oil: 0.45,
+        iris: (0.075, 0.095, 0.11),
+        hair: (0.075, 0.04, 0.022),
+        beard: 0.45,
+        age: 0.35,
+        dirt: 0.5,
+    ),
+    Face(
+        mix: [2.0, -1.3, 1.5, -1.9, 1.0, 1.7, -1.1, 0.6, -1.4, 1.2, 0.5, -0.9],
+        tone: 0.42,
+        blush: 0.4,
+        oil: 0.65,
+        iris: (0.07, 0.045, 0.02),
+        hair: (0.018, 0.012, 0.009),
+        beard: 0.9,
+        age: 0.7,
+        dirt: 0.4,
+    ),
+    Face(
+        mix: [-1.8, 1.9, -1.0, 1.4, 1.9, -1.3, 0.8, -1.6, 0.9, -1.1, 1.3, 0.7],
+        tone: 0.13,
+        freckles: 0.8,
+        blush: 0.85,
+        oil: 0.35,
+        iris: (0.06, 0.1, 0.07),
+        hair: (0.17, 0.06, 0.02),
+        beard: 0.1,
+        dirt: 0.7,
+    ),
+    Face(
+        mix: [0.8, 1.5, 2.1, 1.1, -1.9, -1.0, 1.9, 1.3, -1.2, 1.6, -0.7, 1.0],
+        tone: 0.3,
+        freckles: 0.15,
+        blush: 0.6,
+        oil: 0.7,
+        iris: (0.05, 0.06, 0.03),
+        hair: (0.06, 0.05, 0.042),
+        beard: 0.65,
+        age: 1,
+        dirt: 0.45,
+    ),
+]
+
+fn dressAllies(_ body: Body) {
+    let seat = addSeat(body)
+    // One for each leg, so that a boot feels only its own.
+    let left = body.start(oliveWool)
+    let right = body.start(oliveWool)
+    let leggings = body.start(paleCanvas)
+    let knobs = body.start(horn)
+    addLeg(body, .left, trousers: left, leggings: leggings, knobs: knobs)
+    addLeg(body, .right, trousers: right, leggings: leggings, knobs: knobs)
+    addShirt(body)
+
+    let jacket = body.start(poplin)
+    // It ends right below the belt.
+    let trunk = body.trunk(hem: 91cm, Neckline(wide: 74mm, tilt: 0.55))
+    let waist = trunk.along(height: 1.03m)
+    let coat = hang(trunk, over: [body.skin(.trunk), worn([seat, left, right])], Cut(
+        from: 0m,
+        to: trunk.long,
+        gap: 11mm,
+        around: along => along < waist ? 1.13 : 1.1,
+        along: along => along > 13cm && along < waist ? 1.1 : 1.01,
+        spans: along => along > 20cm,
+        tied: along => abs(along - waist) < 3cm ? 13mm : null,
+        // At the collar, and where the sleeves begin.
+        sewn: (along, around) => along < 3cm || (along < 20cm && abs(abs(around - 0.5) - 0.25) < 0.07),
+        stiff: 0.72,
+    ))
+    jacket.cover(coat)
+    addSleeves(body, jacket)
+    addFront(jacket, coat, knobs, waist: waist, long: trunk.long)
+
+    let gear = coat.bridged()
+    let web = body.start(webbing)
+    addBelt(web, gear, over: worn([jacket]), knobs, waist: waist)
+    addPack(body, gear, web)
+    addRoundHelmet(body)
+}
+
+/// The legs hang out of it, in the same cloth.
+fn addSeat(_ body: Body) -> Piece {
+    let seat = body.start(oliveWool)
+    let hips = body.trunk(hem: 84cm)
+    seat.cover(hang(hips, over: [body.skin(.trunk)], Cut(
+        from: hips.along(height: 1.08m),
+        to: hips.long,
+        gap: 5mm,
+        spans: along => true,
+        hangs: 0s,
+    )))
+    return seat
+}
+
+fn addLeg(_ body: Body, _ side: Side, trousers: Piece, leggings: Piece, knobs: Piece) {
+    let leg = body.leg(side)
+    let skin = body.skin(.leg(side))
+    let tucked = leg.along(height: leggingTop + 12mm)
+    trousers.cover(hang(leg, over: [skin], Cut(
+        from: -2cm,
+        to: leg.along(height: leggingTop - 14cm),
+        gap: 12mm,
+        around: along => along > tucked ? 1.02 : 1.26 - 0.04 * (along / tucked),
+        along: along => along > 30cm && along < tucked ? 1.14 : 1.02,
+        tied: along => along > tucked ? 6mm : null,
+        sewn: (along, around) => along < 3cm,
+        stiff: 0.72,
+    )))
+
+    let boots = boot(body, side, high: 20cm, leather: russet, sole: rubber, over: [skin])
+    let top = leg.along(height: leggingTop)
+    let legging = hang(leg, over: [body.limb(.leg(side)), worn([trousers]), worn(boots)], Cut(
+        from: top,
+        to: leg.along(height: 11.5cm),
+        cell: 7mm,
+        gap: 6mm,
+        around: along => 1.05,
+        along: along => 1.06,
+        sewn: (along, around) => along < top + 1cm,
+        stiff: 0.85,
+    ))
+    leggings.cover(legging)
+
+    // It is laced on the outside.
+    leggings.patch(legging, Spot((top + leg.long) / 2 - 12mm, 0.25).on(side), size: (32mm, leggingTop - 15cm), thick: 2mm)
+    for i in 0..<7 {
+        let eye = legging.stand(Spot(top + 25mm + 22mm * i, 0.25).on(side))
+        knobs.button(eye.moved((0, 0, 2)mm), radius: 4mm, high: 3mm)
+    }
+}
+
+fn addShirt(_ body: Body) {
+    let shirt = body.start(flannel)
+    let trunk = body.trunk(hem: 1.2m, Neckline(wide: 58mm, tilt: 0.45))
+    let inner = hang(trunk, over: [body.skin(.trunk)], Cut(
+        from: 0m,
+        to: 13cm,
+        gap: 3mm,
+        around: along => 1.02,
+        along: along => 1,
+        hangs: 0.1s,
+    ))
+    shirt.cover(inner)
+    shirt.collar(inner, Collar(stands: 30mm, falls: 45mm, points: 30mm, open: 0.03))
+}
+
+fn addSleeves(_ body: Body, _ jacket: Piece) {
+    let coat = worn([jacket])
+    for side in Side.all {
+        let arm = body.arm(side)
+        let sleeve = hang(arm, over: [body.limb(.arm(side))], Cut(
+            from: -5.5cm,
+            to: arm.long + 4mm,
+            cell: 8mm,
+            around: along => 1.24 - 0.1 * (along / arm.long),
+            along: along => along > 5cm ? 1.1 : 1,
+            tied: along => along > arm.long - 5cm ? 5mm : null,
+            sewn: (along, around) => along < 2cm,
+            stiff: 0.7,
+        )).laid(over: [coat], until: 13cm)
+        jacket.cover(sleeve)
+        jacket.patch(sleeve, Spot(arm.long - 18mm, 0.5), size: (240, 50)mm, thick: 3mm)
+    }
+}
+
+fn addFront(_ jacket: Piece, _ coat: Cloth, _ knobs: Piece, waist: m, long: m) {
+    jacket.collar(coat, Collar(stands: 35mm, falls: 65mm, points: 25mm, open: 0.045))
+    jacket.patch(coat, Spot(long / 2 + 1cm, 0.012), size: (55mm, long - 3cm), thick: 3mm)
+
+    // Two pockets that open aslant, right above the belt.
+    for side in Side.all { jacket.patch(coat, Spot(waist - 10cm, 0.14).on(side), size: (28, 140)mm, thick: 3mm) }
+
+    var along = 85mm
+    while along < long - 5cm {
+        let isUnderBelt = abs(along - waist) <= 35mm
+        if !isUnderBelt { knobs.button(coat.stand(Spot(along, 0.012)).moved((0, 0, 3)mm), radius: 9.5mm, high: 5.5mm) }
+        along += 85mm
+    }
+}
+
+fn addBelt(_ web: Piece, _ gear: Cloth, over: Layer, _ knobs: Piece, waist: m) {
+    let ring = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875].map(around => Spot(waist, around))
+    web.band(gear, over: over, ring, wide: 57mm, thick: 4mm, closed: true)
+
+    for side in Side.all {
+        let strap = [
+            Spot(waist, 0.11),
+            Spot(30cm, 0.1),
+            Spot(13cm, 0.13),
+            Spot(4.5cm, 0.22),
+            Spot(12cm, 0.42),
+            Spot(30cm, 0.46),
+            Spot(waist, 0.47),
+        ]
+        web.band(gear, over: over, strap.map(spot => spot.on(side)), wide: 30mm, thick: 3mm)
+        for i in 0..<5 { addPouch(web, gear.stand(Spot(waist + 6mm, 0.065 + i * 0.062).on(side), upright: true), knobs) }
+    }
+    web.box(gear.stand(Spot(waist, 0), upright: true).moved((0, 0, 4)mm), size: (50, 50, 8)mm, round: 3mm)
+}
+
+fn addPouch(_ web: Piece, _ stand: Stand, _ knobs: Piece) {
+    web.box(stand.moved((0, 0, 4)mm), size: (62, 98, 34)mm, round: 7mm, bulge: 6mm)
+    web.box(stand.moved((0, 24, 34)mm), size: (64, 52, 9)mm, round: 4mm, bulge: 3mm)
+    knobs.button(stand.moved((0, 6, 47)mm), radius: 6mm, high: 4mm)
+}
+
+/// On the back: a haversack, and a blanket in a roll across it.
+fn addPack(_ body: Body, _ gear: Cloth, _ web: Piece) {
+    let pack = body.start(paleCanvas)
+    let back = gear.stand(Spot(24cm, 0.5), upright: true)
+    pack.box(back.moved((0, -30, 6)mm), size: (270, 300, 100)mm, round: 30mm, bulge: 20mm)
+    pack.box(back.moved((0, 50, 100)mm), size: (250, 140, 22)mm, round: 10mm, bulge: 6mm)
+    for aside in [-70mm, 70mm] { web.box(back.moved((aside, -50mm, 106mm)), size: (24, 200, 12)mm, round: 3mm) }
+
+    let roll = back.moved((0, 165, 50)mm)
+    let across = Stand(roll.at, right: -roll.out, above: roll.above, out: roll.right, roll.holds)
+    body.start(blanket).turned(across, bedroll, sides: 24)
+    for aside in [-90mm, 90mm] { web.box(roll.moved((aside, -5mm, 62mm)), size: (24, 90, 8)mm, round: 3mm) }
+}
+
+/// A blanket that is rolled up, from the middle of one end to that of the other.
+const bedroll: [vec2<m>] = [
+    (0, 185)mm,
+    (40, 188)mm,
+    (55, 183)mm,
+    (62, 165)mm,
+    (64, 90)mm,
+    (61, 0)mm,
+    (64, -90)mm,
+    (62, -165)mm,
+    (55, -183)mm,
+    (40, -188)mm,
+    (0, -185)mm,
+]
+
+fn addRoundHelmet(_ body: Body) {
+    let stand = onHead(body, above: 34mm, ahead: (0, 0.07, 0.9975))
+    body.start(oliveSteel).shaped(stand, angle => roundShell(angle), sides: 56, stretch: (1, 1.17))
+
+    let liner = body.start(webbing)
+    liner.turned(stand, roundLining, sides: 40, stretch: (1, 1.17))
+    addChinStrap(liner, body, wide: 18mm)
+}
+
+/// The helmet from its top over the rim and back inside. The rim is lowest at the sides and behind.
+fn roundShell(_ angle: rad) -> [vec2<m>] {
+    let fromFront = abs(angle / 1rad - pi) / pi
+    let lower = 20mm * ramp(fromFront, from: 0.15, to: 0.5)
+
+    var shell: [vec2<m>] = [
+        (0, 123.5)mm,
+        (20, 122)mm,
+        (39, 118)mm,
+        (57, 110.5)mm,
+        (73, 100)mm,
+        (86, 87)mm,
+        (95, 74)mm,
+        (102, 59)mm,
+    ]
+    for at in roundRim { shell.append((at.x, at.y - lower * ramp(at.y, from: 60mm, to: 0mm))) }
+    for at in roundInside { shell.append(at) }
+    return shell
+}
+
+const roundRim: [vec2<m>] = [
+    (107, 42)mm,
+    (109.5, 22)mm,
+    (112, 6)mm,
+    (117, -5)mm,
+    (122.5, -10.5)mm,
+    (123.5, -12)mm,
+    (122.5, -13.5)mm,
+    (117, -9)mm,
+    (109.5, 2)mm,
+    (104.5, 20)mm,
+]
+
+const roundInside: [vec2<m>] = [
+    (99, 50)mm,
+    (87, 75)mm,
+    (55, 103)mm,
+]
+
+/// The band inside of it that rests on the head.
+const roundLining: [vec2<m>] = [
+    (100, 45)mm,
+    (94, 30)mm,
+    (89, 12)mm,
+    (88.5, -1)mm,
+    (90.5, -2)mm,
+    (100, 12)mm,
+]

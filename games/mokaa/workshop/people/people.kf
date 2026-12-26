@@ -1,0 +1,42 @@
+//! Everybody who fights in mokaa, made from a head and a body that were scanned. Those lie in `local/`, and so does what is made here.
+import dressing.*
+import engine.*
+import math.*
+
+fn main() {
+    let scans = readScans(head: "../../../local/heads/ict-facekit", body: "../../../local/bodies/makehuman")
+    let hair = croppedHair()
+
+    let allies = scans.body(soles: 28mm)
+    dressAllies(allies)
+    allies.save("../../../local/soldiers/allies", faces: alliedFaces, hair)
+
+    let axis = scans.body(soles: 28mm)
+    dressAxis(axis)
+    axis.save("../../../local/soldiers/axis", faces: axisFaces, hair)
+}
+
+/// Short at the temples and at the nape, which is all that a helmet lets anybody see.
+fn croppedHair() -> Hair => Hair(
+    strands: 5200,
+    shortest: 7mm,
+    longest: 14mm,
+    width: 0.22mm,
+    combed: (0, -1, -0.45),
+    scatter: (0.5, 0, 0.4),
+    lift: 2.2mm,
+    darkness: 0.55,
+    shade: 0.9,
+    grows: place => hairAt(place.y, ahead: place.z),
+)
+
+fn hairAt(_ height: m, ahead: m) -> float {
+    let isOnEar = height > -35mm && height < 40mm && ahead > -34mm && ahead < 6mm
+    if isOnEar { return 0 }
+
+    // In front of the ear it begins at the temple, and behind it goes down to the nape.
+    let begin = ahead - 25mm * ramp(height, from: 30mm, to: 70mm)
+    let temple = ramp(begin, from: 32mm, to: 20mm) * ramp(height, from: -4mm, to: 14mm)
+    let nape = ramp(ahead, from: -20mm, to: -36mm) * ramp(height, from: -62mm, to: -30mm)
+    return max(temple, nape)
+}

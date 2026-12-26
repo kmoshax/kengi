@@ -1,0 +1,113 @@
+import engine.*
+import math.*
+
+fn bandOn(_ sheet: Cloth, _ over: Layer, _ line: [Spot], _ wide: m, thick: m, _ closed: bool) -> [[Knot]] {
+    let marks = curve(line, closed).map(spot => sheet.mark(spot))
+    let middles = middlesOf(marks, over, wide, closed)
+    let profile = profileOf(wide, thick: thick)
+
+    var rows: [[Knot]] = []
+    var long = 0m
+    for i in 0..<middles.count {
+        let around = Neighbours(i, middles.count, closed)
+        if i > 0 { long += (middles[i] - middles[i - 1]).length }
+
+        let ahead = middles[around.after] - middles[around.before]
+        let aside = ahead.cross(marks[i].out).direction
+        let above = aside.cross(ahead).direction
+        rows.append(profile.map(at => Knot(middles[i] - aside * at.x + above * at.y, on: (at.x, long), marks[i].holds)))
+    }
+    return rows
+}
+
+/// Softly through all of these places. In a closed line the last is the first again.
+fn curve(_ line: [Spot], _ closed: bool) -> [Spot] {
+    let steps = 14
+    var spots: [Spot] = []
+    for i in 0 ..< line.count - (closed ? 0 : 1) {
+        let from = line[i]
+        let to = spotAt(line, i + 1, closed)
+        let before = spotAt(line, i - 1, closed).along
+        let after = spotAt(line, i + 2, closed).along
+        let turn = to.around - from.around
+
+        for step in 0..<steps {
+            let part = step / float(steps)
+            let around = from.around + (turn - round(turn)) * step / steps
+            spots.append(Spot(between(before, from.along, to.along, after, part), around))
+        }
+    }
+    spots.append(closed ? spots[0] : line[line.count - 1])
+    return spots
+}
+
+fn spotAt(_ line: [Spot], _ number: int, _ closed: bool) -> Spot {
+    return line[closed ? number % line.count : clamp(number, 0, line.count - 1)]
+}
+
+/// From `b` to `c`, softly (Catmull and Rom, 1974).
+fn between(_ a: m, _ b: m, _ c: m, _ d: m, _ part: float) -> m {
+    let bend = a * 2 - b * 5 + c * 4 - d + ((b - c) * 3 + d - a) * part
+    return b + (c - a + bend * part) * (part * 0.5)
+}
+
+/// Where the middle of its underside goes. It lies on the highest that is below, and is too stiff to follow all of it.
+fn middlesOf(_ marks: [Mark], _ over: Layer, _ wide: m, _ closed: bool) -> [vec3<m>] {
+    let heights = marks.map(mark => {
+        let aside = mark.out.cross((0, 1, 0.01)).direction
+        let across = [-0.4, 0, 0.4].map(share => over.height(above: mark.at + aside * (wide * share), mark.out))
+        return max(across[0], max(across[1], across[2]))
+    })
+
+    var middles: [vec3<m>] = []
+    for i in 0..<marks.count {
+        var highest = 0m
+        for near in i - 2 ..= i + 2 { highest = max(highest, heights[placeOn(near, marks.count, closed)]) }
+        middles.append(marks[i].at + marks[i].out * (highest + 1.5mm))
+    }
+
+    for _ in 0..<6 { middles = smoothed(middles, closed) }
+    return middles
+}
+
+/// A number that is past the end of a line is its end, and in a closed one the next place after it.
+fn placeOn(_ number: int, _ count: int, _ closed: bool) -> int {
+    return closed ? number % (count - 1) : clamp(number, 0, count - 1)
+}
+
+fn smoothed(_ line: [vec3<m>], _ closed: bool) -> [vec3<m>] {
+    var smooth = line
+    for i in 0..<line.count {
+        let around = Neighbours(i, line.count, closed)
+        if closed || (i > 0 && i < line.count - 1) {
+            smooth[i] = line[i] * 0.5 + (line[around.before] + line[around.after]) * 0.25
+        }
+    }
+    return smooth
+}
+
+/// The places beside one on a line. A closed line has its first place twice.
+struct Neighbours {
+    number: int
+    count: int
+    closed: bool
+
+    before: int => number > 0 ? number - 1 : closed ? count - 2 : 0
+    after: int => number < count - 1 ? number + 1 : closed ? 1 : count - 1
+}
+
+/// From one edge over the top to the other one: how far to the side, and how high.
+fn profileOf(_ wide: m, thick: m) -> [vec2<m>] {
+    let round = min(thick * 0.5, wide * 0.2)
+    let half = wide / 2
+    return [
+        (-half, -2mm),
+        (-half, thick * 0.6),
+        (round - half, thick),
+        (-half / 2, thick),
+        (half / 2, thick),
+        (half - round, thick),
+        (half, thick * 0.6),
+        (half, -2mm),
+    ]
+}

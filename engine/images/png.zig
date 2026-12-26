@@ -211,11 +211,7 @@ pub fn write(gpa: std.mem.Allocator, io: std.Io, path: []const u8, rgba: []const
     }
     try data.appendSlice(gpa, &std.mem.toBytes(std.mem.nativeToBig(u32, std.hash.Adler32.hash(raw))));
 
-    try out.appendSlice(gpa, signature);
-    var head: [13]u8 = .{ 0, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0 };
-    std.mem.writeInt(u32, head[0..4], width, .big);
-    std.mem.writeInt(u32, head[4..8], height, .big);
-    try chunk(gpa, &out, "IHDR", &head);
+    try begin(gpa, &out, width, height);
     try chunk(gpa, &out, "IDAT", data.items);
     try chunk(gpa, &out, "IEND", "");
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = out.items });
@@ -226,4 +222,36 @@ fn chunk(gpa: std.mem.Allocator, out: *std.ArrayList(u8), name: *const [4]u8, da
     try out.appendSlice(gpa, name);
     try out.appendSlice(gpa, data);
     try out.appendSlice(gpa, &std.mem.toBytes(std.mem.nativeToBig(u32, std.hash.Crc32.hash(out.items[from..]))));
+}
+
+/// A small file without alpha, for keeping.
+pub fn deflated(gpa: std.mem.Allocator, pixels: []const [3]u8, width: usize) ![]const u8 {
+    const flate = std.compress.flate;
+    var packed_rows: std.Io.Writer.Allocating = try .initCapacity(gpa, pixels.len);
+    defer packed_rows.deinit();
+    const window = try gpa.alloc(u8, flate.max_window_len);
+    defer gpa.free(window);
+
+    var compress: flate.Compress = try .init(&packed_rows.writer, window, .zlib, .default);
+    for (0..pixels.len / width) |y| {
+        const as_it_is = 0;
+        try compress.writer.writeByte(as_it_is);
+        try compress.writer.writeAll(std.mem.sliceAsBytes(pixels[y * width ..][0..width]));
+    }
+    try compress.finish();
+
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try begin(gpa, &out, width, pixels.len / width);
+    try chunk(gpa, &out, "IDAT", packed_rows.written());
+    try chunk(gpa, &out, "IEND", "");
+    return out.toOwnedSlice(gpa);
+}
+
+fn begin(gpa: std.mem.Allocator, out: *std.ArrayList(u8), width: usize, height: usize) !void {
+    var head: [13]u8 = .{ 0, 0, 0, 0, 0, 0, 0, 0, 8, @backingInt(Kind.color), 0, 0, 0 };
+    std.mem.writeInt(u32, head[0..4], @intCast(width), .big);
+    std.mem.writeInt(u32, head[4..8], @intCast(height), .big);
+    try out.appendSlice(gpa, signature);
+    try chunk(gpa, out, "IHDR", &head);
 }

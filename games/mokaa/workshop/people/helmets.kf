@@ -1,0 +1,35 @@
+import dressing.*
+import engine.*
+import math.*
+
+/// Where a helmet sits: so far above the eyes, with its front leaning up.
+fn onHead(_ body: Body, above: m, ahead: vec3) -> Stand {
+    let eyes = body.eyes
+    let right: vec3 = (-1, 0, 0)
+    return Stand((0m, eyes.y + above, eyes.z - 88mm), right: right, above: ahead, out: right.cross(ahead), heldBy(.head))
+}
+
+/// From one temple below the chin to the other.
+fn addChinStrap(_ liner: Piece, _ body: Body, wide: m) {
+    let skin = body.skin(.head)
+    let head = body.joint(.head)
+    let middle: vec3<m> = (0m, head.y + 6cm, head.z + 1cm)
+    let lean = 0.35rad
+    let ahead: vec3<m> = (0m, sin(lean) * 10cm, cos(lean) * 10cm)
+
+    // Around the head from ear to ear.
+    let way = wayThrough([middle - ahead, middle + ahead], front: (0, -1, 0))
+    let half = way.long / 2
+    let sheet = hang(way, over: [skin], Cut(
+        from: half - 3cm,
+        to: half + 3cm,
+        gap: 1mm,
+        around: along => 1,
+        along: along => 1,
+        spans: along => true,
+        hangs: 0s,
+    ))
+
+    let line = [-0.36, -0.27, -0.18, -0.09, 0, 0.09, 0.18, 0.27, 0.36].map(around => Spot(half, around))
+    liner.band(sheet, over: skin, line, wide: wide, thick: 2mm)
+}

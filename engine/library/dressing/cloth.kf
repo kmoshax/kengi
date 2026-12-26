@@ -1,0 +1,86 @@
+import engine.*
+import math.*
+
+/// What cloth can lie on: skin, or what is worn already.
+pub native struct Layer {
+    /// How high it lies above this place, up to 4 cm, seen from outside.
+    native fn height(above: vec3<m>, out: vec3) -> m
+}
+
+/// The outside of clothes.
+pub native fn worn(_ pieces: [Piece]) -> Layer
+
+/// How cloth is cut. What is said by a function may be another thing at each place along the way.
+pub struct Cut {
+    pub from: m
+    pub to: m
+    /// How long the side of a cell is.
+    pub cell: m = 9mm
+    /// How far it stays from what it lies on.
+    pub gap: m = 8mm
+    /// How many times as much cloth there is as it needs, around and along. That makes the folds.
+    pub around: fn(m) -> float = along => 1.1
+    pub along: fn(m) -> float = along => 1.05
+    /// Whether it goes straight from one high place to the next, as a skirt does.
+    pub spans: fn(m) -> bool = along => false
+    /// So far above what it lies on something holds it down, such as a belt or a cuff.
+    pub tied: fn(m) -> m? = along => null
+    /// Whether it is sewn on, so that it does not move. The second number is the part of the way around.
+    pub sewn: fn(m, float) -> bool = (along, around) => false
+    /// How hard it is to bend, from 0 to 1.
+    pub stiff = 0.75
+    /// How long it hangs before it is taken as it is. Without that it lies as it was laid.
+    pub hangs: s = 1.6s
+}
+
+/// Lays cloth around a body, and lets it hang until it rests. The outermost of what is below holds it.
+pub fn hang(_ way: Way, over: [Layer], _ cut: Cut) -> Cloth => hangOver(way, over, cut, null)
+
+/// With `ground`, which is a height, it is a shoe: higher than a foot, and everywhere as wide as what is above.
+native fn hangOver(_ way: Way, _ over: [Layer], _ cut: Cut, _ ground: m?) -> Cloth
+
+/// Cloth that has its shape. Others can be sewn onto it, and lie on it.
+pub native struct Cloth {
+    native from: m
+    native cell: m
+    /// Its last ring, and which bones move it there.
+    native end: [(vec3<m>, Holds)]
+
+    /// The same, but its beginning lies on something else too, as a sleeve that is sewn onto a coat. From `until` on it hangs freely.
+    pub native fn laid(over: [Layer], until: m) -> Cloth
+    /// What is stiff and lies on it touches only its folds, and does not follow them. More times make it smoother.
+    pub native fn bridged(times: int = 14) -> Cloth
+
+    /// How something stands that lies there. When it is `upright` it does not lean with the cloth.
+    pub fn stand(_ spot: Spot, upright: bool = false) -> Stand {
+        let on = mark(spot)
+        let above = (mark(Spot(spot.along - 2cm, spot.around)).at - mark(Spot(spot.along + 2cm, spot.around)).at).direction
+        let level: vec3 = (on.out.x, 0, on.out.z)
+        let out = upright ? level.direction : on.out
+        let wanted = upright ? up : above
+        let straight = (wanted - out * wanted.dot(out)).direction
+        return Stand(on.at, right: straight.cross(out), above: straight, out: out, on.holds)
+    }
+
+    fn mark(_ spot: Spot) -> Mark {
+        let at, out, holds = surface(spot.along, spot.around)
+        return Mark(at, out, holds)
+    }
+
+    native fn surface(_ along: m, _ around: float) -> (vec3<m>, vec3, Holds)
+    /// How long the ring is there.
+    native fn girth(_ along: m) -> m
+}
+
+/// A place on cloth, the way out of it, and which bones move it.
+struct Mark {
+    at: vec3<m>
+    out: vec3
+    holds: Holds
+}
+
+/// How much each bone moves something.
+pub native struct Holds {}
+
+/// This bone alone moves it.
+pub native fn heldBy(_ joint: Joint) -> Holds

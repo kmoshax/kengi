@@ -3,6 +3,7 @@ const std = @import("std");
 const TextureUse = @import("gltf.zig").TextureUse;
 
 pub const Person = struct {
+    specVersion: []const u8 = "",
     humanoid: struct { humanBones: std.json.ArrayHashMap(struct { node: u32 }) },
     firstPerson: struct {
         meshAnnotations: []const struct { node: u32, type: View = .auto } = &.{},

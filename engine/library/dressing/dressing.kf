@@ -1,0 +1,66 @@
+//! Makes people: a head and a body that were scanned from real ones become one person, whom a game dresses. A program that does so stands
+//! in the folder `workshop` of the game, and what it saves are .vrm files.
+//!
+//! All places are in metres. A person stands on y = 0 with their arms down and looks to +z, so their left is at +x.
+import engine.*
+
+/// The folder of ICT-FaceKit with a head that can take many shapes, and the folder of MakeHuman with a body.
+pub native fn readScans(head: string, body: string) -> Scans
+
+pub native struct Scans {
+    /// Somebody who wears nothing yet. Their soles will lift their feet so far.
+    pub native fn body(soles: m = 0m) -> Body
+}
+
+pub enum Side { left, right }
+
+/// Where a bone begins.
+pub enum Joint {
+    hips, spine, chest, upperChest, neck, head
+    shoulder(side: Side)
+    upperArm(side: Side)
+    lowerArm(side: Side)
+    hand(side: Side)
+    upperLeg(side: Side)
+    lowerLeg(side: Side)
+    foot(side: Side)
+    toes(side: Side)
+}
+
+pub enum Part {
+    trunk, head
+    arm(side: Side)
+    leg(side: Side)
+}
+
+pub native struct Body {
+    pub native fn joint(_ joint: Joint) -> vec3<m>
+    /// The middle between them.
+    pub native eyes: vec3<m>
+    pub native soles: m
+
+    pub native fn skin(_ part: Part) -> Layer
+    /// The same, but nothing moves with the hand or the foot. A sleeve ends at a wrist and stays where it is when that bends.
+    pub native fn limb(_ part: Part) -> Layer
+
+    /// Something to wear, all of one material. It is there from now on, and gets its shape with everything that is added to it.
+    pub native fn start(_ material: Material) -> Piece
+
+    /// From the neckline down to so far above the ground.
+    pub fn trunk(hem: m, _ neckline: Neckline = Neckline()) -> Way {
+        let neck = joint(.neck)
+        let chest: vec3<m> = (0m, joint(.upperArm(.left)).y - 5cm, joint(.upperChest).z)
+        return wayAroundTrunk((0m, neck.y - 12mm, neck.z + 8mm), neckline, chest, hem: hem)
+    }
+
+    pub fn arm(_ side: Side) -> Way {
+        return wayThrough([joint(.upperArm(side)), joint(.lowerArm(side)), joint(.hand(side))], front: (0, 0, 1))
+    }
+
+    pub fn leg(_ side: Side) -> Way {
+        return wayThrough([joint(.upperLeg(side)), joint(.lowerLeg(side)), joint(.foot(side))], front: (0, 0, 1))
+    }
+
+    /// Writes them down with everything that they wear, in `name`.vrm, as anybody of these faces.
+    pub native fn save(_ name: string, faces: [Face], hair: Hair? = null)
+}

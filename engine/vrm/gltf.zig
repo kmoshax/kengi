@@ -8,6 +8,11 @@ const Surface = @import("shaders").Surface;
 const Tissue = @import("people").layout.Toon.Tissue;
 
 pub const Description = struct {
+    asset: ?struct { version: []const u8, generator: []const u8 = "" } = null,
+    scenes: []const struct { nodes: []const u32 = &.{} } = &.{},
+    buffers: []const struct { byteLength: usize } = &.{},
+    extensionsUsed: []const []const u8 = &.{},
+    extensionsRequired: []const []const u8 = &.{},
     nodes: []const Node = &.{},
     meshes: []const Mesh = &.{},
     skins: []const Skin = &.{},
@@ -25,6 +30,7 @@ pub const Description = struct {
 };
 
 pub const Node = struct {
+    name: []const u8 = "",
     children: []const u32 = &.{},
     translation: [3]f32 = .{ 0, 0, 0 },
     rotation: [4]f32 = .{ 0, 0, 0, 1 },
@@ -39,7 +45,7 @@ pub const Mesh = struct { primitives: []const Primitive };
 pub const Primitive = struct {
     attributes: Attributes,
     indices: ?u32 = null,
-    material: u32 = 0,
+    material: ?u32 = null,
     mode: u32 = triangles,
     targets: []const Target = &.{},
 
@@ -61,6 +67,7 @@ pub const Target = struct { POSITION: ?u32 = null, NORMAL: ?u32 = null };
 pub const Skin = struct { joints: []const u32, inverseBindMatrices: ?u32 = null };
 
 pub const Material = struct {
+    name: []const u8 = "",
     pbrMetallicRoughness: struct {
         baseColorFactor: [4]f32 = .{ 1, 1, 1, 1 },
         baseColorTexture: ?TextureUse = null,
@@ -92,36 +99,71 @@ pub const TextureUse = struct {
     extensions: struct { KHR_texture_transform: TextureArea = .{} } = .{},
 };
 pub const TextureArea = struct { offset: [2]f32 = .{ 0, 0 }, scale: [2]f32 = .{ 1, 1 } };
-pub const Image = struct { bufferView: ?u32 = null };
+pub const Image = struct { bufferView: ?u32 = null, mimeType: []const u8 = "" };
 
-const BufferView = struct { buffer: u32 = 0, byteOffset: usize = 0, byteLength: usize, byteStride: ?usize = null };
-const Accessor = struct {
+pub const BufferView = struct { buffer: u32, byteOffset: usize = 0, byteLength: usize, byteStride: ?usize = null };
+pub const Accessor = struct {
     bufferView: ?u32 = null,
     byteOffset: usize = 0,
     componentType: Component,
     normalized: bool = false,
     count: usize,
-    type: enum { SCALAR, VEC2, VEC3, VEC4, MAT2, MAT3, MAT4 },
+    type: Kind,
     sparse: ?struct {
         count: usize,
         indices: struct { bufferView: u32, byteOffset: usize = 0, componentType: Component },
         values: struct { bufferView: u32, byteOffset: usize = 0 },
     } = null,
 
-    fn width(self: Accessor) usize {
-        return switch (self.type) {
-            .SCALAR => 1,
-            .VEC2 => 2,
-            .VEC3 => 3,
-            .VEC4, .MAT2 => 4,
-            .MAT3 => 9,
-            .MAT4 => 16,
-        };
+    pub const Kind = enum {
+        SCALAR,
+        VEC2,
+        VEC3,
+        VEC4,
+        MAT2,
+        MAT3,
+        MAT4,
+
+        fn width(self: Kind) usize {
+            return switch (self) {
+                .SCALAR => 1,
+                .VEC2 => 2,
+                .VEC3 => 3,
+                .VEC4, .MAT2 => 4,
+                .MAT3 => 9,
+                .MAT4 => 16,
+            };
+        }
+
+        pub fn of(comptime Item: type) Kind {
+            if (@typeInfo(Item) != .array) return .SCALAR;
+            return switch (@typeInfo(Item).array.len) {
+                2 => .VEC2,
+                3 => .VEC3,
+                4 => .VEC4,
+                16 => .MAT4,
+                else => @compileError("glTF has no name for " ++ @typeName(Item)),
+            };
+        }
+    };
+};
+pub const Component = enum(u32) {
+    i8 = 5120,
+    u8 = 5121,
+    i16 = 5122,
+    u16 = 5123,
+    u32 = 5125,
+    f32 = 5126,
+
+    pub fn of(comptime Number: type) Component {
+        return @field(Component, @typeName(Number));
     }
 };
-const Component = enum(u32) { i8 = 5120, u8 = 5121, i16 = 5122, u16 = 5123, u32 = 5125, f32 = 5126 };
 
 pub const Version = union(enum) { zero: vrm0.Person, one: vrm1.Person };
+
+pub const header_size = 12;
+pub const chunk_header_size = 8;
 
 pub const Document = struct {
     description: Description,
@@ -129,7 +171,6 @@ pub const Document = struct {
 
     /// The strings in it point into `file`.
     pub fn read(arena: std.mem.Allocator, file: []const u8) !Document {
-        const header_size = 12;
         if (file.len < header_size or !std.mem.startsWith(u8, file, "glTF")) return error.NotAVrmFile;
 
         var rest = file[header_size..];
@@ -145,12 +186,12 @@ pub const Document = struct {
     }
 
     fn takeChunk(rest: *[]const u8, name: *const [4]u8) ![]const u8 {
-        if (rest.len < 8) return error.BrokenFile;
+        if (rest.len < chunk_header_size) return error.BrokenFile;
         const size = std.mem.readInt(u32, rest.*[0..4], .little);
-        if (!std.mem.eql(u8, rest.*[4..8], name) or size > rest.len - 8) return error.BrokenFile;
+        if (!std.mem.eql(u8, rest.*[4..8], name) or size > rest.len - chunk_header_size) return error.BrokenFile;
 
-        defer rest.* = rest.*[8 + size ..];
-        return rest.*[8..][0..size];
+        defer rest.* = rest.*[chunk_header_size + size ..];
+        return rest.*[chunk_header_size..][0..size];
     }
 
     pub fn version(self: Document) !Version {
@@ -170,7 +211,7 @@ pub const Document = struct {
     /// A list of numbers, `width` of them together.
     pub fn numbers(self: Document, comptime Number: type, comptime width: usize, arena: std.mem.Allocator, index: u32) ![][width]Number {
         const accessor = try at(self.description.accessors, index);
-        if (accessor.width() != width) return error.BrokenFile;
+        if (accessor.type.width() != width) return error.BrokenFile;
         // Whatever the file claims, it cannot hold more items than bytes, unless they are all zero.
         if (accessor.count > @max(self.binary.len, 1 << 20)) return error.BrokenFile;
 

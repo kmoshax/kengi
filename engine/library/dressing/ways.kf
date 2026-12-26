@@ -1,0 +1,37 @@
+import engine.*
+import math.*
+
+/// A line through a body, and the cloth goes around it.
+pub native struct Way {
+    pub native long: m
+    /// On the line, so far from its beginning.
+    pub native fn middle(at: m) -> vec3<m>
+    /// How far along it something is that is so high.
+    pub native fn along(height: m) -> m
+}
+
+/// Where the cloth around a trunk begins: a ring around the neck, lower in front by `tilt` for each metre ahead.
+pub struct Neckline {
+    pub wide: m = 7cm
+    pub tilt = 0.5
+}
+
+/// A place on a sheet of cloth.
+pub struct Spot {
+    /// From where its way begins.
+    pub along: m
+    /// The part of the way around, from 0 to 1. It begins in front, and goes to the left of the body.
+    pub around: float
+
+    /// The same place on this side of the body, for one that was given on the left.
+    pub fn on(_ side: Side) -> Spot => side == .left ? self : Spot(along, 1 - around)
+}
+
+/// Along straight bones, from joint to joint, of which there may be two or three. The way around begins at `front`.
+pub native fn wayThrough(_ joints: [vec3<m>], front: vec3) -> Way
+
+/// Over the shoulders it fans out from the chest, and from there on it goes straight down.
+native fn wayAroundTrunk(_ neck: vec3<m>, _ neckline: Neckline, _ chest: vec3<m>, hem: m) -> Way
+
+/// Straight down from `top`, so its rings lie flat. Between the heights `from` and `to` their middle goes over to above `foot`.
+native fn wayDown(_ top: vec3<m>, foot: vec3<m>, from: m, to: m, long: m) -> Way

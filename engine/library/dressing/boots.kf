@@ -1,0 +1,74 @@
+import engine.*
+import math.*
+
+/// Leather around a foot and up the leg to so far above the ground, and the sole that it stands on, which is as thick as the body was
+/// told. `over` is what is on the leg, with its skin.
+pub fn boot(_ body: Body, _ side: Side, high: m, leather: Material, sole: Material, over: [Layer]) -> [Piece] {
+    let ankle = body.joint(.foot(side))
+    let ball = body.joint(.toes(side))
+    let middle: vec3<m> = (ankle.x, 0m, ankle.z * 0.35 + ball.z * 0.65 - 35mm)
+    let ground = body.soles
+
+    // Rings lie flat, so that a foot is one of them from heel to toe.
+    let long = high - ground
+    let way = wayDown((ankle.x, high, ankle.z), foot: middle, from: ground + 9cm, to: ground + 3cm, long: long)
+    let cut = Cut(
+        from: 0m,
+        to: long - 4mm,
+        cell: 6.5mm,
+        gap: 5mm,
+        around: along => 1,
+        along: along => 1,
+        spans: along => true,
+        sewn: (along, around) => true,
+        hangs: 0s,
+    )
+
+    let upper = body.start(leather)
+    let shell = hangOver(way, over, cut, ground)
+    upper.cover(shell, turnedIn: 1cm)
+
+    let under = body.start(sole)
+    under.net(soleOf(shell, way, middle, high: high, thick: ground), closed: true)
+    return [upper, under]
+}
+
+/// From the leather out, down, and in again under the foot, where both sides meet.
+fn soleOf(_ shell: Cloth, _ way: Way, _ middle: vec3<m>, high: m, thick: m) -> [[Knot]] {
+    let wide = 4mm
+    let outline: [vec2<m>] = [
+        (-4mm, thick + 4mm),
+        (wide, thick + 4mm),
+        (wide + 1mm, thick),
+        (wide, 2mm),
+        (wide - 2mm, 0m),
+        (-2cm, 0m),
+        (-4.5cm, 0m),
+    ]
+    let ring = shell.end
+
+    var rows: [[Knot]] = []
+    for i in 0..<outline.count {
+        let edge = outline[i]
+        let isBelow = edge.y < thick - 1mm
+
+        var row: [Knot] = []
+        for column in 0..=ring.count {
+            let at, holds = ring[column % ring.count]
+            let line = way.middle(high - at.y)
+            let away: vec3<m> = (at.x - line.x, 0m, at.z - line.z)
+            let out = away.direction
+            let height = isBelow ? max(edge.y, arch(at.z - middle.z)) : edge.y
+            let place = (at.x, height, at.z) + out * edge.x
+
+            let meets = i == outline.count - 1
+            let on: vec2<m> = (60cm * column / float(ring.count), edge.y + edge.x)
+            row.append(Knot(meets ? (line.x, place.y, place.z) : place, on: on, holds))
+        }
+        rows.append(row)
+    }
+    return rows
+}
+
+/// The middle of a foot does not touch the ground.
+fn arch(_ ahead: m) -> m => 12mm * (ramp(ahead, from: -5cm, to: -2cm) * ramp(ahead, from: 3.5cm, to: 0m))

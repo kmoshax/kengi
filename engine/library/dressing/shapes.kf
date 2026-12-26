@@ -1,0 +1,88 @@
+import engine.*
+import math.*
+
+fn turnedOn(_ stand: Stand, _ outline: &fn(rad) -> [vec2<m>], _ sides: int, _ stretch: vec2) -> [[Knot]] {
+    var outlines: [[vec2<m>]] = []
+    for side in 0..<sides { outlines.append(outline(side / float(sides) * 2 * pi * 1rad)) }
+
+    var rows: [[Knot]] = []
+    var long = 0m
+    for i in 0..<outlines[0].count {
+        if i > 0 { long += (outlines[0][i] - outlines[0][i - 1]).length }
+
+        var ring: [Knot] = []
+        for side in 0..=sides {
+            let turn = side / float(sides) * 2 * pi
+            let at = outlines[side % sides][i]
+            let aside = at.x * (sin(turn * 1rad) * stretch.x)
+            let down = at.x * (cos(turn * 1rad) * stretch.y)
+            ring.append(Knot(stand * (aside, -down, at.y), on: (max(at.x, 2cm) * turn, long), stand.holds))
+        }
+        rows.append(ring)
+    }
+    return rows
+}
+
+fn buttonOf(_ radius: m, high: m) -> [vec2<m>] => [
+    (0m, high * 0.7),
+    (radius * 0.6, high * 0.7),
+    (radius * 0.75, high),
+    (radius * 0.95, high * 0.9),
+    (radius, high * 0.5),
+    (radius * 0.95, 0m),
+]
+
+/// From the middle of the front to the edge, and over that to the back.
+fn boxOn(_ stand: Stand, _ size: vec3<m>, _ round: m, bulge: m) -> [[Knot]] {
+    let front = rounded(size, round, inset: round)
+    let half: vec2<m> = (size.x / 2 - round, size.y / 2 - round)
+
+    var rings: [[vec3<m>]] = []
+    for part in [0.0, 0.2, 0.4, 0.6, 0.8, 0.94] {
+        rings.append(front.map(corner => {
+            let at = corner * part
+            let aside = at.x / half.x
+            let high = at.y / half.y
+            return raised(at, size.z + bulge * ((1 - aside * aside) * (1 - high * high)))
+        }))
+    }
+    for part in [1.0, 0.75, 0.4, 0] {
+        let angle = part * pi / 2 * 1rad
+        let deep = size.z - round + round * sin(angle)
+        rings.append(rounded(size, round, inset: round * (1 - cos(angle))).map(at => raised(at, deep)))
+    }
+    rings.append(rounded(size, round, inset: 0m).map(at => raised(at, 0m)))
+
+    return rings.map(ring => {
+        var row = ring.map(at => Knot(stand * at, on: (at.x + at.z, at.y + at.z), stand.holds))
+        row.append(row[0])
+        return row
+    })
+}
+
+fn raised(_ at: vec2<m>, _ high: m) -> vec3<m> => (at.x, at.y, high)
+
+/// The outline of a box whose corners are round, so far in from its edge.
+fn rounded(_ size: vec3<m>, _ round: m, inset: m) -> [vec2<m>] {
+    let half: vec2<m> = (size.x / 2 - inset, size.y / 2 - inset)
+    let radius = max(0.1mm, min(round * 1.2 - inset, min(half.x, half.y)))
+    let signs: [vec2] = [(1, 1), (-1, 1), (-1, -1), (1, -1)]
+
+    var corners: [[vec2<m>]] = []
+    for i in 0..<4 {
+        let middle: vec2<m> = ((half.x - radius) * signs[i].x, (half.y - radius) * signs[i].y)
+        corners.append([0.0, 0.33, 0.67, 1].map(part => {
+            let angle = (i + part) * pi / 2 * 1rad
+            return middle + (radius * cos(angle), radius * sin(angle))
+        }))
+    }
+
+    var outline: [vec2<m>] = []
+    for i in 0..<4 {
+        for at in corners[i] { outline.append(at) }
+        let from = corners[i][3]
+        let to = corners[(i + 1) % 4][0]
+        for part in [0.2, 0.4, 0.6, 0.8] { outline.append(from + (to - from) * part) }
+    }
+    return outline
+}

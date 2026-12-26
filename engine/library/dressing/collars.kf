@@ -1,0 +1,77 @@
+import engine.*
+import math.*
+
+pub struct Collar {
+    /// How high it stands at the neck, and how far down it reaches from there.
+    pub stands: m
+    pub falls: m
+    /// How much longer it is at its two points in front.
+    pub points: m
+    /// The part of the way around that is missing on each side of the front.
+    pub open: float
+}
+
+fn collarOn(_ sheet: Cloth, _ collar: Collar) -> [[Knot]] {
+    let falling = [0.03, 0.12, 0.3, 0.55, 0.8, 0.97, 1]
+    let spines = spinesOf(sheet, collar)
+
+    // Up on the inside, over the fold, down on the outside, and back up underneath.
+    var rows: [[Knot]] = []
+    for part in [0.0, 0.35, 0.7, 0.92] { rows.append(spines.map(spine => spine.standing(part))) }
+    for part in falling { rows.append(spines.map(spine => spine.falling(part, side: 1))) }
+    for i in 1..=falling.count { rows.append(spines.map(spine => spine.falling(falling[falling.count - i], side: -1))) }
+    return rows
+}
+
+/// One line of a collar from the neck to its edge.
+struct Spine {
+    /// Where on the cloth it is, from one point of the collar to the other.
+    on: m
+    foot: vec3<m>
+    /// Away from the neck.
+    out: vec3
+    stands: m
+    falls: m
+    holds: Holds
+
+    top: vec3<m> => foot + up * stands - out * (stands * 0.1)
+
+    fn standing(_ part: float) -> Knot => Knot(foot + (top - foot) * part, on: (on, stands * part), holds)
+
+    /// It bends over in a small circle, and then lies on the shoulders.
+    fn falling(_ part: float, side: float) -> Knot {
+        let thick = 4mm
+        let bend = 6mm
+        let way = (out * 0.75 - up).direction
+        let outside = (out + up * 0.75).direction
+
+        let down = top + way * (falls * part) + out * (bend * ramp(part, from: 0, to: 0.12))
+        let high = thick * (side * 0.5 * ramp(part, from: 1.02, to: 0.9)) + bend * (ramp(part, from: 0, to: 0.1) * 0.5)
+        return Knot(down + outside * high, on: (on, stands + falls * part), holds)
+    }
+}
+
+fn spinesOf(_ sheet: Cloth, _ collar: Collar) -> [Spine] {
+    let columns = 72
+    let wide = 42cm
+
+    var spines: [Spine] = []
+    for column in 0..=columns {
+        let part = column / float(columns)
+        let around = collar.open + (1 - 2 * collar.open) * part
+        let mark = sheet.mark(Spot(sheet.from + sheet.cell, around))
+        let angle = around * 2 * pi * 1rad
+
+        let fromPoint = min(part, 1 - part)
+        let pointed = ramp(fromPoint, from: 0.2, to: 0)
+        spines.append(Spine(
+            on: wide * part,
+            foot: mark.at,
+            out: (sin(angle), 0, cos(angle)),
+            stands: collar.stands * (0.55 + 0.45 * ramp(fromPoint, from: 0, to: 0.25)),
+            falls: collar.falls + collar.points * (pointed * pointed),
+            mark.holds,
+        ))
+    }
+    return spines
+}

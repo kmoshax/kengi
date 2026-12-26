@@ -1,0 +1,69 @@
+import engine.*
+import math.*
+
+/// Something that somebody wears, all of one material. What it is on their body is given by sheets of cloth, or by a stand on one.
+pub native struct Piece {
+    /// Points row by row. What is ahead of a row and what follows in it turn to the outside. Where it is `closed` each row ends where it
+    /// begins.
+    pub native fn net(_ rows: [[Knot]], closed: bool = false)
+
+    /// A whole sheet. Its ends are turned in so far.
+    pub native fn cover(_ sheet: Cloth, turnedIn: m = 25mm)
+
+    /// Cloth or leather that is sewn onto a sheet, such as a pocket. The size says how wide and how high it is. Its edges are round.
+    pub fn patch(_ sheet: Cloth, _ middle: Spot, size: vec2<m>, thick: m, lift: m = 0m) {
+        net(patchOn(sheet, middle, size, thick, lift: lift))
+    }
+
+    /// A belt or a strap. It follows a line over a sheet and over all that lies on that, and is flat across.
+    pub fn band(_ sheet: Cloth, over: Layer, _ line: [Spot], wide: m, thick: m, closed: bool = false) {
+        net(bandOn(sheet, over, line, wide, thick: thick, closed))
+    }
+
+    /// Stands up around a neck from the beginning of a sheet, and falls over.
+    pub fn collar(_ sheet: Cloth, _ collar: Collar) {
+        net(collarOn(sheet, collar))
+    }
+
+    /// Something round, such as a flask. `outline` says how far it is from the middle and how high above the stand, from the middle of its
+    /// top to its edge.
+    pub fn turned(_ stand: Stand, _ outline: [vec2<m>], sides: int = 16, stretch: vec2 = 1) {
+        shaped(stand, angle => outline, sides, stretch)
+    }
+
+    /// The same, but its outline differs from side to side. The angle is 0 below, and goes to the right.
+    pub fn shaped(_ stand: Stand, _ outline: &fn(rad) -> [vec2<m>], sides: int = 16, stretch: vec2 = 1) {
+        net(turnedOn(stand, &outline, sides, stretch), closed: true)
+    }
+
+    pub fn button(_ stand: Stand, radius: m, high: m) {
+        turned(stand, buttonOf(radius, high: high), sides: 12)
+    }
+
+    /// Lies with its back on the stand, and its edges are round: a pouch, a buckle. The size says how wide, high and deep it is.
+    pub fn box(_ stand: Stand, size: vec3<m>, round: m, bulge: m = 0m) {
+        net(boxOn(stand, size, round, bulge: bulge), closed: true)
+    }
+}
+
+pub struct Knot {
+    pub at: vec3<m>
+    /// Where it is on the cloth. The threads run along the second number.
+    pub on: vec2<m>
+    pub holds: Holds
+}
+
+/// How something stands that lies on cloth: what is to its right as one looks at it, what is above, and the way out.
+pub struct Stand {
+    pub at: vec3<m>
+    pub right: vec3
+    pub above: vec3
+    pub out: vec3
+    pub holds: Holds
+
+    /// A place that is so far to the right, up and out.
+    pub fn *(_ away: vec3<m>) -> vec3<m> => at + right * away.x + above * away.y + out * away.z
+
+    /// The same, so far to the right, up and out of it.
+    pub fn moved(_ by: vec3<m>) -> Stand => Stand(self * by, right: right, above: above, out: out, holds)
+}

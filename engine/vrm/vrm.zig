@@ -1,8 +1,10 @@
-//! Reads people from .vrm files, version 0.x and 1.0. Both come out the same: with MToon 1.0 materials, hair that swings,
-//! bones that follow others, expressions, and eyes that look at something.
+//! Reads people from .vrm files, version 0.x and 1.0, and helps to write new ones. Both versions come out the same: with MToon 1.0
+//! materials, hair that swings, bones that follow others, expressions, and eyes that look at something.
 const std = @import("std");
 const Parts = @import("people").Parts;
-const gltf = @import("gltf.zig");
+pub const gltf = @import("gltf.zig");
+pub const vrm1 = @import("vrm1.zig");
+pub const Writing = @import("writing.zig").Writing;
 const Faces = @import("faces.zig").Faces;
 const Meshes = @import("meshes.zig").Meshes;
 const Pictures = @import("pictures.zig").Pictures;

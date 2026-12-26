@@ -158,7 +158,8 @@ const Reading = struct {
     }
 
     fn addPiece(self: *Reading, primitive: gltf.Primitive, run: Meshes.Run, joints: Joints, seen_by: SeenBy) !void {
-        if (primitive.material >= self.document.description.materials.len) return error.BrokenFile;
+        const material = primitive.material orelse 0;
+        if (material >= self.document.description.materials.len) return error.BrokenFile;
 
         const first = self.out.indices.items.len;
         if (primitive.indices) |index| {
@@ -174,7 +175,7 @@ const Reading = struct {
         try self.out.pieces.append(self.arena, .{
             .first = std.math.cast(u32, first) orelse return error.TooManyPoints,
             .count = @intCast(self.out.indices.items.len - first),
-            .material = primitive.material,
+            .material = material,
             .first_joint = joints.first,
             .seen_by = seen_by,
         });

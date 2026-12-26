@@ -1,0 +1,43 @@
+import engine.*
+import math.*
+
+fn patchOn(_ sheet: Cloth, _ middle: Spot, _ size: vec2<m>, _ thick: m, lift: m) -> [[Knot]] {
+    let cell = min(8mm, min(size.x, size.y) / 6)
+    let edge = min(thick * 1.5, min(size.x, size.y) / 4)
+    let girth = sheet.girth(middle.along)
+    let asides = stepsOver(size.x, edge: edge, cell: cell)
+
+    return stepsOver(size.y, edge: edge, cell: cell).map(up => asides.map(aside => {
+        let around = middle.around + (aside.at - size.x / 2) / girth
+        let mark = sheet.mark(Spot(middle.along + up.at - size.y / 2, around))
+        let isUnder = up.isUnder || aside.isUnder
+        let high = isUnder ? -4mm : lift + thick * (0.25 + 0.75 * min(up.round, aside.round))
+        return Knot(mark.at + mark.out * high, on: (aside.at, -up.at), mark.holds)
+    }))
+}
+
+/// One line of points across a patch.
+struct Step {
+    at: m
+    /// How far around the edge it is, from 0 at the end to 1 where it is flat.
+    round = 0.0
+    /// The last ones go under, so that nobody sees a gap.
+    isUnder = false
+}
+
+fn stepsOver(_ long: m, edge: m, cell: m) -> [Step] {
+    var steps = [Step(0m, isUnder: true)]
+    for at in [0m, edge * 0.35, edge] { steps.append(Step(at, roundness(at, edge: edge))) }
+
+    let count = max(1, round((long - edge * 2) / cell))
+    for i in 1..<count { steps.append(Step(edge + (long - edge * 2) * i / float(count), round: 1)) }
+
+    for at in [edge, edge * 0.35, 0m] { steps.append(Step(long - at, roundness(at, edge: edge))) }
+    steps.append(Step(long, isUnder: true))
+    return steps
+}
+
+fn roundness(_ at: m, edge: m) -> float {
+    let left = 1 - at / edge
+    return sqrt(1 - left * left)
+}
