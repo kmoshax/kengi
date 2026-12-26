@@ -74,4 +74,6 @@ see them, because the server and the client both ask the world of that tick (`wo
 - `--beside <number>` goes along with somebody and films them from outside, and `--through <number>` looks through their eyes.
 - `--film 9x0.06 --picture a.png` puts nine pictures, 0.06 seconds apart, on one sheet. Use it for everything that moves.
 - The game's Zig file is `.made/game.zig`. Read it when Zig has something to say about a library.
+- `tools/kengi/` is what `engine/kengi` runs. What a game makes itself, such as maps and shapes, is a program in its folder `workshop/`,
+  written in kaflang with the library `building`. It runs again when it has changed, and saves into `.made/`.
 - `tools/shaders.zig` turns every `layout.zig` into Slang while building, and `scene/authoring/layout.ts` reads the one in `shaders`.

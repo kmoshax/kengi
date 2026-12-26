@@ -106,6 +106,14 @@ pub fn build(b: *std.Build) void {
     buildEngine(.{ .b = b, .target = target, .mode = engine_mode, .side = if (is_whole) .whole else .outside });
     if (code) |path| buildGame(.{ .b = b, .target = target, .mode = game_mode }, name, path, kaflang);
     buildShaders(b);
+    buildTool(b);
+}
+
+/// What `engine/kengi` runs.
+fn buildTool(b: *std.Build) void {
+    const root = b.createModule(.{ .root_source_file = b.path("tools/kengi/main.zig"), .target = b.graph.host, .optimize = .debug });
+    const tool = b.addExecutable(.{ .name = "tool", .root_module = root });
+    b.step("tool", "Compile what builds and runs games").dependOn(&b.addInstallArtifact(tool, .{}).step);
 }
 
 const Maker = struct {

@@ -203,10 +203,10 @@ entity Player(max: 64) {
 
     /// Some maps have places without any ground, or inside of a wall.
     fn start() -> Place {
-        for attempt in 0..<8 {
+        for attempt in 0..<16 {
             let place = startOnMap(deaths + attempt)
             let room = distanceToWall(place.position, -up, reach: 6m)
-            if room > 0.3m && room < 6m { return place }
+            if room > 0.3m && room < 6m && hasRoom(place.position, size) { return place }
         }
         return startOnMap(deaths)
     }
