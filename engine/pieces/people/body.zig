@@ -81,7 +81,7 @@ pub const Body = struct {
         if (look.only_arms) return self.raiseArms(look, pile, dt);
         const has_a_pose = self.motion.has_places;
         if (!look.limp) self.rise(pile);
-        if (look.limp and self.limp == null and has_a_pose) self.limp = .begin(pile, self);
+        if (look.limp and self.limp == null and has_a_pose) self.limp = .begin(pile, self, world);
 
         const feet: V3 = look.feet;
         if (!has_a_pose or math.length(feet - self.feet) > longest_step) self.arrive(look);

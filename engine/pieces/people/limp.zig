@@ -88,7 +88,7 @@ pub const Limp = struct {
     hips: V3,
 
     /// Goes on from what the last picture showed. Null when there is no place left.
-    pub fn begin(pile: *Pile, body: *const Body) ?Limp {
+    pub fn begin(pile: *Pile, body: *const Body, world: anytype) ?Limp {
         const model = body.model;
         const parts = solid.partsOf(model);
         var limp: Limp = undefined;
@@ -112,7 +112,13 @@ pub const Limp = struct {
             const own = pile.bodies.change(limp.ids[i]);
             own.rotation = mul(mul(rotation.ry(body.yaw), body.places[node].q), back(limp.grips[i]));
             const begins = fromPart(part, bone_rests.p * splat(model.scale));
-            own.position = limp.beginOf(pile, parts, i, body.toWorld(body.places[node].p)) - rotation.turn(own.rotation, begins);
+            const joint = limp.beginOf(pile, parts, i, body.toWorld(body.places[node].p));
+            if (part.carried) |carried| {
+                const straight = limp.straightOn(pile, parts[carried.by], part, carried.by);
+                const is_through = isThrough(world, joint, own.rotation, begins);
+                if (is_through and !isThrough(world, joint, straight, begins)) own.rotation = straight;
+            }
+            own.position = joint - rotation.turn(own.rotation, begins);
             own.velocity = body.motion.speeds[i];
             if (i == 0) limp.hips = begins;
         }
@@ -127,6 +133,19 @@ pub const Limp = struct {
         };
         const carrier = pile.bodies.get(self.ids[carried.by]);
         return @as(V3, carrier.position) + rotation.turn(carrier.rotation, fromPart(parts[carried.by], joint));
+    }
+
+    /// How a part is turned that goes straight on from what carries it.
+    fn straightOn(self: *const Limp, pile: *const Pile, carrier: solid.Part, part: solid.Part, by: usize) Q {
+        const from_carrier = mul(back(carrier.body.rotation), part.body.rotation);
+        return mul(pile.bodies.get(self.ids[by]).rotation, from_carrier);
+    }
+
+    /// Whoever lives may reach through a thin wall. A part that begins to fall there would never come back.
+    fn isThrough(world: anytype, joint: V3, turned: Q, begins: V3) bool {
+        const to_end = rotation.turn(turned, begins) * splat(-2);
+        const long = math.length(to_end);
+        return physics.ray(world, joint, math.normalize(to_end), long) < long;
     }
 
     /// A place of the resting pose, seen from the middle of a part.
