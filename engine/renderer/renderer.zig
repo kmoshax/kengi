@@ -29,7 +29,7 @@ const Bindings = drawing.Bindings;
 const Computing = drawing.Computing;
 const Drawing = drawing.Drawing;
 const Grid = drawing.Grid;
-const Kept = drawing.Kept;
+const Kept = @import("kept").Kept;
 const Plan = drawing.Plan;
 const Room = drawing.Room;
 const Workshop = drawing.Workshop;
@@ -94,6 +94,8 @@ pub const Settings = struct {
     vsync: bool = false,
     /// The folder with compiled shaders.
     shaders: []const u8,
+    /// Where what the driver makes of them is kept.
+    kept: Kept,
     pieces: Pieces,
     /// The scanned materials that the game may name.
     shelf: ?Shelf = null,
@@ -199,7 +201,7 @@ pub const Renderer = struct {
             .flats = flats,
             .lamp_cells = lamp_cells,
             .bindings = bindings,
-            .kept = try .read(gpa, io, &gpu, settings.shaders),
+            .kept = settings.kept,
             .gpu = gpu,
         };
     }
@@ -207,7 +209,6 @@ pub const Renderer = struct {
     pub fn deinit(self: *Renderer) void {
         const gpu = &self.gpu;
         gpu.waitUntilIdle();
-        self.keepPipelines() catch |reason| std.log.warn("the next start will have to make its pipelines again ({t})", .{reason});
         if (self.window) |*window| window.free(gpu);
         inline for (piece_names) |name| @field(self.pieces, name).free(gpu);
         self.scans.free(self.gpa);
@@ -227,7 +228,6 @@ pub const Renderer = struct {
         self.gather.free(gpu);
         self.finish.free(gpu);
         self.movement.free();
-        self.kept.free(gpu);
         self.bindings.free(self.gpa, gpu);
         for (self.turns) |turn| turn.free(gpu);
         gpu.deinit();
@@ -236,11 +236,6 @@ pub const Renderer = struct {
     /// Returns when all of them are made. It must be called before the first picture.
     pub fn waitForPipelines(self: *Renderer, shared: *const Shared) !void {
         while (try self.refreshPipelines(shared) > 0) try std.Io.sleep(self.io, .fromMilliseconds(1), .awake);
-        try self.keepPipelines();
-    }
-
-    fn keepPipelines(self: *Renderer) !void {
-        if (self.kept.is_new) try self.kept.save(self.gpa, self.io, &self.gpu);
     }
 
     /// Has pipelines made again when their shaders were compiled or another piece is in the world. Nobody waits for them: the old
@@ -253,7 +248,7 @@ pub const Renderer = struct {
             .folder = self.shaders,
             .gpu = &self.gpu,
             .layout = self.bindings.layout,
-            .kept = &self.kept,
+            .kept = self.kept,
             .progress = &progress,
             .constants = .{ .is_strong = @intFromBool(self.gpu.strong) },
         };

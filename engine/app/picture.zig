@@ -15,6 +15,7 @@ pub fn startRenderer(gpa: std.mem.Allocator, io: std.Io, options: Options, windo
         .height = options.height,
         .vsync = !options.fast,
         .shaders = options.shaders,
+        .kept = .{ .gpa = gpa, .io = io, .folder = options.kept, .ending = ".pipelines" },
         .shelf = shelfOf(gpa, io, options),
         .fonts = options.lettering.fonts,
         .pictures = options.album.pictures,

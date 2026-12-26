@@ -52,6 +52,9 @@ await Promise.all([
 rmSync(building);
 if (mode === "build") process.exit(0);
 
+// Pipelines are kept for the whole computer now. This is what a worktree kept for itself before.
+rmSync(`${engine}/zig-out/shaders/pipelines`, { force: true });
+
 const running: Subprocess[] = [];
 process.on("exit", () => running.forEach(end));
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(1));

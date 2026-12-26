@@ -33,7 +33,7 @@ const packages = .{
     .moving = .{ "pieces/people/moving.zig", .{ .hot, .people, .bridge } },
     .vrm = .{ "vrm/vrm.zig", .{ .images, .shaders, .people } },
     .vulkan = .{ "vulkan/vulkan.zig", .{ .shaders, .c } },
-    .drawing = .{ "drawing/drawing.zig", .{ .math, .watch, .shaders, .bridge, .vulkan } },
+    .drawing = .{ "drawing/drawing.zig", .{ .math, .kept, .watch, .shaders, .bridge, .vulkan } },
     .map_drawing = .{ "pieces/map/drawing.zig", .{ .math, .shaders, .scene, .bridge, .vulkan, .drawing, .map } },
     .people_drawing = .{ "pieces/people/drawing.zig", .{ .math, .images, .shaders, .bridge, .vulkan, .drawing, .people, .moving } },
     .block_shapes = .{ "pieces/blocks/shape.zig", .{ .math, .hot, .blocks } },
@@ -45,7 +45,7 @@ const packages = .{
     .foam = .{ "pieces/water/foam.zig", .{.hot} },
     .water_drawing = .{ "pieces/water/drawing.zig", .{ .foam, .math, .shaders, .bridge, .vulkan, .drawing, .water } },
     .puffs = .{ "renderer/puffs.zig", .{ .math, .hot, .shaders } },
-    .renderer = .{ "renderer/renderer.zig", .{ .math, .puffs, .watch, .images, .outlines, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces } },
+    .renderer = .{ "renderer/renderer.zig", .{ .math, .kept, .puffs, .watch, .images, .outlines, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces } },
     .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .kept, .versions, .images, .outlines, .scans, .scene, .sound, .bridge, .host, .network, .people, .moving, .water, .vrm, .vulkan, .renderer } },
 };
 const Package = std.meta.FieldEnum(@TypeOf(packages));
