@@ -16,12 +16,4 @@ pub const Look = struct {
             },
         };
     }
-
-    /// Its pictures show one whole thing, so they are stretched over a side.
-    pub fn isWhole(self: Look) bool {
-        return switch (self.surface) {
-            .made => |surface| surface == .framed or surface == .boards,
-            .scanned => false,
-        };
-    }
 };

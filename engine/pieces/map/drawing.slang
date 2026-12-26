@@ -61,21 +61,8 @@ HolePoint holeShadowVertex(uint vertex : SV_VertexID, uint number : SV_VulkanIns
     return { meshShadowVertex(vertex, number), map.vertices[vertex].uv, materialOfThing(number) };
 }
 
-/// The wires of a netting that is made from numbers, 12 for each metre.
-float wiresAt(float2 uv) {
-    float2 across = float2(uv.x + uv.y, uv.x - uv.y) * 12;
-    float2 to_wire = 0.5 - abs(frac(across) - 0.5);
-    float pixel = max(length(ddx(across)), length(ddy(across)));
-    // Narrower than a pixel they cover a part of it.
-    float2 covered = saturate((0.08 - to_wire) / max(pixel, 1e-4) + 0.5);
-    float share = saturate(pixel - 0.5);
-    float2 far = lerp(covered, float2(0.16), share);
-    return max(far.x, far.y) + min(far.x, far.y) * (1 - max(far.x, far.y));
-}
-
 /// How much of the pixel is there.
 float coverOfMap(Material material, float2 uv) {
-    if (material.kind == netting) return wiresAt(uv);
     return coverAt(material, isPainted(scanOf(material)) ? uv : uv * scanOf(material).per_metre);
 }
 

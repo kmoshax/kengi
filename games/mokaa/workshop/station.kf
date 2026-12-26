@@ -19,9 +19,9 @@ const darkTimber = Material(color: rgb(0x806855), surface: .planks)
 const greenTimber = Material(color: rgb(0x729888), surface: .planks)
 const iron = Material(color: rgb(0x949698), surface: .metal)
 const rustyIron = Material(color: rgb(0xaca096), surface: .metal)
-const box = Material(color: rgb(0xc7ac85), surface: .framed)
-const gate = Material(color: rgb(0x7ba0a4), surface: .boards)
-const drum = Material(color: rgb(0x7594ac), surface: .ribbed)
+const box = Material(color: rgb(0xc7ac85), surface: .planks)
+const gate = Material(color: rgb(0x7ba0a4), surface: .planks)
+const drum = Material(color: rgb(0x7594ac), surface: .metal)
 
 /// The map reaches this far from the middle, along x and along z.
 const farX = 30m

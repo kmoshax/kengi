@@ -31,16 +31,18 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files,
     if (options.heard.len > 0) try session.recorder.save(options.heard);
 
     var text: [16384]u8 = undefined;
-    var report: Report = .{ .out = .fixed(&text), .session = &session };
+    var blame: [2048]u8 = undefined;
+    var report: Report = .{ .out = .fixed(&text), .session = &session, .blame = .fixed(&blame) };
     try report.write();
     std.debug.print("{s}", .{report.out.buffered()});
-    return @intFromBool(!report.fine);
+    return @intFromBool(report.blame.end > 0);
 }
 
 const Report = struct {
     out: std.Io.Writer,
     session: *Session,
-    fine: bool = true,
+    /// Why something is wrong, one reason after the other. Nothing when all is fine.
+    blame: std.Io.Writer,
 
     fn write(self: *Report) !void {
         try self.session.beginning.write(&self.out);
@@ -56,7 +58,14 @@ const Report = struct {
         }
         for (self.session.watch.notes()) |*note| try self.out.print("{s}: {s}\n", .{ note.about, note.read() });
         try self.writeFaults();
-        try self.out.writeAll(if (self.fine) "all fine\n" else "SOMETHING IS WRONG\n");
+        if (self.blame.end == 0) return self.out.writeAll("all fine\n");
+        try self.out.print("SOMETHING IS WRONG: {s}\n", .{self.blame.buffered()});
+    }
+
+    fn accuse(self: *Report, is_wrong: bool, comptime reason: []const u8, parts: anytype) !void {
+        if (!is_wrong) return;
+        if (self.blame.end > 0) try self.blame.writeAll(", ");
+        try self.blame.print(reason, parts);
     }
 
     fn writePlayer(self: *Report, player: *const Player, walked: f32, number: usize) !void {
@@ -67,9 +76,12 @@ const Report = struct {
         const missed = self.session.match.server.players[client.slot].missed;
         const is_corrected = client.prediction_error.average() > largest_correction and missed == 0;
         const stands = number == 0 and self.session.options.stand != null;
-        const plays = client.state == .playing and snapshots_behind < 30;
         const walks = stands or walked > slowest_walk * self.session.options.seconds;
-        if (!plays or !walks or crashes > 0 or is_corrected) self.fine = false;
+        try self.accuse(client.state != .playing, "player {d} is not in the match", .{number});
+        try self.accuse(snapshots_behind >= 30, "player {d} hears nothing from the server", .{number});
+        try self.accuse(!walks, "the eye of player {d} hardly moves, whatever its hands do", .{number});
+        try self.accuse(crashes > 0, "the game of player {d} crashed", .{number});
+        try self.accuse(is_corrected, "player {d} is somewhere else than the server says", .{number});
 
         try self.out.print("player {d}: {t}, walked {d:.0} m, {d} snapshots behind, ", .{ number, client.state, walked, snapshots_behind });
         try self.out.print("worst correction {d:.3} m, average {d:.4} m, {d} inputs missed, {d} crashes\n", .{
@@ -80,7 +92,8 @@ const Report = struct {
     fn writeServer(self: *Report) !void {
         const server = &self.session.match.server;
         const host = &self.session.match.host;
-        if (host.crashes > 0 or host.shared.dropped > 0) self.fine = false;
+        try self.accuse(host.crashes > 0, "the game of the server crashed", .{});
+        try self.accuse(host.shared.dropped > 0, "there are more entities than the game has places for", .{});
 
         const kilobytes = @as(f32, @floatFromInt(server.wire.sent)) / 1000;
         const player_count: f32 = @floatFromInt(self.session.players.len);
@@ -142,7 +155,7 @@ const Report = struct {
         const all = std.mem.sliceAsBytes(server.changes[0..server.change_count]);
         const have = std.mem.sliceAsBytes(ledger.changes[0..ledger.change_count]);
         const same = std.mem.startsWith(u8, all, have) and ledger.change_count + 200 > server.change_count;
-        if (!same) self.fine = false;
+        try self.accuse(!same, "player {d} has other changes than the server", .{number});
 
         try self.out.print("ledger of player {d}: {d} of {d} changes, {s}\n", .{
             number,
@@ -157,7 +170,7 @@ const Report = struct {
         for (self.session.watch.faults()) |fault| {
             if (fault.times == 0) continue;
             const share = @as(f32, @floatFromInt(fault.times)) * 100 / atLeastOne(fault.looks);
-            if (share > rare) self.fine = false;
+            try self.accuse(share > rare, "{s}", .{fault.what});
             try self.out.print("{s}: {d:.2} % of {d} looks, worst {d:.3} where {d:.3} is fine, after {d:.2} s, number {d} at {d:.1} {d:.1} {d:.1}\n", .{
                 fault.what, share, fault.looks, fault.worst, fault.limit, fault.second, fault.who, fault.at[0], fault.at[1], fault.at[2],
             });

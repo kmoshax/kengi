@@ -95,7 +95,7 @@ pub const Mesh = struct {
     fn wayOf(material: shaders.Material, scans: []const shaders.Scan) Way {
         if (material.kind == .glass) return .clear;
         const kind = @backingInt(material.kind);
-        const has_holes = material.kind.hasHoles() or (kind >= shaders.first_scan and scans[kind - shaders.first_scan].has_holes != 0);
+        const has_holes = kind >= shaders.first_scan and scans[kind - shaders.first_scan].has_holes != 0;
         return if (has_holes) .with_holes else .whole;
     }
 

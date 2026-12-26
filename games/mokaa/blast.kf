@@ -1,4 +1,6 @@
 import engine.*
+import marking.*
+import marks
 import math.*
 import sound.*
 
@@ -18,7 +20,7 @@ entity Blast(max: 32) {
 
     on view {
         let burst = burstOf(ground ?? .stone)
-        if ground != null { leaveMark(place, along: -up, width: 1.3m, burst.dust * 0.12) }
+        if ground != null { leave(marks.burn, at: place, along: -up, width: 2.4m, burst.dust * 0.4) }
         if isFresh(age) { play(blastOf(ground), at: place + up * 0.3m, age) }
         drawFlash()
         drawSmoke(burst)

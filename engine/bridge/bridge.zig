@@ -33,7 +33,6 @@ pub const max_flat_lamps = 8;
 pub const max_puffs = 4096;
 pub const max_flashes = 16;
 /// So many stay on the walls. A new one takes the place of the oldest.
-pub const max_marks = 256;
 /// A scanned material that a game or a map names, and how many each of them can use.
 pub const Scan = pack.Scan;
 pub const max_scans = 64;
@@ -200,9 +199,6 @@ pub const Shared = extern struct {
     puffs: [max_puffs]gpu.Puff,
     flash_count: u32,
     flashes: [max_flashes]gpu.Lamp,
-    /// How many were left since the match began.
-    mark_count: u32,
-    marks: [max_marks]gpu.Mark,
     /// Written when a game program begins.
     scan_count: u32,
     scans: [max_scans]Scan,
@@ -245,10 +241,6 @@ pub const Shared = extern struct {
     /// What can be heard.
     sounds: Sounds,
     ledger: Ledger,
-
-    pub fn leftMarks(self: *const Shared) []const gpu.Mark {
-        return self.marks[0..@min(self.mark_count, max_marks)];
-    }
 
     pub fn namedScans(self: *const Shared) []const Scan {
         return self.scans[0..@min(self.scan_count, max_scans)];

@@ -59,6 +59,7 @@ pub const Piece = struct {
 
     pub fn draw(self: *const Piece, canvas: *const drawing.Canvas, stage: drawing.Stage) void {
         const crowd = if (self.crowd) |*crowd| crowd else return;
+        if (stage == .stain) return;
         vk.device.CmdBindIndexBuffer(canvas.commands, crowd.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
         if (stage == .shadow) {
             vk.use(canvas.commands, self.pipelines.get(.shadow));

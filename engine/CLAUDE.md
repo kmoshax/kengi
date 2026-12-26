@@ -16,6 +16,7 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | `pieces/map` | a map from a file, drawn as triangles |
 | `pieces/people` | people: their skeleton, faces, hair and clothes, and how they move. `limp.zig` gives whoever nothing holds up to physics |
 | `pieces/blocks` | a world of blocks |
+| `pieces/marks` | what is left on walls and on the ground. What it looks like is said by the game |
 | `vrm` | reads people from `.vrm` files, version 0.x and 1.0 |
 | `vulkan` | a thin layer over Vulkan, and the window |
 | `drawing` | what the renderer and the pieces share. `drawing.zig` says what the renderer asks a piece |
@@ -32,6 +33,10 @@ name in the list `pieces`, and the renderer and the shaders get it from there. I
 - `drawing.zig` has the `Piece` that the renderer asks.
 
 A game pays only for the pieces that it uses: their code is left out while the pipelines are made.
+
+A game brings its own Slang where a piece asks for it: each file in its folder `marks/` is what one mark looks like, and `import marks`
+knows their names. So the shaders are compiled for each game, into `.made/shaders/`. What only one game wants to look like that belongs
+there and never into the engine.
 
 A `.kengi` file also has `loose` parts, such as doors, which the game moves and draws as shapes, and `regions` with a name, such as ladders.
 A game finds both by their names, in `library/engine/space.kf`.

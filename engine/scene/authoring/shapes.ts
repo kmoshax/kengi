@@ -48,15 +48,6 @@ interface Wall {
   look: Look;
 }
 
-/** These pictures show one whole thing, so they are stretched over a side. */
-const FITTED = ["framed", "boards"];
-const FITTED_UVS: Vector2[] = [
-  [0, 0],
-  [0, 1],
-  [1, 1],
-  [1, 0],
-];
-
 /** What surfaces are made of. One of `Stuff` in engine/physics/physics.zig. */
 export const STUFF: Record<string, string> = {
   plaster: "stone",
@@ -65,12 +56,8 @@ export const STUFF: Record<string, string> = {
   tiles: "stone",
   rock: "stone",
   planks: "wood",
-  framed: "wood",
-  boards: "wood",
   bark: "wood",
   metal: "metal",
-  ribbed: "metal",
-  netting: "metal",
   steel: "metal",
   gravel: "earth",
   soil: "earth",
@@ -245,9 +232,8 @@ export class Level {
     }
 
     const start = this.pack.count("vertices");
-    const fitted = typeof look.kind === "string" && FITTED.includes(look.kind) && ordered.length === 4;
     ordered.forEach((position, i) => {
-      this.pack.add("vertices", corner(position, normal, fitted ? FITTED_UVS[i]! : repeatingUv(position, normal)));
+      this.pack.add("vertices", corner(position, normal, repeatingUv(position, normal)));
     });
 
     const indices = this.indicesOf(look);

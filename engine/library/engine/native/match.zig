@@ -9,7 +9,6 @@ const drawing = @import("drawing.zig");
 const Drift = @import("drift.zig").Drift;
 const Input = @import("input").Input;
 const keys = @import("keys.zig");
-const marks = @import("marks.zig");
 const materials = @import("materials.zig");
 const messages = @import("messages.zig");
 const saving = @import("saving.zig");
@@ -149,7 +148,6 @@ fn start() void {
     from_server.is_known = false;
     work.shared.dropped = 0;
     walls.begin(true);
-    marks.begin();
 
     inline for (things) |Known| if (Known.table.on_start) |_| {
         if (!Known.can_begin) @compileError("nobody says what a " ++ Known.word ++ " begins with, so every field of it needs a value");

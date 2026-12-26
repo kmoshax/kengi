@@ -1,10 +1,11 @@
-//! Libraries with a name for every file that lies beside a game, so that a wrong name is found while compiling.
+//! Libraries with a name for every file that lies beside a game, so that a wrong name is found while compiling. What of it is Slang gets
+//! the same numbers there.
 const std = @import("std");
 const Disk = @import("disk.zig").Disk;
 const Game = @import("game.zig").Game;
 
 /// `shapes` can only be written when the workshop has made its own.
-pub const Library = enum { materials, characters, fonts, pictures, shapes };
+pub const Library = enum { materials, characters, fonts, pictures, marks, shapes };
 
 pub const Names = struct {
     disk: Disk,
@@ -35,6 +36,7 @@ pub const Names = struct {
             .materials, .shapes => "engine",
             .characters => "people",
             .fonts, .pictures => "screen",
+            .marks => "marking",
         } });
         switch (library) {
             .materials => try self.describeMaterials(to),
@@ -46,11 +48,41 @@ pub const Names = struct {
                 try self.line(to, font, "Font(\"{s}\")", .{font});
             },
             .pictures => try self.describePictures(to),
+            .marks => for (try self.marks(), 0..) |file, number| {
+                try self.line(to, std.fs.path.stem(file), "Mark(number: {d})", .{number});
+            },
             .shapes => for (try self.game.shapes(), 0..) |shape, number| {
                 try self.line(to, shape.name, "Shape(number: {d})", .{number});
             },
         }
         try self.disk.renew(try self.disk.path("{s}/{s}.kf", .{ folder, name }), text.written());
+    }
+
+    /// A module `own_marks`, with which the engine asks the shaders of the game what a mark looks like.
+    pub fn writeSlang(self: Names, folder: []const u8) !void {
+        var imports: std.Io.Writer.Allocating = .init(self.disk.arena);
+        var cases: std.Io.Writer.Allocating = .init(self.disk.arena);
+        for (try self.marks(), 0..) |file, number| {
+            const from = try self.disk.whole(try self.disk.path("{s}/marks/{s}", .{ self.game.folder, file }));
+            try imports.writer.print("import \"{s}\";\n", .{from});
+            try cases.writer.print("    case {d}: return {s}(place);\n", .{ number, try self.nameOf(std.fs.path.stem(file)) });
+        }
+
+        try self.disk.renew(try self.disk.path("{s}/own_marks.slang", .{folder}), try self.disk.path(
+            \\// Made from the folder `marks` of the game.
+            \\__exported import marks.look;
+            \\{s}
+            \\MarkLook lookOfMark(uint mark, MarkPlace place) {{
+            \\    switch (mark) {{
+            \\{s}    default: return {{}};
+            \\    }}
+            \\}}
+            \\
+        , .{ imports.written(), cases.written() }));
+    }
+
+    fn marks(self: Names) ![]const []const u8 {
+        return self.disk.list(try self.game.part("marks"), ".slang");
     }
 
     fn line(self: Names, to: *std.Io.Writer, file: []const u8, comptime meaning: []const u8, parts: anytype) !void {

@@ -101,6 +101,7 @@ pub const Piece = struct {
                 vk.use(canvas.commands, self.pipelines.get(.holes));
                 canvas.draw(self.partOf(.with_holes));
             },
+            .stain => {},
             .clear => {
                 vk.use(canvas.commands, self.pipelines.get(.clear));
                 canvas.draw(self.partOf(.clear));

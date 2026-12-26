@@ -325,6 +325,7 @@ pub const Land = struct {
             const is_wanted = switch (stage) {
                 .shadow => node.is_chosen,
                 .solid => (node.amount < 1) == (which == .dissolving),
+                .stain => false,
                 .clear => node.made.?.clear_count > 0 and node.is_chosen,
             };
             if (!is_wanted or count == out.len) continue;

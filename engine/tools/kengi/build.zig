@@ -33,10 +33,14 @@ pub const Build = struct {
         const alone = try here.createFile(io, try self.disk.path("{s}/building", .{self.game.made}), .{ .lock = .exclusive });
         defer alone.close(io);
 
+        const names: Names = try .of(self.game);
+        try names.writeSlang(try self.ownSlang());
+
         var engine = try io.concurrent(makeEngine, .{self});
+        var shaders = try io.concurrent(makeShaders, .{self});
         var people = try io.concurrent(lookAtPeople, .{self});
-        const game = self.makeGame();
-        const others = .{ engine.await(io), people.await(io) };
+        const game = self.makeGame(names);
+        const others = .{ engine.await(io), shaders.await(io), people.await(io) };
         try game;
         inline for (others) |other| try other;
     }
@@ -46,19 +50,32 @@ pub const Build = struct {
         const watching = [_][]const u8{ "--watch", "-fincremental", "--debounce", "5", "--summary", "none" };
         try self.programs.accompany(try self.writeCode(self.game.folder, try self.codeOf("game"), .always));
         try self.programs.accompany(try self.join(&.{ try self.compileGame(), &watching }));
-        try self.programs.accompany(try self.join(&.{ try self.zigBuild("shaders"), &watching }));
+        try self.programs.accompany(try self.join(&.{ try self.compileShaders(), &watching }));
     }
 
     fn makeEngine(self: Build) anyerror!void {
         const fast: []const []const u8 = if (self.speed == .release) &.{ "-Dwhole", "-Dengine=fast" } else &.{};
-        try self.programs.must(try self.join(&.{ try self.zigBuild("engine"), &.{ "shaders", "-p", try self.engineFolder() }, fast }));
+        try self.programs.must(try self.join(&.{ try self.zigBuild("engine"), &.{ "-p", try self.engineFolder() }, fast }));
     }
 
-    fn makeGame(self: Build) !void {
+    fn makeShaders(self: Build) anyerror!void {
+        try self.programs.must(try self.compileShaders());
+    }
+
+    /// A game may bring some of its own, so each has all of them for itself.
+    fn compileShaders(self: Build) ![]const []const u8 {
+        const own = try self.disk.path("-Down={s}", .{try self.disk.whole(try self.ownSlang())});
+        return self.join(&.{ try self.zigBuild("shaders"), &.{ own, "-p", self.game.made } });
+    }
+
+    fn ownSlang(self: Build) ![]const u8 {
+        return self.disk.path("{s}/slang", .{self.game.made});
+    }
+
+    fn makeGame(self: Build, names: Names) !void {
         try self.programs.must(&.{ "zig", "build", "--build-file", try self.disk.path("{s}/../kaflang/build.zig", .{self.engine}) });
 
-        const names: Names = try .of(self.game);
-        for ([_]@import("names.zig").Library{ .materials, .characters, .fonts, .pictures }) |library| try names.write(library);
+        for ([_]@import("names.zig").Library{ .materials, .characters, .fonts, .pictures, .marks }) |library| try names.write(library);
         if (try self.game.hasWorkshop()) try self.work();
         try names.write(.shapes);
 

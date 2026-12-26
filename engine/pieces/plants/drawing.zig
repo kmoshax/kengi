@@ -141,7 +141,7 @@ pub const Piece = struct {
                 self.drawChosen(canvas, .stick_shadows, &.{.sticks_thin});
                 self.drawChosen(canvas, .leaf_shadows, &.{ .leaves_middle, .leaves_far });
             },
-            .clear => {},
+            .stain, .clear => {},
         }
     }
 

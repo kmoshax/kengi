@@ -67,20 +67,8 @@ void makeConcrete(Spot spot, inout Surface surface) {
     surface.rough = 0.8;
 }
 
-/// A frame of thicker boards and a diagonal one.
-void addFrame(Spot spot, inout Surface surface) {
-    float2 on_side = frac(spot.uv);
-    float2 to_edge = 0.5 - abs(on_side - 0.5);
-    float edge = step(min(to_edge.x, to_edge.y), 0.1);
-    float diagonal = step(abs(on_side.x - on_side.y), 0.07);
-    if (edge + diagonal > 0) {
-        surface.color = spot.tint * (0.85 + 0.4 * (softNoise(spot.uv * float2(12, 12), spot.pixel_size * 12) - 0.5));
-        surface.height += 0.02;
-    }
-}
-
 void makeWood(Spot spot, inout Surface surface) {
-    float2 position = spot.kind == planks ? spot.uv * float2(1, 6) : spot.uv * float2(1, 5);
+    float2 position = spot.uv * float2(1, 6);
     float plank = floor(position.y);
     float inside = joints(float2(0.5, position.y), 0.03, spot.pixel_size * 6);
     float grain = softNoise(float2(spot.uv.x * 2.5 + plank * 7.3, position.y * 5), spot.pixel_size * 25);
@@ -88,7 +76,6 @@ void makeWood(Spot spot, inout Surface surface) {
     surface.color = spot.tint * (0.65 + 0.35 * hash(float3(plank, 4, 2)) + 0.5 * (grain - 0.35)) * lerp(0.35, 1, inside);
     surface.height = inside * 0.005 + grain * 0.002;
     surface.rough = 0.65 + 0.2 * grain;
-    if (spot.kind == framed) addFrame(spot, surface);
 }
 
 void makeMetal(Spot spot, inout Surface surface) {
@@ -96,10 +83,9 @@ void makeMetal(Spot spot, inout Surface surface) {
     float3 rust_color = float3(0.30, 0.13, 0.06) * (0.6 + 0.8 * spot.fine_noise);
 
     surface.color = lerp(spot.tint * (0.85 + 0.3 * spot.fine_noise), rust_color, rust);
-    surface.metal = spot.kind == metal ? 0.75 * (1 - rust) : 0;
+    surface.metal = 0.75 * (1 - rust);
     surface.rough = lerp(0.42, 0.92, rust);
     surface.height = rust * 0.002 * spot.fine_noise;
-    if (spot.kind == ribbed) surface.height += 0.01 * smoothstep(0.03, 0.0, abs(frac(spot.uv.y * 3) - 0.5));
 }
 
 void makeGround(Spot spot, inout Surface surface) {
@@ -176,11 +162,6 @@ void makeMilkGlass(inout Surface surface) {
     surface.rough = 0.12;
 }
 
-void makeNetting(inout Surface surface) {
-    surface.metal = 0.8;
-    surface.rough = 0.45;
-}
-
 void makeGlass(Spot spot, inout Surface surface) {
     surface.color = 0.04 * spot.tint;
     surface.rough = 0.1;
@@ -204,8 +185,8 @@ Surface surfaceOf(Material material, float2 uv, float pixel_size) {
     case plaster: makePlaster(spot, surface); break;
     case brick: makeBrick(spot, surface); break;
     case concrete: makeConcrete(spot, surface); break;
-    case planks: case boards: case framed: makeWood(spot, surface); break;
-    case metal: case ribbed: makeMetal(spot, surface); break;
+    case planks: makeWood(spot, surface); break;
+    case metal: makeMetal(spot, surface); break;
     case gravel: case soil: makeGround(spot, surface); break;
     case sand: makeSand(spot, surface); break;
     case rock: makeRock(spot, surface); break;
@@ -213,7 +194,6 @@ Surface surfaceOf(Material material, float2 uv, float pixel_size) {
     case bark: makeBark(spot, surface); break;
     case leaves: makeLeaves(spot, surface); break;
     case steel: makeSteel(spot, surface); break;
-    case netting: makeNetting(surface); break;
     case lamp: makeMilkGlass(surface); break;
     case pane: surface.rough = 0.1; break;
     case glass: makeGlass(spot, surface); break;

@@ -67,6 +67,7 @@ pub const Piece = struct {
                 self.drawWith(.solid, canvas, stage, .whole);
                 self.drawWith(.dissolving, canvas, stage, .dissolving);
             },
+            .stain => {},
             .clear => self.drawWith(.clear, canvas, stage, .whole),
         }
     }

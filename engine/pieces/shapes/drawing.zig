@@ -108,7 +108,7 @@ pub const Piece = struct {
 
     pub fn draw(self: *const Piece, canvas: *const drawing.Canvas, stage: drawing.Stage) void {
         const shelf = if (self.shelf) |*shelf| shelf else return;
-        if (stage == .clear) return;
+        if (stage == .stain or stage == .clear) return;
         vk.use(canvas.commands, self.pipelines.get(if (stage == .shadow) .shadow else .solid));
         vk.device.CmdBindIndexBuffer(canvas.commands, shelf.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
         canvas.draw(self.things);

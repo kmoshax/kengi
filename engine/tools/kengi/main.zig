@@ -52,7 +52,7 @@ fn matchOf(init: std.process.Init, build: Build, wanted: Wishes) ![]const []cons
     try words.appendSlice(disk.arena, &.{
         try disk.path("{s}/bin/kengi", .{try build.engineFolder()}), @tagName(wanted.mode),
         "--game",                                                    try build.program(),
-        "--shaders",                                                 try disk.path("{s}/shaders", .{try build.engineFolder()}),
+        "--shaders",                                                 try disk.path("{s}/shaders", .{build.game.made}),
         "--kept",                                                    try disk.path("{s}/kengi", .{try cacheOf(init)}),
     });
     try build.game.tell(&words);

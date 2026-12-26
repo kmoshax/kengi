@@ -22,14 +22,14 @@ pub struct Material {
 /// light behind it: its colour is the light that comes out, and can be more than 1. A pane is an old window with a room behind it,
 /// whose colour is all that one sees of that.
 pub enum Surface {
-    plaster, brick, concrete, planks, metal, gravel, soil, framed, boards, ribbed
-    netting, tiles, sand, rock, grass, bark, leaves, glass, water, steel, lamp, pane
+    plaster, brick, concrete, tiles, planks, metal, steel, gravel, soil, sand, rock
+    grass, bark, leaves, glass, water, lamp, pane
     scanned(scan: Scan)
 
     pub stuff: Stuff => match self {
         plaster, brick, concrete, tiles, rock => .stone
-        planks, framed, boards, bark => .wood
-        metal, ribbed, netting, steel => .metal
+        planks, bark => .wood
+        metal, steel => .metal
         gravel, soil => .earth
         sand => .sand
         grass => .grass

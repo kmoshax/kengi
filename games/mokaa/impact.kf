@@ -1,4 +1,6 @@
 import engine.*
+import marking.*
+import marks
 import math.*
 
 const blood = rgb(0x4a0d0a)
@@ -35,7 +37,7 @@ fn drawImpact(_ shot: Shot, age: s) {
     if shot.stuff == .water { still.splash(shot.place, age, wide: 0.25m, speed: 4m/s) }
 
     let burst = burstOf(shot.stuff)
-    if burst.hole > 0m { leaveMark(shot.place, along: -shot.out, width: burst.hole, burst.dust * 0.5) }
+    if burst.hole > 0m { leave(marks.hole, at: shot.place, along: -shot.out, width: burst.hole, burst.dust * 0.5) }
 
     /// Most of it comes out of the wall, and a little goes back to where the bullet came from.
     let away = (shot.out - shot.way * 0.35).direction

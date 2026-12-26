@@ -28,14 +28,48 @@ pub const Level = struct {
         self.draft.save(name.slice()) catch |why| std.debug.panic("cannot save {s}: {t}", .{ name.slice(), why });
     }
 
-    pub fn mark(self: Level, name: core.Text, place: V3, yaw: f64) void {
-        self.draft.add(.places, .{ .position = small(place), .yaw = @floatCast(yaw), .pitch = 0, .name = shortName(name.slice()) });
+    pub fn mark(self: Level, name: core.Text, place: V3, yaw: f64, pitch: f64) void {
+        const is: scene.Place = .{ .position = small(place), .yaw = @floatCast(yaw), .pitch = @floatCast(pitch), .name = shortName(name.slice()) };
+        self.draft.add(.places, is);
     }
 
-    pub fn lamp(self: Level, place: V3, reach: f64, light: V3) void {
-        const down = .{ 0, -1, 0 };
-        const everywhere = -1;
-        self.draft.add(.lamps, .{ .position = small(place), .reach = @floatCast(reach), .color = small(light), .ahead = down, .narrow = everywhere });
+    pub fn lamp(self: Level, place: V3, reach: f64, light: V3, ahead: V3, wide: f64) void {
+        self.draft.add(.lamps, .{
+            .position = small(place),
+            .reach = @floatCast(reach),
+            .color = small(light),
+            .ahead = small(ahead),
+            .narrow = @floatCast(@cos(wide)),
+        });
+    }
+
+    pub fn water(self: Level, name: core.Text, low: V3, high: V3) void {
+        self.draft.add(.waters, .{ .low = small(low), .high = small(high), .name = shortName(name.slice()) });
+    }
+
+    pub fn region(self: Level, name: core.Text, middle: V3, size: V3, yaw: f64) void {
+        self.draft.add(.regions, .{ .name = shortName(name.slice()), .middle = small(middle), .size = small(size), .yaw = @floatCast(yaw) });
+    }
+
+    pub fn mesh(self: Level, corners: anytype, indices: core.List(i64), material: anytype) void {
+        const first = self.draft.map.count(.vertices);
+        for (corners.items) |corner| {
+            self.draft.corner(corner.place, corner.out, corner.on orelse onWorld(corner.place, corner.out), 1);
+        }
+        const group = self.draft.indicesOf(.of(material));
+        for (indices.items) |index| group.append(self.draft.map.gpa, first + @as(u32, @intCast(index))) catch @panic("OOM");
+    }
+
+    pub fn solid(self: Level, planes: anytype, low: V3, high: V3, stuff: anytype, stops_rays: bool) void {
+        const first = self.draft.map.count(.faces);
+        for (planes.items) |plane| self.draft.add(.faces, .{ .normal = small(plane.out), .far = @floatCast(plane.far) });
+        self.draft.add(.solids, .{
+            .low = small(low),
+            .high = small(high),
+            .first = first,
+            .planes = .{ .count = @intCast(planes.items.len), .lets_rays_through = !stops_rays },
+            .stuff = stuffOf(stuff),
+        });
     }
 
     pub fn addShape(self: Level, sides: core.List(core.List(V3)), material: anytype, stuff: anytype, solid: bool) void {
@@ -48,6 +82,11 @@ pub const Level = struct {
 
     pub fn put(self: Level, thing: things.Thing, at: anytype) void {
         self.draft.put(thing.draft, .of(at));
+    }
+
+    pub fn putKnown(self: Level, name: core.Text, at: anytype) void {
+        const frame: things.Frame = .of(at);
+        self.draft.add(.copies, copyIn(frame, self.draft.knownKind(shortName(name.slice()))));
     }
 
     pub fn loosen(self: Level, name: core.Text, thing: things.Thing, at: anytype, size: V3, hinge: V3, stuff: anytype) void {
@@ -122,8 +161,7 @@ const Draft = struct {
         const begin = self.map.count(.vertices);
         for (0..corners.len) |i| {
             const place = corners[if (is_turned) corners.len - 1 - i else i];
-            const whole = look.isWhole() and corners.len == 4;
-            self.corner(place, out, if (whole) whole_picture[i] else onWorld(place, out), 1);
+            self.corner(place, out, onWorld(place, out), 1);
         }
 
         const indices = self.indicesOf(look);
@@ -181,13 +219,14 @@ const Draft = struct {
 
     fn put(self: *Draft, thing: *const things.Draft, frame: things.Frame) void {
         const entry = self.stood.getOrPutValue(self.map.gpa, thing, .empty) catch @panic("OOM");
-        entry.value_ptr.append(self.map.gpa, .{
-            .position = small(frame.at),
-            .right = small(frame.right),
-            .up = small(frame.above),
-            .back = small(-frame.ahead),
-            .kind = undefined,
-        }) catch @panic("OOM");
+        entry.value_ptr.append(self.map.gpa, copyIn(frame, undefined)) catch @panic("OOM");
+    }
+
+    /// One that has only a name in the file.
+    fn knownKind(self: *Draft, name: [12]u8) u32 {
+        const kinds = std.mem.bytesAsSlice(scene.Kind, self.map.sections.getPtr(.kinds).items);
+        for (kinds, 0..) |kind, i| if (std.mem.eql(u8, &kind.name, &name)) return @intCast(i);
+        return self.number(.kinds, .{ .name = name, .first = 0, .count = 0 });
     }
 
     fn save(self: *Draft, name: []const u8) !void {
@@ -264,9 +303,6 @@ const Draft = struct {
         return entry.value_ptr.*;
     }
 };
-
-/// Pictures of one whole thing are stretched over a side.
-const whole_picture = [4]V2{ .{ 0, 0 }, .{ 0, 1 }, .{ 1, 1 }, .{ 1, 0 } };
 
 /// Lays a picture over walls and floors so that it repeats every metre of the world.
 fn onWorld(place: V3, out: V3) V2 {

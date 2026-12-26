@@ -43,13 +43,6 @@ pub const Surface = enum(u32) {
     metal = 4,
     gravel = 5,
     soil = 6,
-    /// Boards in a frame of thicker ones.
-    framed = 7,
-    boards = 8,
-    /// Painted metal with ribs around it.
-    ribbed = 9,
-    /// Wire with holes between.
-    netting = 10,
     tiles = 11,
     sand = 12,
     rock = 13,
@@ -65,10 +58,6 @@ pub const Surface = enum(u32) {
     /// An old window with a room behind it, of which its tint is all that one sees.
     pane = 21,
     _,
-
-    pub fn hasHoles(self: Surface) bool {
-        return self == .netting;
-    }
 };
 
 pub const Material = extern struct { tint: [3]f32, kind: Surface };
@@ -232,9 +221,6 @@ pub const Puff = extern struct {
     kind: PuffKind,
 };
 pub const PuffKind = enum(u32) { smoke, glow, flame };
-
-/// Where something went into a wall. `away` points out of the wall, and `color` is what comes to light where the surface came off.
-pub const Mark = extern struct { at: [3]f32, width: f32, away: [3]f32, color: [3]f32 };
 
 /// Light arriving at one point. `side` holds how it changes with direction: x, y, z. The w parts hold the usual
 /// distance to a wall the same way. `ahead` and `back` are the exact distances to the level along x, y and z.
@@ -490,7 +476,6 @@ pub const Frame = extern struct {
     scattered: At(Scattered) = .nowhere,
 
     puffs: At(Puff) = .nowhere,
-    marks: At(Mark) = .nowhere,
     scans: At(Scan) = .nowhere,
     /// Points along each side of `heights`.
     heights_side: u32 = 0,

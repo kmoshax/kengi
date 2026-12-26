@@ -63,10 +63,6 @@ const Solid = drawing.Pipelines("solid", .{
     .light = Computing{ .shader = "lightSolid" },
 });
 
-const Marks = drawing.Pipelines("marks", .{
-    .flat = Drawing{ .vertex = "markVertex", .pixel = "markPixel", .stains = true },
-});
-
 const Puffs = drawing.Pipelines("puffs", .{
     .soft = Drawing{ .vertex = "puffVertex", .pixel = "puffPixel", .clear = true },
 });
@@ -88,7 +84,7 @@ const Finish = drawing.Pipelines("finish", .{
 });
 
 /// How many there are in this picture of what the game draws itself.
-const Counts = struct { boxes: u32, marks: u32, puffs: u32, flats: u32 };
+const Counts = struct { boxes: u32, puffs: u32, flats: u32 };
 
 pub const Settings = struct {
     window: ?*c.SDL_Window = null,
@@ -141,7 +137,6 @@ pub const Renderer = struct {
     choosing: Choosing = .{},
     boxes: Boxes = .{},
     solid: Solid = .{},
-    marks: Marks = .{},
     puffs: Puffs = .{},
     gather: Gather = .{},
     finish: Finish = .{},
@@ -241,7 +236,6 @@ pub const Renderer = struct {
         self.choosing.free(gpu);
         self.boxes.free(gpu);
         self.solid.free(gpu);
-        self.marks.free(gpu);
         self.puffs.free(gpu);
         self.gather.free(gpu);
         self.finish.free(gpu);
@@ -326,7 +320,6 @@ pub const Renderer = struct {
         try self.lamp_cells.pipelines.refresh(&shop);
         try self.boxes.refresh(&shop);
         try self.solid.refresh(&shop);
-        try self.marks.refresh(&shop);
         try self.puffs.refresh(&shop);
         try self.gather.refresh(&shop);
         try self.finish.refresh(&shop);
@@ -436,7 +429,7 @@ pub const Renderer = struct {
         self.drawn_at = time;
 
         const commands = try gpu.begin(turn.list);
-        self.record(commands, turn, &frame, .{ .boxes = @intCast(boxes.len), .marks = @intCast(shared.leftMarks().len), .puffs = @min(shared.puff_count, bridge.max_puffs), .flats = @min(shared.overlay.flat_count, bridge.max_flats) });
+        self.record(commands, turn, &frame, .{ .boxes = @intCast(boxes.len), .puffs = @min(shared.puff_count, bridge.max_puffs), .flats = @min(shared.overlay.flat_count, bridge.max_flats) });
         if (self.window) |*window| window.copy(commands, self.targets.screen, ready.image);
         turn.clock.finish(commands, .flat);
         try self.finishTurn(ready, turn, commands);
@@ -530,7 +523,6 @@ pub const Renderer = struct {
         frame.lens = shared.lens;
         try self.flats.describe(&frame, room, shared);
         try describePuffs(&frame, room, shared.puffs[0..@min(shared.puff_count, bridge.max_puffs)]);
-        frame.marks = try copied(shaders.Mark, room, shared.leftMarks());
 
         frame.level = @intCast(@min(level.len, max_traced));
         frame.traced = @intCast(@min(if (strong) boxes.len else level.len, max_traced));
@@ -678,10 +670,7 @@ pub const Renderer = struct {
         pass.beginSolid(canvas.commands, images, self.drawn);
         drawBoxes(canvas.commands, self.boxes.get(.solid), counts.boxes);
         self.drawPieces(canvas, .solid);
-
-        canvas.say(0, .{ 0, 0 });
-        vk.use(canvas.commands, self.marks.get(.flat));
-        device.CmdDraw(canvas.commands, 6, counts.marks, 0, 0);
+        self.drawPieces(canvas, .stain);
         pass.end(canvas.commands, &(images.solid ++ .{images.depth}));
     }
 
