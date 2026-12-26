@@ -72,8 +72,8 @@ pub const Crowd = struct {
     };
 
     /// The models must live as long as this does.
-    pub fn init(gpa: std.mem.Allocator, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model, scans_before: usize) !Crowd {
-        var company: Company = try .init(gpa, models);
+    pub fn init(gpa: std.mem.Allocator, io: std.Io, gpu: *vk.Gpu, bindings: *Bindings, models: []const Model, scans_before: usize) !Crowd {
+        var company: Company = try .init(gpa, io, models);
         errdefer company.free(gpa);
         var most_soft: usize = 0;
         for (models) |model| most_soft = @max(most_soft, model.levels[0].soft_count);

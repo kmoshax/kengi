@@ -3,6 +3,8 @@
 const std = @import("std");
 const Io = std.Io;
 
+pub const Together = @import("team.zig").Together;
+
 /// A `Job` holds what it takes and what comes out, and has a function `do(*Job)`.
 pub fn Crew(comptime Job: type) type {
     return struct {

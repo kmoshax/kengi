@@ -22,6 +22,7 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | `vulkan` | a thin layer over Vulkan, and the window |
 | `drawing` | what the renderer and the pieces share. `drawing.zig` says what the renderer asks a piece |
 | `renderer` | one picture, from what the bridge holds. `record` in `renderer.zig` is the order. It names no piece |
+| `crew` | threads: a `Crew` works in the background for whoever must not wait, and `Together` does many equal jobs at once and comes back when all are done |
 | `bridge` | the memory that the engine and the game program share. Large data that changes a little at a time is in its `Ledger` |
 | `host` | starts the game program, replaces it when its code changes, and goes back after a crash |
 | `network` | the server decides, the client predicts its own player and draws others 6 ticks in the past. Each player is told what has changed in each entity since they last knew it: see `docs/research/network.md` |

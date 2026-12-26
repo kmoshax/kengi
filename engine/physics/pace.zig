@@ -15,13 +15,17 @@ pub const Pace = struct {
     /// First speeds are chosen so that mistakes in position go away. After moving, `settle` takes out the speed that came from that.
     pub const Round = enum { correct, settle };
 
-    const parts_each_step = 16;
+    /// So many parts in a second are enough, however many steps there are in it. A longer step is less exact.
+    const parts_each_second = 960;
+    const most_parts = 16;
 
     pub fn of(step: f32) Pace {
-        const seconds = step / parts_each_step;
+        const wanted = @ceil(step * parts_each_second - 0.01);
+        const parts: u32 = @intFromFloat(std.math.clamp(wanted, 1, most_parts));
+        const seconds = step / @as(f32, @floatFromInt(parts));
         const fastest = 0.25 / seconds;
         return .{
-            .parts = parts_each_step,
+            .parts = parts,
             .seconds = seconds,
             .contact = .init(@min(60, fastest), 10, seconds),
             .ground = .init(@min(120, fastest), 10, seconds),

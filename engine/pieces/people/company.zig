@@ -6,6 +6,7 @@ const Watch = @import("watch").Watch;
 const Around = @import("gaze.zig").Around;
 const Sight = @import("gaze.zig").Sight;
 const Body = @import("body.zig").Body;
+const Together = @import("crew").Together;
 const Model = @import("model.zig").Model;
 const Pile = @import("limp.zig").Pile;
 const DrawBody = @import("share.zig").DrawBody;
@@ -17,6 +18,9 @@ const V3 = math.V3;
 /// A body that was not shown for so many pictures is forgotten.
 const patience = 600;
 
+/// They help whoever draws. More of them would only wait for each other.
+const helpers = 3;
+
 /// The eye that sees this picture. Nobody in it has this key.
 const viewer = std.math.maxInt(u32);
 
@@ -25,6 +29,7 @@ pub const Company = struct {
     /// Everyone who was shown lately.
     bodies: std.AutoHashMapUnmanaged(Key, *Body) = .empty,
     pile: *Pile,
+    together: Together,
     /// Pictures so far.
     count: u64 = 0,
 
@@ -44,8 +49,10 @@ pub const Company = struct {
     };
 
     /// The models must live as long as this does.
-    pub fn init(gpa: std.mem.Allocator, models: []const Model) !Company {
-        return .{ .models = models, .pile = try .create(gpa) };
+    pub fn init(gpa: std.mem.Allocator, io: std.Io, models: []const Model) !Company {
+        const pile: *Pile = try .create(gpa);
+        errdefer gpa.destroy(pile);
+        return .{ .models = models, .pile = pile, .together = try .begin(gpa, io, helpers) };
     }
 
     pub fn free(self: *Company, gpa: std.mem.Allocator) void {
@@ -53,6 +60,7 @@ pub const Company = struct {
         while (each.next()) |body| freeBody(gpa, body.*);
         self.bodies.deinit(gpa);
         gpa.destroy(self.pile);
+        self.together.end(gpa);
     }
 
     fn freeBody(gpa: std.mem.Allocator, body: *Body) void {
@@ -65,18 +73,22 @@ pub const Company = struct {
         self.count += 1;
         self.leaveUnseen();
         self.pile.notice(moment.things);
-        self.pile.step(world, moment.dt);
 
         var sights: [max_bodies + 1]Sight = undefined;
         const around: Around = .{ .sights = self.findSights(&sights, moment.eye, looks), .light = moment.light, .day = moment.day };
-        for (looks) |look| {
-            if (look.model >= self.models.len) continue;
-            const body = try self.join(gpa, look);
-            body.was_there = body.last_used + 1 == self.count;
-            body.last_used = self.count;
-            body.step(look, around, world, self.pile, moment.dt);
-            if (moment.watch) |watch| body.examination.look(body, look, world, watch, moment.dt, moment.eye);
-        }
+        var room: [max_bodies]?*Body = undefined;
+        const bodies = room[0..looks.len];
+        for (looks, bodies) |look, *body| body.* = if (look.model < self.models.len) try self.join(gpa, look) else null;
+
+        // Whoever stands has nothing to do with the pile, so it can move meanwhile.
+        const steps: Steps(@TypeOf(world)) = .{ .looks = looks, .bodies = bodies, .around = around, .world = world, .pile = self.pile, .dt = moment.dt };
+        self.together.each(1 + looks.len, &steps, Steps(@TypeOf(world)).do);
+        for (0..looks.len) |number| if (steps.isInPile(number)) steps.move(number);
+
+        if (moment.watch) |watch| for (looks, bodies) |look, found| {
+            const body = found orelse continue;
+            body.examination.look(body, look, world, watch, moment.dt, moment.eye);
+        };
         if (self.count % 256 == 0) self.forgetOld(gpa);
     }
 
@@ -96,8 +108,15 @@ pub const Company = struct {
         return self.bodies.get(.{ .model = look.model, .key = look.key });
     }
 
+    /// They are in this picture.
     fn join(self: *Company, gpa: std.mem.Allocator, look: DrawBody) !*Body {
-        if (self.bodyOf(look)) |known| return known;
+        const body = self.bodyOf(look) orelse try self.make(gpa, look);
+        body.was_there = body.last_used + 1 == self.count;
+        body.last_used = self.count;
+        return body;
+    }
+
+    fn make(self: *Company, gpa: std.mem.Allocator, look: DrawBody) !*Body {
         try self.bodies.ensureUnusedCapacity(gpa, 1);
         const body = try gpa.create(Body);
         errdefer gpa.destroy(body);
@@ -143,3 +162,33 @@ pub const Company = struct {
         for (old[0..old_count]) |key| freeBody(gpa, self.bodies.fetchRemove(key).?.value);
     }
 };
+
+/// Everything that moves in one picture. Each job writes only to a body of its own, or to the pile.
+fn Steps(comptime World: type) type {
+    return struct {
+        looks: []const DrawBody,
+        bodies: []const ?*Body,
+        around: Around,
+        world: World,
+        pile: *Pile,
+        dt: f32,
+
+        const Self = @This();
+
+        fn do(self: *const Self, job: usize) void {
+            if (job == 0) return self.pile.step(self.world, self.dt);
+            if (!self.isInPile(job - 1)) self.move(job - 1);
+        }
+
+        /// Whether they lie there, or fall or stand up now.
+        fn isInPile(self: *const Self, number: usize) bool {
+            const body = self.bodies[number] orelse return false;
+            return body.limp != null or self.looks[number].limp;
+        }
+
+        fn move(self: *const Self, number: usize) void {
+            const body = self.bodies[number] orelse return;
+            body.step(self.looks[number], self.around, self.world, self.pile, self.dt);
+        }
+    };
+}

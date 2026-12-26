@@ -13,8 +13,8 @@ pub const Blind = struct {
     company: Company,
     last: f32 = 0,
 
-    pub fn init(gpa: std.mem.Allocator, models: []const Model) !Blind {
-        return .{ .gpa = gpa, .company = try .init(gpa, models) };
+    pub fn init(gpa: std.mem.Allocator, io: std.Io, models: []const Model) !Blind {
+        return .{ .gpa = gpa, .company = try .init(gpa, io, models) };
     }
 
     pub fn free(self: *Blind) void {

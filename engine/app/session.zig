@@ -135,7 +135,7 @@ pub const Session = struct {
         errdefer self.players[1].end();
         try self.recorder.hearing.start(self.gpa, self.clock(), self.players[0].host.shared, options.*);
         errdefer self.recorder.hearing.end();
-        self.blind = try .init(self.gpa, options.models);
+        self.blind = try .init(self.gpa, self.io, options.models);
     }
 
     /// The first player starts as everybody does who plays in a window.

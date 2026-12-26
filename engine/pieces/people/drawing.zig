@@ -35,12 +35,14 @@ pub const Piece = struct {
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     crowd: ?Crowd = null,
+    io: std.Io = undefined,
 
     pub fn isUsed(self: *const Piece, _: *const Shared) bool {
         return self.is_expected or self.models.len > 0;
     }
 
     pub fn refresh(self: *Piece, workshop: *const drawing.Workshop) !void {
+        self.io = workshop.io;
         try self.pipelines.refresh(workshop);
     }
 
@@ -50,7 +52,7 @@ pub const Piece = struct {
     }
 
     pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
-        if (self.crowd == null) self.crowd = try .init(shot.gpa, shot.gpu, shot.bindings, self.models, self.scans_before);
+        if (self.crowd == null) self.crowd = try .init(shot.gpa, self.io, shot.gpu, shot.bindings, self.models, self.scans_before);
         const casts = try self.crowd.?.animate(shot, shot.shared.pieces.people.shown());
         return casts.as(u32);
     }

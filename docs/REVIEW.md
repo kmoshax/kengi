@@ -14,6 +14,16 @@ What holds it back most is not a missing feature. It is that **`check` says "all
 Second, the whole world goes to everybody in every snapshot, so world size and player count hit a wall that is already close.
 Third, the picture misses the goal of 60 a second on real maps and with 64 people, and nothing reports that.
 
+**Where it stands**, on the evening of the same day:
+
+| Item | State |
+|---|---|
+| 1, 2, 3 | done |
+| 4 and idea B | done in `24706d4`: 180 → 50 kB/s for each of 64 players, and 2200 moving things in one match |
+| 5 | done, but the review was wrong about where the time goes. Of about 8 ms with 64 players, standing bodies took 1.2 ms, looking for faults 2.4 (only in `check`), and those who fall 3.3. Now those who stand move on four threads beside those who fall, and a fall is worked out 960 times in a second instead of 16 times in every picture. Moving 64 people took 4.1 ms at the median and takes 2.6, of which about 1.9 are looking for faults. Measured on a busy computer; the 8 ms at worst in release still have to be measured on a quiet one |
+| 6 | in work |
+| Idea A | done in `f5993d3` |
+
 ## 2. What is good and must stay
 
 - **Game and engine are two processes with shared memory** (`host/host.zig`). A crash in a game costs one restart, and a bad version falls back to the last good one. Bevy's hot patching covers only the binary crate, and skips a system whose parameters changed ([Bevy 0.17](https://bevy.org/news/bevy-0-17/)). Ours takes any change.
