@@ -21,6 +21,8 @@ const full_turn = 2 * std.math.pi;
 const slowest_walk = 0.4;
 /// Seconds for a step on the spot.
 const small_step = 0.26;
+/// How much of a step is done when nobody chooses another place for the foot any more, because it is almost there.
+const last_choice = 0.7;
 /// From the ankle to the ball of the foot, and how high the ankle is above the ground at least.
 pub const ball = 0.12;
 /// How far above and below the body there may be ground for its feet.
@@ -39,7 +41,9 @@ const Foot = struct {
 
     /// How far it is on its way to the next place, from 0 to 1. Nothing while it stands.
     swing: ?f32 = null,
-    /// How high the place is that it goes to. Another stair than it thought does not make it jump.
+    /// Where it will come down.
+    goal: ?V3 = null,
+    /// How high that is. Another stair than it thought does not make it jump.
     goes_to: ?f32 = null,
     /// How much higher than usual it goes, over what is in its way.
     raised: f32 = 0,
@@ -49,6 +53,7 @@ const Foot = struct {
 
     fn lift(self: *Foot) void {
         self.swing = 0;
+        self.goal = null;
         self.goes_to = null;
         self.lifted = .{ .at = self.at, .yaw = self.yaw };
     }
@@ -126,6 +131,11 @@ pub const Side = enum {
         };
     }
 };
+
+/// Begins and ends slowly.
+fn smooth(part: f32) f32 {
+    return part * part * (3 - 2 * part);
+}
 
 pub const Steps = struct {
     feet: std.EnumArray(Side, Foot) = .initFill(.{}),
@@ -213,10 +223,16 @@ pub const Steps = struct {
         const foot = self.feet.getPtr(side);
         const pace = self.pace;
         const part = @min(swing, 1);
-        const goal = self.nextPlace(body, side, world, 1 - part);
+        const finds_no_ground = foot.swing == 1;
+        const chooses = part < last_choice or finds_no_ground or foot.goal == null;
+        var goal = if (chooses) self.nextPlace(body, side, world, 1 - part) else foot.goal.?;
+        if (!chooses) goal[1] = groundNear(world, body.feet[1], goal) orelse goal[1];
+        foot.goal = goal;
         const goal_yaw = self.homeYaw(body, side);
 
-        const gone = part * part * (3 - 2 * part);
+        const gone = smooth(part);
+        const gone_before = smooth(foot.swing.?);
+        const nearer = if (finds_no_ground) 1 - @exp(-dt * 11) else @min(1, (gone - gone_before) / @max(1e-4, 1 - gone_before));
         const from = foot.lifted.at;
         const expected = foot.goes_to orelse goal[1];
         const goes_to = expected + (goal[1] - expected) * (1 - @exp(-dt * 20 / @max(0.15, 1 - part)));
@@ -227,7 +243,7 @@ pub const Steps = struct {
         const flatness = 1 - 0.6 * @min(1, @abs(rise) / 0.3);
         const lift = std.math.lerp(0.06, 0.24, pace.run) * flatness + @min(0.06, @abs(rise) * 0.3);
 
-        foot.at = from + (goal - from) * splat(gone);
+        foot.at += (goal - foot.at) * splat(nearer);
         foot.at[1] = from[1] + rise * risen + lift * @sin(std.math.pow(f32, part, 0.8) * std.math.pi);
         self.raise(foot, body, world, 1 - part, dt);
         foot.yaw = foot.lifted.yaw + shortest(goal_yaw - foot.lifted.yaw) * gone;
