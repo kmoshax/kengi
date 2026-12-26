@@ -351,8 +351,17 @@ pub const shadow_maps = 6;
 pub const finest_shadow = 12;
 pub const shadow_growth = 4;
 
+/// What falls from the sky is held back by roofs as light is, so it has shadow maps of its own, seen from where it comes. They follow those
+/// of the sun.
+pub const roof_maps = 2;
+pub const finest_roof = 20;
+pub const roof_growth = 10;
+pub const all_maps = shadow_maps + roof_maps;
+/// Metres from the eye toward the light and away from it. Nothing that throws a shadow or gets one is farther away.
+pub const shadow_depth = 20000;
+
 /// The picture, and all shadow maps.
-pub const views = 1 + shadow_maps;
+pub const views = 1 + all_maps;
 
 /// Triangles that are drawn together or not at all, with a ball around them.
 pub const Thing = extern struct {
@@ -377,6 +386,46 @@ pub const Draw = extern struct {
     first_vertex: i32 = 0,
     first: u32 = 0,
 };
+
+/// What falls from the sky, what it has left on the ground, and the clouds that it comes from. Whatever has a share goes from 0 to 1.
+pub const Weather = extern struct {
+    /// At 1 it is a cloudburst, with 50 mm in an hour.
+    rain: f32 = 0,
+    snow: f32 = 0,
+    /// How wet everything is that has no roof, and how much of it snow covers.
+    wet: f32 = 0,
+    white: f32 = 0,
+    /// Toward where it comes from, 1 long. The wind blows now here and now there, so over a longer time this is nearly straight up.
+    toward_sky: [3]f32 = .{ 0, 1, 0 },
+    /// What still shows through a closed cover of the sky above.
+    shows: f32 = 0,
+    /// Which way rain and snow go in a second, and how far they have come so far. That begins again after `falls_again` metres.
+    rain_way: [3]f32 = @splat(0),
+    /// How much of the sky clouds hide.
+    clouds: f32 = 0,
+    rain_fallen: [3]f32 = @splat(0),
+    /// How near the clouds are to one closed cover, through which no sun comes.
+    closed: f32 = 0,
+    snow_way: [3]f32 = @splat(0),
+    /// The share of the light that is lost on each metre between drops and flakes.
+    mist: f32 = 0,
+    snow_fallen: [3]f32 = @splat(0),
+    /// Whether anything falls or lies there, so that the maps of the roofs are made.
+    is_there: u32 = 0,
+    /// The light of a closed cover, right above.
+    cover: [3]f32 = @splat(0),
+    unused: f32 = 0,
+};
+
+/// Each layer of what falls fills a box around the eye, and each box is so many times as large as the one before.
+pub const fall_layers = 3;
+pub const finest_fall = 8;
+pub const fall_growth = 3;
+/// All boxes fit into this, and so do steps of an eighth of the way.
+pub const falls_again = 576;
+/// The most drops or flakes in one layer, and the most splashes.
+pub const most_falling = 8192;
+pub const most_splashes = 6144;
 
 /// So many metres from the eye a picture begins.
 pub const picture_begins = 0.05;
@@ -404,7 +453,7 @@ pub const Frame = extern struct {
     unused: f32 = 0,
     before: Before = .{},
     /// From the world to each of the shadow maps.
-    suns: [shadow_maps][16]f32 = undefined,
+    suns: [all_maps][16]f32 = undefined,
     eye: [3]f32,
     time: f32,
     /// Toward the sun or the moon.
@@ -490,6 +539,7 @@ pub const Frame = extern struct {
     open: At(Probe) = .nowhere,
     murk: Murk = .{},
     air: Air,
+    weather: Weather = .{},
     /// One for each of `air_heights`.
     scattered: At(Scattered) = .nowhere,
 
@@ -548,13 +598,15 @@ pub const Read = enum(u32) {
     /// All pictures so far in one. They take turns: one is read while the other is written.
     gathered_read,
     other_gathered_read,
+    /// What falls before everything else, which is new in each picture. Its colours are multiplied already by how much they hide.
+    falling_read,
 };
 
 /// Pictures the shaders write.
 pub const Written = enum(u32) { screen, hdr_written, air_written, glow_written, glow_wide_written, glow_widest_written, behind_written, sky_written, gathered_written, other_gathered_written };
 
 /// Places for each of the two. Every one is filled, because a shader may only declare places that hold something.
-pub const picture_places = 15;
+pub const picture_places = 16;
 
 /// The most pieces that the world can be made of.
 pub const piece_places = 8;

@@ -1,0 +1,114 @@
+//! Rain, snow and clouds. Roofs hold off by themselves what falls, and everything else gets wet or white.
+//!
+//! A game says when the weather changes, and shows it. Everybody sees the same:
+//!
+//!   entity Land(max: 1) {
+//!       skies = Skies()
+//!
+//!       on update { if clock > 60s && skies.next != storm { skies.turn(to: storm, at: 60s) } }
+//!   }
+//!
+//!   for land in Land.all { land.skies.show(); land.skies.hear(from: eye) }
+import engine.*
+import math.*
+import sound.*
+
+pub struct Weather {
+    /// How hard it rains or snows, from 0 to 1: a cloudburst, or so much snow that one does not see the end of a street.
+    pub rain: float = 0
+    pub snow: float = 0
+    /// How much of the sky clouds hide. With 1 they are one cover, and there is no sun.
+    pub clouds: float = 0.35
+    pub wind: vec3<m/s> = 0
+}
+
+pub const fair = Weather()
+pub const gray = Weather(clouds: 1)
+pub const drizzle = Weather(rain: 0.12, clouds: 0.95, wind: (0.8, 0, 0.5)m/s)
+pub const rainy = Weather(rain: 0.45, clouds: 1, wind: (1.6, 0, 0.9)m/s)
+pub const storm = Weather(rain: 1, clouds: 1, wind: (4, 0, 2.2)m/s)
+pub const snowy = Weather(snow: 0.45, clouds: 1, wind: (0.6, 0, 0.3)m/s)
+pub const blizzard = Weather(snow: 1, clouds: 1, wind: (5, 0, 2)m/s)
+
+/// A cloudburst on stones and roofs, far and near. Each comes from another side, so walls hold it off and windows let it in.
+const rainOnRoofs = steady(80dB, [hiss(from: 180Hz, to: 1400Hz, rises: 2.6s), hiss(from: 1800Hz, to: 5200Hz, rises: 1.3s, louder: -6dB)])
+const rainOnStones = steady(76dB, [hiss(from: 900Hz, to: 4200Hz, rises: 0.9s), hiss(from: 3800Hz, to: 11000Hz, rises: 0.5s, louder: -4dB)])
+const rainOnLeaves = steady(77dB, [hiss(from: 500Hz, to: 2600Hz, rises: 1.7s), hiss(from: 2400Hz, to: 8000Hz, rises: 0.7s, louder: -7dB)])
+
+/// Until the next kind of weather is there.
+const turning = 25s
+
+/// The weather of a land, on its way from one kind to the next. It only changes when it is told to, and all that happens in between follows
+/// from the clock.
+pub struct Skies {
+    pub next = fair
+    last = fair
+    turned: s = -1000s
+    wetBefore: float = 0
+    whiteBefore: float = 0
+
+    pub now: Weather => weather(at: clock)
+
+    /// It begins to change now, or did so at some time after the last change.
+    pub fn turn(to: Weather, at: s = clock) {
+        let before = weather(at: at)
+        wetBefore = wet(at: at)
+        whiteBefore = white(at: at)
+        last = before
+        next = to
+        turned = at
+    }
+
+    fn weather(at: s) -> Weather => between(last, next, smooth((at - turned) / turning))
+
+    /// How wet the ground is.
+    fn wet(at: s) -> float => clamp(wetBefore + falls(at) / 1s * (next.rain > 0 ? 0.01 + next.rain * 0.06 : -0.006), 0, 1)
+
+    /// How much of the ground lies under snow.
+    fn white(at: s) -> float => clamp(whiteBefore + falls(at) / 1s * (next.snow > 0 ? next.snow * 0.03 : -0.004 - next.rain * 0.03), 0, 1)
+
+    /// Since something new falls, or nothing does.
+    fn falls(_ time: s) -> s => max(time - turned - turning / 2, 0s)
+
+    /// As if it had been like this for a long time.
+    pub fn begin(with: Weather) {
+        next = with
+        last = with
+        turned = clock - 1000s
+        wetBefore = with.rain > 0 ? 1 : 0
+        whiteBefore = with.snow > 0 ? 1 : 0
+    }
+
+    /// In `on view`.
+    pub fn show() { showWeather(now, wet(at: clock), white(at: clock)) }
+
+    /// In `on view` too. It changes only every few steps, so that the ways to it need not be looked for all the time.
+    pub fn hear(from: vec3<m>) {
+        let rain = now.rain
+        if rain < 0.02 { return }
+
+        let here: vec3<m> = (round(from.x / 4m) * 4m, from.y, round(from.z / 4m) * 4m)
+        let quieter = mix(-26dB, to: 0dB, power(rain, 0.5))
+        goOn(rainOnRoofs, at: here + (11, 9, 5)m, louder: quieter)
+        goOn(rainOnStones, at: here + (-6, 4, 7)m, louder: quieter)
+        goOn(rainOnLeaves, at: here + (-3, 7, -11)m, louder: quieter)
+    }
+}
+
+/// Clouds come before the rain, and go after it.
+fn between(_ last: Weather, _ next: Weather, _ share: float) -> Weather {
+    let falling = smooth(share * 2 - 1)
+    return Weather(
+        rain: mix(last.rain, to: next.rain, falling),
+        snow: mix(last.snow, to: next.snow, falling),
+        clouds: mix(last.clouds, to: next.clouds, smooth(share * 2)),
+        wind: mix(last.wind, to: next.wind, share),
+    )
+}
+
+fn smooth(_ part: float) -> float {
+    let share = clamp(part, 0, 1)
+    return share * share * (3 - 2 * share)
+}
+
+native fn showWeather(_ weather: Weather, _ wet: float, _ white: float)

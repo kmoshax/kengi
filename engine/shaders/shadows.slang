@@ -1,4 +1,5 @@
-// The shadow maps of the sun or the moon. They lie side by side in one picture, and each reaches farther than the one before it.
+// The shadow maps of the sun or the moon, and those of the rain. They lie side by side in one picture, and each reaches farther than the
+// one before it.
 import spline;
 __exported import frame;
 
@@ -33,7 +34,7 @@ float shadowTexel(int map) {
 /// The share of the four nearest texels that let the light through. `texel` is counted from the middle of the first one.
 float lightAtTexel(int map, float2 texel, float depth) {
     float2 uv = (texel + 0.5) * frame.shadow_texel;
-    uv.x = (uv.x + map) / shadow_maps;
+    uv.x = (uv.x + map) / all_maps;
     return textures[shadow_map].SampleCmpLevelZero(compare, uv, depth);
 }
 

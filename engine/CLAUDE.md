@@ -53,6 +53,9 @@ library that puts something into the world has a `PartOfWorld`: see `native/wall
 What it remembers from tick to tick is its `Memory`, which goes to the next program with the world, so nothing that affects the match may
 be remembered anywhere else.
 
+`library/weather` lets it rain and snow. A game only says when the weather turns and into what. All between follows from the clock, so nothing
+is sent. Roofs are found by two more shadow maps, seen from where the rain comes: see `docs/research/weather.md`.
+
 `library/physics` moves every entity that has a `Body`, on the server and after all updates. What the entity holds is the truth, so it
 is sent, glides and survives a crash like everything else, and what lies still costs no bytes. Whoever plays bumps into things where they
 see them, because the server and the client both ask the world of that tick (`worldAt` and `worldSeenAt` in `native/match.zig`).

@@ -36,6 +36,7 @@ pub fn begin() void {
     shared.sky = .{ 0, 9, 0.1 };
     shared.ground = .{ 0.17, 0.16, 0.12 };
     shared.film = .natural;
+    shared.weather = .{};
     shared.mouse = .held;
 }
 

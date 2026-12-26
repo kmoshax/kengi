@@ -35,6 +35,13 @@ pub fn beginClear(commands: c.VkCommandBuffer, targets: *const Targets, size: [2
     begin(commands, .{ .extent = .{ .width = size[0], .height = size[1] } }, &colors, &depth);
 }
 
+/// What passes by before all of that, over nothing.
+pub fn beginFalling(commands: c.VkCommandBuffer, falling: vk.Image, depth_image: vk.Image, size: [2]u32) void {
+    const color = attached(falling, c.VK_ATTACHMENT_LOAD_OP_CLEAR, c.VK_ATTACHMENT_STORE_OP_STORE);
+    const depth = attached(depth_image, c.VK_ATTACHMENT_LOAD_OP_LOAD, c.VK_ATTACHMENT_STORE_OP_NONE);
+    begin(commands, .{ .extent = .{ .width = size[0], .height = size[1] } }, &.{color}, &depth);
+}
+
 fn attached(image: vk.Image, begins: c.VkAttachmentLoadOp, ends: c.VkAttachmentStoreOp) c.VkRenderingAttachmentInfo {
     return .{
         .sType = c.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,

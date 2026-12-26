@@ -1,0 +1,43 @@
+import engine.*
+import math.*
+import weather.*
+
+/// How long one kind of weather stays before the next one comes.
+const lasts = 170s
+
+/// The weather of a round. Every level begins with its own.
+entity Sky(max: 1) {
+    skies = Skies()
+    changes = 0
+
+    on start {
+        changes = 0
+        skies.begin(with: kindOfWeather(changes))
+    }
+
+    on update {
+        while clock >= lasts * (changes + 1) {
+            changes += 1
+            skies.turn(to: kindOfWeather(changes), at: lasts * changes)
+        }
+    }
+
+    on view { skies.show() }
+}
+
+/// Mostly it is dry, because everybody should see far most of the time.
+fn kindOfWeather(_ number: int) -> Weather {
+    let sun = placeOnMap("sun", 0)?.look ?? Look()
+    let luck = chance(floor(sun.yaw / 0.01rad) * 31 + floor(sun.pitch / 0.01rad) * 7 + number * 5)
+    return luck < 0.4 ? fair
+        : luck < 0.55 ? gray
+        : luck < 0.67 ? drizzle
+        : luck < 0.8 ? rainy
+        : luck < 0.88 ? storm
+        : luck < 0.96 ? snowy
+        : blizzard
+}
+
+fn hearRain(from: vec3<m>) {
+    for sky in Sky.all { sky.skies.hear(from: from) }
+}

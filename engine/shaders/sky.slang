@@ -60,11 +60,16 @@ float3 withClouds(float3 direction, float3 color, float3 shining) {
 
     float here = cloudCover(position, pixel_size);
     float nearer_light = cloudCover(position + toward_light, pixel_size);
-    float thick = smoothstep(0.52, 0.80, here) * smoothstep(0.03, 0.22, direction.y);
+    // The more clouds there are, the smaller are the gaps between them.
+    float gap = 0.87 - frame.weather.clouds;
+    float thick = smoothstep(gap, gap + 0.28, here) * smoothstep(0.03, 0.22, direction.y);
 
     // Where the side toward the light is thinner, they are bright.
     float3 cloud_color = frame.sun_light * 0.42 * saturate(0.62 + (here - nearer_light) * 2.6) + sky(float3(0, 1, 0)) * 0.55
         + sky(normalize(direction * float3(1, 0, 1) + float3(0, 0.05, 0))) * 0.35;
+
+    // From below, a closed cover shows only where it is thicker.
+    cloud_color *= lerp(1, 1.45 - 0.85 * here, frame.weather.closed);
 
     color += shining * (1 - thick);
     return lerp(color, cloud_color, thick * 0.88);

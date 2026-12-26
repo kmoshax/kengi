@@ -1,4 +1,5 @@
-//! The shadow maps of the sun or the moon. All of them follow the eye, and each reaches farther than the one before it.
+//! The shadow maps of the sun or the moon, and those of the rain, which tell what lies under a roof. All of them follow the eye, and each
+//! reaches farther than the one before it.
 const std = @import("std");
 const math = @import("math");
 const shaders = @import("shaders");
@@ -9,11 +10,14 @@ const c = vk.c;
 const V3 = math.V3;
 const splat = math.splat;
 
-const map_count = shaders.shadow_maps;
+const map_count = shaders.all_maps;
+const sun_count = shaders.shadow_maps;
 /// So many are made anew for every picture.
 const always = 2;
-/// Metres from the eye toward the light and away from it. Nothing that throws a shadow or gets one is farther away.
-const depth = 20_000;
+/// The finest map of the roofs is made anew after so many pictures, and the far one after so many of those.
+const roof_pause = 4;
+const far_roof_pause = 8;
+const depth = shaders.shadow_depth;
 
 pub const Shadows = struct {
     /// All maps, side by side.
@@ -47,13 +51,27 @@ pub const Shadows = struct {
         frame.shadow_texel = 1 / size;
 
         var reach: f32 = shaders.finest_shadow;
-        for (&self.maps, &frame.suns, 0..) |*map, *sun, number| {
+        for (self.maps[0..sun_count], 0..) |*map, number| {
             const is_due = hasTurn(number, count) or map.isLeftBehind(frame.eye, reach);
             if (is_due) map.follow(goal(frame, number, reach), frame.sun_direction, reach, size);
             self.due.setValue(number, is_due);
-            sun.* = map.sun;
             reach *= shaders.shadow_growth;
         }
+
+        reach = shaders.finest_roof;
+        for (self.maps[sun_count..], sun_count.., 0..) |*map, number, roof| {
+            const is_due = frame.weather.is_there != 0 and (roofHasTurn(roof, count) or map.isLeftBehind(frame.eye, reach));
+            if (is_due) map.follow(frame.eye, frame.weather.toward_sky, reach, size);
+            self.due.setValue(number, is_due);
+            reach *= shaders.roof_growth;
+        }
+        for (&frame.suns, self.maps) |*sun, map| sun.* = map.sun;
+    }
+
+    /// Never both at once.
+    fn roofHasTurn(roof: usize, count: u64) bool {
+        const turn = count % (roof_pause * far_roof_pause);
+        return if (roof == 0) turn % roof_pause == 0 else turn == roof_pause / 2;
     }
 
     /// Of the far maps only one is made at a time, and each half as often as the one before it.

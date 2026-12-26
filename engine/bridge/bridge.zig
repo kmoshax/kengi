@@ -137,6 +137,18 @@ const Walls = @Tuple(types: {
 /// What everything is photographed on.
 pub const Film = enum(u32) { natural, vivid };
 
+/// What a game says about the weather. Whatever has a share goes from 0 to 1. `shaders.Weather` is what follows from it.
+pub const Weather = extern struct {
+    rain: f32 = 0,
+    snow: f32 = 0,
+    /// How wet everything is that has no roof, and how much of it snow covers.
+    wet: f32 = 0,
+    white: f32 = 0,
+    clouds: f32 = 0.35,
+    /// In metres for each second.
+    wind: [3]f32 = @splat(0),
+};
+
 pub const Shared = extern struct {
     /// The engine raises `asked` to run `command`. The game sets `answered` to the same number when it is done.
     asked: u32,
@@ -173,6 +185,7 @@ pub const Shared = extern struct {
     /// The colour below the horizon, where nothing is built.
     ground: [3]f32,
     film: Film,
+    weather: Weather,
     /// Seconds since the last picture, and how many pixels this one has.
     picture_dt: f32,
     picture_size: [2]f32,

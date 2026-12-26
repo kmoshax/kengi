@@ -134,6 +134,14 @@ void judge() {
     frame.broken.black = black / sample_count;
 }
 
+/// Who meets a white field with the usual light gets a gray one, so photographers give snow about one step more. Rooms are not full of it,
+/// and darker than the snow outside.
+float forSnow(float average) {
+    static const float more_steps = 1;
+    float snow_light = 0.6 * brightness(frame.weather.cover);
+    return exp2(more_steps * frame.weather.white * saturate(average / max(snow_light, 1e-4)));
+}
+
 /// An eye opens and closes slowly, and only so far that shade stays darker than sunlight. Whoever suddenly looks at something else has
 /// eyes that are used to it already.
 [shader("compute")] [numthreads(1, 1, 1)]
@@ -151,7 +159,7 @@ void adapt() {
     }
 
     float average = sum / sample_count;
-    float wanted = usual_light * pow(usual / exp2(average), share);
+    float wanted = usual_light * pow(usual / exp2(average), share) * forSnow(exp2(average));
     float before = frame.adapted.exposure;
     float seconds = clamp(frame.time - frame.adapted.time, 0, 0.1);
     bool is_used_to_it = before <= 0 || frame.before.is_known == 0;
@@ -216,6 +224,15 @@ float3 withGlow(float3 color, float2 uv) {
     return lerp(color, glowing, 0.055);
 }
 
+/// What falls passes by so quickly that each picture shows other drops, so it comes to all others only here.
+float3 behindFalling(float3 color, float2 uv) {
+    float2 size;
+    textures[falling_read].GetDimensions(size.x, size.y);
+    float2 last = float2(frame.drawn) - 0.5;
+    float4 falling = textures[falling_read].SampleLevel(smooth, min(uv * float2(frame.drawn), last) / size, 0);
+    return color * (1 - falling.a) + falling.rgb;
+}
+
 /// As if the eye looked at something else. The pictures that make things glow are blurred already.
 float3 blurred(float3 color, float2 uv) {
     float3 out_of_focus = color;
@@ -237,6 +254,7 @@ void finish(uint3 id : SV_DispatchThreadID) {
     float2 size = float2(width, height);
     float2 uv = (id.xy + 0.5) / size;
     float3 color = withGlow(sharpened(int2(id.xy), int2(size)), uv);
+    if (frame.weather.is_there != 0) color = behindFalling(color, uv);
     if (frame.lens.blur > 0) color = blurred(color, uv);
 
     // Darker toward the corners, as through a lens.

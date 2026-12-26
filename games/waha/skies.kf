@@ -1,0 +1,32 @@
+import engine.*
+import math.*
+import weather.*
+
+/// How long one kind of weather stays before the next one comes.
+const lasts = 130s
+
+/// Rain is rare here, and everybody is glad when it comes.
+entity Sky(max: 1) {
+    skies = Skies()
+    changes = 0
+
+    on start { changes = 0 }
+
+    on update {
+        while clock >= lasts * (changes + 1) {
+            changes += 1
+            skies.turn(to: kindOfWeather(changes), at: lasts * changes)
+        }
+    }
+
+    on view { skies.show() }
+}
+
+fn kindOfWeather(_ number: int) -> Weather {
+    let luck = chance(number * 13)
+    return luck < 0.5 ? fair : luck < 0.65 ? gray : luck < 0.8 ? drizzle : luck < 0.93 ? rainy : storm
+}
+
+fn hearRain(from: vec3<m>) {
+    for sky in Sky.all { sky.skies.hear(from: from) }
+}

@@ -1,9 +1,11 @@
 // Lights everything solid, once for each pixel, from what the pieces told about it.
 import air;
 import lit;
+import mirror;
 import murk;
 import picture;
 import shadows;
+import weather;
 
 /// The largest number that a picture of light can hold.
 static const float farthest = 65504;
@@ -115,6 +117,37 @@ float3 sunBefore(int2 pixel, float along, float3 direction) {
     return frame.sun_light * airAt(pixel, along).sun * mist * (0.35 + 1.2 * pow(saturate(dot(direction, frame.sun_direction) * 0.5 + 0.5), 5));
 }
 
+/// What water that stands on something mirrors, and what comes out of it.
+float3 throughPuddle(float3 below, Puddle puddle, float3 position, float3 to_eye) {
+    static const float straight = 0.02;
+    static const float rough = 0.06;
+
+    float shows = (straight + (1 - straight) * grazing(puddle.normal, to_eye)) * puddle.share;
+    // Not worth a ray where so little of it would be seen. On wet stones that is sooner than in a still puddle.
+    float least = lerp(0.06, 0.018, smoothstep(0.75, 1, puddle.share));
+    shows *= smoothstep(least, 2 * least, shows);
+    if (shows <= 0) return below;
+
+    float3 way = reflect(-to_eye, puddle.normal);
+    way.y = abs(way.y);
+    float3 shown = mirrored(position + puddle.normal * 0.02, way);
+    if (frame.sun_direction.y > 0) {
+        float3 glitter = 3.14159 * shine(puddle.normal, to_eye, frame.sun_direction, rough, straight) * saturate(dot(puddle.normal, frame.sun_direction));
+        below += glitter * puddle.share * frame.sun_light * sunlit(position, puddle.normal, 0);
+    }
+    return below * (1 - shows) + shown * shows;
+}
+
+/// Light on something that the weather has reached.
+float3 lightInWeather(Seen seen, float3 position, float3 to_eye, float along) {
+    // What is held right before the eye only seems to be somewhere else, and no snow stays on it.
+    bool is_in_front = along <= front_ends;
+    float pixel_size = along * frame.tan_y * 2 / frame.drawn.y;
+    Puddle puddle = weathered(seen, is_in_front ? frame.eye : position, pixel_size, is_in_front);
+    float3 light = lightFrom(seen, position, to_eye);
+    return puddle.share > 0.01 ? throughPuddle(light, puddle, position, to_eye) : light;
+}
+
 float3 colorAt(int2 pixel) {
     float3 way = wayThrough((pixel + 0.5) / float2(frame.drawn));
     float3 direction = normalize(way);
@@ -134,7 +167,9 @@ float3 colorAt(int2 pixel) {
     // What grows knows how it stands among its neighbours, so they must not count twice.
     bool grows = seen.nature == thin || seen.nature == crown;
     seen.open = grows ? min(seen.open, open) : seen.open * open;
-    return hazy(lightFrom(seen, frame.eye + way * along, -direction), direction, far) + in_air;
+    float3 position = frame.eye + way * along;
+    float3 light = frame.weather.is_there != 0 ? lightInWeather(seen, position, -direction, along) : lightFrom(seen, position, -direction);
+    return hazy(light, direction, far) + in_air;
 }
 
 [shader("compute")] [numthreads(8, 8, 1)]

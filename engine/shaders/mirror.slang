@@ -1,4 +1,5 @@
 // What can be seen in a mirror: the world itself, found by a ray.
+import weather;
 import world;
 __exported import light;
 
@@ -6,7 +7,7 @@ __exported import light;
 float3 lightOf(Hit hit, float3 position) {
     float sun = saturate(dot(hit.normal, frame.sun_direction));
     if (sun > 0) sun *= sunlit(position, hit.normal, float2(0));
-    return hit.color * (frame.sun_light * sun + bounced(position, hit.normal));
+    return weatheredColor(hit.color, hit.normal, position) * (frame.sun_light * sun + bounced(position, hit.normal));
 }
 
 /// What a mirror would show in this direction.

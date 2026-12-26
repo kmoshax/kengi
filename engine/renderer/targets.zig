@@ -21,6 +21,8 @@ pub const Targets = struct {
     depth: vk.Image,
     /// The light before anything was drawn that lets it shine through, if a piece of the world reads it.
     behind: ?vk.Image,
+    /// What falls before everything else, if there is any weather.
+    falling: ?vk.Image,
     /// How open places are to their surroundings, and the sunlight in the air, at half size.
     air: vk.Image,
     /// What shines, each a quarter the size of the last.
@@ -32,7 +34,7 @@ pub const Targets = struct {
 
     const solid_count = drawing.solid_formats.len;
 
-    pub fn init(gpu: *vk.Gpu, width: u32, height: u32, looks_behind: bool) !Targets {
+    pub fn init(gpu: *vk.Gpu, width: u32, height: u32, looks_behind: bool, has_weather: bool) !Targets {
         const full: vk.Image.Settings = .{ .width = width, .height = height, .format = drawing.hdr_format, .usage = 0 };
         var solid: [solid_count]vk.Image = undefined;
         for (&solid, drawing.solid_formats, 0..) |*image, format, place| {
@@ -46,6 +48,7 @@ pub const Targets = struct {
             .solid = solid,
             .depth = try .init(gpu, with(full, .{ .usage = drawn_depth | read, .format = depth_format })),
             .behind = if (looks_behind) try .init(gpu, with(full, .{ .usage = computed | read })) else null,
+            .falling = if (has_weather) try .init(gpu, with(full, .{ .usage = drawn | read })) else null,
             .air = try .init(gpu, smaller(full, 2)),
             .glow = .{
                 try .init(gpu, smaller(full, 4)),
@@ -88,6 +91,7 @@ pub const Targets = struct {
     pub fn free(self: *const Targets, gpu: *vk.Gpu) void {
         for (self.always() ++ self.gathered) |image| image.free(gpu);
         if (self.behind) |behind| behind.free(gpu);
+        if (self.falling) |falling| falling.free(gpu);
     }
 
     /// Before anything can be drawn to them. Only what was gathered goes from one picture to the next.
@@ -95,6 +99,7 @@ pub const Targets = struct {
         for (self.always()) |image| vk.discard(commands, image);
         if (!keeps_gathered) for (self.gathered) |image| vk.discard(commands, image);
         if (self.behind) |behind| vk.discard(commands, behind);
+        if (self.falling) |falling| vk.discard(commands, falling);
     }
 
     /// Tells the shaders which number stands for which image.
@@ -117,6 +122,7 @@ pub const Targets = struct {
             .sky_read = sky,
             .gathered_read = self.gathered[0],
             .other_gathered_read = self.gathered[1],
+            .falling_read = self.falling orelse self.hdr(),
         }), .init(.{
             .screen = self.screen,
             .hdr_written = self.hdr(),

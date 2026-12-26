@@ -28,6 +28,7 @@ const Shelf = @import("scans").Shelf;
 const Targets = targets.Targets;
 pub const Times = @import("clock.zig").Times;
 const Turn = @import("turn.zig").Turn;
+const Weather = @import("weather.zig").Weather;
 const Bindings = drawing.Bindings;
 const Computing = drawing.Computing;
 const Drawing = drawing.Drawing;
@@ -160,6 +161,7 @@ pub const Renderer = struct {
     progress: drawing.Progress = .{},
     scans: Scans = .{ .shelf = null, .of_world = &.{} },
     air: Air,
+    weather: Weather = .{},
     light: Light,
     flats: Flats,
     lamp_cells: LampCells,
@@ -188,7 +190,7 @@ pub const Renderer = struct {
         gpu.who = "air";
         const air: Air = try .init(&gpu);
         gpu.who = "targets";
-        const images: Targets = try .init(&gpu, settings.width, settings.height, false);
+        const images: Targets = try .init(&gpu, settings.width, settings.height, false, false);
         images.bind(&bindings, shadows.image, air.sky);
         gpu.who = "probes";
         const light: Light = try .init(&gpu);
@@ -230,6 +232,7 @@ pub const Renderer = struct {
         self.flats.free(gpu);
         self.lamp_cells.free(gpu);
         self.air.free(gpu);
+        self.weather.pipelines.free(gpu);
         self.adapted.free(gpu);
         self.targets.free(gpu);
         self.shadows.free(gpu);
@@ -321,6 +324,7 @@ pub const Renderer = struct {
         }
 
         try self.air.pipelines.refresh(&shop);
+        try self.weather.pipelines.refresh(&shop);
         try self.light.pipelines.refresh(&shop);
         try self.choosing.refresh(&shop);
         try self.lamp_cells.pipelines.refresh(&shop);
@@ -357,14 +361,16 @@ pub const Renderer = struct {
         };
     }
 
-    /// Makes the images anew when the window has another size, or when the world begins or ends to need what is behind clear things.
-    fn fitTargets(self: *Renderer, width: u32, height: u32, looks_behind: bool) !void {
+    /// Makes the images anew when the window has another size, when the world begins or ends to need what is behind clear things, and when
+    /// something falls for the first time.
+    fn fitTargets(self: *Renderer, width: u32, height: u32, looks_behind: bool, falls: bool) !void {
         const old = &self.targets;
-        if (width == old.width and height == old.height and looks_behind == (old.behind != null)) return;
+        const has_weather = falls or old.falling != null;
+        if (width == old.width and height == old.height and looks_behind == (old.behind != null) and has_weather == (old.falling != null)) return;
         const gpu = &self.gpu;
         gpu.who = "targets";
         defer gpu.who = "core";
-        const new: Targets = try .init(gpu, width, height, looks_behind);
+        const new: Targets = try .init(gpu, width, height, looks_behind, has_weather);
         old.free(gpu);
         self.targets = new;
         self.movement.forget();
@@ -407,7 +413,7 @@ pub const Renderer = struct {
         const turn = self.nextTurn();
         turn.ready_at = ready.since;
         turn.began_at = self.now();
-        if (self.window) |window| try self.fitTargets(window.width, window.height, false);
+        if (self.window) |window| try self.fitTargets(window.width, window.height, false, false);
         self.count += 1;
         try self.refreshFlats();
         try self.recordFlats(ready, turn, 0);
@@ -422,7 +428,7 @@ pub const Renderer = struct {
 
         const size = if (self.window) |window| .{ window.width, window.height } else .{ self.targets.width, self.targets.height };
         try self.refreshPipelines(shared);
-        try self.fitTargets(size[0], size[1], self.looksBehind());
+        try self.fitTargets(size[0], size[1], self.looksBehind(), Weather.isThere(shared.weather));
         self.count += 1;
 
         if (!self.canDrawWorld()) return self.drawFlats(ready, turn, camera, shared, time);
@@ -518,6 +524,7 @@ pub const Renderer = struct {
         const is_seen = camera.view > 0;
         var frame = view.look(if (is_seen) camera else .{}, shape, Movement.offsetOf(self.count, self.drawn), shared, time);
         frame.turn = Movement.turnOf(self.count);
+        self.weather.describe(&frame, shared.weather, std.math.clamp(time - self.drawn_at, 0, 0.1));
         try self.movement.describe(&frame, room, boxes);
         frame.tick = @truncate(self.count);
         frame.drawn = self.drawn;
@@ -633,6 +640,7 @@ pub const Renderer = struct {
         clock.finish(commands, .lit);
 
         self.drawClear(&canvas, counts);
+        self.drawFalling(&canvas);
         clock.finish(commands, .clear);
 
         self.gatherPicture(commands, frame);
@@ -708,6 +716,14 @@ pub const Renderer = struct {
         vk.use(canvas.commands, self.puffs.get(.soft));
         device.CmdDraw(canvas.commands, 6, counts.puffs, 0, 0);
         pass.end(canvas.commands, &.{ images.hdr(), images.moved() });
+    }
+
+    fn drawFalling(self: *const Renderer, canvas: *const drawing.Canvas) void {
+        if (canvas.frame.weather.is_there == 0) return;
+        const falling = self.targets.falling.?;
+        pass.beginFalling(canvas.commands, falling, self.targets.depth, self.drawn);
+        self.weather.draw(canvas);
+        pass.end(canvas.commands, &.{falling});
     }
 
     fn computePieces(self: *Renderer, canvas: *const drawing.Canvas) void {

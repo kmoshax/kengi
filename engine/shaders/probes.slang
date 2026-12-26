@@ -2,6 +2,7 @@
 import noise;
 import light;
 import box_rays;
+import weather;
 import world;
 
 /// The nearest thing along a ray: one of the first `box_count` boxes, or the world.
@@ -24,7 +25,7 @@ float3 lightAlong(float3 from, float3 direction, Hit hit) {
         float sun = saturate(dot(hit.normal, frame.sun_direction));
         if (sun > 0) sun *= sunlit(position, hit.normal, 0);
         // Last time's probes light what we hit, so light keeps bouncing.
-        light = hit.color * (frame.sun_light * sun + lastingLamplight(position, hit.normal) + bounced(position, hit.normal));
+        light = weatheredColor(hit.color, hit.normal, position) * (frame.sun_light * sun + lastingLamplight(position, hit.normal) + bounced(position, hit.normal));
     }
     return light;
 }

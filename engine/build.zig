@@ -100,6 +100,7 @@ const libraries = .{
     .physics = .{ .math, .physics },
     .paths = .{ .scene, .paths },
     .sound = .{ .math, .sound },
+    .weather = .{ .math, .bridge },
     .building = .{ .scene, .shaders },
     .dressing = .{.tailor},
 };
@@ -375,7 +376,7 @@ fn tellingPart(settings: Maker, kaflang: []const u8) *std.Build.Step.Compile {
 
 /// The core's own shaders. Each file is compiled by itself, so a mistake in one holds up no other, and only what changed is
 /// made again.
-const shader_files = [_][]const u8{ "atmosphere", "things", "lamps", "probes", "boxes", "puffs", "solid", "gather", "finish", "flat" };
+const shader_files = [_][]const u8{ "atmosphere", "things", "lamps", "probes", "boxes", "puffs", "solid", "falling", "gather", "finish", "flat" };
 
 fn buildShaders(b: *std.Build, own: []const u8) void {
     const step = b.step("shaders", "Compile the shaders for a game");

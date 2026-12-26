@@ -50,7 +50,8 @@ float depthAt(float2 pixel) {
 /// what `traceWorld` knows nothing of. `start` between 0 and 1 is how much of the first step is left out.
 Found seenInPicture(float3 from, float3 way, float start) {
     static const int steps = 32;
-    static const int halvings = 5;
+    // Far away a small part of a step is many metres.
+    static const int halvings = 8;
     static const Found unknown = { Met.unknown, float3(0) };
 
     float4 begins = mul(frame.view, float4(from, 1));
@@ -66,8 +67,9 @@ Found seenInPicture(float3 from, float3 way, float start) {
     float share = saturate(min(until_edge.x, until_edge.y));
     float3 step = along * share / steps;
 
-    for (int i = 0; i < steps; i++) {
-        float3 here = first + step * (i + 1 - start);
+    // The last step is shorter, and ends where the ray does. What lies near the horizon is met only there.
+    for (int i = 0; i <= steps; i++) {
+        float3 here = first + step * min(i + 1 - start, steps);
         if (depthAt(here.xy) <= here.z) continue;
 
         float3 back = step * 0.5;

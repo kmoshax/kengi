@@ -225,6 +225,8 @@ pub const Drawing = struct {
     clear: bool = false,
     /// Lies on the finished picture, over everything. Its colours are already multiplied by how much they hide.
     flat: bool = false,
+    /// Something clear that is so quick that no picture may remember it. Its colours are already multiplied by how much they hide.
+    passes: bool = false,
     /// Something clear that hides most of what is behind it. Its pixels are `Clear` and tell how it moved.
     moves: bool = false,
     /// Something clear whose nearest part hides all others of it.
@@ -372,6 +374,7 @@ fn stage(module: c.VkShaderModule, name: [*:0]const u8, kind: u32, constants: *c
 fn formatsOf(wanted: Drawing) []const c.VkFormat {
     if (wanted.shadow) return &.{};
     if (wanted.flat) return &.{screen_drawn_format};
+    if (wanted.passes) return &.{hdr_format};
     return if (wanted.clear) &clear_formats else &solid_formats;
 }
 
@@ -392,7 +395,7 @@ fn depthOf(wanted: Drawing) c.VkPipelineDepthStencilStateCreateInfo {
     return .{
         .sType = c.VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
         .depthTestEnable = @intFromBool(!wanted.flat),
-        .depthWriteEnable = @intFromBool(wanted.hides_itself or !(wanted.clear or wanted.stains or wanted.flat)),
+        .depthWriteEnable = @intFromBool(wanted.hides_itself or !(wanted.clear or wanted.passes or wanted.stains or wanted.flat)),
         .depthCompareOp = if (wanted.shadow) c.VK_COMPARE_OP_LESS_OR_EQUAL else c.VK_COMPARE_OP_GREATER_OR_EQUAL,
     };
 }
@@ -416,7 +419,14 @@ fn mixingOf(wanted: Drawing) [solid_formats.len]c.VkPipelineColorBlendAttachment
     var over = mixed;
     over.srcColorBlendFactor = c.VK_BLEND_FACTOR_ONE;
 
+    // How much of what is behind is hidden adds up, for whoever puts both together.
+    var over_nothing = over;
+    over_nothing.colorWriteMask |= c.VK_COLOR_COMPONENT_A_BIT;
+    over_nothing.srcAlphaBlendFactor = c.VK_BLEND_FACTOR_ONE;
+    over_nothing.dstAlphaBlendFactor = c.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+
     if (wanted.pixel == null) return @splat(kept);
+    if (wanted.passes) return .{ over_nothing, kept, kept, kept, kept };
     if (wanted.flat) return .{ over, kept, kept, kept, kept };
     if (wanted.clear) return .{ mixed, if (wanted.moves) mixed else kept, kept, kept, kept };
     if (wanted.stains) return .{ mixed, mixed_open, mixed, kept, kept };

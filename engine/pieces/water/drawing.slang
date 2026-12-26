@@ -13,6 +13,7 @@ import water.foam;
 import water.squares;
 import water.surface;
 import water.wakes;
+import weather;
 import world;
 
 static Sea sea = *(Sea*)frame.pieces[water_place];
@@ -221,6 +222,7 @@ float4 seenFromAbove(Body body, WaterPoint input, float3 to_eye, float far) {
     Shape shape = shapeAt(sea, input.rest, openShare(sea, coast));
     Wake wake = wakeAt(sea, input.rest, coast.depth);
     float2 slope = shape.slope + wake.slope - input.onward * breakerShape(breaker).y * breaker.height;
+    if (frame.weather.rain > 0 && isUnderOpenSky(input.world + float3(0, 0.3, 0))) slope += rainOnWater(input.rest, pixel_size);
     float3 water_normal = normalize(float3(-slope.x, 1, -slope.y));
     // A thin film lies as flat as the sand below it.
     float3 normal = normalize(lerp(sand_normal, water_normal, smoothstep(0, 0.08, film)));

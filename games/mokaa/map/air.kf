@@ -24,6 +24,7 @@ pub fn hearAir(eye: vec3<m>) {
     goOn(windInTrees, at: here + (34, 16, 12)m)
     goOn(windOverRoofs, at: here + (-26, 22, 24)m)
     goOn(windFar, at: here + (-8, 20, -36)m)
+    hearRain(from: eye)
 
     /// Two of these overlap, so that it never sounds like a clock.
     hearFarBattle(here, every: 3.7s, salt: 0)

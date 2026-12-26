@@ -17,11 +17,23 @@ float2 placeInSky(float3 direction) {
     return (float2(around, up) * (size - 1) + 0.5) / size;
 }
 
-/// The clear sky, from the horizon up. A little light is left at night.
-float3 airColor(float3 direction) {
+/// The sky without clouds, from the horizon up. A little light is left at night.
+float3 clearSky(float3 direction) {
     float night = 1 - smoothstep(-0.20, 0.25, frame.day);
     float3 at_night = lerp(float3(0.030, 0.045, 0.080), float3(0.008, 0.014, 0.035), sqrt(saturate(direction.y)));
     return textures[sky_read].SampleLevel(smooth, placeInSky(direction), 0).rgb + at_night * night;
+}
+
+/// The colour of the air. Under a closed cover of clouds it is three times as bright above as at the horizon, on whatever side the sun is
+/// (Moon and Spencer, "Illumination from a non-uniform sky", 1942).
+float3 airColor(float3 direction) {
+    float3 clear = clearSky(direction);
+    if (frame.weather.closed <= 0) return clear;
+
+    // At dusk nothing else is left. The middle of the sky is only half as bright as all of it on average.
+    static const float sky_through = 0.5;
+    float3 cover = frame.weather.cover + clearSky(float3(0, 1, 0)) * sky_through;
+    return lerp(clear, cover * (1 + 2 * saturate(direction.y)) / 3 + clear * frame.weather.shows, frame.weather.closed);
 }
 
 /// The light of a probe that arrives from everywhere on a surface. It never falls below zero, not even opposite to a single strong light
@@ -54,7 +66,7 @@ float airOnWay(float3 direction, float far, float falls) {
 /// more of it.
 float3 throughAir(float3 direction, float far) {
     Air air = frame.air;
-    return exp(-air.gas * airOnWay(direction, far, air.gas_falls) - air.haze_takes * airOnWay(direction, far, air.haze_falls));
+    return exp(-air.gas * airOnWay(direction, far, air.gas_falls) - air.haze_takes * airOnWay(direction, far, air.haze_falls) - frame.weather.mist * far);
 }
 
 /// What the eye sees of a colour so far away. In the end only the sky is left, as it is above that part of the horizon.
