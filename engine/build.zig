@@ -10,9 +10,10 @@ const packages = .{
     .meshes = .{ "meshes/meshes.zig", .{.math} },
     .watch = .{ "watch/watch.zig", .{.math} },
     .input = .{ "input/input.zig", .{} },
-    .sound = .{ "sound/sound.zig", .{ .math, .hot, .physics } },
+    .sound = .{ "sound/sound.zig", .{ .math, .hot, .kept, .physics } },
     .shaders = .{ "shaders/layout.zig", .{} },
     .hot = .{ "hot/hot.zig", .{.side} },
+    .kept = .{ "kept/kept.zig", .{.hot} },
     .images = .{ "images/images.zig", .{.hot} },
     .outlines = .{ "outlines/outlines.zig", .{ .hot, .shaders } },
     .scans = .{ "scans/scans.zig", .{.images} },
@@ -45,7 +46,7 @@ const packages = .{
     .water_drawing = .{ "pieces/water/drawing.zig", .{ .foam, .math, .shaders, .bridge, .vulkan, .drawing, .water } },
     .puffs = .{ "renderer/puffs.zig", .{ .math, .hot, .shaders } },
     .renderer = .{ "renderer/renderer.zig", .{ .math, .puffs, .watch, .images, .outlines, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces } },
-    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .images, .outlines, .scans, .scene, .sound, .bridge, .host, .network, .people, .moving, .water, .vrm, .vulkan, .renderer } },
+    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .kept, .versions, .images, .outlines, .scans, .scene, .sound, .bridge, .host, .network, .people, .moving, .water, .vrm, .vulkan, .renderer } },
 };
 const Package = std.meta.FieldEnum(@TypeOf(packages));
 
@@ -56,7 +57,14 @@ const hot_parts = .{
     .characters = .{.people},
     .sounds = .{.sound},
     .bodies = .{ .people, .moving, .bridge },
-    .lists = .{ .block_shapes, .block_choice, .puffs, .outlines, .difference },
+    .lists = .{ .block_shapes, .block_choice, .puffs, .outlines, .difference, .kept },
+};
+
+/// What takes long to make and is kept in files, and where the code begins that makes it. When any file changes that this code uses, it is
+/// made again.
+const made_by = .{
+    .characters = "vrm/vrm.zig",
+    .sounds = "sound/takes.zig",
 };
 
 /// On which side of the borders around the fast parts something is compiled, or whether there are no borders.
@@ -117,6 +125,7 @@ const Maker = struct {
         inline for (uses) |used| new.addImport(@tagName(used), switch (used) {
             .c => self.headers(),
             .side => self.sideOfBorder(),
+            .versions => self.versions(),
             .pieces => self.drawnPieces(),
             .shares => self.shares(),
             else => self.module(used),
@@ -127,6 +136,17 @@ const Maker = struct {
     fn sideOfBorder(self: *Maker) *Module {
         const options = self.b.addOptions();
         options.addOption(Side, "side", self.side);
+        return options.createModule();
+    }
+
+    /// The package `versions`: a number for each thing in `made_by`.
+    fn versions(self: *Maker) *Module {
+        const options = self.b.addOptions();
+        inline for (@typeInfo(@TypeOf(made_by)).@"struct".field_names) |name| {
+            var code: Code = .{ .b = self.b };
+            code.follow(@field(made_by, name));
+            options.addOption(u64, name, code.hash.final());
+        }
         return options.createModule();
     }
 
@@ -174,6 +194,35 @@ const Maker = struct {
             .target = self.target,
             .optimize = self.mode,
         }).createModule();
+    }
+};
+
+/// A file, and everything that it imports.
+const Code = struct {
+    b: *std.Build,
+    known: std.StringHashMapUnmanaged(void) = .empty,
+    hash: std.hash.Wyhash = .init(0),
+
+    fn follow(self: *Code, path: []const u8) void {
+        const b = self.b;
+        const entry = self.known.getOrPut(b.allocator, path) catch @panic("OOM");
+        if (entry.found_existing) return;
+
+        b.dependOnFileContents(b.path(path));
+        const text = b.root.root_dir.handle.readFileAlloc(b.graph.io, b.pathJoin(&.{ b.root.sub_path, path }), b.allocator, .unlimited) catch |reason|
+            std.debug.panic("cannot read {s}: {t}", .{ path, reason });
+        self.hash.update(text);
+
+        var imports = std.mem.splitSequence(u8, text, "@import(\"");
+        _ = imports.first();
+        while (imports.next()) |rest| {
+            const name = std.mem.sliceTo(rest, '"');
+            if (std.mem.endsWith(u8, name, ".zig")) {
+                self.follow(std.fs.path.resolvePosix(b.allocator, &.{ std.fs.path.dirname(path).?, name }) catch @panic("OOM"));
+            } else inline for (@typeInfo(@TypeOf(packages)).@"struct".field_names) |package| {
+                if (std.mem.eql(u8, name, package)) self.follow(@field(packages, package)[0]);
+            }
+        }
     }
 };
 

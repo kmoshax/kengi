@@ -26,7 +26,7 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: Options) !void {
 
     const hearing = try gpa.create(Hearing);
     defer gpa.destroy(hearing);
-    try hearing.start(gpa, .{ .io = io }, player.host.shared, options.sounds);
+    try hearing.start(gpa, .{ .io = io }, player.host.shared, options);
     defer hearing.end();
     try hearing.workBeside();
     const speakers: ?Speakers = .open(hearing);

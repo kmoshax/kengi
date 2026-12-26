@@ -26,7 +26,7 @@ pub const Sound = struct {
     /// Decibels, 1 m away.
     loudness: f32 = 0,
     is_steady: bool = false,
-    takes: [most]Take = undefined,
+    takes: [most]Take = @splat(.{ .samples = &.{}, .course = &.{} }),
     take_count: u32 = 0,
 
     pub fn take(self: *const Sound, chance: u32) ?Take {

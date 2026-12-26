@@ -3,6 +3,9 @@ const std = @import("std");
 const Model = @import("people").Model;
 const scene = @import("scene");
 const vrm = @import("vrm");
+const Kept = @import("kept").Kept;
+const KeyOf = @import("kept").KeyOf;
+const versions = @import("versions");
 const check = @import("check.zig");
 const help = @import("options.zig").help;
 const Match = @import("match.zig").Match;
@@ -54,18 +57,19 @@ fn readCharacters(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, 
     const results = try gpa.alloc(anyerror!void, models.len);
     defer gpa.free(results);
 
+    const kept: Kept = .{ .gpa = gpa, .io = io, .folder = options.kept };
     var group: std.Io.Group = .init;
     defer group.cancel(io);
     var files = Options.filesOf(options.characters);
-    for (models, results) |*model, *result| group.async(io, readInto, .{ arena, gpa, io, files.next().?, model, result });
+    for (models, results) |*model, *result| group.async(io, readInto, .{ arena, kept, files.next().?, model, result });
     try group.await(io);
 
     for (results) |result| try result;
     return models;
 }
 
-fn readInto(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, path: []const u8, model: *Model, result: *anyerror!void) void {
-    result.* = if (readCharacter(arena, gpa, io, path)) |known| {
+fn readInto(arena: std.mem.Allocator, kept: Kept, path: []const u8, model: *Model, result: *anyerror!void) void {
+    result.* = if (readCharacter(arena, kept, path)) |known| {
         model.* = known;
     } else |reason| reason;
     result.* catch |reason| std.log.err("cannot use the character {s}: {t}", .{ path, reason });
@@ -84,8 +88,14 @@ fn readShapes(arena: std.mem.Allocator, io: std.Io, options: Options) ![]const s
     return shapes;
 }
 
-fn readCharacter(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Model {
-    const file = try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited);
-    defer gpa.free(file);
-    return .init(arena, gpa, try vrm.read(arena, gpa, io, file));
+fn readCharacter(arena: std.mem.Allocator, kept: Kept, path: []const u8) !Model {
+    const file = try std.Io.Dir.cwd().readFileAlloc(kept.io, path, kept.gpa, .unlimited);
+    defer kept.gpa.free(file);
+    var key: KeyOf(Model) = .of(versions.characters);
+    key.add(file);
+    if (kept.read(Model, arena, key)) |model| return model;
+
+    const model: Model = try .init(arena, kept.gpa, try vrm.read(arena, kept.gpa, kept.io, file));
+    kept.write(Model, key, &model);
+    return model;
 }

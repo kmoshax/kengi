@@ -95,7 +95,7 @@ pub const Session = struct {
 
         const hearing = try gpa.create(Hearing);
         errdefer gpa.destroy(hearing);
-        try hearing.start(gpa, clock, self.players[0].host.shared, options.sounds);
+        try hearing.start(gpa, clock, self.players[0].host.shared, options);
         errdefer hearing.end();
         self.recorder = .{ .gpa = gpa, .hearing = hearing };
 

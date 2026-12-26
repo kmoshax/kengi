@@ -15,6 +15,7 @@ const side = @import("side").side;
 const Border = @import("border.zig").Border;
 
 pub const panic = @import("panic.zig").panic;
+pub const layoutOf = @import("crossing.zig").layoutOf;
 
 comptime {
     _ = @import("panic.zig");
