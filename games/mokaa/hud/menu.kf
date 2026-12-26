@@ -2,7 +2,6 @@ import engine.*
 import math.*
 import mokaa.*
 import screen.*
-import settings.*
 
 const rowHigh = 0.046
 const rowWide = 0.62
@@ -10,7 +9,7 @@ const rowWide = 0.62
 const columns = [-0.67, 0.05]
 const firstRow = 0.32
 
-/// Escape opens it over the match, which goes on. Rows are chosen with the mouse, the arrow keys, or the cross of a gamepad.
+/// Escape opens it over the match, which goes on, or over what comes before a match. Rows are chosen with the mouse, the arrow keys, or the cross of a gamepad.
 struct Menu {
     shown = Spring()
     isOpen = false
@@ -21,13 +20,19 @@ struct Menu {
     /// Whether the mouse holds the scale of that row.
     isHeld = false
     pointer: vec2 = 0
+    /// Whether they have just chosen to leave the match.
+    leaves = false
 
-    fn draw(_ pane: Pane, _ dt: s) {
-        if wentDown(.escape) || wentDown(.padStart) {
-            if !isWaiting { isOpen = !isOpen }
+    fn draw(_ pane: Pane, _ dt: s, opensByKey: bool) {
+        leaves = false
+        let isCalled = wentDown(.escape) || wentDown(.padStart)
+        if isOpen && isCalled {
+            isOpen = isWaiting
             isWaiting = false
         } else if isOpen {
             work()
+        } else {
+            isOpen = isCalled && opensByKey
         }
         if isOpen {
             takeHands()
@@ -44,7 +49,7 @@ struct Menu {
         drawTitle(sheet, "Keys", at: columns[0])
         drawTitle(sheet, "Settings", at: columns[1])
         for i in 0..<Deed.all.count { drawKey(sheet, i) }
-        for i in 0..<Entry.all.count { drawEntry(sheet, i) }
+        for i in 0..<entries().count { drawEntry(sheet, i) }
     }
 
     fn work() {
@@ -59,7 +64,7 @@ struct Menu {
         if hands.pointer != pointer && !isHeld { row = rowAt(hands.pointer / 2) ?? row }
         pointer = hands.pointer
         let step = (wentDown(.down) || wentDown(.padDown) ? 1 : 0) - (wentDown(.up) || wentDown(.padUp) ? 1 : 0)
-        row = clamp(row + step, 0, Deed.all.count + Entry.all.count - 1)
+        row = clamp(row + step, 0, Deed.all.count + entries().count - 1)
 
         let isClicked = wentDown(.leftMouse) && rowAt(pointer / 2) == row
         let isTaken = isClicked || wentDown(.enter) || wentDown(.padSouth)
@@ -69,13 +74,13 @@ struct Menu {
             return
         }
 
-        let entry = Entry.all[row - Deed.all.count]
+        let entry = entries()[row - Deed.all.count]
         if entry.isScale {
             let side = (hands.holds([.right, .padRight]) ? 1 : 0) - (hands.holds([.left, .padLeft]) ? 1 : 0)
             if side != 0 { entry.slide(to: entry.part() + side * 0.008) }
             if isHeld { entry.slide(to: (pointer.x / 2 - columns[1] - scaleFrom) / scaleWide) }
         } else if isTaken {
-            if entry == .end { leave() }
+            leaves = entry == .end
             isOpen = false
         }
     }
@@ -88,13 +93,16 @@ struct Menu {
     }
 
     fn drawEntry(_ pane: Pane, _ number: int) {
-        let entry = Entry.all[number]
+        let entry = entries()[number]
         let isHere = row == Deed.all.count + number
         let place = pane.moved(by: (columns[1], firstRow - (number + (entry.isScale ? 0 : 1)) * rowHigh))
         drawRow(place, entry.title, entry.said(), isHere)
         if entry.isScale { drawScale(place, entry.part(), isHere ? soot : chalk) }
     }
 }
+
+/// Nobody can leave a match before there is one.
+fn entries() -> [Entry] => own() == null ? Entry.all.filter(entry => entry != .end) : Entry.all
 
 fn rowAt(_ place: vec2) -> int? {
     let number = floor((firstRow + rowHigh / 2 - place.y) / rowHigh)
@@ -103,9 +111,9 @@ fn rowAt(_ place: vec2) -> int? {
     if !isInColumn(place, 1) { return null }
 
     // One row is left free between the scales and what follows.
-    let scales = Entry.all.filter(entry => entry.isScale).count
+    let scales = entries().filter(entry => entry.isScale).count
     if number < scales { return Deed.all.count + number }
-    return number > scales && number <= Entry.all.count ? Deed.all.count + number - 1 : null
+    return number > scales && number <= entries().count ? Deed.all.count + number - 1 : null
 }
 
 fn isInColumn(_ place: vec2, _ column: int) -> bool => place.x > columns[column] && place.x < columns[column] + rowWide

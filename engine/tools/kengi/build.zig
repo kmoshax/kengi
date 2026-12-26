@@ -66,8 +66,7 @@ pub const Build = struct {
     fn stepsFor(mode: Mode) []const []const u8 {
         return switch (mode) {
             .serve => &.{"serve"},
-            .join => &.{"play"},
-            .play => &.{ "play", "serve" },
+            .play, .join => &.{ "play", "serve" },
             .check => &.{ "check", "serve" },
             .tour, .build, .run => &.{ "play", "serve", "check" },
         };

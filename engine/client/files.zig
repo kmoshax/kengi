@@ -36,6 +36,7 @@ pub const Files = struct {
     pub fn init(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, options: *Options, needs: enum { pictures, no_pictures }) !Files {
         options.content.lettering = try .read(arena, io, options.fonts);
         options.content.album = try .list(arena, io, options.pictures);
+        options.content.levels = try levels.list(arena, io, options.folders());
         const pictures = try arena.alloc(Waiting, if (needs == .pictures) options.content.album.files.len else 0);
         for (pictures) |*picture| picture.* = .{};
         return .{

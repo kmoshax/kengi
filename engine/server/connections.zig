@@ -105,7 +105,7 @@ pub const Server = struct {
 
     pub fn seatOf(self: *const Server, slot: usize) Seat {
         const player = &self.players[slot];
-        if (!player.used) return .{};
+        if (!player.used or !player.plays) return .{};
         return .{ .kind = if (player.bot) .bot else .person, .who = player.who };
     }
 
@@ -176,8 +176,9 @@ pub const Server = struct {
     }
 
     fn remove(self: *Server, slot: usize) void {
-        self.players[slot].used = false;
-        self.callFor(slot, .leave);
+        const player = &self.players[slot];
+        player.used = false;
+        if (player.plays) self.callFor(slot, .leave);
     }
 
     fn receive(self: *Server) void {
@@ -197,8 +198,9 @@ pub const Server = struct {
                 if (data.len < net.hello_size) return error.BadPacket;
                 const version = try reader.take(u64);
                 const who = try reader.take(u64);
+                const plays = try reader.take(u8) != 0;
                 if (!try self.isHere(&reader)) return self.tellLevel(from);
-                try self.welcome(from, version, who);
+                try self.welcome(from, version, who, plays);
             },
             .input => {
                 // Whoever is unknown was here before the match began again.
@@ -210,7 +212,7 @@ pub const Server = struct {
         }
     }
 
-    fn welcome(self: *Server, from: Address, version: u64, who: u64) !void {
+    fn welcome(self: *Server, from: Address, version: u64, who: u64, plays: bool) !void {
         if (version != net.versionOf(self.host.shared)) return self.refuse(from, "a different version of the game");
         const slot = self.placeOf(from) orelse self.placeAwaiting(who) orelse self.freePlace() orelse self.placeOfBot() orelse
             return self.refuse(from, "the server is full");
@@ -218,10 +220,10 @@ pub const Server = struct {
         const player = &self.players[slot];
         const is_new = !player.used;
         if (is_new or player.is_awaited) {
-            player.* = .{ .used = true, .who = who, .address = from, .token = self.random.random().int(u32) };
+            player.* = .{ .used = true, .who = who, .plays = plays, .address = from, .token = self.random.random().int(u32) };
             self.told[slot].begin();
         }
-        if (is_new) self.callFor(slot, .join);
+        if (is_new and plays) self.callFor(slot, .join);
         // Whoever asks for a place knows nothing of the world.
         self.told[slot].forget();
         player.heard = self.wire.clock.now();
@@ -375,6 +377,8 @@ pub const Server = struct {
 
 const Player = struct {
     used: bool = false,
+    /// Whoever only looks on has a place, and nothing in the world.
+    plays: bool = true,
     bot: bool = false,
     /// Somebody plays here, but has not come yet.
     is_awaited: bool = false,

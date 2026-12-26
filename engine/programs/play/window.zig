@@ -8,16 +8,34 @@ const Hands = @import("hands.zig").Hands;
 const client = @import("client");
 const Hearing = client.Hearing;
 const Home = client.Home;
+const Matches = @import("matches.zig").Matches;
+const Rehearsal = @import("rehearsal.zig").Rehearsal;
 const Options = client.Options;
 const Player = client.Player;
 const seconds = client.seconds;
 
-/// Where the match is, or the program that will say it.
-pub const Place = struct { server: ?net.Address = null, neighbour: ?*client.Neighbour = null };
+/// The match that the window begins with.
+pub const First = union(enum) {
+    elsewhere: net.Address,
+    usual,
+    /// What a menu of the game asks for.
+    asked,
+};
 
-/// `files` have not been read yet.
-pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *client.Files, place: Place, home_folder: ?Home, began: i96) !void {
+/// `files` have not been read yet. `command` starts a server on this computer.
+pub fn play(
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    options: *Options,
+    files: *client.Files,
+    first: First,
+    command: []const []const u8,
+    planned: Rehearsal,
+    home_folder: ?Home,
+    began: i96,
+) !void {
     var home = home_folder;
+    var rehearsal = planned;
     // The desktop knows the window by it.
     _ = c.SDL_SetAppMetadata(options.title(), null, options.title());
     if (!c.SDL_Init(c.SDL_INIT_VIDEO | c.SDL_INIT_GAMEPAD)) return error.NoWindow;
@@ -38,9 +56,16 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *clien
         .renderer = &renderer,
         .player = &player,
         .hearing = hearing,
-        .server = place.server,
-        .neighbour = place.neighbour,
+        .has_match = first != .asked,
+        .knows_match = first != .asked,
     };
+    var matches: Matches = .{ .gpa = gpa, .io = io, .options = options, .start = &start, .hearing = hearing, .command = command };
+    defer matches.end();
+    switch (first) {
+        .elsewhere => |server| start.server = server,
+        .usual => try matches.startUsual(),
+        .asked => {},
+    }
     try start.begin();
     defer start.end();
     var speakers: ?Speakers = null;
@@ -65,6 +90,7 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *clien
             },
             .leave => return,
         }
+        if (rehearsal.isThere()) rehearsal.act(seconds(time - began), &hands.input);
 
         if (start.step != .done) {
             try start.goOn();
@@ -72,28 +98,22 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *clien
                 try hearing.workBeside();
                 if (speakers == null) speakers = .open(hearing);
                 try beginning.tell();
-                beginning = .{ .began = time };
             }
         }
 
-        if (player.nextLevel()) |level| {
-            hearing.rest();
-            try start.follow(level);
-        }
-
-        const plays = start.step == .done;
-        if (start.hasGame()) player.advance(if (plays) hands.input else .{}, dt);
-        if (player.hasLost()) return error.NoConnection;
-        if (plays) {
+        if (start.hasGame()) {
+            player.advance(hands.input, dt);
+            try matches.follow();
             const shared = player.host.shared;
-            if (shared.wishes.leaves) return;
+            if (shared.wishes.ends_program) return;
             hands.speed = shared.wishes.mouse_speed;
             hands.escape_is_taken = shared.asked_keys.has(.escape);
             hands.follow(shared.mouse, shared.camera.view);
             if (speakers) |*opened| opened.follow(shared.wishes.volume);
             if (home) |*kept| kept.keep(&shared.settings) catch |reason| std.log.err("what was chosen cannot be kept: {t}", .{reason});
-            hearing.show(player.host.shared.camera);
         }
+        const plays = start.step == .done;
+        if (plays) hearing.show(player.host.shared.camera);
 
         const nobody_looks = ready == null;
         if (nobody_looks) {
@@ -101,7 +121,10 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *clien
             continue;
         }
         if (start.hasGame()) try player.draw(&renderer, ready.?, null, seconds(time - began)) else try renderer.drawNothing(ready.?);
-        if (!plays) beginning.sawPicture(net.realNow(io), !start.hasSomethingToShow());
+        if (plays) {
+            beginning = .{ .began = time };
+        } else beginning.sawPicture(net.realNow(io), !start.hasSomethingToShow());
+        if (try rehearsal.look(gpa, io, seconds(time - began), &renderer)) return;
         try title.count(&renderer, time);
     }
 }

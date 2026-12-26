@@ -20,6 +20,8 @@ pub const Match = struct {
     /// The file of the level that is played. Nothing in a game without maps.
     map: []const u8 = "",
     world: ?scene.Map = null,
+    /// Where further levels are.
+    folders: []const u8,
     /// Holds both.
     level: std.heap.ArenaAllocator,
 
@@ -39,6 +41,7 @@ pub const Match = struct {
             .server = undefined,
             .clock = clock,
             .next = undefined,
+            .folders = plan.levels,
             .level = .init(gpa),
         };
         errdefer self.host.deinit();
@@ -107,7 +110,7 @@ pub const Match = struct {
     fn goToNextLevel(self: *Match) !void {
         var arena: std.heap.ArenaAllocator = .init(self.level.child_allocator);
         defer arena.deinit();
-        try self.enter(try levels.after(arena.allocator(), self.clock.io, self.map));
+        try self.enter(try levels.after(arena.allocator(), self.clock.io, .{ .played = self.map, .others = self.folders }));
     }
 
     /// The level before is only given back once this one is there.

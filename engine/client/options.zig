@@ -1,6 +1,8 @@
 //! What somebody who sees a match can ask for on the command line.
 const std = @import("std");
 const scene = @import("scene");
+const File = @import("bridge").File;
+const levels = @import("levels");
 const Cut = @import("map_cutting").Cut;
 const Model = @import("people").Model;
 const Album = @import("album.zig").Album;
@@ -10,6 +12,7 @@ const Lettering = @import("lettering.zig").Lettering;
 pub const help =
     \\  --game <file>  --shaders <folder>  what to run
     \\  --map <file>                       a .kengi map to play in
+    \\  --levels <folders>                 more folders with maps, with commas between
     \\  --characters <files>               .vrm files with commas between
     \\  --shapes <files>                   .kengi files of things that the game can draw, with commas between
     \\  --materials <folder>               scanned materials, and --packed <folder> for what is made of them
@@ -27,6 +30,7 @@ pub const Options = struct {
     game: [:0]const u8 = "",
     shaders: []const u8 = "",
     map: []const u8 = "",
+    levels: []const u8 = "",
     characters: []const u8 = "",
     shapes: []const u8 = "",
     /// Where the scanned materials are, and where what is made of them is kept.
@@ -63,6 +67,11 @@ pub const Options = struct {
         return self.game[self.game.len - std.fs.path.basename(self.game).len ..];
     }
 
+    /// Where levels can lie.
+    pub fn folders(self: *const Options) levels.Folders {
+        return .{ .played = self.map, .others = self.levels };
+    }
+
     /// Nothing without a folder.
     pub fn readHome(self: *Options, arena: std.mem.Allocator, io: std.Io) !?Home {
         if (self.home.len == 0) return null;
@@ -88,6 +97,8 @@ pub const Options = struct {
 /// What was read from all those files and folders.
 pub const Content = struct {
     world: ?scene.Map = null,
+    /// All that there are on this computer.
+    levels: []const File = &.{},
     /// The same, cut into what the GPU draws. Nothing when nothing is drawn.
     cut: ?Cut = null,
     models: []const Model = &.{},

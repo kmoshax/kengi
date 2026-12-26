@@ -1,0 +1,280 @@
+import engine.*
+import matches.*
+import math.*
+import mokaa.*
+import pictures
+import screen.*
+
+const left = -0.74
+/// How high the first row stands, and how many levels stand below each other.
+const firstLine = 0.2
+const levelsBelow = 13
+const levelWide = 0.36
+const mostBots = 40
+
+/// What can be chosen before a match.
+enum Deal(title: string) {
+    play("Play")
+    join("Join a server")
+    settings("Settings")
+    quit("Quit")
+}
+
+/// The pages of it. `none` is the first one, from which the others are opened.
+enum Page { none, play, join }
+
+/// What is seen before a match, and after one. Behind it others fight in one that nobody here plays in.
+struct Title {
+    isOpen = false
+    /// Whether it is known yet if there is a match from the beginning.
+    isDecided = false
+    /// Whether a match has ended without us.
+    hasLost = false
+    page = Page.none
+    row = 0
+    pointer: vec2 = 0
+    /// How far the page is there.
+    shown = Spring()
+    /// Where the round lies that points at the row.
+    marker = Spring()
+    /// Which of the four numbers of an address is written, and whether one of its figures is there already.
+    part = 0
+    isBegun = false
+    light = Spring()
+    backdrop = Backdrop()
+
+    fn open() {
+        isOpen = true
+        go(to: .none)
+        if !isWatching { startMatch(on: levelsByTitle()[lastLevel()], bots: 14, plays: false) }
+    }
+
+    fn go(to: Page) {
+        page = to
+        row = to == .play ? lastLevel() : 0
+        part = 0
+        isBegun = false
+        shown.jump(to: 0)
+        marker.jump(to: heightOf(row))
+    }
+
+    fn draw(_ pane: Pane, _ menu: &Menu, _ dt: s) {
+        if !isDecided {
+            isDecided = true
+            if !hasMatch || isWatching { open() }
+        }
+        if isLost && !isOpen {
+            open()
+            hasLost = true
+        }
+        if !isOpen { return }
+
+        takeHands()
+        mouse(.free)
+        let seen = loaded < 1 ? 0 : backdrop.show(dt)
+        light.follow(seen, half: 0.05s, dt: dt)
+        lens(exposure: clamp(light.value, 0, 1) * 0.9, color: 0.72, edges: 1.6)
+        drawShade(pane)
+
+        if menu.isOpen {
+            menu.draw(pane, dt, opensByKey: false)
+            return
+        }
+
+        let before = page
+        work(&menu)
+        if !isOpen || menu.isOpen { return }
+
+        shown.follow(before == page ? 1 : 0, half: 0.06s, dt: dt)
+        marker.follow(heightOf(row), half: 0.035s, dt: dt)
+        menu.draw(pane, dt, opensByKey: false)
+        let sheet = pane.moved(by: ((shown.value - 1) * 0.02, 0)).faded(to: shown.value)
+        match page {
+            none => drawFirst(pane, sheet)
+            play => drawPlay(sheet)
+            join => drawJoin(sheet)
+        }
+    }
+
+    /// The left of the picture is dark, so that words can be read there.
+    fn drawShade(_ pane: Pane) {
+        pane.moved(by: (-halfWidth + 0.62, 0)).turned(by: 90deg).box(0, size: (1, 1.24), soot, strength: 0, topStrength: 1)
+        pane.box((0, -0.42), size: (halfWidth * 2, 0.16), soot, strength: 0.5, topStrength: 0)
+    }
+
+    fn work(_ menu: &Menu) {
+        let step = (wentDown(.down) || wentDown(.padDown) ? 1 : 0) - (wentDown(.up) || wentDown(.padUp) ? 1 : 0)
+        let aside = (wentDown(.right) || wentDown(.padRight) ? 1 : 0) - (wentDown(.left) || wentDown(.padLeft) ? 1 : 0)
+        let place = hands.pointer / 2
+        let under = rowUnder(place)
+        if hands.pointer != pointer { row = under ?? row }
+        pointer = hands.pointer
+        row = (row + step + countOfRows()) % countOfRows()
+
+        let isTaken = wentDown(.leftMouse) && under == row || wentDown(.enter) || wentDown(.padSouth)
+        if page != .none && (wentDown(.escape) || wentDown(.padEast)) {
+            go(to: .none)
+            return
+        }
+
+        match page {
+            none => { if isTaken { take(Deal.all[row], &menu) } }
+            play => choosePlay(aside, isTaken, place)
+            join => chooseServer(isTaken)
+        }
+    }
+
+    fn take(_ deal: Deal, _ menu: &Menu) {
+        match deal {
+            play => go(to: .play)
+            join => go(to: .join)
+            settings => { menu.isOpen = true }
+            quit => endProgram()
+        }
+    }
+
+    // First come the levels, then how many fight, whether others can join, and the way back.
+
+    fn choosePlay(_ aside: int, _ isTaken: bool, _ place: vec2) {
+        let after = row - levels.count
+        if after < 0 {
+            row = clamp(row + aside * levelsBelow, 0, levels.count - 1)
+            if isTaken {
+                send choices().setLast(to: row)
+                begin()
+                startMatch(on: levelsByTitle()[row], bots: choices().bots, isOpen: choices().isOpen)
+            }
+        } else if after == 0 {
+            let part = (place.x - left - scaleFrom) / scaleWide
+            let isHeld = hands.holds([.leftMouse]) && rowUnder(place) == row
+            let wanted = isHeld ? round(part * mostBots) : choices().bots + aside
+            send choices().setBots(to: clamp(wanted, 0, mostBots))
+        } else if after == 1 {
+            if isTaken || aside != 0 { send choices().setOpen(to: !choices().isOpen) }
+        } else if isTaken {
+            go(to: .none)
+        }
+    }
+
+    fn chooseServer(_ isTaken: bool) {
+        var address = choices().server
+        for i in 0..<numbers.count {
+            if !wentDown(numbers[i]) { continue }
+            let figure = (i + 1) % 10
+            let whole = isBegun ? address[part] * 10 + figure : figure
+            if whole > 255 { continue }
+            address[part] = whole
+            isBegun = true
+        }
+        if wentDown(.period) || wentDown(.right) || wentDown(.tab) || wentDown(.space) { write(part + 1) }
+        if wentDown(.left) { write(part - 1) }
+        if wentDown(.backspace) {
+            if address[part] == 0 { write(part - 1) } else { address[part] = address[part] / 10 }
+            isBegun = true
+        }
+        send choices().setServer(to: address)
+
+        if !isTaken { return }
+        if row == 1 {
+            go(to: .none)
+            return
+        }
+        begin()
+        joinMatch(at: "{address[0]}.{address[1]}.{address[2]}.{address[3]}")
+    }
+
+    fn write(_ number: int) {
+        part = (number + 4) % 4
+        isBegun = false
+    }
+
+    /// From here on it is dark, until the match is there.
+    fn begin() {
+        isOpen = false
+        hasLost = false
+    }
+
+    fn countOfRows() -> int => match page {
+        none => Deal.all.count
+        play => levels.count + 3
+        join => 2
+    }
+
+    fn placeOf(_ number: int) -> vec2 {
+        if page != .play { return (left, heightOf(number)) }
+        if number >= levels.count { return (left, heightOf(number)) }
+        return (left + number / levelsBelow * levelWide, heightOf(number))
+    }
+
+    fn heightOf(_ number: int) -> float => match page {
+        none => 0.03 - number * 0.074
+        play => number < levels.count ? firstLine - number % levelsBelow * 0.0355 : -0.31 - (number - levels.count) * 0.044
+        join => -0.06 - number * 0.06
+    }
+
+    fn rowUnder(_ place: vec2) -> int? {
+        let isLevel = page == .play
+        for number in 0..<countOfRows() {
+            let from = placeOf(number)
+            let wide = isLevel && number < levels.count ? levelWide : 0.62
+            let high = page == .none ? 0.07 : isLevel ? 0.0355 : 0.055
+            if place.x > from.x - 0.07 && place.x < from.x + wide - 0.07 && abs(place.y - from.y) < high / 2 { return number }
+        }
+        return null
+    }
+
+    fn drawFirst(_ pane: Pane, _ sheet: Pane) {
+        pane.text("Mokaa", at: (left - 0.006, 0.25), size: 0.125, chalk, font: strong)
+        if hasLost { sheet.text("The server is gone.", at: (left, 0.12), size: 0.02, alarmed, font: strong) }
+        for number in 0..<Deal.all.count { drawChoice(sheet, number, Deal.all[number].title, size: 0.034) }
+        drawMarker(sheet, high: 0.085)
+    }
+
+    fn drawPlay(_ sheet: Pane) {
+        sheet.text("Play", at: (left, 0.33), size: 0.05, chalk, font: strong)
+        for number in 0..<levels.count { drawChoice(sheet, number, titleOfLevel(levelsByTitle()[number]), size: 0.0175) }
+
+        let bots = levels.count
+        let place = sheet.moved(by: placeOf(bots))
+        drawChoice(sheet, bots, "Soldiers", size: 0.0175)
+        drawScale(place, choices().bots / float(mostBots), chalk)
+        place.text("{choices().bots}", at: (rowWide, 0), size: 0.0175, chalk, font: strong, side: .left)
+        drawChoice(sheet, bots + 1, "Others can join", size: 0.0175)
+        sheet.moved(by: placeOf(bots + 1)).text(choices().isOpen ? "Yes" : "No", at: (scaleFrom, 0), size: 0.0175, chalk, font: strong)
+        drawChoice(sheet, bots + 2, "Back", size: 0.0175)
+        drawMarker(sheet, high: 0.044)
+    }
+
+    fn drawJoin(_ sheet: Pane) {
+        sheet.text("Join a server", at: (left, 0.33), size: 0.05, chalk, font: strong)
+        sheet.text("Its address in your network", at: (left, 0.19), size: 0.0175, chalk, font: plain, strength: 0.8)
+        for number in 0..<4 {
+            let place = sheet.moved(by: (left + number * 0.125, 0.095))
+            let isHere = number == part
+            place.box((0.05, 0), size: (0.105, 0.075), isHere ? chalk : soot, strength: isHere ? 0.92 : 0.6)
+            place.text("{choices().server[number]}", at: (0.05, 0), size: 0.03, isHere ? soot : chalk, font: strong, side: .middle)
+            if number < 3 { place.text(".", at: (0.112, 0), size: 0.03, chalk, font: strong, side: .middle) }
+        }
+        drawChoice(sheet, 0, "Join", size: 0.026)
+        drawChoice(sheet, 1, "Back", size: 0.026)
+        drawMarker(sheet, high: 0.066)
+    }
+
+    fn drawChoice(_ sheet: Pane, _ number: int, _ title: string, size: float) {
+        let isHere = number == row
+        sheet.text(title, at: placeOf(number), size: size, chalk, font: isHere ? strong : plain, strength: isHere ? 1 : 0.72)
+    }
+
+    /// A round that lies beside the row and points at it, in the light of a lamp.
+    fn drawMarker(_ sheet: Pane, high: float) {
+        let picture = pictures.rifleRound
+        let place: vec2 = (placeOf(row).x - 0.02 - high / 2, marker.value)
+        let lying = sheet.moved(by: place).turned(by: -90deg)
+        lying.picture(picture, at: (0, 0), size: high * picture.wide, 0, strength: 0.5, soft: 0.004)
+        lying.picture(picture, at: (0, 0), size: high * picture.wide)
+        sheet.lamp(at: place + (0.05, 0.07), reach: 0.3, (2.4, 1.75, 1.05))
+    }
+}
+
+/// There may be fewer of them than the last time.
+fn lastLevel() -> int => clamp(choices().last, 0, max(levels.count - 1, 0))

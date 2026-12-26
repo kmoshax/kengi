@@ -6,7 +6,9 @@ const Build = @import("build.zig").Build;
 const Wishes = @import("wishes.zig").Wishes;
 
 /// Options of the server that whoever plays has to know too.
-const known_to_both = [_][]const u8{ "map", "home", "delay", "loss" };
+const known_to_both = [_][]const u8{ "map", "levels", "home", "delay", "loss" };
+/// Whoever says one of these wants that match, and no menu.
+const names_a_match = [_][]const u8{ "--map", "--save", "--port" };
 
 const Words = std.ArrayList([]const u8);
 
@@ -29,14 +31,15 @@ pub const Commands = struct {
                 try self.add(&command, &.{ try self.engine("kengi"), if (has_address) options[0] else "127.0.0.1" });
                 try self.addPlayer(&command);
                 try self.add(&command, if (has_address) options[1..] else options);
+                try self.addNeighbour(&command);
             },
             .play => {
                 const sides = try self.divide(options);
                 try self.add(&command, &.{try self.engine("kengi")});
                 try self.addPlayer(&command);
                 try self.add(&command, sides.player);
-                try self.add(&command, &.{ "--server", try self.engine("kengi-server"), "--owned" });
-                try self.addServer(&command);
+                if (!self.namesMatch()) try self.add(&command, &.{"--title"});
+                try self.addNeighbour(&command);
                 try self.add(&command, sides.server);
             },
             .check => {
@@ -50,14 +53,37 @@ pub const Commands = struct {
         return command.items;
     }
 
+    fn namesMatch(self: Commands) bool {
+        for (names_a_match) |option| if (self.wanted.asks(option)) return true;
+        return false;
+    }
+
+    /// A server beside the window.
+    fn addNeighbour(self: Commands, command: *Words) !void {
+        try self.add(command, &.{ "--server", try self.engine("kengi-server"), "--owned" });
+        try self.addServer(command);
+    }
+
     fn addServer(self: Commands, command: *Words) !void {
         try self.add(command, &.{ "--game", try self.build.program(), "--home", try self.home() });
         if (try self.build.game.firstMap()) |map| try self.add(command, &.{ "--map", map });
+        try self.addLevels(command);
+    }
+
+    /// Those of the game, and those that whoever plays has added.
+    fn addLevels(self: Commands, command: *Words) !void {
+        const disk = self.build.disk;
+        var folders: Words = .empty;
+        for ([_][]const u8{ try disk.path("{s}/maps", .{self.build.game.made}), try disk.path("{s}/levels", .{try self.home()}) }) |folder| {
+            if (disk.isThere(folder)) try self.add(&folders, &.{folder});
+        }
+        if (folders.items.len > 0) try self.add(command, &.{ "--levels", try std.mem.join(disk.arena, ",", folders.items) });
     }
 
     fn addPlayer(self: Commands, command: *Words) !void {
         try self.add(command, &.{ "--game", try self.build.program(), "--home", try self.home() });
         try self.addContent(command);
+        try self.addLevels(command);
     }
 
     fn addContent(self: Commands, command: *Words) !void {

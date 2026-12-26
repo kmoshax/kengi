@@ -18,6 +18,9 @@ pub const wake = @import("memory.zig").wake;
 pub const Ledger = @import("ledger.zig").Ledger;
 pub const Wishes = @import("wishes.zig").Wishes;
 pub const Settings = @import("wishes.zig").Settings;
+pub const Matches = @import("matches.zig").Matches;
+pub const MatchWish = @import("matches.zig").Wish;
+pub const max_levels = @import("matches.zig").max_levels;
 pub const Samples = @import("samples.zig").Samples;
 pub const Change = @import("ledger.zig").Change;
 pub const most_changes = @import("ledger.zig").most_changes;
@@ -181,6 +184,7 @@ pub const Shared = extern struct {
     hands: input.Input,
     wishes: Wishes,
     settings: Settings,
+    matches: Matches,
     camera: Camera,
     box_count: u32,
     thing_count: u32,

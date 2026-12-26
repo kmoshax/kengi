@@ -1,0 +1,86 @@
+import engine.*
+import math.*
+import player.*
+import screen.*
+
+/// How long one soldier is shown, and how long it is dark between two of them.
+const lasts = 9s
+const shut = 0.5s
+
+/// From where somebody is filmed: how far beside the way that they look, how far away, and how much higher than their eyes.
+struct Take {
+    side: rad
+    far: m
+    above: m
+    view: rad
+}
+
+const takes = [
+    Take(side: 28deg, far: 1.9m, above: -0.12m, view: 0.62rad),
+    Take(side: -150deg, far: 2.1m, above: 0.12m, view: 0.85rad),
+    Take(side: -38deg, far: 3.4m, above: -0.7m, view: 0.62rad),
+    Take(side: 62deg, far: 2.6m, above: 0.25m, view: 0.66rad),
+    Take(side: 150deg, far: 3.2m, above: 0.5m, view: 0.85rad),
+]
+
+/// The soldiers of a match in which nobody plays, one after the other. They stand in the right third, because words stand on the left.
+struct Backdrop {
+    who: Player? = null
+    take = 0
+    count = 0
+    age: s = lasts
+    turn = Spring()
+    away = Spring()
+    place: vec3<m> = 0m
+    look = Look()
+
+    /// Gives how much light there is.
+    fn show(_ dt: s) -> float {
+        age += dt
+        if age >= lasts { choose() }
+        let player = who ?? return 0
+
+        if player.isAlive { follow(player, dt) } else { age = max(age, lasts - shut) }
+        Camera(place, look, view: takes[take].view).show()
+        return smooth(age / shut) * smooth((lasts - age) / shut)
+    }
+
+    fn follow(_ player: Player, _ dt: s) {
+        let now = takes[take]
+        turn.turn(to: player.look.yaw + now.side, half: 0.7s, dt: dt)
+        let toward = Look(yaw: turn.value * 1rad, pitch: angle((now.far / 1m, now.above / 1m))).forward
+        let room = distanceToWall(player.eye, toward, reach: now.far + 0.25m) - 0.25m
+        away.follow(max(room, 0.5m) / 1m, half: 0.12s, dt: dt)
+
+        place = player.eye + toward * away.value * 1m
+        look = Look(yaw: turn.value * 1rad + 180deg + now.view * 0.3, pitch: -angle((now.far / 1m, now.above / 1m)))
+    }
+
+    /// Whoever has the most room around them of those who were not just seen.
+    fn choose() {
+        count += 1
+        let before = who
+        who = null
+        var most = 0m
+        for player in Player.all {
+            if !player.isAlive || player == before { continue }
+            for number in 0..<takes.count {
+                let wanted = takes[number]
+                let toward = Look(yaw: player.look.yaw + wanted.side).forward
+                let room = distanceToWall(player.eye, toward, reach: wanted.far + 0.4m)
+                let ahead = distanceToWall(player.eye, player.look.flat, reach: 12m)
+                let worth = room / wanted.far * 1m + ahead * 0.05 + chance(count * 977 + player.slot * 31 + number) * 0.6m
+                if room > wanted.far && worth > most {
+                    most = worth
+                    who = player
+                    take = number
+                }
+            }
+        }
+
+        let chosen = who ?? return
+        age = 0s
+        turn.jump(to: (chosen.look.yaw + takes[take].side) / 1rad)
+        away.jump(to: takes[take].far / 1m)
+    }
+}

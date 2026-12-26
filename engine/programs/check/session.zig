@@ -369,7 +369,7 @@ pub const Session = struct {
         try self.watchOpening(self.trial.opening);
         self.players[1].leave();
         try self.players[1].enter(self.options.*);
-        self.players[1].join(self.match.address());
+        self.players[1].join(self.match.address(), .playing);
         self.eye = null;
         self.seen = 0;
         self.things.forget();

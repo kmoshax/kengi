@@ -22,6 +22,3 @@ pub native fn volume(_ share: float)
 /// Whoever presses `key` has pressed `usual` for the match, and `usual` itself does nothing any more unless something else is said about it.
 /// Said before every picture.
 pub native fn press(_ key: Key, inPlaceOf: Key)
-
-/// The program ends after this picture.
-pub native fn leave()

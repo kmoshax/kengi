@@ -32,8 +32,9 @@ pub const Player = struct {
         try self.open(gpa, clock, options);
         errdefer self.end();
         try self.enter(options);
-        self.join(server);
+        self.join(server, .playing);
         self.host.shared.loaded = 1;
+        self.host.shared.matches.state = .here;
     }
 
     /// It must stay where it is until `end`. From now on the game can say what is over the picture.
@@ -49,6 +50,8 @@ pub const Player = struct {
         shared.pieces.shapes.count = Options.countOf(options.shapes);
         options.content.lettering.tell(shared);
         options.content.album.tell(shared);
+        shared.matches.level_count = @intCast(options.content.levels.len);
+        @memcpy(shared.matches.levels[0..options.content.levels.len], options.content.levels);
         shared.settings.take(options.content.settings);
         if (options.map.len > 0) shared.level = try .of(options.map);
         self.state = .open;
@@ -66,11 +69,12 @@ pub const Player = struct {
     }
 
     pub fn leave(self: *Player) void {
+        if (self.state == .joined) self.client.sayGoodbye();
         self.state = .left;
     }
 
-    pub fn join(self: *Player, server: net.Address) void {
-        self.client.server = server;
+    pub fn join(self: *Player, server: net.Address, how: enum { playing, watching }) void {
+        self.client.expect(server, how == .playing);
         self.state = .joined;
     }
 
@@ -106,8 +110,10 @@ pub const Player = struct {
         self.host.call(.view);
     }
 
-    /// What of it is for the match. Whoever is busy with something over the picture stands there and looks where they looked.
+    /// What of it is for the match. Whoever is busy with something over the picture stands there and looks where they looked, and nobody plays
+    /// before they see where.
     fn meantFor(self: *const Player, input: Input) Input {
+        if (self.host.shared.loaded < 1) return .{};
         const wishes = &self.host.shared.wishes;
         if (wishes.takes_hands) return .{ .yaw = input.yaw, .pitch = input.pitch };
         var meant = input;

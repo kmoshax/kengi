@@ -13,9 +13,13 @@ overlay Display {
     closing = Closing()
     hint = Hint()
     menu = Menu()
+    title = Title()
 
     on view(dt) {
-        choices().tell()
+        choices().tell(isQuiet: title.isOpen)
+        title.draw(Pane(), &menu, dt)
+        if title.isOpen { return }
+
         opening.draw(Pane(), own(), dt)
         if loaded < 1 {
             instrument.drawOpening(Pane().faded(to: opening.begun), opening.part.value)
@@ -42,7 +46,8 @@ overlay Display {
             choice.draw(below, player, dt)
             drawNews(below)
             if opening.isOver { scores.draw(Pane(), player, dt) }
-            menu.draw(Pane(), dt)
+            menu.draw(Pane(), dt, opensByKey: true)
+            if menu.leaves { title.open() }
             closing.draw(Pane(), player)
         }
     }

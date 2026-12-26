@@ -19,6 +19,8 @@ pub const Client = struct {
     wire: Wire,
     server: Address,
     who: u64,
+    /// Whether we take part, or only look at the match.
+    plays: bool = true,
     state: enum { joining, playing, moved, refused, lost } = .joining,
     /// Where the match goes on, once it has moved.
     level: bridge.File = .{},
@@ -75,7 +77,7 @@ pub const Client = struct {
     }
 
     pub fn deinit(self: *Client) void {
-        if (self.state == .playing) self.sayGoodbye();
+        self.sayGoodbye();
         self.wire.deinit();
         self.assembly.free(self.gpa);
         self.gpa.destroy(self.book);
@@ -101,7 +103,18 @@ pub const Client = struct {
         };
     }
 
-    fn sayGoodbye(self: *Client) void {
+    /// Nobody has heard from this one yet, but it has as much time from now on as any other.
+    pub fn expect(self: *Client, server: Address, plays: bool) void {
+        self.server = server;
+        self.plays = plays;
+        self.heard = self.wire.clock.now();
+    }
+
+    /// So that the server need not wait for us any more.
+    pub fn sayGoodbye(self: *Client) void {
+        if (self.state != .playing) return;
+        const pretended = .{ self.wire.delay, self.wire.loss };
+        defer self.wire.delay, self.wire.loss = pretended;
         self.wire.delay = 0;
         self.wire.loss = 0;
         for (0..3) |_| {
@@ -135,6 +148,7 @@ pub const Client = struct {
         var writer: Writer = .start(.hello);
         writer.put(u64, net.versionOf(self.host.shared));
         writer.put(u64, self.who);
+        writer.put(u8, @intFromBool(self.plays));
         writer.put(u8, @intCast(level.len));
         writer.bytes(level);
         writer.bytes(padding[0..padding.len -| writer.len]);

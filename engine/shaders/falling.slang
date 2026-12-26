@@ -149,24 +149,26 @@ struct SplashPoint {
     nointerpolation float chance : CHANCE;
 };
 
-/// Where a drop hits something it throws up smaller ones. They come wherever the maps of the roofs say that rain lands.
+/// Where a drop hits something it throws up smaller ones, and there they stay, wherever the eye turns. They come wherever the maps of the
+/// roofs say that rain lands.
 [shader("vertex")]
 SplashPoint splashVertex(uint vertex : SV_VulkanVertexID, uint which : SV_VulkanInstanceID) {
     static const float lasts = 0.22;
     static const float reach = 18;
+    static const uint splash_layers = 2;
     static const SplashPoint none_here = { float4(0), float2(0), float3(0), 0, 0, 0 };
 
     float turn = frame.time / lasts + hash(float3(which & 1023, which >> 10, 5));
     float salt = floor(turn) % 4096;
     float3 chance = float3(hash(float3(which, salt, 1)), hash(float3(which, salt, 2)), hash(float3(which, salt, 3)));
 
-    float2 middle = frame.eye.xz + frame.forward.xz * reach * 0.4;
-    // More of them near the eye, where they can be seen.
-    float angle = chance.x * 6.283;
-    float far = reach * chance.y * 0.5;
-    float3 through = float3(middle + float2(cos(angle), sin(angle)) * far, frame.eye.y).xzy;
+    // As many in each box, so there are more of them near the eye, where they can be seen.
+    Around around = Around(which % splash_layers);
+    float3 through = around.bring(chance * around.side);
+    through.y = frame.eye.y;
+    float hides = 0.35 * around.nearness(through);
     Optional<float3> lands = whereItLands(through);
-    if (!lands.hasValue) return none_here;
+    if (hides <= 0 || !lands.hasValue) return none_here;
 
     float3 at = lands.value;
     float3 to_eye = frame.eye - at;
@@ -182,7 +184,7 @@ SplashPoint splashVertex(uint vertex : SV_VulkanVertexID, uint which : SV_Vulkan
     output.place = mul(frame.view, float4(world, 1));
     output.inside = corner;
     output.light = lightThrough(at, to_eye, true);
-    output.hides = 0.35 * saturate(1.6 - 2 * away / reach);
+    output.hides = hides * saturate(1.6 - 2 * away / reach);
     output.age = frac(turn);
     output.chance = chance.z;
     return output;

@@ -1,0 +1,34 @@
+import matches.*
+
+/// What a level is called.
+fn titleOfLevel(_ name: string) -> string => match name {
+    "mohdm1" => "Southern France"
+    "mohdm2" => "Destroyed Village"
+    "mohdm3" => "Remagen"
+    "mohdm4" => "The Crossroads"
+    "mohdm5" => "Snowy Park"
+    "mohdm6" => "Stalingrad"
+    "mohdm7" => "Algiers"
+    "obj_team1" => "The Hunt"
+    "obj_team2" => "V2 Rocket Facility"
+    "obj_team3" => "Omaha Beach"
+    "obj_team4" => "The Bridge"
+    "mp_anzio_lib" => "Anzio"
+    "mp_ardennes_tow" => "Ardennes"
+    "mp_bahnhof_dm" => "Bahnhof"
+    "mp_berlin_tow" => "Berlin"
+    "mp_bizertefort_obj" => "Bizerte"
+    "mp_brest_dm" => "Brest"
+    "mp_druckkammern_tow" => "Druckkammern"
+    "mp_holland_dm" => "Holland"
+    "mp_kasserine_tow" => "Kasserine"
+    "mp_malta_dm" => "Malta"
+    "mp_palermo_obj" => "Palermo"
+    "mp_ship_lib" => "The Ship"
+    "aftermath" => "Aftermath"
+    "station" => "The Station"
+    else => name
+}
+
+/// The names of all files, in the order in which people look for them.
+fn levelsByTitle() -> [string] => levels.sorted(by: name => titleOfLevel(name))

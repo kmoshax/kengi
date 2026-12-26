@@ -6,7 +6,6 @@ const Beside = @import("crew").Beside;
 const Files = @import("files.zig").Files;
 const levels = @import("levels");
 const Hearing = @import("hearing.zig").Hearing;
-const Neighbour = @import("neighbour.zig").Neighbour;
 const Options = @import("options.zig").Options;
 const Player = @import("player.zig").Player;
 const Renderer = @import("renderer").Renderer;
@@ -24,8 +23,13 @@ pub const Start = struct {
     hearing: *Hearing,
     /// Where the match is. Nothing until somebody can join it.
     server: ?net.Address = null,
-    /// The program that says it, unless it is known already.
-    neighbour: ?*Neighbour = null,
+    /// Nobody can read a level before it is known which one. A game may want to ask first.
+    knows_match: bool = true,
+    /// Whether there is one, or it is on its way.
+    has_match: bool = true,
+    has_lost: bool = false,
+    /// Whether we take part in it, or only look at it.
+    plays: bool = true,
 
     step: Step = .opening,
     is_reading: bool = false,
@@ -66,7 +70,7 @@ pub const Start = struct {
     /// Between two pictures. It takes what is done, and begins what that makes possible.
     pub fn goOn(self: *Start) !void {
         // Reading keeps the whole computer busy, so whatever can be seen first has to be ready before.
-        if (!self.is_reading and self.renderer.flats.areMade()) {
+        if (!self.is_reading and self.knows_match and self.renderer.flats.areMade()) {
             self.is_reading = true;
             try self.reading.start(self.files);
         }
@@ -75,9 +79,6 @@ pub const Start = struct {
             try self.renderer.hang(picture[0], picture[1]);
         }
         if (try self.tuning.take()) |_| self.has_hearing = true;
-        if (self.server == null) if (self.neighbour) |neighbour| {
-            self.server = try neighbour.address();
-        };
 
         switch (self.step) {
             .opening => if (try self.opening.take()) |_| {
@@ -94,7 +95,7 @@ pub const Start = struct {
                 self.step = .drawing;
             },
             .drawing => if (self.renderer.isComplete() and self.files.arePicturesTaken() and self.server != null and self.has_hearing) {
-                self.player.join(self.server.?);
+                self.player.join(self.server.?, if (self.plays) .playing else .watching);
                 self.step = .joining;
             },
             .joining => {
@@ -103,12 +104,55 @@ pub const Start = struct {
             },
             .done => {},
         }
-        if (self.step != .opening) self.player.host.shared.loaded = self.share();
+        if (self.step != .opening) self.tell();
+    }
+
+    /// The game shows how far it is.
+    fn tell(self: *Start) void {
+        const shared = self.player.host.shared;
+        shared.loaded = self.share();
+        shared.matches.state = if (self.has_lost) .lost else if (!self.has_match) .none else if (self.step == .done) .here else .coming;
+    }
+
+    /// Whether nothing is at work beside the pictures that another match would disturb.
+    pub fn canChange(self: *const Start) bool {
+        return self.has_hearing and switch (self.step) {
+            .drawing, .joining, .done => true,
+            .opening, .reading, .preparing => false,
+        };
+    }
+
+    /// Goes from here to another match, as soon as `server` is known. Without a level, or in the same one, nothing has to be read again: if the
+    /// server is in another one it says so.
+    pub fn change(self: *Start, server: ?net.Address, level: ?[]const u8) !void {
+        self.server = server;
+        self.has_match = true;
+        self.has_lost = false;
+        const present = self.player.host.shared.level.name();
+        const next = level orelse present;
+        if (std.mem.eql(u8, next, present)) try self.stay() else try self.follow(next);
+    }
+
+    /// The match is gone. What is still read is for the next one.
+    pub fn lose(self: *Start) !void {
+        self.server = null;
+        self.has_match = false;
+        self.has_lost = true;
+        if (self.step == .joining or self.step == .done) try self.stay();
+        self.tell();
+    }
+
+    /// The level is still there, and nobody is in it.
+    fn stay(self: *Start) !void {
+        self.player.leave();
+        try self.player.enter(self.options.*);
+        self.whole = 0;
+        self.step = .drawing;
     }
 
     /// The match has gone on in another level, so this computer has to follow. Whoever hears has to rest meanwhile.
     pub fn follow(self: *Start, name: []const u8) !void {
-        const file = try levels.named(self.clock.io, self.options.map, name);
+        const file = try levels.named(self.gpa, self.clock.io, self.options.folders(), name);
         try self.files.expectLevel(file.whole());
         self.player.leave();
         self.renderer.hide();

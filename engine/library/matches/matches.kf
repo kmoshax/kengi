@@ -1,0 +1,26 @@
+//! Which match whoever sits at this computer is in: one of their own, one on another computer, or none for as long as they choose. Only what
+//! lies over the picture may ask, because the server knows nothing of it.
+//!
+//! A game that asks for `hasMatch` is started without a match, and has to show something to choose from. Any other begins with one at once.
+
+/// Whether there is a match, or one is on its way. `loaded` says how far that is.
+pub native hasMatch: bool
+
+/// The last one has ended without us, because its server has gone or never answered. So it stays until there is another one.
+pub native isLost: bool
+
+/// Whether we only look on in the match that was asked for last.
+pub native isWatching: bool
+
+/// The names of all levels on this computer.
+pub native levels: [string]
+
+/// Leaves the match that is there, and starts one of our own with a server on this computer. People on others can join when it `isOpen`. Whoever
+/// does not play has no entity in it, and only sees what is sent to everybody.
+pub native fn startMatch(on: string, bots: int, isOpen: bool = false, plays: bool = true)
+
+/// Leaves the match that is there for one on another computer, such as "192.168.1.5".
+pub native fn joinMatch(at: string, plays: bool = true)
+
+/// The program ends after this picture.
+pub native fn endProgram()

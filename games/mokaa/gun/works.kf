@@ -21,10 +21,27 @@ struct Works {
     /// From where the original has the rounds to where they sit in the gun.
     seat: vec3<m> = 0m
     /// Where a hand takes hold of what goes into the gun.
-    hold: vec3<m>
+    pub hold: vec3<m>
 
     /// To the left shows what is on top, and to the right what is below.
     pub lean: rad => magazine == null && pump == null ? 0.35rad : -0.5rad
+
+    /// How the gun is turned before the own eyes while it is loaded: to what goes out and in, and then to the bolt.
+    pub fn shown(_ done: float) -> Look {
+        let out = during(done, 0.17, 0.25, 0.3, 0.42)
+        let into = during(done, 0.52, 0.58, 0.6, 0.74)
+        let atBolt = knob == null ? 0.0 : during(done, 0.62, 0.74, 0.92, 1)
+        if magazine == null && pump == null {
+            return Look(yaw: 0.34rad - atBolt * 0.1rad, pitch: -0.05rad - into * 0.07rad + atBolt * 0.12rad, roll: 0.42rad - atBolt * 0.3rad)
+        }
+        return Look(yaw: 0.36rad - atBolt * 0.16rad, pitch: 0.3rad - out * 0.1rad + into * 0.09rad, roll: -0.62rad - out * 0.16rad + atBolt * 0.3rad)
+    }
+
+    /// How far it is still held there, from 0 to 1. At the end it already sinks back.
+    pub fn heldUp(_ done: float) -> float => 1 - 0.6 * ramp(done, from: knob == null ? 0.78 : 0.92, to: 1)
+
+    /// Where it is loaded, seen from the eyes. Below that nobody would see it.
+    pub inSight: vec3<m> => (0.05m, hold.y * 0.4 - 0.12m, 0.43m)
 
     /// A hand at the bolt goes back with it.
     fn held(_ knob: vec3<m>, _ back: float) -> people.Grip => people.Grip(knob - (0m, 0m, travel * back), thick: 0.02m, over: 0.7, tips: 1)

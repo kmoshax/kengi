@@ -5,6 +5,7 @@ pub const help =
     \\
     \\  --game <file>          the program of the game
     \\  --map <file>           a .kengi map to play in. After it come the others in its folder
+    \\  --levels <folders>     more folders with maps, with commas between
     \\  --port <n>             where players find it
     \\  --bots <n>             so many players that nobody controls
     \\  --clock <seconds>      starts at another time of the game's day
@@ -19,6 +20,7 @@ pub const help =
 pub const Plan = struct {
     game: [:0]const u8 = "",
     map: []const u8 = "",
+    levels: []const u8 = "",
     port: ?u16 = null,
     bots: u32 = 0,
     clock: f32 = 0,

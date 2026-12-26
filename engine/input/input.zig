@@ -101,6 +101,7 @@ pub const Key = enum(u8) {
     eight,
     nine,
     zero,
+    period,
     f1,
     f2,
     f3,

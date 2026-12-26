@@ -6,6 +6,8 @@ import screen.*
 const chalk = rgb(0xf4efe2)
 const soot = rgb(0x0d0c0a)
 const alarm = rgb(0xb3261a)
+/// The same for words, which have to be lighter.
+const alarmed = rgb(0xe8705c)
 
 const plain = fonts.openSansCondensedRegular
 const strong = fonts.openSansCondensedBold

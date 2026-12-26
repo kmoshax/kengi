@@ -18,6 +18,19 @@ pub fn read(targets: anytype, words: []const [:0]const u8) !void {
     }
 }
 
+/// Adds all words but these options, each with the word behind it.
+pub fn addWithout(gpa: std.mem.Allocator, to: *std.ArrayList([]const u8), words: []const []const u8, names: []const []const u8) !void {
+    var is_behind = false;
+    for (words) |word| {
+        const name = nameIn(word) orelse "";
+        const is_one = for (names) |unwanted| {
+            if (std.mem.eql(u8, name, unwanted)) break true;
+        } else false;
+        if (!is_one and !is_behind) try to.append(gpa, word);
+        is_behind = is_one;
+    }
+}
+
 /// Nothing for a word that is not the name of an option.
 pub fn nameIn(word: []const u8) ?[]const u8 {
     return if (std.mem.startsWith(u8, word, "--")) word[2..] else null;

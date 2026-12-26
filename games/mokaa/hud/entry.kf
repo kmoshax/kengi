@@ -11,7 +11,7 @@ enum Entry(title: string, from: float, to: float) {
     mouse("Mouse speed", from: 0.2, to: 3)
     volume("Volume", from: 0, to: 1)
     view("Field of view", from: 50, to: 90)
-    goOn("Back to the match", from: 0, to: 0)
+    goOn("Back", from: 0, to: 0)
     end("Leave the match", from: 0, to: 0)
 
     isScale: bool => from < to

@@ -72,11 +72,11 @@ pub entity Player(max: 64) {
     /// How far the gun is up at the eye, from 0 to 1. Whoever aims shoots more exactly and walks more slowly.
     pub raised = 0.0
     loose: float => 1 - raised * 0.85
-    ready: Look => striking.turn(sway.late(sight().tilted(rise).leaning(lifted * make.works.lean - seen.knock * 0.05rad), loose), make.isPistol)
+    ready: Look => striking.turn(sway.late(isLocal ? shown() : sight().tilted(rise + lifted * 0.2rad).leaning(lifted * make.works.lean - seen.knock * 0.05rad), loose), make.isPistol)
     /// Only others see that. Before one's own eyes it has room anywhere, and whoever strikes with it needs none.
     atChest: float => isLocal ? 0 : upright * (1 - striking.swung)
     aim: Look => make.raising(ready, atChest)
-    rise: rad => kick * loose * 0.03rad + lifted * 0.2rad - hidden * 0.4rad - raised * make.slope + seen.knock * 0.035rad
+    rise: rad => kick * loose * 0.03rad - hidden * 0.4rad - raised * make.slope + seen.knock * 0.035rad
 
     /// Another one comes with the next life.
     main = full(.garand)
@@ -384,15 +384,28 @@ pub entity Player(max: 64) {
         if isLocal && isFresh(hurt) { tell(struck, hurt) }
     }
 
+    /// How far the gun is before the own eyes because it is loaded, from 0 to 1.
+    shows: float => smooth(lifted * make.works.heldUp(seen.done ?? 1))
+
+    /// How the gun is turned there, so that they see what the hands do.
+    fn shown() -> Look {
+        let gun = sight()
+        let turn = make.works.shown(seen.done ?? 1)
+        let part = shows
+        return Look(yaw: gun.yaw + turn.yaw * part, pitch: gun.pitch + rise + turn.pitch * part, roll: turn.roll * part - seen.knock * 0.09rad)
+    }
+
     fn lookOut() {
         let part = ramp(raised, from: 0, to: 1)
-        let below = up * (ramp(hidden, from: 0, to: 1) * 0.35m - lifted * 0.03m + seen.knock * 0.012m)
+        let below = up * (ramp(hidden, from: 0, to: 1) * 0.35m + seen.knock * 0.012m)
         let shock = shaken(eye)
         let through = sight().tilted(sin(clock / 1s * 47rad) * shock * 0.03rad).leaning(sin(clock / 1s * 39rad) * shock * 0.03rad)
         Camera(eye, through, view: mix(choices().view, to: inHand.gun.view, part)).show()
         if isInGlass { return }
 
-        let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below + striking.away(make.isPistol))
+        let held = sight() * mix(make.atHip, to: make.atEye, part)
+        let loaded = sight() * make.works.inSight - aim * make.works.hold
+        let place = eye + mix(held, to: loaded, shows) + sight() * (sway.step() * loose - below + striking.away(make.isPistol))
         drawGun(at: place, isInFront: true)
         drawInHand(eye, sight(), isInFront: true)
         if people.count > 0 { people.Arms(model: team.uniform, eye, look: sight(), holds: holdsAt(place), climbs: body.rails(), face: slot / 2).draw() }

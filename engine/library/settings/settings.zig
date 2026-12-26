@@ -120,8 +120,3 @@ pub fn press(key: anytype, usual: anytype) void {
     const to = engine.canvas() orelse return;
     to.shared.wishes.swaps.add(.{ .key = engine.keyOf(key), .in_place_of = engine.keyOf(usual) });
 }
-
-pub fn leave() void {
-    const to = engine.canvas() orelse return;
-    to.shared.wishes.leaves = true;
-}

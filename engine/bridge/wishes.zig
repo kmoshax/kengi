@@ -10,7 +10,7 @@ pub const Wishes = extern struct {
     swaps: input.Swaps = .{},
     /// What is pressed does not reach the match.
     takes_hands: bool = false,
-    leaves: bool = false,
+    ends_program: bool = false,
 };
 
 /// All that was chosen, as text. The engine keeps it in a file.

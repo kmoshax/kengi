@@ -43,9 +43,6 @@ pub enum Gun(clip: int, load: s, rest: s, damage: int, spread: Spread, pace: flo
     /// How much of the picture is seen by whoever aims, and how much of the spread is left to them.
     pub view: rad => hasScope ? 0.24rad : 0.86rad
     pub steadied: float => hasScope ? 0.02 : isPumped ? 0.85 : 0.3
-
-    /// The clip of a Garand leaves it only when it is empty.
-    canLoadEarly: bool => self != .garand
 }
 
 /// How far bullets miss, in units of the original on a way of 4000 of them.
@@ -67,6 +64,8 @@ pub struct Held {
     rest = Timer()
     grasp = Timer()
     pub isLoading = false
+    /// Whoever asks for it while the bolt still moves need not ask again.
+    shallLoad = false
     /// Nothing was left in it when loading began, so it has to be pumped at the end.
     wasEmpty = false
     pub closing = Timer()
@@ -89,6 +88,7 @@ pub struct Held {
         let isNew = isPulled && !wasPulled
         wasPulled = isPulled
         heat = calm.isOver ? 0 : max(0, heat - gun.spread.cooling * (dt / 1s))
+        shallLoad = rounds < gun.clip && !isLoading && (shallLoad && !isNew || wantsLoad)
         if !rest.isOver { return null }
 
         if isLoading {
@@ -104,7 +104,7 @@ pub struct Held {
                 return null
             }
         }
-        if rounds == 0 || wantsLoad && gun.canLoadEarly && rounds < gun.clip {
+        if rounds == 0 || shallLoad {
             isLoading = true
             wasEmpty = rounds == 0
             rest = after(gun.load)
