@@ -60,7 +60,7 @@ pub fn ofValue(value: *const Expr, visitor: anytype) !void {
             try visitor.value(match.of);
             for (match.arms) |arm| {
                 for (arm.patterns) |pattern| switch (pattern) {
-                    .case => {},
+                    .case, .missing => {},
                     .value => |same| try visitor.value(same),
                     .range => |range| try all(&.{ range.from, range.to }, visitor),
                 };

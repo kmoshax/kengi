@@ -1,6 +1,7 @@
 //! What functions do, once it is understood.
 const tree = @import("../tree.zig");
 const program = @import("program.zig");
+const Enum = program.Enum;
 const Constant = program.Constant;
 const Function = program.Function;
 const Local = program.Local;
@@ -192,12 +193,20 @@ pub const Match = struct {
     of: *const Expr,
     arms: []const Arm,
 
+    /// The enum whose cases have answers. The value itself may still be missing.
+    pub fn enumeration(self: Match) ?*const Enum {
+        const type_ = self.of.type.present();
+        return if (type_.is == .enumeration) type_.is.enumeration else null;
+    }
+
     /// `else` has no patterns.
     pub const Arm = struct { patterns: []const Pattern, body: Block };
 
     pub const Pattern = union(enum) {
         /// A carried value that is not used is missing here.
         case: struct { index: usize, carries: []const ?*Local },
+        /// `null`
+        missing,
         value: *const Expr,
         range: Range,
     };

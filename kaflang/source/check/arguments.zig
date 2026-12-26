@@ -34,7 +34,7 @@ pub fn order(body: *Body, places: []const Place, written: []const tree.Argument,
             next = places.len - 1;
         }
         const index = if (argument.name) |name| try placeOf(body, places, next, name) else next;
-        if (index == places.len) return body.fail(argument.value.span, "this is one too many", .{});
+        if (index == places.len) return body.fail(argument.value.span, "this is one too many: it takes {f}", .{All{ .places = places }});
         found[index] = argument;
         next = index + 1;
     }
@@ -50,8 +50,24 @@ fn placeOf(body: *Body, places: []const Place, next: usize, name: tree.Name) Err
         if (!std.mem.eql(u8, place.name, name.text)) continue;
         return if (i >= next) i else body.fail(name.span, "{s} comes earlier", .{name.text});
     }
-    return body.fail(name.span, "there is no {s} to give{f}", .{ name.text, close.among(name.text, places) });
+    const meant = close.among(name.text, places);
+    if (meant.best != null) return body.fail(name.span, "there is no {s} to give{f}", .{ name.text, meant });
+    return body.fail(name.span, "there is no {s} to give: it takes {f}", .{ name.text, All{ .places = places } });
 }
+
+/// `only from and to`
+const All = struct {
+    places: []const Place,
+
+    pub fn format(self: All, out: *std.Io.Writer) std.Io.Writer.Error!void {
+        if (self.places.len == 0) return out.writeAll("nothing");
+        try out.writeAll("only ");
+        for (self.places, 0..) |place, i| {
+            const before = if (i == 0) "" else if (i + 1 == self.places.len) " and " else ", ";
+            try out.print("{s}{s}", .{ before, place.name });
+        }
+    }
+};
 
 pub fn need(body: *Body, places: []const Place, types: []const *const Type, found: []const ?*const tree.Argument) Error!void {
     try needNames(body, places, types, found);

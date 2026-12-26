@@ -157,6 +157,7 @@ fn valueFor(reader: *Reader, places: usize) Error!*const Expr {
 
 fn commaNames(reader: *Reader) Error![]const tree.Name {
     if (reader.at(.@"(")) return reader.refuse(reader.now().span.from, "names stand side by side without brackets, as in let x, y = place");
+    if (reader.at(.@".")) return reader.refuse(reader.now().span.from, "match looks into a case: match shape { }, with circle(size) => ... on a line of its own inside");
     var names: std.ArrayList(tree.Name) = .empty;
     while (true) {
         try names.append(reader.arena, try reader.smallName());

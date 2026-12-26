@@ -205,12 +205,12 @@ fn f() { copy("a") }
 == one argument too many
 fn g(a: int) { }
 fn f() { g(1, 2) }
--- 2:15 this is one too many
+-- 2:15 this is one too many: it takes only a
 
 == argument with a wrong name
 fn g(a: int) { }
 fn f() { g(b: 1) }
--- 2:12 there is no b to give
+-- 2:12 there is no b to give: it takes only a
 
 == usual arguments
 fn g(a: int, loud = false, name: string = "x") { }
@@ -2134,3 +2134,43 @@ actor Player {
 -- 8:29 every Kind would make another one here, without an end
 -- 10:28 every Leaf would make another one here, without an end
 -- 13:22 every Player would make another one here, without an end
+
+== answers for what may be missing, and what a call takes
+enum Side { left, right }
+
+fn nothing() {}
+
+fn main() {
+    print(1, 2)
+    nothing(3)
+    let found = [1, 2].index(where: n => n > 1)
+    let side: Side? = null
+    match side {
+        left => print("l")
+        right => print("r")
+    }
+    match side {
+        left => print("l")
+        null, null => print("r")
+        else => print("r")
+    }
+    match side {
+        left, right, null => print("l")
+        else => print("r")
+    }
+    match side {
+        up => print("l")
+        else => print("r")
+    }
+    print(side == .up)
+    print(side == .left(3))
+}
+-- 6:14 this is one too many: it takes only value
+-- 7:13 this is one too many: it takes nothing
+-- 8:30 there is no where to give: it takes only of
+-- 10:5 null has no answer
+-- 16:9 null has an answer already
+-- 21:9 every case has an answer, so this never happens
+-- 24:9 Side has no .up
+-- 27:19 Side has no .up
+-- 28:25 this is one too many: it takes nothing

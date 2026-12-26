@@ -440,6 +440,7 @@ const Going = struct {
             try self.addUses(match.of, &self.seen);
             for (arm.patterns) |pattern| switch (pattern) {
                 .case => |case| for (case.carries) |carried| if (carried) |local| self.forget(local),
+                .missing => {},
                 .value => |same| try self.value(same, .seen),
                 .range => |range| try self.several(&.{ range.from, range.to }, .seen),
             };

@@ -13,8 +13,8 @@ const Writer = @import("writer.zig").Writer;
 
 pub fn write(w: *Writer, match: Match, type_: *const Type, want: values.Want) Error!void {
     const has_owner = borrowing.ownerOf(w, match.of) != .receiver;
-    const is_about_cases = match.of.type.is == .enumeration;
-    if (has_owner and is_about_cases) return cases(w, match, null, type_, want);
+    const is_about_cases = match.enumeration() != null;
+    if (has_owner and match.of.type.is == .enumeration) return cases(w, match, null, type_, want);
 
     const number = w.helper();
     try w.print("(match_{d}: {{ var of_{d} = ", .{ number, number });
@@ -50,6 +50,7 @@ fn questionsAbout(w: *Writer, match: Match, number: usize, type_: *const Type, w
 fn test_(w: *Writer, pattern: Match.Pattern, number: usize) Error!void {
     switch (pattern) {
         .case => unreachable,
+        .missing => try w.print("core.there(of_{d}) == null", .{number}),
         .value => |value| try values.isSame(w, "of_{d}", .{number}, value),
         .range => |range| {
             try w.print("(of_{d} >= ", .{number});
@@ -61,40 +62,48 @@ fn test_(w: *Writer, pattern: Match.Pattern, number: usize) Error!void {
     }
 }
 
-/// `home` is the number of the variable that `match.of` is in, if it needs one.
+/// `home` is the number of the variable that `match.of` is in, if it needs one. What may be missing always does.
 fn cases(w: *Writer, match: Match, home: ?usize, type_: *const Type, want: values.Want) Error!void {
-    const enumeration = match.of.type.is.enumeration;
+    const may_be_missing = match.of.type.is == .maybe;
     try w.print("(switch (", .{});
+    if (may_be_missing) try w.print("core.caseOf(", .{});
     if (home) |number| try w.print("of_{d}", .{number}) else try values.write(w, match.of);
+    if (may_be_missing) try w.print(")", .{});
     try w.print(") {{\n", .{});
 
     for (match.arms) |arm| {
         if (arm.patterns.len == 0) try w.print("else", .{});
         for (arm.patterns, 0..) |pattern, i| {
             try w.print("{s}.", .{if (i > 0) ", " else ""});
-            try w.field(enumeration.cases[pattern.case.index].name);
+            try w.field(if (pattern == .case) match.enumeration().?.cases[pattern.case.index].name else "null");
         }
         try w.print(" => ", .{});
-        try answer(w, match, arm, type_, want);
+        try answer(w, match, arm, if (may_be_missing) home else null, type_, want);
         try w.print(",\n", .{});
     }
     try w.print("}})", .{});
 }
 
-fn answer(w: *Writer, match: Match, arm: Match.Arm, type_: *const Type, want: values.Want) Error!void {
-    const carries = if (arm.patterns.len == 1) arm.patterns[0].case.carries else &.{};
+/// Zig shows what a case carries, unless it was asked for something that may be missing. Then it is in the variable with the number `home`.
+fn answer(w: *Writer, match: Match, arm: Match.Arm, home: ?usize, type_: *const Type, want: values.Want) Error!void {
+    const carries = if (arm.patterns.len == 1 and arm.patterns[0] == .case) arm.patterns[0].case.carries else &.{};
     var used: std.ArrayList(*const Local) = .empty;
     for (carries) |local| if (local) |present| try used.append(w.arena, present);
     if (used.items.len == 0) return statements.valueOf(w, arm.body, type_, want);
 
     const number = w.helper();
-    const fields = match.of.type.is.enumeration.cases[arm.patterns[0].case.index].carries;
-    try w.print("|carried_{d}| ", .{number});
+    const case = match.enumeration().?.cases[arm.patterns[0].case.index];
+    if (home == null) try w.print("|carried_{d}| ", .{number});
     const has_worth = arm.body.value != null and type_.is != .nothing and arm.body.value.?.type.is != .never;
     if (has_worth) try w.print("case_{d}: ", .{number});
     try w.print("{{\n", .{});
+    if (home) |of| {
+        try w.print("const carried_{d} = of_{d}.?.", .{ number, of });
+        try w.field(case.name);
+        try w.print(";\n", .{});
+    }
     var is_own_copy = false;
-    for (carries, fields) |local, field| {
+    for (carries, case.carries) |local, field| {
         const present = local orelse continue;
         const how = statements.howToShow(present);
         try w.print("const ", .{});

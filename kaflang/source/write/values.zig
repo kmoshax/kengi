@@ -230,10 +230,11 @@ fn expression(w: *Writer, value: *const Expr, want: Want) Error!void {
         },
         .is_case => |case| {
             const home = try homes.open(w, value, &.{.{ .value = case.of }});
-            try w.print("(", .{});
+            const may_be_missing = case.of.type.is == .maybe;
+            try w.print("({s}", .{if (may_be_missing) "core.caseOf(" else ""});
             try write(w, case.of);
-            try w.print(" == .", .{});
-            try w.field(case.of.type.is.enumeration.cases[case.index].name);
+            try w.print("{s} == .", .{if (may_be_missing) ")" else ""});
+            try w.field(case.of.type.present().is.enumeration.cases[case.index].name);
             try w.print(")", .{});
             try homes.close(w, home);
         },

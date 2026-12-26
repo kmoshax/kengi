@@ -144,6 +144,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 
 ## Types
 - `struct`, `enum` whose cases carry values, and `match`, which must answer every case: `1, 2 =>`, `'a'..='z' =>`, `card(number) =>`.
+  When the enum itself may be missing, `null =>` is one case more.
 - A type may lead back to itself: `struct Node { next: Node? }`, or `enum Expr { number(value: float), sum(left: Expr, right: Expr) }` with
   each case on its own line. It is a value like any other, and needs no sign: the compiler puts the inner ones elsewhere in memory. What
   nobody could ever make, because each one needs another, is refused.
@@ -164,7 +165,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   missing: `open?.visitors`. A state may carry values, `state closed(reason: string)`, and the first one is where it begins.
   `state = .closed(reason)` changes it at once, and nothing of the old state can be used after that. A handler of the state wins over one
   of the same name outside of it, which is for all other states.
-- `payment == .card` asks which case it is, whatever it carries. `Weekday.all` is every case, when none of them carries something.
+- `payment == .card` asks which case it is, whatever it carries, and is false when there is no payment. `Weekday.all` is every case, when none of them carries something.
 - **`kind`** lets a library add a word of its own, such as `actor` or `service`, and says what its handlers are given. With
   `using page: Page` the functions of what is given are called directly. Only the handler that is given one can call them, so nothing else
   needs a rule against it. `Actor` is any thing of the kind `actor`, `Actor.all` are all of them, and `actor as? Printer` asks for one sort.

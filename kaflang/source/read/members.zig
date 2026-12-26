@@ -6,6 +6,7 @@ const code = @import("code.zig");
 const expressions = @import("expressions.zig");
 const Reader = @import("reader.zig").Reader;
 const Error = @import("reader.zig").Error;
+const isBig = @import("reader.zig").isBig;
 
 pub fn member(reader: *Reader) Error!tree.Member {
     const from = reader.now().span.from;
@@ -137,6 +138,7 @@ pub fn field(reader: *Reader) Error!tree.Field {
     const unnamed = reader.at(.name) and std.mem.eql(u8, reader.textOf(reader.now()), "_") and reader.next().tag == .name;
     if (unnamed) _ = reader.take();
 
+    if (atTypeAlone(reader)) return reader.refuse(reader.now().span.from, "a name stands before the type, as in sizes: [int]");
     var found: tree.Field = .{ .name = try reader.smallName(), .using = using, .unnamed = unnamed };
     if (reader.eat(.@":")) found.type = try types.full(reader);
     if (reader.eat(.@"=")) {
@@ -148,6 +150,12 @@ pub fn field(reader: *Reader) Error!tree.Field {
     const says_nothing = found.type == null and found.value == null and found.worked_out == null;
     if (says_nothing) return reader.fail("wanted a type, as in size: int, or a value, as in size = 3");
     return found;
+}
+
+fn atTypeAlone(reader: *const Reader) bool {
+    const at_big_name = reader.at(.name) and isBig(reader.textOf(reader.now()));
+    const names_itself = reader.next().tag == .@":" or reader.next().tag == .@"=" or reader.next().tag == .@"=>";
+    return reader.atAny(&.{ .@"[", .@"(", .@"fn" }) or (at_big_name and !names_itself);
 }
 
 pub fn generics(reader: *Reader) Error![]const tree.Generic {

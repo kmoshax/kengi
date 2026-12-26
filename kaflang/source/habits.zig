@@ -155,6 +155,8 @@ const names = std.StaticStringMap([]const []const u8).initComptime(.{
     .{ "encode", &.{"write"} },
     .{ "exit", &.{"end"} },
     .{ "input", &.{"readLine"} },
+    .{ "findIndex", &.{"index"} },
+    .{ "firstIndex", &.{"index"} },
     .{ "eprintln", &.{"complain"} },
     .{ "env", &.{"environment"} },
 });

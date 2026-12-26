@@ -58,6 +58,7 @@ pub const asField = deep.asField;
 pub const orNothing = @import("native/tiny.zig").orNothing;
 
 pub const equal = values.equal;
+pub const caseOf = values.caseOf;
 pub const before = values.before;
 pub const join = show.join;
 pub const joined = growing.joined;

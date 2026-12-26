@@ -323,3 +323,19 @@ fn r() { let a = 3 as float }
 == an enum without a case
 enum Box<T> { value: T }
 -- 1:6 an enum has at least one case. One that carries something is written as value(is: int)
+
+== a type without a name
+enum Block { items([string]) }
+enum Shape { circle(Size) }
+fn grow(int, by: int) {}
+struct Pair { left: int, right: int }
+-- 1:20 a name stands before the type, as in sizes: [int]
+-- 2:21 a name stands before the type, as in sizes: [int]
+-- 3:12 wanted a type, as in size: int, or a value, as in size = 3, found ,
+-- 4:24 wanted a new line, found ,
+
+== a case behind if let
+fn main() {
+    if let .items(all) = found {}
+}
+-- 2:12 match looks into a case: match shape { }, with circle(size) => ... on a line of its own inside

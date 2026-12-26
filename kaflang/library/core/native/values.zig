@@ -9,6 +9,20 @@ fn isListOrMap(comptime Value: type) bool {
     return @typeInfo(Value) == .@"struct" and (@hasDecl(Value, "is_list") or @hasDecl(Value, "is_map"));
 }
 
+/// An enum that may be missing has one case more: `null`.
+pub fn caseOf(value: anytype) CaseOf(@TypeOf(value)) {
+    const present = value orelse return .null;
+    const Tag = if (@typeInfo(@TypeOf(present)) == .@"union") std.meta.Tag(@TypeOf(present)) else @TypeOf(present);
+    switch (@as(Tag, present)) {
+        inline else => |case| return @field(CaseOf(@TypeOf(value)), @tagName(case)),
+    }
+}
+
+fn CaseOf(comptime Maybe: type) type {
+    const names = std.meta.fieldNames(std.meta.Child(Maybe)) ++ .{"null"};
+    return @Enum(u16, .exhaustive, names, &std.simd.iota(u16, names.len));
+}
+
 pub fn equal(one: anytype, other: @TypeOf(one)) bool {
     const Value = @TypeOf(one);
     if (Value == Text) return std.mem.eql(u8, one.slice(), other.slice());

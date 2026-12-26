@@ -40,7 +40,7 @@ pub fn two(body: *Body, written: *const tree.Expr) Error!*const Expr {
 pub fn withLeft(body: *Body, operator: Operator, left: *const Expr, left_span: Span, written_right: *const tree.Expr, span: Span) Error!*const Expr {
     if (left.type.is == .structure) return ownOperator(body, operator, left, left_span, written_right, span);
 
-    const asks_case = left.type.is == .enumeration and written_right.is == .case and (operator == .@"==" or operator == .@"!=");
+    const asks_case = left.type.present().is == .enumeration and written_right.is == .case and (operator == .@"==" or operator == .@"!=");
     if (asks_case) return isCase(body, operator, left, written_right.is.case, written_right.span);
 
     const joins = left.type.is == .list and operator == .@"+";
@@ -53,9 +53,9 @@ pub fn withLeft(body: *Body, operator: Operator, left: *const Expr, left_span: S
 
 /// `payment == .card`, whatever it carries.
 fn isCase(body: *Body, operator: Operator, of: *const Expr, name: []const u8, span: Span) Error!*const Expr {
-    const enumeration = of.type.is.enumeration;
+    const enumeration = of.type.present().is.enumeration;
     try declarations.readyEnum(body.checker, enumeration);
-    const index = enumeration.caseIndex(name) orelse return body.fail(span, "{f} has no .{s}", .{ of.type, name });
+    const index = enumeration.caseIndex(name) orelse return body.fail(span, "{f} has no .{s}", .{ of.type.present(), name });
 
     const boolean = try body.plain(.boolean);
     const is_it = try body.expr(boolean, .{ .is_case = .{ .of = of, .index = index } });

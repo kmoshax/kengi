@@ -4833,3 +4833,149 @@ fn given(is: bool) -> (string, float, [string])? => is ? slide(5) : null
 -- xx
 -- 3
 -- ["a", "a"]
+
+== match asks what may be missing
+enum Block {
+    heading(level: int, text: string)
+    items(texts: [string])
+    line
+}
+
+enum Tree { leaf(value: int), pair(left: Tree, right: Tree) }
+
+enum Side { left, right }
+
+fn told(block: Block?) -> string => match block {
+    heading(level, text) => "{level} {text}"
+    items(texts) => texts.joined(" and ")
+    line => "---"
+    null => "nothing"
+}
+
+fn sum(tree: Tree?) -> int => match tree {
+    leaf(value) => value
+    pair(left, right) => sum(left) + sum(right)
+    else => 0
+}
+
+fn side(at: Side?) -> string => match at {
+    left, null => "left or nowhere"
+    right => "right"
+}
+
+fn sure(answer: bool?) -> string => match answer {
+    true => "yes"
+    false => "no"
+    null => "who knows"
+}
+
+fn slow(at: int) -> Block? => at > 2 ? null : .items(["made {at}", "now"])
+
+fn main() {
+    print(told(.heading(level: 2, text: "Hello")))
+    print(told(.items(["a", "b"])))
+    print(told(.line))
+    print(told(null))
+    print(sum(.pair(left: .leaf(3), right: .pair(left: .leaf(4), right: .leaf(5)))))
+    print(sum(null))
+    print(side(.left))
+    print(side(.right))
+    print(side(null))
+    print(sure(true))
+    print(sure(false))
+    print(sure(null))
+
+    var all: [Block] = [.line, .items(["one"])]
+    for word in ["two", "three"] {
+        match all.last {
+            items(texts) => all[all.count - 1] = .items(texts + [word])
+            else => all.append(.items([word]))
+        }
+    }
+    print(all)
+    print(all.last == .items)
+    print(all.last != .items)
+    print(all.first == .line)
+
+    for at in 1..=3 {
+        let text = match slow(at) {
+            items(texts) => texts.first ?? ""
+            heading, line => "never"
+            null => "none"
+        }
+        print(text)
+    }
+}
+-- 2 Hello
+-- a and b
+-- ---
+-- nothing
+-- 12
+-- 0
+-- left or nowhere
+-- right
+-- left or nowhere
+-- yes
+-- no
+-- who knows
+-- [line, items(texts: ["one", "two", "three"])]
+-- true
+-- false
+-- true
+-- made 1
+-- made 2
+-- none
+-- copies of values with memory: 6
+
+== a page in small parts
+enum Block {
+    heading(level: int, text: string)
+    items(texts: [string])
+    code(lines: [string])
+    paragraph(text: string)
+}
+
+fn blocks(text: string) -> [Block] {
+    var found: [Block] = []
+    var open: [string] = []
+    var code: [string]? = null
+
+    for line in text.split("\n") {
+        if line.startsWith("```") {
+            if let lines = code { found.append(.code(lines)) }
+            code = code == null ? [] : null
+            continue
+        }
+        if code != null {
+            code?.append(line)
+            continue
+        }
+        if let item = line.without(start: "- ") {
+            match found.last {
+                items(all) => found[found.count - 1] = .items(all + [item])
+                else => found.append(.items([item]))
+            }
+            continue
+        }
+        let marks = (0..<line.letters.count).find(i => line.letters[i] != '#')
+        match {
+            line.isEmpty => {
+                if !open.isEmpty { found.append(.paragraph(open.joined(" "))) }
+                open = []
+            }
+            line.startsWith("#") => {
+                let level = marks ?? 0
+                found.append(.heading(level, text: line.letters.skip(level).joined().trimmed()))
+            }
+            else => open.append(line)
+        }
+    }
+    if !open.isEmpty { found.append(.paragraph(open.joined(" "))) }
+    return found
+}
+
+fn main() {
+    print(blocks("# Hello\n\nThis is\ntext\n\n- one\n- two\n\n```\nlet a = 1\n```\n"))
+}
+-- [heading(level: 1, text: "Hello"), paragraph(text: "This is text"), items(texts: ["one", "two"]), code(lines: ["let a = 1"])]
+-- copies of values with memory: 13
