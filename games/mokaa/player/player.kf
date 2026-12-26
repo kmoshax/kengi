@@ -10,6 +10,9 @@ import people
 import physics.*
 import sound.*
 
+/// From here on it does not matter how much farther away an enemy is.
+const farEnough = 25m
+
 pub enum Team(name: string, coat: vec3) {
     allies("allies", rgb(0x5c6b40))
     axis("axis", rgb(0x595e6b))
@@ -37,6 +40,8 @@ pub entity Player(max: 64) {
     pub fall: Moment<Fall>? = null
     /// From where they see how they lie. It is chosen once, so that nobody who walks past can move the picture.
     seat: vec3<m> = 0
+    /// Where they come back. The server looks for it while they are dead, because only there everybody is where they are.
+    home = Place()
 
     /// The gun jumps up at each shot, and a little to one side. Bullets go where it points.
     fn sight() -> Look {
@@ -101,6 +106,7 @@ pub entity Player(max: 64) {
 
     on join {
         team = slot % 2 == 0 ? .allies : .axis
+        home = bestPlaceToStart()
         body = arrive()
         landing = after(descent)
         shelter = after(descent + 0.4s)
@@ -182,6 +188,7 @@ pub entity Player(max: 64) {
             fall = now(how)
             seat = bestPlaceToWatch()
             deaths += 1
+            home = bestPlaceToStart()
             state = .dead
         }
     }
@@ -209,18 +216,35 @@ pub entity Player(max: 64) {
         shelter = after(1s)
         mind = Mind(trips: mind.trips)
 
-        let place = start()
-        return Walker(position: place.position, look: place.look)
+        return Walker(position: home.position, look: home.look)
     }
 
-    /// Some maps have places without any ground, or inside of a wall.
-    fn start() -> Place {
+    /// Far from whoever could shoot them at once. Some maps have places without any ground, or inside of a wall.
+    fn bestPlaceToStart() -> Place {
+        var best = startOnMap(deaths)
+        var farthest = 0m
         for attempt in 0..<16 {
             let place = startOnMap(deaths + attempt)
             let room = distanceToWall(place.position, -up, reach: 6m)
-            if room > 0.3m && room < 6m && hasRoom(place.position, size) { return place }
+            if room < 0.3m || room >= 6m || !hasRoom(place.position, Walker().size) { continue }
+
+            let far = min(farEnough, distanceToOthers(place.position))
+            if far <= farthest { continue }
+            best = place
+            farthest = far
         }
-        return startOnMap(deaths)
+        return best
+    }
+
+    /// The nearest enemy, or a friend who stands right there.
+    fn distanceToOthers(_ place: vec3<m>) -> m {
+        var nearest = farEnough
+        for player in Player.all {
+            if player == self || !player.isAlive { continue }
+            let far = (player.position - place).length
+            if player.team != team || far < wide * 2 { nearest = min(nearest, far) }
+        }
+        return nearest
     }
 
     /// Maps for two teams have no places for anybody.
