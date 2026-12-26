@@ -5,11 +5,12 @@ pub const help =
     \\engine/kengi play|serve|join|check|build <game folder> [options]     add --help for all options
     \\engine/kengi play <game folder> --release                            as fast as it can run, without watching for changes
     \\engine/kengi check <game folder> <game folder> ...                   checks them all at the same time
+    \\engine/kengi run <game folder> <tool> [--release] [words]             runs a program of the game's folder `tools`, with these words
     \\engine/kengi tour <game folder> --maps <folder> [--bots 8,12,16]     checks a game in every map of a folder, and sums up
     \\
 ;
 
-pub const Mode = enum { play, serve, join, check, tour, build };
+pub const Mode = enum { play, serve, join, check, tour, build, run };
 
 /// What is for this tool. All other options are for the engine.
 pub const Own = enum {
@@ -26,7 +27,7 @@ pub const Wishes = struct {
     games: []const []const u8,
     /// All that follows the games.
     given: []const []const u8,
-    /// Those that are not our own.
+    /// Those that are not our own. For `run` they begin with the name of the tool.
     options: []const []const u8,
     own: std.EnumSet(Own),
 
@@ -35,7 +36,7 @@ pub const Wishes = struct {
         const mode = std.meta.stringToEnum(Mode, words[0]) orelse return error.Unknown;
 
         const rest = words[1..];
-        const count = for (rest, 0..) |word, i| {
+        const count = if (mode == .run) 1 else for (rest, 0..) |word, i| {
             if (std.mem.startsWith(u8, word, "--")) break i;
         } else rest.len;
         if (count == 0 or (count > 1 and mode != .check)) return error.Unknown;
@@ -45,6 +46,7 @@ pub const Wishes = struct {
         for (rest[count..]) |word| {
             if (ownOf(word)) |one| own.insert(one) else try options.append(arena, word);
         }
+        if (mode == .run and options.items.len == 0) return error.Unknown;
         return .{ .mode = mode, .games = rest[0..count], .given = rest[count..], .options = options.items, .own = own };
     }
 

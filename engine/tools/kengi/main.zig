@@ -37,6 +37,10 @@ pub fn main(init: std.process.Init) !u8 {
         .game = game,
         .speed = if (wanted.has(.release)) .release else if (wanted.mode != .check or wanted.has(.live)) .live else .check,
     };
+    if (wanted.mode == .run) {
+        const tool = build.makeTool(wanted.options[0]) catch |why| return if (why == error.ProgramFailed) 1 else why;
+        return programs.need(try std.mem.concat(arena, []const u8, &.{ &.{tool}, wanted.options[1..] }));
+    }
     if (!wanted.has(.built)) build.all() catch |why| return if (why == error.ProgramFailed) 1 else why;
     if (wanted.mode == .build) return 0;
 

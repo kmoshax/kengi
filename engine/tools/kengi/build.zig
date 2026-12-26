@@ -26,12 +26,16 @@ pub const Build = struct {
     }
 
     /// Several may check the same game at the same time, but only one of them writes its files.
+    fn alone(self: Build) !std.Io.File {
+        const here = std.Io.Dir.cwd();
+        try here.createDirPath(self.disk.io, self.game.made);
+        return here.createFile(self.disk.io, try self.disk.path("{s}/building", .{self.game.made}), .{ .lock = .exclusive });
+    }
+
     pub fn all(self: Build) !void {
         const io = self.disk.io;
-        const here = std.Io.Dir.cwd();
-        try here.createDirPath(io, self.game.made);
-        const alone = try here.createFile(io, try self.disk.path("{s}/building", .{self.game.made}), .{ .lock = .exclusive });
-        defer alone.close(io);
+        const lock = try self.alone();
+        defer lock.close(io);
 
         const names: Names = try .of(self.game);
         try names.writeSlang(try self.ownSlang());
@@ -48,7 +52,7 @@ pub const Build = struct {
     /// Compilers that go on while somebody plays.
     pub fn watch(self: Build) !void {
         const watching = [_][]const u8{ "--watch", "-fincremental", "--debounce", "5", "--summary", "none" };
-        try self.programs.accompany(try self.writeCode(self.game.folder, try self.codeOf("game"), .always));
+        try self.programs.accompany(try self.writeCode(self.game.folder, try self.codeOf("game"), &.{"--watch"}));
         try self.programs.accompany(try self.join(&.{ try self.compileGame(), &watching }));
         try self.programs.accompany(try self.join(&.{ try self.compileShaders(), &watching }));
     }
@@ -72,14 +76,18 @@ pub const Build = struct {
         return self.disk.path("{s}/slang", .{self.game.made});
     }
 
-    fn makeGame(self: Build, names: Names) !void {
+    fn makeLanguage(self: Build) !void {
         try self.programs.must(&.{ "zig", "build", "--build-file", try self.disk.path("{s}/../kaflang/build.zig", .{self.engine}) });
+    }
+
+    fn makeGame(self: Build, names: Names) !void {
+        try self.makeLanguage();
 
         for ([_]@import("names.zig").Library{ .materials, .characters, .fonts, .pictures, .marks }) |library| try names.write(library);
         if (try self.game.hasWorkshop()) try self.work();
         try names.write(.shapes);
 
-        try self.programs.must(try self.writeCode(self.game.folder, try self.codeOf("game"), .once));
+        try self.programs.must(try self.writeCode(self.game.folder, try self.codeOf("game"), &.{}));
         try self.programs.must(try self.compileGame());
     }
 
@@ -87,7 +95,7 @@ pub const Build = struct {
     fn work(self: Build) !void {
         const made = self.game.made;
         const code = try self.codeOf("workshop");
-        try self.programs.must(try self.writeCode(try self.game.part("workshop"), code, .once));
+        try self.programs.must(try self.writeCode(try self.game.part("workshop"), code, &.{}));
         try self.programs.must(try self.compile("workshop", code, try self.disk.path("{s}/workshop", .{made}), "debug"));
 
         const maker = try self.disk.path("{s}/workshop/bin/workshop", .{made});
@@ -97,6 +105,25 @@ pub const Build = struct {
         for ([_][]const u8{ "maps", "shapes" }) |kind| try self.disk.empty(try self.disk.path("{s}/{s}", .{ made, kind }));
         if (try self.programs.needIn(&.{try self.disk.whole(maker)}, .{ .path = made }) != 0) return error.ProgramFailed;
         try self.disk.write(mark, "");
+    }
+
+    /// A program that the game has for itself in its folder `tools`, such as one that reads the files of another game. It may use the
+    /// folders of the game as libraries. Gives where it is then.
+    pub fn makeTool(self: Build, name: []const u8) ![]const u8 {
+        const folder = try self.game.part(try self.disk.path("tools/{s}", .{name}));
+        if ((try self.disk.list(folder, ".kf")).len == 0) {
+            std.debug.print("there is no program in \"{s}\"\n", .{folder});
+            return error.ProgramFailed;
+        }
+        const lock = try self.alone();
+        defer lock.close(self.disk.io);
+
+        const code = try self.codeOf(try self.disk.path("tool-{s}", .{name}));
+        const to = try self.disk.path("{s}/tools/{s}", .{ try self.gameFolder(), name });
+        try self.makeLanguage();
+        try self.programs.must(try self.writeCode(folder, code, &.{ "--library", self.game.folder }));
+        try self.programs.must(try self.compile(name, code, to, if (self.speed == .release) "fast" else "debug"));
+        return self.disk.path("{s}/bin/{s}", .{ to, name });
     }
 
     /// Takes a few seconds for each of them, so only those that are new are looked at, and nobody who wants to play waits for it.
@@ -120,15 +147,15 @@ pub const Build = struct {
         return self.disk.path("{s}/{s}.zig", .{ self.game.made, what });
     }
 
-    /// Makes one Zig file of a folder of kaflang, `always` after every change.
-    fn writeCode(self: Build, folder: []const u8, to: []const u8, when: enum { once, always }) ![]const []const u8 {
+    /// Makes one Zig file of a folder of kaflang.
+    fn writeCode(self: Build, folder: []const u8, to: []const u8, more: []const []const u8) ![]const []const u8 {
         var words: std.ArrayList([]const u8) = .empty;
         const kaf = try self.disk.path("{s}/../kaflang/zig-out/bin/kaf", .{self.engine});
         try words.appendSlice(self.disk.arena, &.{ kaf, "write", "--library", try self.disk.path("{s}/library", .{self.engine}) });
 
         const own = try self.disk.path("{s}/library", .{self.game.made});
         if (self.disk.isThere(own)) try words.appendSlice(self.disk.arena, &.{ "--library", own });
-        if (when == .always) try words.append(self.disk.arena, "--watch");
+        try words.appendSlice(self.disk.arena, more);
         try words.appendSlice(self.disk.arena, &.{ "--to", to, folder });
         return words.items;
     }
