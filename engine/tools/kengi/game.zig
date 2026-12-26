@@ -49,12 +49,17 @@ pub const Game = struct {
         return files;
     }
 
-    /// Adds the options of the engine for all that is there.
-    pub fn tell(self: Game, words: *std.ArrayList([]const u8)) !void {
-        const arena = self.disk.arena;
+    /// Of those that its workshop has made, if it makes any.
+    pub fn firstMap(self: Game) !?[]const u8 {
         const maps = try self.disk.path("{s}/maps", .{self.made});
         const known = try self.disk.list(maps, ".kengi");
-        if (known.len > 0) try words.appendSlice(arena, &.{ "--map", try self.disk.path("{s}/{s}", .{ maps, known[0] }) });
+        return if (known.len > 0) try self.disk.path("{s}/{s}", .{ maps, known[0] }) else null;
+    }
+
+    /// Adds the options for all that somebody who plays can see and hear.
+    pub fn tell(self: Game, words: *std.ArrayList([]const u8)) !void {
+        const arena = self.disk.arena;
+        if (try self.firstMap()) |map| try words.appendSlice(arena, &.{ "--map", map });
 
         var files: std.ArrayList([]const u8) = .empty;
         for (try self.shapes()) |shape| try files.append(arena, shape.file);

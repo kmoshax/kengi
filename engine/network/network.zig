@@ -6,16 +6,28 @@
 //! it is told again, as it is by then.
 const std = @import("std");
 
-pub const Server = @import("server.zig").Server;
-pub const Client = @import("client.zig").Client;
 pub const Wire = @import("wire.zig").Wire;
-pub const Host = @import("host").Host;
-pub const bots = @import("bots.zig");
 pub const Press = @import("script.zig").Press;
 pub const Script = @import("script.zig").Script;
 pub const Seat = @import("script.zig").Seat;
 pub const Clock = @import("wire.zig").Clock;
+pub const Address = @import("wire.zig").Address;
+pub const packet = @import("packet.zig");
 pub const realNow = @import("wire.zig").realNow;
+
+/// What a server says on its own lines while it starts, for the program or the person that has started it. The level comes long before
+/// anybody can join, so that whoever wants to can already read it too.
+pub const Said = enum {
+    level,
+    port,
+
+    pub fn beginning(self: Said) []const u8 {
+        return switch (self) {
+            .level => "the level is ",
+            .port => "waiting for players on port ",
+        };
+    }
+};
 
 /// Computers can only play together when their games send the same things and start from the same bytes.
 pub fn versionOf(shared: *const @import("bridge").Shared) u64 {
@@ -30,7 +42,6 @@ pub fn stampOf(shared: *const @import("bridge").Shared, token: u32) u32 {
 /// Longer than every answer to it.
 pub const hello_size = 300;
 
-pub const Address = @import("wire.zig").Address;
 pub const default_port = 27960;
 /// Ticks in a second, and seconds in a tick.
 pub const rate = 60;
@@ -43,7 +54,7 @@ pub const every = @import("bridge").rows.every;
 /// Others are drawn this many ticks in the past, so that nobody sees it when one message is lost.
 pub const behind = 6;
 /// So many changes of the ledger are on their way to a player at most, before the first of them has arrived.
-pub const changes_ahead = 64 * @import("server.zig").changes_in_packet;
+pub const changes_ahead = 64 * packet.changes_in_one;
 /// How many inputs of a player the server remembers.
 pub const kept = 64;
 /// How many of the last inputs go into each packet, so one lost packet changes nothing.

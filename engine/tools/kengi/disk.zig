@@ -36,6 +36,21 @@ pub const Disk = struct {
         try here().writeFile(self.io, .{ .sub_path = file, .data = text });
     }
 
+    pub fn writeProgram(self: Disk, file: []const u8, text: []const u8) !void {
+        try here().writeFile(self.io, .{ .sub_path = file, .data = text, .flags = .{ .permissions = .executable_file } });
+    }
+
+    pub fn copy(self: Disk, file: []const u8, to: []const u8) !void {
+        if (std.fs.path.dirname(to)) |folder| try here().createDirPath(self.io, folder);
+        try here().copyFile(file, here(), to, self.io, .{});
+    }
+
+    /// The same as `whole`, for a folder that is made when it is not there.
+    pub fn wholeOfNew(self: Disk, folder: []const u8) ![]const u8 {
+        try here().createDirPath(self.io, folder);
+        return self.whole(folder);
+    }
+
     /// Leaves it alone when nothing about it is new, so that nobody takes it for changed.
     pub fn renew(self: Disk, file: []const u8, text: []const u8) !void {
         const before = self.read(file) catch "";

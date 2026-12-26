@@ -23,13 +23,14 @@ A piece never computes light. It gives a surface, and the core lights it, so eve
 ```
 engine/
   math/  input/  images/  physics/          know nothing of the engine
-  bridge/  host/  network/                  the match: memory, programs, players
+  bridge/  host/  network/                  the match: memory, programs, and what both sides say to each other
+  server/  client/                          the side that decides, and the side that shows. Neither knows the other
   library/                                  what games import: entities, input, drawing, people, blocks
   vulkan/  drawing/  renderer/              one picture
   shaders/                                  the core's own: frame, light, noise, finishing the picture
   pieces/
     map/  people/  blocks/                  one folder each: its code, its GPU structs and its shaders
-  app/  tools/                              the program, and what runs only while building
+  programs/  tools/                         serve, play and check, and what runs only while building
 ```
 Each piece has up to three parts, because two programs run: what lies in the shared memory, what the engine draws, and what the game can
 call. A change to how blocks look must not compile the game again.

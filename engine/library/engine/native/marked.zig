@@ -19,12 +19,12 @@ pub fn markedOnMap(name: anytype, number: i64) ?struct { Place, f64, f64 } {
     return .{ wide(place.position), place.yaw, place.pitch };
 }
 
-/// Its middle, its yaw, its size, its hinge, and the number of its shape.
+/// Its middle, its yaw, its size, its hinge, and the number of its shape. That is below 0, so it is the same on a server, which has no files
+/// of shapes.
 pub fn looseNamed(name: anytype, number: i64) ?struct { Place, f64, Place, Place, i64 } {
     const index = find(allLoose(), name, std.math.cast(usize, number) orelse return null) orelse return null;
     const loose = &allLoose()[index];
-    const shape = work.shared.pieces.shapes.count + index;
-    return .{ wide(loose.position), loose.yaw, wide(loose.size), wide(loose.hinge), @intCast(shape) };
+    return .{ wide(loose.position), loose.yaw, wide(loose.size), wide(loose.hinge), -1 - @as(i64, @intCast(index)) };
 }
 
 /// The middle, the size and the yaw of the one that holds a place.

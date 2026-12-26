@@ -14,6 +14,8 @@ pub const most = size + 64;
 pub const room = size - Heading.size;
 /// A row that is larger than a packet takes several.
 pub const max_parts = 255;
+/// So many changes of the ledger fit into one packet.
+pub const changes_in_one = (size - 32) / @sizeOf(u64);
 
 pub const Kind = enum(u8) { hello, welcome, refused, input, world, bye, changes, moved };
 

@@ -26,7 +26,11 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | `bridge` | the memory that the engine and the game program share. Large data that changes a little at a time is in its `Ledger` |
 | `host` | starts the game program, replaces it when its code changes, and goes back after a crash |
 | `network` | the server decides, the client predicts its own player and draws others 6 ticks in the past. Each player is told what has changed in each entity since they last knew it: see `docs/research/network.md` |
-| `app` | the program: options, the window, `check` |
+| `server` | the side that decides: the match, whoever is connected to it, bots, and what is saved. Knows nothing of pictures and sound |
+| `client` | the side that shows a match to one player. Knows nothing of `server`, so a client cannot carry its code. `neighbour.zig` starts a server as a program of its own |
+| `levels`, `files` | reads the maps for both sides, and finds files in folders |
+| `words`, `memory` | the options on a command line, and memory that notices what was not given back |
+| `programs` | `serve` is `kengi-server`, `play` is `kengi`, `check` is `kengi-check` |
 
 A piece is something that many games want and none must have. It has one folder in `pieces/`. `build.zig` has its two packages and its
 name in the list `pieces`, and the renderer and the shaders get it from there. In the folder:
@@ -44,7 +48,12 @@ there and never into the engine.
 A `.kengi` file also has `loose` parts, such as doors, which the game moves and draws as shapes, and `regions` with a name, such as ladders.
 A game finds both by their names, in `library/engine/space.kf`.
 
-Two programs run: the engine, and the game. They share the memory in `bridge`, so the game can be replaced while the match goes on.
+Two programs run on each side: the engine, and the game. They share the memory in `bridge`, so the game can be replaced while the match goes on.
+
+A server is always a program of its own. `play` starts one beside the window, which only this computer can reach, unless `--port` lets others
+in, and which saves and ends when the window closes. `join` starts none. `kengi-server` needs no SDL, no C library and no graphics card, and
+`engine/kengi serve <game folder> --to <folder>` puts it with the game and its maps into a folder that runs on any Linux. Only `check` has
+both sides in one program, so that the same command always gives the same match. At its end somebody joins the real server for a moment.
 
 `library/` is what games written in kaflang can import: `engine`, `people`, `blocks`, `physics`, `paths` and others, each in its folder. Each has `.kf` files, which say what there is,
 and a Zig file for what is `native`. `library/engine/native/match.zig` is where a game program begins, and `written.zig` makes the numbers
@@ -94,7 +103,7 @@ same way, so what is forgotten while saving shows at once.
   whether it is gone. With `--film 9x0.05 --picture a.png` instead of `--blind` it films whoever it was. Take the file somewhere else
   first, because the next check begins with an empty folder.
   What a piece should look like is measured by the piece itself: see `pieces/people/examine.zig` and `watch/`. Things that physics moves
-  are measured in `app/things.zig`: in walls, outside of the world, sudden jumps, and whether they ever lie still.
+  are measured in `programs/check/things.zig`: in walls, outside of the world, sudden jumps, and whether they ever lie still.
 - People that we made are looked at when their files change: `tools/hidden.zig` finds skin that lies deep under clothes, which would come
   through them when a body bends.
 - `check --blind --profile` says which functions of the game take its time, on the server and on the computer of the first player. Ask it

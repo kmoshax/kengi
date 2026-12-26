@@ -32,14 +32,19 @@ pub const Wire = struct {
 
     const Late = struct { due: i96, to: Address, len: u16, data: [packet.most]u8 };
 
-    pub fn init(gpa: std.mem.Allocator, clock: Clock, port: u16) !Wire {
-        const any: Address = .{ .ip4 = .unspecified(port) };
-        return .{ .gpa = gpa, .io = clock.io, .clock = clock, .socket = try any.bind(clock.io, .{ .mode = .dgram }) };
+    pub fn init(gpa: std.mem.Allocator, clock: Clock, own: Address) !Wire {
+        return .{ .gpa = gpa, .io = clock.io, .clock = clock, .socket = try own.bind(clock.io, .{ .mode = .dgram }) };
     }
 
     pub fn deinit(self: *Wire) void {
         self.socket.close(self.io);
         self.waiting.deinit(self.gpa);
+    }
+
+    /// Milliseconds there and back, and percent.
+    pub fn pretend(self: *Wire, delay: f32, loss: f32) void {
+        self.delay = delay / 2;
+        self.loss = loss / 100;
     }
 
     pub fn ownPort(self: *const Wire) u16 {

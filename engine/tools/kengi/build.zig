@@ -3,7 +3,10 @@ const std = @import("std");
 const Disk = @import("disk.zig").Disk;
 const Game = @import("game.zig").Game;
 const Names = @import("names.zig").Names;
+const Mode = @import("wishes.zig").Mode;
 const Programs = @import("programs.zig").Programs;
+
+const fastest = [_][]const u8{ "-Dwhole", "-Dengine=fast" };
 
 pub const Build = struct {
     disk: Disk,
@@ -32,7 +35,8 @@ pub const Build = struct {
         return here.createFile(self.disk.io, try self.disk.path("{s}/building", .{self.game.made}), .{ .lock = .exclusive });
     }
 
-    pub fn all(self: Build) !void {
+    /// Everything that this mode runs. A server draws nothing.
+    pub fn all(self: Build, mode: Mode) !void {
         const io = self.disk.io;
         const lock = try self.alone();
         defer lock.close(io);
@@ -40,9 +44,10 @@ pub const Build = struct {
         const names: Names = try .of(self.game);
         try names.writeSlang(try self.ownSlang());
 
-        var engine = try io.concurrent(makeEngine, .{self});
-        var shaders = try io.concurrent(makeShaders, .{self});
-        var people = try io.concurrent(lookAtPeople, .{self});
+        const draws = mode != .serve;
+        var engine = try io.concurrent(makeEngine, .{ self, stepsFor(mode) });
+        var shaders = try io.concurrent(makeShaders, .{ self, draws });
+        var people = try io.concurrent(lookAtPeople, .{ self, draws });
         const game = self.makeGame(names);
         const others = .{ engine.await(io), shaders.await(io), people.await(io) };
         try game;
@@ -50,26 +55,51 @@ pub const Build = struct {
     }
 
     /// Compilers that go on while somebody plays.
-    pub fn watch(self: Build) !void {
+    pub fn watch(self: Build, mode: Mode) !void {
         const watching = [_][]const u8{ "--watch", "-fincremental", "--debounce", "5", "--summary", "none" };
         try self.programs.accompany(try self.writeCode(self.game.folder, try self.codeOf("game"), &.{"--watch"}));
         try self.programs.accompany(try self.join(&.{ try self.compileGame(), &watching }));
-        try self.programs.accompany(try self.join(&.{ try self.compileShaders(), &watching }));
+        if (mode != .serve) try self.programs.accompany(try self.join(&.{ try self.compileShaders(), &watching }));
     }
 
-    fn makeEngine(self: Build) anyerror!void {
-        const fast: []const []const u8 = if (self.speed == .release) &.{ "-Dwhole", "-Dengine=fast" } else &.{};
-        try self.programs.must(try self.join(&.{ try self.zigBuild("engine"), &.{ "-p", try self.engineFolder() }, fast }));
+    /// The names that build.zig has for them.
+    fn stepsFor(mode: Mode) []const []const u8 {
+        return switch (mode) {
+            .serve => &.{"serve"},
+            .join => &.{"play"},
+            .play => &.{ "play", "serve" },
+            .check => &.{ "check", "serve" },
+            .tour, .build, .run => &.{ "play", "serve", "check" },
+        };
     }
 
-    fn makeShaders(self: Build) anyerror!void {
-        try self.programs.must(try self.compileShaders());
+    fn makeEngine(self: Build, steps: []const []const u8) anyerror!void {
+        const fast: []const []const u8 = if (self.speed == .release) &fastest else &.{};
+        try self.programs.must(try self.join(&.{ try self.zigBuild(steps), &.{ "-p", try self.engineFolder() }, fast }));
+    }
+
+    /// The programs of a server, for any Linux on a computer of the last ten years.
+    pub fn serverInto(self: Build, folder: []const u8) !void {
+        const lock = try self.alone();
+        defer lock.close(self.disk.io);
+        try self.writeGame(try .of(self.game));
+
+        const anywhere = [_][]const u8{ "-Dtarget=x86_64-linux", "-Dcpu=x86_64_v3" };
+        const to = try self.disk.wholeOfNew(folder);
+        var engine = try self.disk.io.concurrent(Programs.must, .{ self.programs, try self.join(&.{ try self.zigBuild(&.{"serve"}), &.{ "-p", to }, &fastest, &anywhere }) });
+        const game = self.programs.must(try self.join(&.{ try self.compile("game", try self.game.name(), try self.codeOf("game"), to, "fast"), &anywhere }));
+        try engine.await(self.disk.io);
+        try game;
+    }
+
+    fn makeShaders(self: Build, draws: bool) anyerror!void {
+        if (draws) try self.programs.must(try self.compileShaders());
     }
 
     /// A game may bring some of its own, so each has all of them for itself.
     fn compileShaders(self: Build) ![]const []const u8 {
         const own = try self.disk.path("-Down={s}", .{try self.disk.whole(try self.ownSlang())});
-        return self.join(&.{ try self.zigBuild("shaders"), &.{ own, "-p", self.game.made } });
+        return self.join(&.{ try self.zigBuild(&.{"shaders"}), &.{ own, "-p", self.game.made } });
     }
 
     fn ownSlang(self: Build) ![]const u8 {
@@ -81,6 +111,12 @@ pub const Build = struct {
     }
 
     fn makeGame(self: Build, names: Names) !void {
+        try self.writeGame(names);
+        try self.programs.must(try self.compileGame());
+    }
+
+    /// Everything but the last step, which makes a program of it.
+    fn writeGame(self: Build, names: Names) !void {
         try self.makeLanguage();
 
         for ([_]@import("names.zig").Library{ .materials, .characters, .fonts, .pictures, .marks }) |library| try names.write(library);
@@ -88,7 +124,6 @@ pub const Build = struct {
         try names.write(.shapes);
 
         try self.programs.must(try self.writeCode(self.game.folder, try self.codeOf("game"), &.{}));
-        try self.programs.must(try self.compileGame());
     }
 
     /// The workshop is a program too. It runs again when it has changed, and what it made before is thrown away.
@@ -127,8 +162,8 @@ pub const Build = struct {
     }
 
     /// Only those that are new are looked at, and nobody who wants to play waits for it.
-    fn lookAtPeople(self: Build) anyerror!void {
-        if (self.speed == .live) return;
+    fn lookAtPeople(self: Build, draws: bool) anyerror!void {
+        if (self.speed == .live or !draws) return;
         const rules = try self.disk.path("{s}/tailor/whole/hidden.zig", .{self.engine});
         const mark = try self.disk.path("{s}/seen-people", .{self.game.made});
         const last = self.disk.changedAt(mark);
@@ -139,7 +174,7 @@ pub const Build = struct {
             if (@max(self.disk.changedAt(file), self.disk.changedAt(rules)) > last) try words.append(self.disk.arena, file);
         }
         if (words.items.len == 1) return;
-        try self.programs.must(try self.zigBuild("hidden"));
+        try self.programs.must(try self.zigBuild(&.{"hidden"}));
         try self.programs.must(words.items);
         try self.disk.write(mark, "");
     }
@@ -171,7 +206,7 @@ pub const Build = struct {
 
     fn compile(self: Build, step: []const u8, name: []const u8, code: []const u8, to: []const u8, speed: []const u8) ![]const []const u8 {
         const libraries = try self.disk.whole(try self.disk.path("{s}/../kaflang/library", .{self.engine}));
-        return self.join(&.{ try self.zigBuild(step), &.{
+        return self.join(&.{ try self.zigBuild(&.{step}), &.{
             "-p",
             to,
             try self.disk.path("-Dname={s}", .{name}),
@@ -181,8 +216,8 @@ pub const Build = struct {
         } });
     }
 
-    fn zigBuild(self: Build, what: []const u8) ![]const []const u8 {
-        return self.join(&.{&.{ "zig", "build", "--build-file", try self.disk.path("{s}/build.zig", .{self.engine}), what }});
+    fn zigBuild(self: Build, steps: []const []const u8) ![]const []const u8 {
+        return self.join(&.{ &.{ "zig", "build", "--build-file", try self.disk.path("{s}/build.zig", .{self.engine}) }, steps });
     }
 
     fn join(self: Build, parts: []const []const []const u8) ![]const []const u8 {

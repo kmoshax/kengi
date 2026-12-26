@@ -31,7 +31,13 @@ const packages = .{
     .bridge = .{ "bridge/bridge.zig", .{ .rows, .math, .hot, .input, .shaders, .physics, .scene, .sound, .shares } },
     .host = .{ "host/host.zig", .{.bridge} },
     .difference = .{ "network/difference.zig", .{ .hot, .rows } },
-    .network = .{ "network/network.zig", .{ .math, .input, .bridge, .host, .difference } },
+    .network = .{ "network/network.zig", .{ .math, .input, .bridge } },
+    .files = .{ "files/files.zig", .{.bridge} },
+    .levels = .{ "levels/levels.zig", .{ .bridge, .host, .scene, .files } },
+    .words = .{ "words/words.zig", .{} },
+    .memory = .{ "memory/memory.zig", .{} },
+    .plan = .{ "server/plan.zig", .{} },
+    .server = .{ "server/server.zig", .{ .input, .crew, .scene, .bridge, .host, .network, .difference, .levels, .plan } },
     .people = .{ "pieces/people/people.zig", .{ .math, .hot, .crew, .meshes, .physics, .watch, .images, .shaders } },
     .moving = .{ "pieces/people/moving.zig", .{ .hot, .people, .bridge } },
     .vrm = .{ "vrm/vrm.zig", .{ .images, .shaders, .people } },
@@ -53,9 +59,20 @@ const packages = .{
     .water_drawing = .{ "pieces/water/drawing.zig", .{ .foam, .math, .shaders, .bridge, .vulkan, .drawing, .water } },
     .puffs = .{ "renderer/puffs.zig", .{ .math, .hot, .shaders } },
     .renderer = .{ "renderer/renderer.zig", .{ .math, .kept, .puffs, .watch, .images, .outlines, .scans, .shaders, .bridge, .vulkan, .drawing, .pieces, .layouts } },
-    .app = .{ "app/main.zig", .{ .math, .physics, .watch, .input, .kept, .versions, .images, .outlines, .scans, .scene, .sound, .bridge, .host, .network, .people, .moving, .water, .shaders, .vrm, .vulkan, .map_cutting, .renderer } },
+    .client = .{ "client/client.zig", .{ .math, .crew, .physics, .input, .kept, .versions, .images, .outlines, .scans, .scene, .sound, .bridge, .host, .network, .difference, .files, .levels, .people, .shaders, .vrm, .vulkan, .map_cutting, .renderer } },
+    .serve = .{ "programs/serve/main.zig", .{ .words, .memory, .network, .server } },
+    .play = .{ "programs/play/main.zig", .{ .words, .memory, .input, .sound, .network, .vulkan, .renderer, .client } },
+    .check = .{ "programs/check/main.zig", .{ .words, .memory, .math, .physics, .watch, .input, .images, .scene, .sound, .bridge, .host, .network, .levels, .people, .moving, .water, .renderer, .client, .server } },
 };
 const Package = std.meta.FieldEnum(@TypeOf(packages));
+
+/// The programs of the engine: what each is called, and whether it shows anything. A server needs neither SDL nor a C library, so it runs on
+/// any Linux.
+const programs = .{
+    .play = .{ "kengi", true },
+    .serve = .{ "kengi-server", false },
+    .check = .{ "kengi-check", true },
+};
 
 /// What LLVM compiles into fast parts, each apart from the others and only when something in it has changed. The files in hot/ say which
 /// functions of these packages others can ask for.
@@ -122,7 +139,7 @@ pub fn build(b: *std.Build) void {
     const is_whole = b.option(bool, "whole", "Let LLVM compile the whole engine as one, which is the fastest to run and takes minutes") orelse
         !hasOwnBackend(target.result);
 
-    buildEngine(.{ .b = b, .target = target, .mode = engine_mode, .side = if (is_whole) .whole else .outside });
+    buildPrograms(.{ .b = b, .target = target, .mode = engine_mode, .side = if (is_whole) .whole else .outside });
     if (code) |path| {
         const settings: Maker = .{ .b = b, .target = target, .mode = game_mode };
         const game = buildGame(settings, name, path, kaflang);
@@ -147,7 +164,9 @@ fn putInPlace(b: *std.Build, program: *std.Build.Step.Compile) *std.Build.Step.R
 
 /// What `engine/kengi` runs.
 fn buildTool(b: *std.Build) void {
-    const root = b.createModule(.{ .root_source_file = b.path("tools/kengi/main.zig"), .target = b.graph.host, .optimize = .debug });
+    var maker: Maker = .{ .b = b, .target = b.graph.host, .mode = .debug };
+    const root = maker.file(b.path("tools/kengi/main.zig"));
+    inline for (.{ .words, .plan }) |used| root.addImport(@tagName(used), maker.module(used));
     const tool = b.addExecutable(.{ .name = "tool", .root_module = root });
     b.step("tool", "Compile what builds and runs games").dependOn(&b.addInstallArtifact(tool, .{}).step);
 }
@@ -284,21 +303,26 @@ const Code = struct {
     }
 };
 
-fn buildEngine(settings: Maker) void {
-    var maker = settings;
-    const b = maker.b;
-
-    const app = maker.module(.app);
-    app.link_libc = true;
-    app.linkSystemLibrary("SDL3", .{});
-
-    const has_borders = maker.side == .outside;
-    if (has_borders) inline for (@typeInfo(@TypeOf(hot_parts)).@"struct".field_names) |name| {
-        app.addObject(hotPart(settings, name, @field(hot_parts, name)));
+fn buildPrograms(settings: Maker) void {
+    const has_borders = settings.side == .outside;
+    var parts: [std.meta.fieldNames(@TypeOf(hot_parts)).len]*std.Build.Step.Compile = undefined;
+    if (has_borders) inline for (comptime std.meta.fieldNames(@TypeOf(hot_parts)), &parts) |name, *part| {
+        part.* = hotPart(settings, name, @field(hot_parts, name));
     };
 
-    const engine = b.addExecutable(.{ .name = "kengi", .root_module = app, .use_llvm = !has_borders, .use_lld = !has_borders });
-    b.step("engine", "Compile the engine").dependOn(&b.addInstallArtifact(engine, .{}).step);
+    const b = settings.b;
+    inline for (comptime std.meta.fieldNames(@TypeOf(programs))) |package| {
+        const name, const shows = @field(programs, package);
+        var maker = settings;
+        const root = maker.module(@field(Package, package));
+        if (has_borders) for (parts) |part| root.addObject(part);
+        if (shows) {
+            root.link_libc = true;
+            root.linkSystemLibrary("SDL3", .{});
+        }
+        const program = b.addExecutable(.{ .name = name, .root_module = root, .use_llvm = !has_borders, .use_lld = !has_borders });
+        b.step(package, "Compile " ++ name).dependOn(&b.addInstallArtifact(program, .{}).step);
+    }
 }
 
 fn hotPart(settings: Maker, comptime name: []const u8, comptime uses: anytype) *std.Build.Step.Compile {
