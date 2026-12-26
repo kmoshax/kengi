@@ -1,19 +1,21 @@
-//! Everybody who fights in mokaa, made from a head and a body that were scanned. Those lie in `local/`, and so does what is made here.
+//! Makes everybody who fights in mokaa, from a head and a body that were scanned. Those lie in `local/`, and so does what is made here:
+//!     engine/kengi run games/mokaa people local
 import dressing.*
 import engine.*
 import math.*
 
-fn main() {
-    let scans = readScans(head: "../../../local/heads/ict-facekit", body: "../../../local/bodies/makehuman")
+fn main(args: [string]) {
+    let local = args.first ?? "local"
+    let scans = readScans(head: "{local}/heads/ict-facekit", body: "{local}/bodies/makehuman")
     let hair = croppedHair()
 
     let allies = scans.body(soles: 28mm)
     dressAllies(allies)
-    allies.save("../../../local/soldiers/allies", faces: alliedFaces, hair)
+    allies.save("{local}/soldiers/allies", faces: alliedFaces, hair)
 
     let axis = scans.body(soles: 28mm)
     dressAxis(axis)
-    axis.save("../../../local/soldiers/axis", faces: axisFaces, hair)
+    axis.save("{local}/soldiers/axis", faces: axisFaces, hair)
 }
 
 /// Short at the temples and at the nape, which is all that a helmet lets anybody see.

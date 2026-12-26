@@ -17,7 +17,8 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | `pieces/people` | people: their skeleton, faces, hair and clothes, and how they move. `limp.zig` gives whoever nothing holds up to physics |
 | `pieces/blocks` | a world of blocks |
 | `pieces/marks` | what is left on walls and on the ground. What it looks like is said by the game |
-| `vrm` | reads people from `.vrm` files, version 0.x and 1.0 |
+| `vrm` | reads people from `.vrm` files, version 0.x and 1.0, and writes them |
+| `tailor` | makes people: skin over a scanned body, cloth that lies on it, hair. The library `dressing` is how kaflang says what they wear |
 | `vulkan` | a thin layer over Vulkan, and the window |
 | `drawing` | what the renderer and the pieces share. `drawing.zig` says what the renderer asks a piece |
 | `renderer` | one picture, from what the bridge holds. `record` in `renderer.zig` is the order. It names no piece |
@@ -68,8 +69,8 @@ see them, because the server and the client both ask the world of that tick (`wo
   What only the whole picture shows, such as one that is all white or black, is photographed through the eyes of the player.
   What a piece should look like is measured by the piece itself: see `pieces/people/examine.zig` and `watch/`. Things that physics moves
   are measured in `app/things.zig`: in walls, outside of the world, sudden jumps, and whether they ever lie still.
-- People that we made are looked at when their files change: `vrm/authoring/hidden.ts` finds skin that lies deep under clothes, which
-  would come through them when a body bends.
+- People that we made are looked at when their files change: `tools/hidden.zig` finds skin that lies deep under clothes, which would come
+  through them when a body bends.
 - A function that works through many numbers is made hot with `hot.function` and named in one file of `hot/`. Give it whole lists, not
   single items, because each call crosses a border. Its package must not need Vulkan.
 - Types that cross the border hold `[2]f32` instead of small vectors, and errors have a named set.

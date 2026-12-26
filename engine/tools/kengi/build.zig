@@ -96,7 +96,7 @@ pub const Build = struct {
         const made = self.game.made;
         const code = try self.codeOf("workshop");
         try self.programs.must(try self.writeCode(try self.game.part("workshop"), code, &.{}));
-        try self.programs.must(try self.compile("workshop", code, try self.disk.path("{s}/workshop", .{made}), "debug"));
+        try self.programs.must(try self.compile("workshop", "workshop", code, try self.disk.path("{s}/workshop", .{made}), "debug"));
 
         const maker = try self.disk.path("{s}/workshop/bin/workshop", .{made});
         const mark = try self.disk.path("{s}/workshop/done", .{made});
@@ -122,23 +122,24 @@ pub const Build = struct {
         const to = try self.disk.path("{s}/tools/{s}", .{ try self.gameFolder(), name });
         try self.makeLanguage();
         try self.programs.must(try self.writeCode(folder, code, &.{ "--library", self.game.folder }));
-        try self.programs.must(try self.compile(name, code, to, if (self.speed == .release) "fast" else "debug"));
+        try self.programs.must(try self.compile("workshop", name, code, to, if (self.speed == .release) "fast" else "debug"));
         return self.disk.path("{s}/bin/{s}", .{ to, name });
     }
 
-    /// Takes a few seconds for each of them, so only those that are new are looked at, and nobody who wants to play waits for it.
+    /// Only those that are new are looked at, and nobody who wants to play waits for it.
     fn lookAtPeople(self: Build) anyerror!void {
         if (self.speed == .live) return;
-        const tool = try self.disk.path("{s}/vrm/authoring/hidden.ts", .{self.engine});
+        const rules = try self.disk.path("{s}/tailor/whole/hidden.zig", .{self.engine});
         const mark = try self.disk.path("{s}/seen-people", .{self.game.made});
         const last = self.disk.changedAt(mark);
 
         var words: std.ArrayList([]const u8) = .empty;
-        try words.appendSlice(self.disk.arena, &.{ "bun", tool });
+        try words.append(self.disk.arena, try self.disk.path("{s}/zig-out/bin/hidden", .{self.engine}));
         for (try self.game.characters()) |file| {
-            if (@max(self.disk.changedAt(file), self.disk.changedAt(tool)) > last) try words.append(self.disk.arena, file);
+            if (@max(self.disk.changedAt(file), self.disk.changedAt(rules)) > last) try words.append(self.disk.arena, file);
         }
-        if (words.items.len == 2) return;
+        if (words.items.len == 1) return;
+        try self.programs.must(try self.zigBuild("hidden"));
         try self.programs.must(words.items);
         try self.disk.write(mark, "");
     }
@@ -161,16 +162,16 @@ pub const Build = struct {
     }
 
     fn compileGame(self: Build) ![]const []const u8 {
-        return self.compile(try self.game.name(), try self.codeOf("game"), try self.gameFolder(), switch (self.speed) {
+        return self.compile("game", try self.game.name(), try self.codeOf("game"), try self.gameFolder(), switch (self.speed) {
             .live => "debug",
             .check => "safe",
             .release => "fast",
         });
     }
 
-    fn compile(self: Build, name: []const u8, code: []const u8, to: []const u8, speed: []const u8) ![]const []const u8 {
+    fn compile(self: Build, step: []const u8, name: []const u8, code: []const u8, to: []const u8, speed: []const u8) ![]const []const u8 {
         const libraries = try self.disk.whole(try self.disk.path("{s}/../kaflang/library", .{self.engine}));
-        return self.join(&.{ try self.zigBuild("game"), &.{
+        return self.join(&.{ try self.zigBuild(step), &.{
             "-p",
             to,
             try self.disk.path("-Dname={s}", .{name}),
