@@ -42,7 +42,7 @@ fn run(init: std.process.Init, gpa: std.mem.Allocator) !u8 {
             var match: Match = undefined;
             try match.start(gpa, .{ .io = init.io }, options);
             defer match.end();
-            std.log.info("waiting for players on port {d}", .{options.port});
+            std.log.info("waiting for players on port {d}", .{match.server.wire.ownPort()});
             match.run();
         },
         .check => return check.run(gpa, init.io, &options, &files, began),

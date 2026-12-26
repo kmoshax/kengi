@@ -20,9 +20,6 @@ pub const Change = @import("ledger.zig").Change;
 pub const max_players = 64;
 pub const max_boxes = 131_072;
 pub const max_message = 192 * 1024;
-pub const max_solids = 131_072;
-/// That a map can have.
-pub const max_plants = 16384;
 /// Things in one picture that move and that nobody walks through.
 pub const max_things = 1024;
 pub const max_flats = 4096;
@@ -32,7 +29,6 @@ pub const max_pictures = 64;
 pub const max_flat_lamps = 8;
 pub const max_puffs = 4096;
 pub const max_flashes = 16;
-/// So many stay on the walls. A new one takes the place of the oldest.
 /// A scanned material that a game or a map names, and how many each of them can use.
 pub const Scan = pack.Scan;
 pub const max_scans = 64;
@@ -46,9 +42,6 @@ pub const Camera = extern struct {
     /// Top to bottom, in radians.
     view: f32 = 1.2,
 };
-
-/// Something of a map that the game knows by the name of its kind. Its size is compared with a grown one.
-pub const Plant = extern struct { position: [3]f32, yaw: f32, size: f32, kind: [12]u8 };
 
 /// Where a file is that lies beside the game.
 pub const File = extern struct {
@@ -136,9 +129,9 @@ const names_with_walls = found: {
 };
 
 const Walls = @Tuple(types: {
-    var types: []const type = &.{ pack.Solids, physics.TurnedBoxes };
+    var types: []const type = &.{};
     for (names_with_walls) |name| types = types ++ .{@typeInfo(@TypeOf(@FieldType(Shares, name).walls)).@"fn".return_type.?};
-    break :types types;
+    break :types types ++ .{physics.TurnedBoxes};
 });
 
 /// What everything is photographed on.
@@ -219,23 +212,6 @@ pub const Shared = extern struct {
     layout: u64,
     /// Entities that did not fit. Anything but zero means a limit in the game is too small.
     dropped: u32,
-    /// From the map file. The engine fills these before the game starts.
-    solid_count: u32,
-    solid_group_count: u32,
-    plane_count: u32,
-    place_count: u32,
-    plant_count: u32,
-    solids: [max_solids]pack.Solid,
-    solid_groups: [max_solids * 2]pack.solids.Group,
-    planes: [max_solids * 8]physics.Plane,
-    places: [256]pack.Place,
-    water_count: u32,
-    waters: [64]pack.Water,
-    loose_count: u32,
-    loose: [128]pack.Loose,
-    region_count: u32,
-    regions: [64]pack.Region,
-    plants: [max_plants]Plant,
     /// What the game says about each piece of the world, by its name in the list. Zeros where it says nothing.
     pieces: Shares,
     /// What can be heard.
@@ -263,28 +239,18 @@ pub const Shared = extern struct {
         return self.things[0..@min(self.thing_count, max_things)];
     }
 
-    /// What of the map stops movement and rays.
-    pub fn map(self: *const Shared) pack.Solids {
-        return .{
-            .list = self.solids[0..self.solid_count],
-            .planes = self.planes[0..self.plane_count],
-            .groups = self.solid_groups[0..self.solid_group_count],
-        };
-    }
-
-    /// Everything that stops movement and rays: the map, what moves in it, and what the pieces of the world put into it.
+    /// Everything that stops movement and rays: what the pieces of the world put into it, and what moves there.
     pub fn walls(self: *Shared) Walls {
         var all: Walls = undefined;
-        all[0] = self.map();
-        all[1] = .{ .list = self.movingThings() };
-        inline for (names_with_walls, 2..) |name, place| all[place] = @field(self.pieces, name).walls();
+        inline for (names_with_walls, 0..) |name, place| all[place] = @field(self.pieces, name).walls();
+        all[names_with_walls.len] = .{ .list = self.movingThings() };
         return all;
     }
 
     /// The same without what moves.
     pub fn wallsThatStay(self: *Shared) Walls {
         var all = self.walls();
-        all[1] = .{};
+        all[names_with_walls.len] = .{};
         return all;
     }
 

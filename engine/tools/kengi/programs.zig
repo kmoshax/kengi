@@ -73,12 +73,6 @@ pub const Programs = struct {
         return .{ .code = codeOf(result.term), .text = try std.mem.concat(self.arena, u8, &.{ result.stdout, result.stderr }) };
     }
 
-    /// Matches that run at once must not meet, nor those that somebody else has started.
-    pub fn port(self: Programs, number: usize) ![]const u8 {
-        const first = 30_000 + @mod(std.os.linux.getpid(), 20_000);
-        return std.fmt.allocPrint(self.arena, "{d}", .{@as(usize, @intCast(first)) + number});
-    }
-
     fn start(self: Programs, how: std.process.SpawnOptions) !std.process.Child {
         return std.process.spawn(self.io, how) catch |why| {
             std.debug.print("cannot start {s}: {t}\n", .{ how.argv[0], why });

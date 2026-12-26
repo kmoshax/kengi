@@ -11,7 +11,7 @@ const ending = ".kengi";
 /// Puts a game into a level. No command may be running.
 pub fn enter(host: *Host, path: []const u8, world: ?Map) !void {
     host.shared.level = if (path.len > 0) try .of(path) else .{};
-    if (world) |map| try host.giveMap(map);
+    if (world) |map| try host.shared.pieces.map.take(map);
 }
 
 /// After the last one comes the first.

@@ -27,11 +27,11 @@ pub const Player = struct {
     through: ?u32,
 
     /// All of it, when nobody looks meanwhile.
-    pub fn start(self: *Player, gpa: std.mem.Allocator, clock: net.Clock, options: Options) !void {
+    pub fn start(self: *Player, gpa: std.mem.Allocator, clock: net.Clock, options: Options, server: net.Address) !void {
         try self.open(gpa, clock, options);
         errdefer self.end();
         try self.enter(options);
-        self.join();
+        self.join(server);
         self.host.shared.loaded = 1;
     }
 
@@ -57,7 +57,7 @@ pub const Player = struct {
         if (self.state == .left) {
             self.client.beginAgain();
         } else {
-            self.client = try .init(self.gpa, &self.host, self.clock, try .parse(options.address, options.port));
+            self.client = try .init(self.gpa, &self.host, self.clock);
             options.makeWorse(&self.client.wire);
         }
         self.state = .inside;
@@ -67,7 +67,8 @@ pub const Player = struct {
         self.state = .left;
     }
 
-    pub fn join(self: *Player) void {
+    pub fn join(self: *Player, server: net.Address) void {
+        self.client.server = server;
         self.state = .joined;
     }
 

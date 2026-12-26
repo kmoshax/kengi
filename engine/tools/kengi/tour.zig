@@ -90,15 +90,15 @@ const Trip = struct {
             const number = self.next.fetchAdd(1, .monotonic);
             if (number >= self.matches.len) return;
             const match = &self.matches[number];
-            self.play(match, number) catch |why| std.debug.panic("cannot play {s}: {t}", .{ match.name, why });
+            self.play(match) catch |why| std.debug.panic("cannot play {s}: {t}", .{ match.name, why });
             std.debug.print("{s}  {s}\n", .{ if (match.is_fine) "fine " else "WRONG", match.name });
         }
     }
 
-    fn play(self: *Trip, match: *Match, number: usize) !void {
+    fn play(self: *Trip, match: *Match) !void {
         const place = try self.disk.path("{s}/{s}", .{ self.folder, match.name });
         try self.disk.empty(place);
-        const with = [_][]const u8{ "--map", match.map, "--bots", match.bots, "--port", try self.programs.port(number), "--problems", place };
+        const with = [_][]const u8{ "--map", match.map, "--bots", match.bots, "--problems", place };
         const said = try self.programs.listen(try std.mem.concat(self.disk.arena, []const u8, &.{ self.check, &with }), patience);
         match.is_fine = said.code == 0;
         match.said = said.text;

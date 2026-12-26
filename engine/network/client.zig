@@ -46,7 +46,7 @@ pub const Client = struct {
 
     const Early = struct { number: ?u32, change: bridge.Change };
 
-    pub fn init(gpa: std.mem.Allocator, host: *Host, clock: net.Clock, server: Address) !Client {
+    pub fn init(gpa: std.mem.Allocator, host: *Host, clock: net.Clock) !Client {
         host.shared.dt = net.step;
         host.call(.start);
         const early = try gpa.alloc(Early, net.changes_ahead);
@@ -55,7 +55,7 @@ pub const Client = struct {
             .gpa = gpa,
             .host = host,
             .wire = try .init(gpa, clock, 0),
-            .server = server,
+            .server = undefined,
             .early = early,
             .received = try .init(gpa),
             .assembly = try .init(gpa),

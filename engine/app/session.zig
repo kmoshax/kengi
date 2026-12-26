@@ -119,9 +119,9 @@ pub const Session = struct {
         try files.read();
         try self.match.start(self.gpa, self.clock(), options.*);
         errdefer self.match.end();
-        try self.players[0].start(self.gpa, self.clock(), options.*);
+        try self.players[0].start(self.gpa, self.clock(), options.*, self.match.address());
         errdefer self.players[0].end();
-        try self.players[1].start(self.gpa, self.clock(), options.*);
+        try self.players[1].start(self.gpa, self.clock(), options.*, self.match.address());
         errdefer self.players[1].end();
         try self.recorder.hearing.start(self.gpa, self.clock(), self.players[0].host.shared, options.*);
         errdefer self.recorder.hearing.end();
@@ -153,7 +153,7 @@ pub const Session = struct {
         errdefer self.opening.end();
         try self.watchOpening(self.options.opening);
 
-        try self.players[1].start(self.gpa, self.clock(), options.*);
+        try self.players[1].start(self.gpa, self.clock(), options.*, self.match.address());
         renderer.watch = &self.watch;
     }
 
@@ -275,7 +275,7 @@ pub const Session = struct {
         try self.watchOpening(self.options.opening);
         self.players[1].leave();
         try self.players[1].enter(self.options.*);
-        self.players[1].join();
+        self.players[1].join(self.match.address());
         self.eye = null;
         self.things.forget();
         renderer.watch = &self.watch;

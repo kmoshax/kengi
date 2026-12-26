@@ -62,7 +62,7 @@ fn World(comptime parts: []const type) type {
 
 fn worldOf(comptime parts: []const type) World(parts) {
     var world: World(parts) = undefined;
-    world[0] = work.shared.map();
+    world[0] = work.shared.pieces.map.walls();
     inline for (parts, 1..) |Part, index| world[index] = Part.now();
     return world;
 }

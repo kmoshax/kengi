@@ -1,7 +1,6 @@
 //! Starts the game program, gives it commands, and replaces it while the match goes on.
 const std = @import("std");
 const bridge = @import("bridge");
-const pack = @import("scene");
 const Kept = @import("kept.zig").Kept;
 const Shared = bridge.Shared;
 const linux = std.os.linux;
@@ -64,53 +63,6 @@ pub const Host = struct {
         if (!try self.launch()) return error.GameDidNotStart;
         kept.save(gpa, io, shared) catch |err| std.log.warn("what the game worked out could not be kept: {t}", .{err});
         return self;
-    }
-
-    /// Gives the game what it can bump into, and what it may ask for. No command may be running.
-    pub fn giveMap(self: *Host, map: pack.Map) !void {
-        const shared = self.shared;
-        const solids = map.list(.solids);
-        const planes = map.list(.faces);
-        const places = map.list(.places);
-        if (solids.len > shared.solids.len or planes.len > shared.planes.len) return error.MapTooBig;
-        const place_count = @min(places.len, shared.places.len);
-
-        @memcpy(shared.solids[0..solids.len], solids);
-        @memcpy(shared.planes[0..planes.len], planes);
-        @memcpy(shared.places[0..place_count], places[0..place_count]);
-        shared.solid_count = @intCast(solids.len);
-        shared.solid_group_count = @intCast(pack.solids.arrange(shared.solids[0..solids.len], &shared.solid_groups));
-        shared.plane_count = @intCast(planes.len);
-        shared.place_count = @intCast(place_count);
-        shared.water_count = try copyAll(&shared.waters, map.list(.waters));
-        shared.loose_count = try copyAll(&shared.loose, map.list(.loose));
-        shared.region_count = try copyAll(&shared.regions, map.list(.regions));
-        try givePlants(shared, map);
-    }
-
-    fn copyAll(room: anytype, all: []const @TypeOf(room[0])) !u32 {
-        if (all.len > room.len) return error.MapTooBig;
-        @memcpy(room[0..all.len], all);
-        return @intCast(all.len);
-    }
-
-    /// What has no shape in the file is for the game to grow.
-    fn givePlants(shared: *Shared, map: pack.Map) !void {
-        const kinds = map.list(.kinds);
-        shared.plant_count = 0;
-        for (map.list(.copies)) |one| {
-            const kind = kinds[one.kind];
-            if (kind.count > 0) continue;
-            if (shared.plant_count == shared.plants.len) return error.MapTooBig;
-
-            shared.plants[shared.plant_count] = .{
-                .position = one.position,
-                .yaw = std.math.atan2(-one.right[2], one.right[0]),
-                .size = @sqrt(one.right[0] * one.right[0] + one.right[2] * one.right[2]),
-                .kind = kind.name,
-            };
-            shared.plant_count += 1;
-        }
     }
 
     pub fn deinit(self: *Host) void {

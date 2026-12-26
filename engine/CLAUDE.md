@@ -13,7 +13,7 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | `scene` | `.kengi` files. `authoring/` writes them from levels made as TypeScript |
 | `physics` | moves boxes and sends rays through a world, and lets bodies fall, push each other and hang together (`Bodies`). It asks each part of the world two questions, `near` and `distance`, and knows none of them |
 | `paths` | finds every way on foot through a map by walking it, with its jumps, drops and ladders, and the shortest one between two places |
-| `pieces/map` | a map from a file, drawn as triangles |
+| `pieces/map` | a map from a file, drawn as triangles, and what the file says to the game: what stops people, and what has a name |
 | `pieces/people` | people: their skeleton, faces, hair and clothes, and how they move. `limp.zig` gives whoever nothing holds up to physics |
 | `pieces/blocks` | a world of blocks |
 | `pieces/marks` | what is left on walls and on the ground. What it looks like is said by the game |

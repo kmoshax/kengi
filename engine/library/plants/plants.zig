@@ -229,7 +229,7 @@ pub const PartOfWorld = struct {
 fn placeAll(wanted: *Description, share: *piece.Share) bool {
     if (catalogue.len == 0) return true;
 
-    const plants = engine.shared.*.plants[0..engine.shared.*.plant_count];
+    const plants = engine.shared.*.pieces.map.known.all();
     var is_same = share.placed_count == plants.len;
     share.placed_count = @intCast(plants.len);
     var numbers: [most_known]?u32 = @splat(null);

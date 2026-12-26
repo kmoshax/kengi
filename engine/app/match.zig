@@ -42,7 +42,9 @@ pub const Match = struct {
         options.describe(&self.host.shared.pieces);
 
         self.host.shared.is_exact = options.mode == .check;
-        self.server = try .init(gpa, &self.host, clock, options.port);
+        const any_that_is_free = 0;
+        const usual: u16 = if (options.mode == .check) any_that_is_free else net.default_port;
+        self.server = try .init(gpa, &self.host, clock, options.port orelse usual);
         self.server.tick_count = @intFromFloat(options.clock * net.rate);
         options.makeWorse(&self.server.wire);
         self.server.addBots(options.bots);
@@ -55,6 +57,11 @@ pub const Match = struct {
         self.server.deinit();
         self.host.deinit();
         self.level.deinit();
+    }
+
+    /// Where players on this computer find it.
+    pub fn address(self: *const Match) net.Address {
+        return .{ .ip4 = .loopback(self.server.wire.ownPort()) };
     }
 
     /// From now on it plays on a thread of its own, so that drawing never slows it down.

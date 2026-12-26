@@ -73,7 +73,7 @@ fn cacheOf(init: std.process.Init) ![]const u8 {
     return std.fmt.allocPrint(init.arena.allocator(), "{s}/.cache", .{init.environ_map.get("HOME") orelse "/tmp"});
 }
 
-/// Each on a port of its own. What one says is shown when it is done, so that nothing is mixed.
+/// What one says is shown when it is done, so that nothing is mixed.
 fn checkAll(programs: Programs, own: []const []const u8, wanted: Wishes) !u8 {
     const Check = struct {
         fn run(with: Programs, words: []const []const u8, game: []const u8, worst: *std.atomic.Value(u8)) std.Io.Cancelable!void {
@@ -85,12 +85,11 @@ fn checkAll(programs: Programs, own: []const []const u8, wanted: Wishes) !u8 {
 
     var worst: std.atomic.Value(u8) = .init(0);
     var all: std.Io.Group = .init;
-    for (wanted.games, 0..) |game, i| {
+    for (wanted.games) |game| {
         var words: std.ArrayList([]const u8) = .empty;
         try words.appendSlice(programs.arena, own);
         try words.appendSlice(programs.arena, &.{ "check", game });
         try words.appendSlice(programs.arena, wanted.given);
-        try words.appendSlice(programs.arena, &.{ "--port", try programs.port(i) });
         try all.concurrent(programs.io, Check.run, .{ programs, words.items, game, &worst });
     }
     try all.await(programs.io);

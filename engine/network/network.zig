@@ -21,6 +21,7 @@ pub fn versionOf(shared: *const @import("bridge").Shared) u64 {
 /// Longer than every answer to it.
 pub const hello_size = 300;
 
+pub const Address = @import("wire.zig").Address;
 pub const default_port = 27960;
 /// Ticks in a second, and seconds in a tick.
 pub const rate = 60;

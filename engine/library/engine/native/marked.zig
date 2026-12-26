@@ -29,18 +29,18 @@ pub fn looseNamed(name: anytype, number: i64) ?struct { Place, f64, Place, Place
 
 /// The middle, the size and the yaw of the one that holds a place.
 pub fn regionAround(name: anytype, place: Place) ?struct { Place, Place, f64 } {
-    for (work.shared.regions[0..work.shared.region_count]) |*region| {
+    for (work.shared.pieces.map.regions.all()) |*region| {
         if (isNamed(region, name) and region.holds(@floatCast(place))) return .{ wide(region.middle), wide(region.size), region.yaw };
     }
     return null;
 }
 
 fn allPlaces() []const scene.Place {
-    return work.shared.places[0..work.shared.place_count];
+    return work.shared.pieces.map.places.all();
 }
 
 fn allLoose() []const scene.Loose {
-    return work.shared.loose[0..work.shared.loose_count];
+    return work.shared.pieces.map.loose.all();
 }
 
 fn countOf(all: anytype, name: anytype) i64 {

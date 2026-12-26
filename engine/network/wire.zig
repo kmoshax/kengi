@@ -42,6 +42,10 @@ pub const Wire = struct {
         self.waiting.deinit(self.gpa);
     }
 
+    pub fn ownPort(self: *const Wire) u16 {
+        return self.socket.address.getPort();
+    }
+
     pub fn send(self: *Wire, to: Address, data: []const u8) void {
         self.sent += data.len + 28;
         if (self.loss > 0 and self.random.random().float(f32) < self.loss) return;

@@ -26,7 +26,7 @@ const Kind = struct {
         return std.mem.eql(u8, &self.name_room, &water_on_map.name);
     }
 };
-const OnMap = @typeInfo(@TypeOf(engine.shared.*.waters)).array.child;
+const OnMap = @typeInfo(@TypeOf(engine.shared.*.pieces.map.waters.items)).array.child;
 
 pub fn water(level: f64, waves: f64, color: Place, sight: f64, ground: anytype) Water {
     if (sea != null) @panic("a game has only one sea");
@@ -65,7 +65,7 @@ fn lookOf(level: f64, waves: f64, color: Place, sight: f64) piece.Look {
 /// Every water of the map that the game has named.
 fn poolsOnMap(room: *[piece.most_pools]piece.Pool) []const piece.Pool {
     var count: usize = 0;
-    for (engine.shared.*.waters[0..engine.shared.*.water_count]) |*on_map| {
+    for (engine.shared.*.pieces.map.waters.all()) |*on_map| {
         for (kinds[0..kind_count]) |*kind| {
             if (!kind.isOf(on_map)) continue;
             room[count] = .{ .low = on_map.low, .high = on_map.high, .look = kind.look };

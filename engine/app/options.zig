@@ -59,7 +59,8 @@ pub const Options = struct {
     address: []const u8 = "127.0.0.1",
     game: [:0]const u8 = "",
     shaders: []const u8 = "",
-    port: u16 = net.default_port,
+    /// Without one, a match that is checked takes any that is free.
+    port: ?u16 = null,
     bots: u32 = 0,
 
     map: []const u8 = "",

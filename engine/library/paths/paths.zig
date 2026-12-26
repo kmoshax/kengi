@@ -70,17 +70,18 @@ fn known() ?*Finding {
 }
 
 fn look(wanted: paths.Stride) !void {
-    const shared = engine.shared.*;
-    var starts: [shared.places.len][3]f32 = undefined;
-    for (shared.places[0..shared.place_count], starts[0..shared.place_count]) |place, *start| start.* = place.position;
-    var ladders: [shared.regions.len]Region = undefined;
+    const map = &engine.shared.*.pieces.map;
+    const places = map.places.all();
+    var starts: [map.places.items.len][3]f32 = undefined;
+    for (places, starts[0..places.len]) |place, *start| start.* = place.position;
+    var ladders: [map.regions.items.len]Region = undefined;
     const looking: paths.Looking = .{
-        .map = shared.map(),
+        .map = map.walls(),
         .stride = wanted,
         .ladders = &ladders,
         .ladder_count = findLadders(&ladders),
         .starts = &starts,
-        .start_count = shared.place_count,
+        .start_count = places.len,
     };
     const begun = kengi_begin_ways(&looking) orelse return error.OutOfMemory;
     errdefer kengi_forget_ways(begun);
@@ -91,9 +92,8 @@ fn look(wanted: paths.Stride) !void {
 }
 
 fn findLadders(found: []Region) usize {
-    const shared = engine.shared.*;
     var count: usize = 0;
-    for (shared.regions[0..shared.region_count]) |region| {
+    for (engine.shared.*.pieces.map.regions.all()) |region| {
         if (!std.mem.eql(u8, &region.name, &ladder)) continue;
         found[count] = region;
         count += 1;

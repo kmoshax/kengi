@@ -95,7 +95,7 @@ pub const Start = struct {
                 self.step = .drawing;
             },
             .drawing => if (self.renderer.isComplete() and self.files.arePicturesTaken() and self.isMatchThere() and self.has_hearing) {
-                self.player.join();
+                self.player.join(try self.server());
                 self.step = .joining;
             },
             .joining => {
@@ -128,6 +128,11 @@ pub const Start = struct {
             self.files.arePicturesTaken(), self.isMatchThere(),           self.has_hearing,          self.player.sees(),
         });
         return error.NeverStarts;
+    }
+
+    fn server(self: *const Start) !net.Address {
+        if (self.match) |match| return match.address();
+        return .parse(self.options.address, self.options.port orelse net.default_port);
     }
 
     fn isMatchThere(self: *const Start) bool {
