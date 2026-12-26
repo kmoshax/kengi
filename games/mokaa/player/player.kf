@@ -90,6 +90,8 @@ pub entity Player(max: 64) {
     pub reads = false
     /// Nobody can hurt them before they have seen where they are, unless they shoot first.
     shelter = Timer()
+    /// Until then the picture still comes down from high above.
+    landing = Timer()
     mind = Mind()
 
     pub isAlive: bool => alive != null
@@ -100,6 +102,7 @@ pub entity Player(max: 64) {
     on join {
         team = slot % 2 == 0 ? .allies : .axis
         body = arrive()
+        landing = after(descent)
         shelter = after(descent + 0.4s)
     }
 
@@ -107,10 +110,11 @@ pub entity Player(max: 64) {
         health = 100
 
         on update(input, dt) {
-            act(resultOfRound() != null ? atEase(input) : input.isBot ? mind.play(self, dt) : input, dt)
+            let isStill = resultOfRound() != null || !input.isBot && !landing.isOver
+            act(isStill ? atEase(input) : input.isBot ? mind.play(self, dt) : input, dt)
         }
 
-        /// Everybody stands still once the round is over.
+        /// Everybody stands still once the round is over, and whoever has just come until they see with their own eyes.
         fn atEase(_ input: Input) -> Input => Input(look: input.isBot ? look : input.look)
 
         fn act(_ input: Input, _ dt: s) {
