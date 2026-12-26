@@ -339,3 +339,11 @@ fn main() {
     if let .items(all) = found {}
 }
 -- 2:12 match looks into a case: match shape { }, with circle(size) => ... on a line of its own inside
+
+== what is always there, and what every case has
+struct Heap {
+    fn put(&self, item: int) {}
+}
+enum Planet { earth(5.97), mars(0.64) }
+-- 2:12 self is always there, and nobody has to receive it
+-- 4:15 what every case has is said behind the name of the enum, as in enum Planet(mass: float)

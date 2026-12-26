@@ -5087,3 +5087,105 @@ fn lessThanAll() -> string {
 -- [left: [:], right: [:]]
 -- [left: ["a": 1], right: [:]]
 -- copies of values with memory: 8
+
+== the shortest way
+/// The shortest way through a map of letters.
+struct Place {
+    x: int
+    y: int
+}
+
+enum Direction(x: int, y: int) {
+    north(0, -1), east(1, 0), south(0, 1), west(-1, 0)
+
+    opposite: Direction => Direction.all[(Direction.all.index(of: self) ?? 0 + 2) % 4]
+}
+
+struct Heap<T> {
+    items: [(at: float, item: T)] = []
+
+    fn put(_ item: T, at: float) {
+        items.append((at, item))
+        var i = items.count - 1
+        while i > 0 && items[i].at < items[(i - 1) / 2].at {
+            items[i], items[(i - 1) / 2] = items[(i - 1) / 2], items[i]
+            i = (i - 1) / 2
+        }
+    }
+
+    fn take() -> T? {
+        if items.isEmpty { return null }
+        let _, best = items[0]
+        items[0] = items[items.count - 1]
+        items.removeLast()
+        var i = 0
+        while true {
+            var least = i
+            for child in [2 * i + 1, 2 * i + 2] {
+                if child < items.count && items[child].at < items[least].at { least = child }
+            }
+            if least == i { return best }
+            items[i], items[least] = items[least], items[i]
+            i = least
+        }
+    }
+}
+
+struct Map {
+    rows: [[char]]
+
+    fn at(place: Place) -> char => rows[place.y][place.x]
+    fn find(_ letter: char) -> Place? {
+        for y in 0..<rows.count {
+            if let x = rows[y].index(of: letter) { return Place(x, y: y) }
+        }
+        return null
+    }
+}
+
+fn way(map: Map) -> [Direction]? {
+    let start = map.find('S') ?? return null
+    let goal = map.find('G') ?? return null
+    var open = Heap<Place>()
+    open.put(start, at: 0)
+    var came: [Place: (Place, Direction)] = [:]
+    var cost = [start: 0.0]
+    while let here = open.take() {
+        if here == goal { break }
+        for direction in Direction.all {
+            let next = Place(here.x + direction.x, y: here.y + direction.y)
+            if map.at(next) == '#' { continue }
+            let price = cost[here, default: 0] + 1
+            if let known = cost[next] { if known <= price { continue } }
+            cost[next] = price
+            came[next] = (here, direction)
+            open.put(next, at: price + float(abs(goal.x - next.x) + abs(goal.y - next.y)))
+        }
+    }
+
+    var steps: [Direction] = []
+    var at = goal
+    while let before, direction = came[at] {
+        steps.append(direction)
+        at = before
+        if at == start { return steps.reversed() }
+    }
+    return null
+}
+
+fn main() {
+    let map = Map("""
+        #########
+        #S..#...#
+        #.#.#.#.#
+        #.#...#G#
+        #########
+        """.split("\n").map(line => line.letters))
+    let steps = way(map) ?? []
+    print(steps)
+    var turns: [int; Direction] = 0
+    for step in steps { turns[step] += 1 }
+    print(turns)
+}
+-- [east, east, south, south, east, east, north, north, east, east, south, south]
+-- [north: 2, east: 6, south: 4, west: 0]

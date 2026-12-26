@@ -5,6 +5,7 @@ const types = @import("types.zig");
 const members = @import("members.zig");
 const expressions = @import("expressions.zig");
 const Reader = @import("reader.zig").Reader;
+const Tag = @import("reader.zig").Token.Tag;
 const Error = @import("reader.zig").Error;
 
 pub fn import(reader: *Reader) Error!tree.Import {
@@ -169,7 +170,17 @@ fn enumLineWithFields(reader: *Reader) Error!EnumLine {
 }
 
 fn caseWithFields(reader: *Reader) Error!tree.Enum.Case {
-    return .{ .name = try reader.smallName(), .carries = try members.fieldsInBrackets(reader) };
+    const name = try reader.smallName();
+    const has_values = reader.at(.@"(") and isValue(reader.next().tag);
+    if (has_values) return reader.refuse(name.span.from, "what every case has is said behind the name of the enum, as in enum Planet(mass: float)");
+    return .{ .name = name, .carries = try members.fieldsInBrackets(reader) };
+}
+
+fn isValue(tag: Tag) bool {
+    return switch (tag) {
+        .number, .text, .letter, .@"-", .true, .false, .null => true,
+        else => false,
+    };
 }
 
 /// Short ones may share a line.

@@ -132,7 +132,7 @@ pub fn fieldsInBrackets(reader: *Reader) Error![]const tree.Field {
 
 /// `name: Type`, `name = value`, `name: Type = value` or `name => value`.
 pub fn field(reader: *Reader) Error!tree.Field {
-    if (reader.at(.self)) return reader.refuse(reader.now().span.from, "self is always there, and nobody has to receive it");
+    if (reader.at(.self) or (reader.at(.@"&") and reader.next().tag == .self)) return reader.refuse(reader.now().span.from, "self is always there, and nobody has to receive it");
     const using = reader.atWord("using", &.{.name});
     if (using) _ = reader.take();
     const unnamed = reader.at(.name) and std.mem.eql(u8, reader.textOf(reader.now()), "_") and reader.next().tag == .name;
