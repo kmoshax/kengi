@@ -183,12 +183,18 @@ pub fn readyStruct(checker: *Checker, structure: *program.Struct) Error!void {
 
 /// What takes up space, and is not worked out.
 pub fn ownFields(checker: *Checker, scope: Scope, list: []const tree.Member) Error![]const program.Field {
-    var fields: std.ArrayList(program.Field) = .empty;
-    for (list) |*member| {
-        if (member.* != .field) continue;
-        const field = &member.field;
-        if (field.worked_out != null or field.native) continue;
-        try fields.append(checker.arena, try fieldOf(checker, scope, field));
+    const written = try writtenFields(checker, list);
+    const fields = try checker.arena.alloc(program.Field, written.len);
+    for (fields, written) |*to, *field| to.* = try fieldOf(checker, scope, field);
+    return fields;
+}
+
+/// Those that are kept, and so have to be given.
+pub fn writtenFields(checker: *Checker, list: []const tree.Member) Error![]const tree.Field {
+    var fields: std.ArrayList(tree.Field) = .empty;
+    for (list) |member| {
+        const is_kept = member == .field and member.field.worked_out == null and !member.field.native;
+        if (is_kept) try fields.append(checker.arena, member.field);
     }
     return fields.items;
 }

@@ -40,6 +40,13 @@ pub const Scope = struct {
     given: []const Given = &.{},
     /// Inside of this state of a thing.
     state: ?usize = null,
+
+    /// Something was called with a `T` that is `void`. Whoever called it hears about what cannot be, and not the one who wrote it.
+    pub fn isForNothing(self: Scope) bool {
+        return for (self.given) |given| {
+            if (given.is == .type and given.is.type.is == .nothing) break true;
+        } else false;
+    }
 };
 
 /// Declarations are looked into only when somebody needs them, and may need each other.

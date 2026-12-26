@@ -258,3 +258,7 @@ entity Door {
     pub on open {}
 }
 -- 2:5 on is what others reach anyway, so it needs no pub
+
+== the parts of a tuple have no numbers
+fn main() { print(pair.0) }
+-- 1:24 the parts of a tuple have no numbers. Take it apart: let first, second = ...

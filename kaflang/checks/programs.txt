@@ -369,7 +369,7 @@ interface Shape {
 struct Dot: Shape {
     x: int
 }
--- 4:8 Dot is a Shape, but has no area
+-- 4:8 Dot promises to be Shape, but has no area
 
 == keeps it differently
 interface Shape {
@@ -1832,3 +1832,43 @@ fn rooms(_ count: int) -> string => match plurals.english(count) {
 fn main() { print("{members(2)} {rooms(2)}") }
 -- 3:39 zero, two and many have no answer
 -- 11:5 OneOrOther has no .few
+
+== a list has one item for each name
+fn main() {
+    for number, line in ["a", "b"] { print("{number} {line}") }
+    for key in ["a": 1] { print(key) }
+}
+-- 2:25 each of these is one string. Whoever needs their places says for i in 0..<list.count
+-- 3:16 a map has two names in a loop: for key, value in. With .keys or .values it is one
+
+== a change behind an arrow gives nothing
+fn nothing() {}
+
+struct Box<T> { inside: T }
+
+struct Named<T> {
+    name: string
+    value: T? = null
+}
+
+fn main() {
+    var total = 0
+    let some = [1, 2].map(n => total += n)
+    print(some)
+    let _least = [1, 2].filter(n => n + 1 = 2)
+    print(nothing())
+    print((nothing(), 1))
+    let kept: [void] = []
+    let _box = Box(nothing())
+    let _other = Box()
+    let _named = Named("x")
+}
+-- 12:16 there is nothing to keep in [void]. Whoever only wants to do something with each takes a loop
+-- 14:32 this function can end without a value
+-- 15:11 this gives nothing
+-- 16:11 there is nothing to keep in (void, int). Whoever only wants to do something with each takes a loop
+-- 17:15 void is what a function gives that gives nothing. Nobody can keep it
+-- 18:20 this gives nothing
+-- 19:18 say which types it has, such as Box<int>( )
+-- 20:18 nothing here says what T is. Say what is wanted, such as let a: ... =
+-- 14:37 this has no place where a change would stay

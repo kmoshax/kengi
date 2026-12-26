@@ -181,8 +181,8 @@ pub const Command = struct {
     fn placeFor(self: Command, path: []const u8) !Place {
         const is_file = std.mem.endsWith(u8, path, ".kf");
         const around = if (is_file) std.fs.path.dirname(path) orelse "." else path;
-        const named_after = if (is_file) path else try std.fs.path.resolve(self.arena, &.{path});
-        return .{ .folder = try self.pathOf(&.{ around, ".made" }), .name = std.fs.path.stem(named_after) };
+        const name = if (is_file) std.fs.path.stem(path) else std.fs.path.basename(try current().realPathFileAlloc(self.io, path, self.arena));
+        return .{ .folder = try self.pathOf(&.{ around, ".made" }), .name = name };
     }
 
     fn pathOf(self: Command, parts: []const []const u8) ![]const u8 {

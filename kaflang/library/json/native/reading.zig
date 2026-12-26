@@ -132,7 +132,7 @@ const Reading = struct {
         while (try self.name()) |written| {
             const key = try self.keyOf(Key, written);
             try self.goInto(.{ .name = written });
-            if (found.table.contains(key)) return self.unfit("it is there twice", .{});
+            if (found.get(key) != null) return self.unfit("it is there twice", .{});
             found.set(key, try self.one(Held, try self.next()));
             self.goBack();
         }

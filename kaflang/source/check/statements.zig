@@ -127,16 +127,20 @@ fn makeVariable(body: *Body, variable: tree.Variable) Error!code.Statement {
         else => {},
     }
 
-    const locals = try body.checker.arena.alloc(*Local, variable.names.len);
-    for (locals, variable.names, 0..) |*local, name, i| {
-        const type_ = if (locals.len == 1) value.type else try partOf(body, value.type, i, locals.len, variable.value.span);
-        local.* = try body.declare(name, type_, variable.changes);
+    return apartInto(body, variable.names, value, variable.changes, variable.value.span);
+}
+
+/// `let name, age = split(line)`
+fn apartInto(body: *Body, written: []const tree.Name, value: *const Expr, can_change: bool, span: Span) Error!code.Statement {
+    const locals = try body.checker.arena.alloc(*Local, written.len);
+    for (locals, written, 0..) |*local, name, i| {
+        const type_ = if (locals.len == 1) value.type else try partOf(body, value.type, i, locals.len, span);
+        local.* = try body.declare(name, type_, can_change);
         local.*.owned = true;
     }
     return .{ .local = .{ .locals = locals, .value = value } };
 }
 
-/// `let name, age = split(line)`
 fn partOf(body: *Body, type_: *const Type, index: usize, count: usize, span: Span) Error!*const Type {
     if (type_.is != .tuple) return body.fail(span, "{f} has no {d} parts", .{ type_, count });
     const parts = type_.is.tuple;
@@ -144,14 +148,30 @@ fn partOf(body: *Body, type_: *const Type, index: usize, count: usize, span: Spa
     return parts[index].type;
 }
 
-/// The name of `if let` lives until `leave`, which the caller calls.
-fn conditionOf(body: *Body, written: tree.Condition) Error!code.Condition {
-    const name = written.name orelse {
-        return .{ .value = try values.settled(body, written.value, try body.plain(.boolean)) };
-    };
+const Asked = struct {
+    is: code.Condition,
+    /// `if let far, way = ...` takes the tuple apart as soon as it is there.
+    apart: ?code.Statement = null,
+
+    fn first(self: Asked, body: *Body, inside: code.Block) Error!code.Block {
+        const apart = self.apart orelse return inside;
+        const all = try std.mem.concat(body.checker.arena, code.Statement, &.{ &.{apart}, inside.statements });
+        return .{ .statements = all, .leaves = inside.leaves };
+    }
+};
+
+/// The names of `if let` live until `leave`, which the caller calls.
+fn conditionOf(body: *Body, written: tree.Condition) Error!Asked {
+    if (written.names.len == 0) return .{ .is = .{ .value = try values.settled(body, written.value, try body.plain(.boolean)) } };
+
     const value = try values.settled(body, written.value, null);
     if (value.type.is != .maybe) return body.fail(written.value.span, "{f} is never missing", .{value.type});
-    return .{ .local = try body.declare(name, value.type.is.maybe, false), .value = value };
+    const there = value.type.is.maybe;
+    if (written.names.len == 1) return .{ .is = .{ .local = try body.declare(written.names[0], there, false), .value = value } };
+
+    const whole = try values.hidden(body, there, written.value.span);
+    const from = try body.expr(there, .{ .local = whole });
+    return .{ .is = .{ .local = whole, .value = value }, .apart = try apartInto(body, written.names, from, false, written.value.span) };
 }
 
 fn makeChoice(body: *Body, choice: tree.If) Error!code.Statement {
@@ -159,10 +179,10 @@ fn makeChoice(body: *Body, choice: tree.If) Error!code.Statement {
     defer body.leave(start);
     const asked = try conditionOf(body, choice.condition);
     const watch = changes.watch(body);
-    const then = try block(body, choice.then);
-    if (asked.local) |local| try watch.end(body, asked.value, &.{local});
+    const then = try asked.first(body, try block(body, choice.then));
+    if (asked.is.local) |local| try watch.end(body, asked.is.value, &.{local});
     body.leave(start);
-    return .{ .choice = .{ .condition = asked, .then = then, .otherwise = try block(body, choice.otherwise) } };
+    return .{ .choice = .{ .condition = asked.is, .then = then, .otherwise = try block(body, choice.otherwise) } };
 }
 
 fn makeWhile(body: *Body, repeat: tree.While) Error!code.Statement {
@@ -170,9 +190,9 @@ fn makeWhile(body: *Body, repeat: tree.While) Error!code.Statement {
     defer body.leave(start);
     const asked = try conditionOf(body, repeat.condition);
     const watch = changes.watch(body);
-    const inside = try loopBody(body, repeat.body);
-    if (asked.local) |local| try watch.end(body, asked.value, &.{local});
-    return .{ .repeat = .{ .condition = asked, .body = inside } };
+    const inside = try asked.first(body, try loopBody(body, repeat.body));
+    if (asked.is.local) |local| try watch.end(body, asked.is.value, &.{local});
+    return .{ .repeat = .{ .condition = asked.is, .body = inside } };
 }
 
 fn loopBody(body: *Body, written: []const tree.Statement) Error!code.Block {
@@ -211,12 +231,13 @@ fn itemTypes(body: *Body, type_: *const Type, loop: tree.For) Error![]const *con
         .range, .list => |item| item,
         .array => |array| array.of,
         .map => |map| {
-            if (count != 2) return body.fail(loop.of.span, "a map has two names in a loop: for key, value in", .{});
+            if (count != 2) return body.fail(loop.of.span, "a map has two names in a loop: for key, value in. With .keys or .values it is one", .{});
             return body.checker.arena.dupe(*const Type, &.{ map.from, map.to });
         },
         .text => return body.fail(loop.of.span, "write .letters or .bytes to say what is meant", .{}),
         else => return body.fail(loop.of.span, "{f} has nothing to go through", .{type_}),
     };
+    if (count > 1 and item.is != .tuple) return body.fail(loop.of.span, "each of these is one {f}. Whoever needs their places says for i in 0..<list.count", .{item});
     const found = try body.checker.arena.alloc(*const Type, count);
     for (found, 0..) |*to, i| to.* = if (count == 1) item else try partOf(body, item, i, count, loop.of.span);
     return found;

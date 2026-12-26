@@ -69,6 +69,19 @@ pub const Type = struct {
         };
     }
 
+    /// `[void]`, `(int, void)`. Something that may be missing is fine: `user?.greet()` gives that.
+    pub fn holdsNothing(self: *const Type) bool {
+        return switch (self.is) {
+            .list => |of| of.is == .nothing,
+            .array => |array| array.of.is == .nothing,
+            .map => |map| map.from.is == .nothing or map.to.is == .nothing,
+            .tuple => |parts| for (parts) |part| {
+                if (part.type.is == .nothing) break true;
+            } else false,
+            else => false,
+        };
+    }
+
     pub fn holdsMemory(self: *const Type) bool {
         return switch (self.is) {
             .text, .list, .map, .function, .interface => true,

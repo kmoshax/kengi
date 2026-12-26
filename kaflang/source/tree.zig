@@ -197,8 +197,8 @@ pub const Variable = struct {
 };
 
 pub const Condition = struct {
-    /// `if let user = find(id)`
-    name: ?Name,
+    /// `if let user = find(id)`, and several for a tuple. None when it is only a question.
+    names: []const Name = &.{},
     value: *const Expr,
 };
 

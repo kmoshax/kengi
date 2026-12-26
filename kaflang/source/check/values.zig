@@ -131,7 +131,10 @@ pub fn raw(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Error!*
     const around = body.at;
     body.at = beginning(written);
     defer body.at = around;
-    return understood(body, written, wanted);
+
+    const value = try understood(body, written, wanted);
+    if (value.type.holdsNothing() and !body.scope.isForNothing()) return body.fail(written.span, "there is nothing to keep in {f}. Whoever only wants to do something with each takes a loop", .{value.type});
+    return value;
 }
 
 /// A long chain of calls is on many lines, and each call is where its name is.

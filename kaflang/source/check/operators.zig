@@ -105,7 +105,7 @@ fn combine(body: *Body, operator: Operator, left: *const Expr, right: *const Exp
 }
 
 fn equal(body: *Body, operator: Operator, left: *const Expr, right: *const Expr, right_span: Span, span: Span) Error!*const Expr {
-    const cannot = left.type.is == .function or left.type.is == .interface;
+    const cannot = left.type.is == .function or left.type.is == .interface or left.type.is == .nothing;
     if (cannot) return body.fail(span, "two of {f} cannot be compared", .{left.type});
 
     const same = try alike(body, left, right, right_span, span);

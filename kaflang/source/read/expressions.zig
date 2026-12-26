@@ -26,7 +26,8 @@ pub fn expression(reader: *Reader) Error!*const Expr {
     const yes = try expression(reader);
     if (!reader.at(.@":")) return reader.fail("wanted :");
     _ = reader.takeAs(.between);
-    return node(reader, from, .{ .choice = .{ .condition = first, .yes = yes, .no = try expression(reader) } });
+    const no = if (code.atLeave(reader)) try leaving(reader) else try expression(reader);
+    return node(reader, from, .{ .choice = .{ .condition = first, .yes = yes, .no = no } });
 }
 
 /// Between `if` and `{`, where a `{` is never part of the value.
@@ -63,8 +64,7 @@ fn function(reader: *Reader) Error!?*const Expr {
     } else return null;
 
     try reader.need(.@"=>");
-    const body: tree.Body = if (reader.at(.@"{")) .{ .block = try code.body(reader) } else .{ .value = try expression(reader) };
-    return try node(reader, from, .{ .function = .{ .receives = receives, .body = body } });
+    return try node(reader, from, .{ .function = .{ .receives = receives, .body = try code.shortBody(reader) } });
 }
 
 /// Whether the bracket that opens here holds only names, and `=>` comes after it.
@@ -213,6 +213,7 @@ fn prefixName(comptime tag: Tag) []const u8 {
 fn hanging(reader: *Reader, of: *const Expr) Error!?Expr.Is {
     if (reader.at(.@".") or reader.at(.@"?.")) {
         const maybe = reader.take().tag == .@"?.";
+        if (reader.at(.number)) return reader.refuse(reader.now().span.from, "the parts of a tuple have no numbers. Take it apart: let first, second = ...");
         const name = try reader.anyName();
         return .{ .member = .{ .of = of, .name = name, .types = try simple.givenTypes(reader, name), .maybe = maybe } };
     }

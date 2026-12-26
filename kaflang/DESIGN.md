@@ -11,6 +11,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   `area => pi * radius * radius` in a type is worked out whenever it is read. A line that does nothing is a mistake.
 - `let` cannot change and `var` can. Types are written `name: Type`, and left out where the value shows them.
 - Symbols where programmers expect them: `->` returns, `=>` is a short body, `.done` when the type is known, `a ? b : c`.
+- Behind `=>` stands a value or one change: `'"' => isQuoted = true`, `() => count += 1`. The last answer of `? :` and `??` may leave
+  instead: `at < end ? items[at] : return null`.
 - Types begin with a capital letter and nothing else does. So `Ring<u8, 64>()` is never mistaken for a comparison.
 - One way to write each thing, and a formatter that everybody uses: `kaf format`. It decides about spaces, indentation and the comma after
   the last one. Where a line ends is up to whoever writes it, so a body of one short statement may stay on its line: `if hidden { return }`.
@@ -33,7 +35,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - In one file a name means one thing, and nothing may hide another name there. What another file of the folder calls `width` may be a
   `let width` here, as long as this file does not use the other one too. There are no global variables, only `const`. `now: Moment => ...`
   may stand outside too, and is worked out whenever it is read.
-- Brackets tell what does something from what is something, so those two may share a name: `let total = total(goods)`. In `entity Player(max: 64)`, `max(1, 2)` is the
+- Brackets tell what does something from what is something, so those two may share a name: `let total = total(goods)`. In `actor Printer(max: 64)`, `max(1, 2)` is the
   function and `max` is 64. The same holds for fields and for what has a name inside a function. A field that holds a function can be
   called, so there it is the field that is meant, also when it is missing: that is a mistake, and never another function.
 - A `pub fn` says what it returns. Files can then be checked at the same time, and a change inside a body never touches the others.
@@ -142,7 +144,10 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - `using` puts one struct inside another and uses what is in it directly, as `player.walk()`. No inheritance. Own names win, and a clash
   between two of them must be written out. A function may also receive something with `using`.
 - A struct may define `+ - * / <` for itself. No new symbols can be made. `==` and printing work by themselves.
-- `fn(int) -> bool` is a type, and so is `(vec3<m>, bool)`. `let name, age = split(line)` takes one apart.
+- `fn(int) -> bool` is a type, and so is `(vec3<m>, bool)`. `let name, age = split(line)` takes one apart,
+  and so do `if let word, count = next()` and `for x, y in places`. Its parts have no numbers, because `.0` tells nobody what it is.
+- What has a `<T>` finds it in what it is given: `Box(3)` is a `Box<int>`. Where nothing shows it, `Box<int>()` or `let box: Box<int> = Box()`
+  says it.
 - **`state open { }`** holds fields, functions and handlers that exist only in that state. From elsewhere it is something that may be
   missing: `open?.visitors`. A state may carry values, `state closed(reason: string)`, and the first one is where it begins.
   `state = .closed(reason)` changes it at once, and nothing of the old state can be used after that. A handler of the state wins over one

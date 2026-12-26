@@ -140,6 +140,7 @@ const Search = struct {
         }
         const inside = if (value.is == .lend) value.is.lend else value;
         const actual = try values.adapted(self.body, inside, try self.hopedFor(written));
+        if (actual.type.is == .nothing) return self.body.fail(inside.span, "this gives nothing", .{});
         if (actual.type.is != .null) try self.compare(written, actual.type);
         return if (value.is == .lend) null else actual;
     }
@@ -224,6 +225,18 @@ fn givenOf(type_: *const Type) ?[]const Given {
     };
 }
 
+/// What is written about something with types of its own.
+const Written = struct {
+    generics: []const tree.Generic,
+    receives: []const tree.Field,
+    gives: ?*const tree.Type = null,
+};
+
+/// The types of a struct whose values show them.
+pub fn givenByValues(body: *Body, scope: Scope, written: Written, ordered: []const ?*const tree.Argument, checked: []?*const Expr, span: Span) Error![]Given {
+    return search(body, scope, written, ordered, checked, null, span);
+}
+
 /// The scope of the function, with everything it is given. Arguments that had to be checked for that are left in `checked`:
 /// doing it again would double the work with every call inside of a call.
 pub fn scopeWith(
@@ -238,7 +251,8 @@ pub fn scopeWith(
     if (function.generics.len == 0) return scope;
 
     const checker = body.checker;
-    const own = try search(body, scope, function, ordered, checked, wanted, span);
+    const written: Written = .{ .generics = function.generics, .receives = function.receives, .gives = function.gives };
+    const own = try search(body, scope, written, ordered, checked, wanted, span);
 
     var with = scope;
     with.given = try std.mem.concat(checker.arena, Given, &.{ scope.given, own });
@@ -260,32 +274,32 @@ fn turnOf(searching: *const Search, field: tree.Field, value: *const tree.Expr) 
 fn search(
     body: *Body,
     scope: Scope,
-    function: *const tree.Function,
+    written: Written,
     ordered: []const ?*const tree.Argument,
     checked: []?*const Expr,
     wanted: ?*const Type,
     span: Span,
 ) Error![]Given {
     const arena = body.checker.arena;
-    const none = try arena.alloc(?Is, function.generics.len);
+    const none = try arena.alloc(?Is, written.generics.len);
     @memset(none, null);
     const hoped = try arena.dupe(?Is, none);
-    var hoping: Search = .{ .body = body, .scope = scope, .generics = function.generics, .found = hoped, .hoped = none };
-    if (function.gives != null and wanted != null) try hoping.compare(function.gives.?, wanted.?);
+    var hoping: Search = .{ .body = body, .scope = scope, .generics = written.generics, .found = hoped, .hoped = none };
+    if (written.gives != null and wanted != null) try hoping.compare(written.gives.?, wanted.?);
 
     const found = try arena.dupe(?Is, none);
-    var searching: Search = .{ .body = body, .scope = scope, .generics = function.generics, .found = found, .hoped = hoped };
+    var searching: Search = .{ .body = body, .scope = scope, .generics = written.generics, .found = found, .hoped = hoped };
     for (std.enums.values(Turn)) |turn| {
-        for (function.receives, ordered, checked) |field, argument, *value| {
+        for (written.receives, ordered, checked) |field, argument, *value| {
             const given = argument orelse continue;
             const is_next = turn == .function or turnOf(&searching, field, given.value) == turn;
             if (is_next and value.* == null) value.* = try searching.look(field, given);
         }
     }
-    try searching.lookAtDefaults(function.receives, ordered);
+    try searching.lookAtDefaults(written.receives, ordered);
 
     const own = try arena.alloc(Given, found.len);
-    for (function.generics, found, hoped, own) |generic, is, hope, *to| {
+    for (written.generics, found, hoped, own) |generic, is, hope, *to| {
         const known = is orelse hope orelse return body.fail(span, "nothing here says what {s} is. Say what is wanted, such as let a: ... =", .{generic.name.text});
         to.* = .{ .name = generic.name.text, .is = known };
     }

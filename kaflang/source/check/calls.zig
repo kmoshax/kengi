@@ -170,8 +170,7 @@ fn onItem(body: *Body, declared: Module.Declared, types: []const tree.Type.Of, g
         },
         .structure => |*structure| {
             const is_shown = types.len == 0 and structure.generics.len > 0;
-            if (is_shown) return make(body, shownType(structure, wanted) orelse
-                return body.fail(span, "say which types it has, such as {s}<int>( )", .{name}), given, span);
+            if (is_shown) return if (shownType(structure, wanted)) |type_| make(body, type_, given, span) else makeByValues(body, declared, given, span);
 
             const own = try names.givenTypes(body.checker, body.scope, types);
             const type_ = try declarations.typeOfItem(body.checker, body.scope, declared, own, span);
@@ -189,6 +188,23 @@ fn shownType(structure: *const tree.Struct, wanted: ?*const Type) ?*const Type {
     const type_ = (wanted orelse return null).present();
     const is_it = type_.is == .structure and type_.is.structure.declared == structure;
     return if (is_it) type_ else null;
+}
+
+/// `Box(3)` is a `Box<int>`, because its values say so.
+fn makeByValues(body: *Body, declared: Module.Declared, given: Arguments, span: Span) Error!*const Expr {
+    const checker = body.checker;
+    const structure = &declared.item.is.structure;
+    if (given.len == 0) return body.fail(span, "say which types it has, such as {s}<int>( )", .{structure.name.text});
+
+    const receives = try declarations.writtenFields(checker, structure.members);
+    const ordered = try arguments.order(body, try placesOf(body, receives), given, span);
+    const checked = try checker.arena.alloc(?*const Expr, receives.len);
+    @memset(checked, null);
+
+    const scope: Scope = .{ .module = declared.module, .file = declared.file };
+    const own = try generics.givenByValues(body, scope, .{ .generics = structure.generics, .receives = receives }, ordered, checked, span);
+    const type_ = try declarations.typeOfItem(checker, body.scope, declared, own, span);
+    return makeWith(body, type_.?, given, checked, span);
 }
 
 const Self = struct { value: *const Expr, span: Span };
@@ -286,6 +302,11 @@ fn onFunctionValue(body: *Body, of: *const Expr, given: Arguments, span: Span) E
 
 /// `Circle(radius: 2)`
 fn make(body: *Body, type_: *const Type, given: Arguments, span: Span) Error!*const Expr {
+    return makeWith(body, type_, given, null, span);
+}
+
+/// `checked` has those that were looked at already, to find out which type this is.
+fn makeWith(body: *Body, type_: *const Type, given: Arguments, checked: ?[]const ?*const Expr, span: Span) Error!*const Expr {
     const structure = switch (type_.is) {
         .structure => |structure| structure,
         .thing => |thing| blk: {
@@ -302,7 +323,7 @@ fn make(body: *Body, type_: *const Type, given: Arguments, span: Span) Error!*co
     }
     if (structure.declared.native) return body.fail(span, "only its own library makes a {f}", .{type_});
 
-    const found = try fields(body, structure.fields, given, span);
+    const found = try fieldsWith(body, structure.fields, given, checked, span);
     if (structure.scope.module != body.scope.module) {
         for (structure.fields, found.ordered) |field, argument| {
             if (argument) |value| try values.needPublic(body, structure.scope.module, field.public, field.name, value.value.span);
@@ -314,6 +335,10 @@ fn make(body: *Body, type_: *const Type, given: Arguments, span: Span) Error!*co
 const Filled = struct { ordered: []const ?*const tree.Argument, values: []const *const Expr };
 
 pub fn fields(body: *Body, list: []const program.Field, given: Arguments, span: Span) Error!Filled {
+    return fieldsWith(body, list, given, null, span);
+}
+
+fn fieldsWith(body: *Body, list: []const program.Field, given: Arguments, checked: ?[]const ?*const Expr, span: Span) Error!Filled {
     const arena = body.checker.arena;
     const places = try arena.alloc(Place, list.len);
     const types = try arena.alloc(*const Type, list.len);
@@ -325,8 +350,14 @@ pub fn fields(body: *Body, list: []const program.Field, given: Arguments, span: 
     try arguments.need(body, places, types, ordered);
 
     const found = try arena.alloc(*const Expr, list.len);
-    for (list, ordered, found) |field, argument, *to| {
-        to.* = if (argument) |value| try arguments.kept(body, value, field.type) else field.default.?;
+    for (list, ordered, found, 0..) |field, argument, *to, i| {
+        const value = argument orelse {
+            to.* = field.default.?;
+            continue;
+        };
+        const already = if (checked) |all| all[i] else null;
+        const fitting = if (already) |known| try tryFit(body, known, field.type, value.value.span) else null;
+        to.* = fitting orelse try arguments.kept(body, value, field.type);
     }
     return .{ .ordered = ordered, .values = found };
 }

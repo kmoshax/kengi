@@ -14,6 +14,15 @@ pub fn body(reader: *Reader) Error![]const Statement {
     return reader.block(Statement, statement);
 }
 
+/// What stands behind `=>`: `{ ... }`, a value, or one change such as `count += 1`.
+pub fn shortBody(reader: *Reader) Error!tree.Body {
+    if (reader.at(.@"{")) return .{ .block = try body(reader) };
+    const from = reader.now().span.from;
+    const first = try expressions.expression(reader);
+    const is = try change(reader, &.{first}) orelse return .{ .value = first };
+    return .{ .block = try reader.arena.dupe(Statement, &.{.{ .span = reader.since(from), .is = is }}) };
+}
+
 pub fn statement(reader: *Reader) Error!Statement {
     const depth = reader.depth;
     defer reader.depth = depth;
@@ -60,10 +69,7 @@ fn changeOrCall(reader: *Reader) Error!Statement.Is {
     try to.append(reader.arena, first);
     while (reader.eat(.@",")) try to.append(reader.arena, try expressions.single(reader));
 
-    if (reader.sameLine()) if (changes.get(@tagName(reader.now().tag))) |change| {
-        _ = reader.take();
-        return .{ .change = .{ .to = to.items, .with = change.with, .value = try expressions.expression(reader) } };
-    };
+    if (try change(reader, to.items)) |found| return found;
 
     const stands_alone = to.items.len == 1;
     if (stands_alone and reader.follows(.@"{")) {
@@ -78,6 +84,14 @@ fn changeOrCall(reader: *Reader) Error!Statement.Is {
     if (!does_something and may_go_on) return reader.refuse(from, "this line does nothing. If it goes on with the one before, put this sign at the end of that");
     if (!does_something) return reader.refuse(from, "this line does nothing");
     return .{ .do = if (reader.follows(.@"catch")) try expressions.rest(reader, first) else first };
+}
+
+/// Nothing when no sign such as `+=` follows.
+fn change(reader: *Reader, to: []const *const Expr) Error!?Statement.Is {
+    if (!reader.sameLine()) return null;
+    const sign = changes.get(@tagName(reader.now().tag)) orelse return null;
+    _ = reader.take();
+    return .{ .change = .{ .to = try reader.arena.dupe(*const Expr, to), .with = sign.with, .value = try expressions.expression(reader) } };
 }
 
 const ChangeSign = struct { with: ?tree.Operator };
@@ -147,10 +161,9 @@ fn otherwise(reader: *Reader) Error![]const Statement {
 }
 
 fn condition(reader: *Reader) Error!tree.Condition {
-    if (!reader.eat(.let)) return .{ .name = null, .value = try expressions.head(reader) };
-    const name = try reader.smallName();
+    const names = if (reader.eat(.let)) try commaNames(reader) else return .{ .value = try expressions.head(reader) };
     try reader.need(.@"=");
-    return .{ .name = name, .value = try expressions.head(reader) };
+    return .{ .names = names, .value = try expressions.head(reader) };
 }
 
 fn loop(reader: *Reader) Error!tree.For {

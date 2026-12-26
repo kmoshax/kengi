@@ -115,6 +115,7 @@ pub fn inModule(checker: *Checker, scope: Scope, module: *Module, name: []const 
 pub fn typeOf(checker: *Checker, scope: Scope, written: *const tree.Type) Error!*const Type {
     const types = &checker.types;
     var found = try plainType(checker, scope, written);
+    if (found.holdsNothing() and !scope.isForNothing()) return checker.fail(scope, written.span, "void is what a function gives that gives nothing. Nobody can keep it", .{});
     if (written.maybe) found = try types.maybe(found);
 
     return switch (written.fails) {

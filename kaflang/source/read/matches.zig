@@ -82,6 +82,5 @@ fn pattern(reader: *Reader) Error!Pattern {
 
 fn answer(reader: *Reader) Error!tree.Body {
     try reader.need(.@"=>");
-    if (reader.at(.@"{")) return .{ .block = try code.body(reader) };
-    return .{ .value = if (code.atLeave(reader)) try expressions.leaving(reader) else try expressions.expression(reader) };
+    return if (code.atLeave(reader)) .{ .value = try expressions.leaving(reader) } else code.shortBody(reader);
 }

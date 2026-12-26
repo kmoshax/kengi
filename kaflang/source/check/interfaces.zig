@@ -110,7 +110,7 @@ pub fn answer(checker: *Checker, interface: *Interface, type_: *const Type, scop
 
 fn keep(checker: *Checker, promise: Interface.Promise, interface: *Interface, type_: *const Type, scope: Scope, span: Span) Error!Interface.Part {
     const found = try members.find(checker, type_, promise.name) orelse {
-        if (promise.usual == null) return checker.fail(scope, span, "{f} is a {s}, but has no {s}", .{ type_, interface.name, promise.name });
+        if (promise.usual == null) return checker.fail(scope, span, "{f} promises to be {s}, but has no {s}", .{ type_, interface.name, promise.name });
         const declared: program.Function.Declared = switch (promise.declared.*) {
             .function => |*function| .{ .function = function },
             .field => |*field| .{ .value = field },
