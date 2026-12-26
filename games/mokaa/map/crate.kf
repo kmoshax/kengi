@@ -1,0 +1,50 @@
+import engine.*
+import math.*
+import physics.*
+import player.*
+import shapes
+import sound.*
+
+const side = 0.8m
+
+/// Stands where the map wants one. It moves when somebody shoots it or walks into it.
+pub entity Crate(max: 32) {
+    using body = Body(size: (side, side, side), mass: 25kg)
+    pace: m/s = 0
+    /// How hard it hit something, from 0 to 1.
+    bump: Moment<float>? = null
+
+    on start {
+        if slot >= countOnMap("crate") {
+            remove()
+            return
+        }
+
+        let place = placeOnMap("crate", slot) ?? Place()
+        position = place.position
+        facing = place.look
+    }
+
+    on update {
+        let lost = pace - velocity.length
+        if lost > 0.7m/s { bump = now(clamp(lost / 5m/s, 0, 1)) }
+        pace = velocity.length
+    }
+
+    on shot(at: vec3<m>, along: vec3) {
+        push(along * 50kg*m/s, at)
+    }
+
+    on view {
+        shapes.crate.draw(at: position, facing)
+        let bump = bump ?? return
+        if isFresh(bump.age) { play(boardsHit, at: position, bump.age, louder: (bump.what - 1) * 18dB) }
+    }
+}
+
+const boardsHit = sound(98dB, [
+    ring(118Hz, fades: 170ms),
+    ring(265Hz, fades: 110ms, louder: -4dB),
+    hiss(from: 200Hz, to: 2400Hz, fades: 45ms, louder: -6dB),
+    recording("fall-wood", fades: 500ms, louder: -3dB),
+])

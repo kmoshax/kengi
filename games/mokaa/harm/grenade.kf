@@ -1,0 +1,73 @@
+import engine.*
+import math.*
+import physics.*
+import player.*
+import shapes
+import sound.*
+
+/// From the pin to the end.
+pub const fuse = 4s
+/// Whoever is nearer than this is hurt, and those very near do not live.
+pub const deadlyReach = 8m
+
+/// It jumps and rolls until it bursts.
+pub entity Grenade(max: 64) {
+    pub using body: Body
+    pub by: Player?
+    pub team: Team
+    pub end: Timer
+    pace: m/s = 0
+    /// How hard it hit something, from 0 to 1, and what that was.
+    bump: Moment<Bump>? = null
+
+    on update {
+        let lost = pace - velocity.length
+        if lost > 0.8m/s { bump = now(Bump(clamp(lost / 6m/s, 0, 1), stuffUnder(position))) }
+        pace = velocity.length
+        if end.isOver { burst() }
+    }
+
+    fn burst() {
+        let below = firstWall(position + up * 0.05m, -up, 0.6m)
+        let ground = below == null ? null : stuffUnder(position)
+        Blast(place: below?.place ?? position, began: clock, ground, seed: slot * 31 + round(clock / 0.01s))
+        for player in Player.all { hurt(player) }
+        remove()
+    }
+
+    /// Walls keep it from whoever is behind them.
+    fn hurt(_ player: Player) {
+        if !player.isAlive { return }
+
+        let from = position + up * 0.1m
+        let way = player.position - from
+        let far = way.length
+        if far > deadlyReach || distanceToWall(from, way.direction, reach: far) < far - 0.1m { return }
+
+        let harm = round(200 * (1 - far / deadlyReach))
+        send player.hurt(harm, along: (way.direction + up * 0.5).direction, from: by, means: .grenade)
+    }
+
+    on view {
+        shapeOf(team).draw(at: position, facing)
+        let bump = bump ?? return
+        if isFresh(bump.age) { play(bounceOn(bump.what.stuff), at: position, bump.age, louder: (bump.what.force - 1) * 16dB) }
+    }
+}
+
+struct Bump {
+    force: float
+    stuff: Stuff
+}
+
+pub fn shapeOf(_ team: Team) -> Shape => team == .allies ? shapes.pineapple : shapes.stickgrenade
+
+const onHard = recorded("grenade-hard", 78dB, orElse: [ring(2900Hz, fades: 90ms), ring(1300Hz, fades: 60ms, louder: -4dB)])
+const onMetalPlate = recorded("grenade-metal", 82dB, orElse: [ring(1700Hz, fades: 260ms), ring(2900Hz, fades: 90ms, louder: -4dB)])
+const onSoft = recorded("grenade-soft", 68dB, orElse: [hiss(from: 90Hz, to: 900Hz, fades: 70ms)])
+
+fn bounceOn(_ stuff: Stuff) -> Sound => match stuff {
+    unknown, stone, wood, glass => onHard
+    metal => onMetalPlate
+    earth, sand, snow, grass, leaves, cloth, water => onSoft
+}

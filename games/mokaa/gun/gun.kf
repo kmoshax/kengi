@@ -1,0 +1,154 @@
+import engine.*
+import math.*
+
+/// Numbers of the original game for matches of many people, out of its own files. How far a shot lifts the gun is our own.
+pub enum Gun(clip: int, load: s, rest: s, damage: int, spread: Spread, pace: float, recoil: rad) {
+    garand(8, 2s, 0.15s, 48, Spread(10, moving: 80, perShot: 0.75, cooling: 0.6, patience: 0.8s), 0.94, 0.034rad)
+    thompson(30, 2.37s, 0.086s, 25, Spread(40, moving: 50, perShot: 0.3, cooling: 0.6, patience: 0.25s), 0.96, 0.013rad)
+    bar(20, 3.23s, 0.12s, 30, Spread(12, moving: 52, perShot: 0.35, cooling: 0.65, patience: 0.7s), 0.89, 0.02rad)
+    colt(7, 2.43s, 0.14s, 30, Spread(60, moving: 130, perShot: 0.58, cooling: 0.5, patience: 0.6s), 1, 0.03rad)
+
+    springfield(5, 2.93s, 1.6s, 100, Spread(59, moving: 300), 0.9, 0.06rad)
+
+    kar98(5, 2.93s, 1.1s, 90, Spread(2, moving: 65), 0.94, 0.055rad)
+    mp40(32, 3.03s, 0.086s, 25, Spread(38, moving: 50, perShot: 0.3, cooling: 0.6, patience: 0.25s), 0.96, 0.011rad)
+    mp44(30, 2.77s, 0.086s, 27, Spread(10, moving: 53, perShot: 0.475, cooling: 0.5, patience: 0.8s), 0.89, 0.015rad)
+    kar98sniper(5, 2.93s, 1.6s, 100, Spread(59, moving: 300), 0.9, 0.06rad)
+    shotgun(5, 0.55s, 0.85s, 34, Spread(150, moving: 170), 0.99, 0.08rad)
+    p38(8, 2.43s, 0.16s, 35, Spread(70, moving: 130, perShot: 0.58, cooling: 0.5, patience: 0.6s), 1, 0.026rad)
+
+    /// Goes on for as long as the trigger is held.
+    pub isAutomatic: bool => match self {
+        thompson, bar, mp40, mp44 => true
+        else => false
+    }
+
+    /// It takes the short rounds of pistols.
+    pub isSmall: bool => match self {
+        thompson, mp40, colt, p38 => true
+        else => false
+    }
+
+    /// Some throw out the empty shell at once, and the bolt of others has to be pulled first.
+    pub ejects: s => isBolted ? 0.45s : isPumped ? 0.28s : 0.01s
+    /// A hand works the bolt after every shot.
+    pub isBolted: bool => self == .kar98 || hasScope
+    /// The left hand works it, and puts one round after another into it.
+    pub isPumped: bool => self == .shotgun
+    /// How many bullets leave it at once.
+    pub pellets: int => self == .shotgun ? 8 : 1
+
+    /// Whoever aims looks through a glass, and hits where it points.
+    pub hasScope: bool => self == .springfield || self == .kar98sniper
+    /// How much of the picture is seen by whoever aims, and how much of the spread is left to them.
+    pub view: rad => hasScope ? 0.24rad : 0.86rad
+    pub steadied: float => hasScope ? 0.02 : isPumped ? 0.85 : 0.3
+
+    /// The clip of a Garand leaves it only when it is empty.
+    canLoadEarly: bool => self != .garand
+}
+
+/// How far bullets miss, in units of the original on a way of 4000 of them.
+struct Spread {
+    standing: float
+    moving: float
+    /// Each shot adds this part to it. Every second takes some away, and a gun that has rested is as exact as before.
+    perShot: float = 0
+    cooling: float = 0
+    patience: s = 0
+
+    pub fn angle(speed: float, heat: float) -> rad => min(mix(standing, to: moving, clamp(speed, 0, 1)) * (1 + heat), 200) / 4000 * 1rad
+}
+
+/// A gun that somebody carries.
+pub struct Held {
+    pub gun: Gun
+    pub rounds: int
+    rest = Timer()
+    grasp = Timer()
+    pub isLoading = false
+    /// Nothing was left in it when loading began, so it has to be pumped at the end.
+    wasEmpty = false
+    pub closing = Timer()
+    pub heat = 0.0
+    calm = Timer()
+    pub wasPulled = false
+
+    /// The hands still put away what they held before.
+    pub isComing: bool => grasp.left > 0.32s
+
+    /// The clip goes out, another one in, and the bolt closes. Each of them shakes the gun for a moment.
+    pub knock: float => knockOf(done ?? return 0, moments: gun.isPumped ? [0.5] : [0.22, 0.58, 0.86])
+    /// How long ago it was closed after loading, counted like the time after a shot.
+    pub closed: s => closing.isOver ? 9s : 0.65s - closing.left
+    /// How much of the loading is over, from 0 to 1.
+    pub done: float? => isLoading ? 1 - rest.left / gun.load : null
+
+    /// How far the bullet may miss that leaves it now, if one does. `speed` is 1 for somebody who runs.
+    pub fn use(isPulled: bool, wantsLoad: bool, speed: float, dt: s) -> rad? {
+        let isNew = isPulled && !wasPulled
+        wasPulled = isPulled
+        heat = calm.isOver ? 0 : max(0, heat - gun.spread.cooling * (dt / 1s))
+        if !rest.isOver { return null }
+
+        if isLoading {
+            rounds = gun.isPumped ? rounds + 1 : gun.clip
+            isLoading = rounds < gun.clip && !isPulled
+            if isLoading {
+                rest = after(gun.load)
+                return null
+            }
+            if gun.isPumped && wasEmpty {
+                closing = after(0.75s)
+                rest = closing
+                return null
+            }
+        }
+        if rounds == 0 || wantsLoad && gun.canLoadEarly && rounds < gun.clip {
+            isLoading = true
+            wasEmpty = rounds == 0
+            rest = after(gun.load)
+            return null
+        }
+        if !(gun.isAutomatic ? isPulled : isNew) { return null }
+
+        let miss = gun.spread.angle(speed, heat)
+        rounds -= 1
+        heat += gun.spread.perShot
+        rest = after(gun.rest)
+        calm = after(gun.spread.patience)
+        return miss
+    }
+
+    /// The hands need it for something else, and loading begins again.
+    pub fn breakOff(_ time: s) {
+        rest = after(isLoading ? time : max(rest.left, time))
+        isLoading = false
+    }
+
+    /// It takes a moment until it can be used, and loading begins again.
+    pub fn takeOut() {
+        isLoading = false
+        rest = after(0.5s)
+        grasp = after(0.5s)
+    }
+}
+
+/// `done` is how much of the loading is over, from 0 to 1.
+fn knockOf(_ done: float, moments: [float]) -> float {
+    var sum = 0.0
+    for moment in moments {
+        let away = (done - moment) / 0.025
+        sum += exp(-away * away)
+    }
+    return sum
+}
+
+pub fn full(_ gun: Gun) -> Held => Held(gun: gun, rounds: gun.clip)
+
+/// Somewhere around where they aim, the same on every computer that works out this shot.
+pub fn missed(_ look: Look, by: rad, _ number: int) -> vec3 {
+    let aside = chance(number * 2) * 2 - 1
+    let above = chance(number * 2 + 1) * 2 - 1
+    return Look(yaw: look.yaw + by * aside, pitch: look.pitch + by * above).forward
+}

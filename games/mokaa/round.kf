@@ -1,12 +1,11 @@
 import engine.*
-import math.*
-import screen.*
+import player.*
 
 /// A round is over when one team has shot so many, or after so long.
 const enough = 50
 const longest = 600s
 /// How long everybody sees who has won, before the next level comes.
-const applause = 9s
+pub const applause = 9s
 
 /// One match in one level.
 entity Round(max: 1) {
@@ -38,7 +37,7 @@ fn killsOf(_ team: Team) -> int {
 }
 
 /// How the round has ended. Nothing while it goes on.
-fn resultOfRound() -> Moment<Team?>? {
+pub fn resultOfRound() -> Moment<Team?>? {
     for round in Round.all { return round.end }
     return null
 }

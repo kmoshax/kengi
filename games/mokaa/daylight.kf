@@ -1,9 +1,0 @@
-import engine.*
-import math.*
-
-/// The sun of the map, but lower by day: long shadows and warm walls give a place its depth. At night it stays below the ground.
-fn drawDaylight() {
-    let sun = placeOnMap("sun", 0)?.look ?? Look(yaw: 2.2rad, pitch: 0.6rad)
-    let height = sun.pitch > 0rad ? clamp(sun.pitch * 0.25, 0.14rad, 0.32rad) : sun.pitch
-    sky(sun: Look(yaw: sun.yaw, pitch: height), dust: 0.12)
-}

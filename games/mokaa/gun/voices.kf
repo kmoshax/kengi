@@ -1,0 +1,99 @@
+import engine.*
+import sound.*
+
+/// The physics of the gas gives a shot its edge, and a recording gives it its body. Only the beginning of that is used, because the engine
+/// knows how the place around answers.
+fn shotOf(_ name: string, _ loudness: dB, push: s, body: s) -> Sound {
+    return sound(loudness, [
+        blast(push, louder: 1dB),
+        blast(push * 7, louder: 2dB),
+        hiss(from: 400Hz, to: 10000Hz, fades: 60ms, louder: -8dB),
+        hiss(from: 60Hz, to: 500Hz, fades: body * 0.5, louder: -6dB),
+        recording(name, fades: body),
+    ])
+}
+
+const garandShot = shotOf("garand", 142dB, push: 0.5ms, body: 350ms)
+const thompsonShot = shotOf("thompson", 136dB, push: 0.6ms, body: 220ms)
+const barShot = shotOf("bar", 142dB, push: 0.6ms, body: 280ms)
+const coltShot = shotOf("colt", 137dB, push: 0.55ms, body: 280ms)
+const springfieldShot = shotOf("springfield", 143dB, push: 0.65ms, body: 420ms)
+const kar98sniperShot = shotOf("kar98sniper", 143dB, push: 0.65ms, body: 420ms)
+const kar98Shot = shotOf("kar98", 143dB, push: 0.65ms, body: 420ms)
+const mp40Shot = shotOf("mp40", 135dB, push: 0.4ms, body: 200ms)
+const mp44Shot = shotOf("mp44", 139dB, push: 0.45ms, body: 260ms)
+const shotgunShot = shotOf("shotgun", 143dB, push: 1ms, body: 450ms)
+const p38Shot = shotOf("p38", 137dB, push: 0.4ms, body: 250ms)
+
+/// Whoever has the stock at the cheek also hears the spring and the bolt through it.
+pub const stock = sound(124dB, [
+    hiss(from: 40Hz, to: 260Hz, fades: 110ms),
+    ring(620Hz, fades: 70ms, louder: -6dB, after: 12ms),
+    ring(2700Hz, fades: 90ms, louder: -12dB, after: 34ms),
+])
+
+pub const ping = recorded("garand-ping", 92dB, orElse: [ring(3150Hz, fades: 700ms), ring(4870Hz, fades: 420ms, louder: -5dB)])
+pub const bolt = recorded("kar98-bolt", 78dB, orElse: [click(0s), click(0.14s), click(0.42s), click(0.56s)])
+
+pub const pump = recorded("shotgun-pump", 82dB, orElse: [click(0s), click(0.18s)])
+
+const shotgunLoad = recorded("shotgun-load", 74dB, orElse: [click(0.28s)])
+const garandLoad = loadOf("garand-load", 2s)
+const thompsonLoad = loadOf("thompson-load", 2.37s)
+const barLoad = loadOf("bar-load", 3.23s)
+const coltLoad = loadOf("colt-load", 2.43s)
+const kar98Load = loadOf("kar98-load", 2.93s)
+const mp40Load = loadOf("mp40-load", 3.03s)
+const mp44Load = loadOf("mp44-load", 2.77s)
+const p38Load = loadOf("p38-load", 2.43s)
+
+/// The clip goes out, another one in, and the bolt closes, when the hands do it.
+fn loadOf(_ name: string, _ whole: s) -> Sound {
+    return recorded(name, 78dB, orElse: [click(whole * 0.22), click(whole * 0.58), click(whole * 0.86), click(whole * 0.86 + 0.08s)])
+}
+
+fn click(_ after: s) -> Layer => ring(1900Hz, fades: 60ms, after: after)
+
+/// The sling, the sleeve, and a hand that closes around the wood.
+pub const raising = sound(66dB, [hiss(from: 500Hz, to: 3800Hz, rises: 50ms, fades: 90ms), ring(1500Hz, fades: 30ms, louder: -8dB, after: 110ms)])
+pub const takingOut = sound(74dB, [
+    hiss(from: 350Hz, to: 3000Hz, rises: 90ms, fades: 160ms),
+    ring(1250Hz, fades: 60ms, after: 190ms),
+    ring(2300Hz, fades: 50ms, louder: -4dB, after: 260ms),
+])
+
+pub fn voiceOf(_ gun: Gun) -> Sound => match gun {
+    garand => garandShot
+    thompson => thompsonShot
+    bar => barShot
+    colt => coltShot
+    springfield => springfieldShot
+    kar98 => kar98Shot
+    kar98sniper => kar98sniperShot
+    mp40 => mp40Shot
+    mp44 => mp44Shot
+    shotgun => shotgunShot
+    p38 => p38Shot
+}
+
+pub fn loadingOf(_ gun: Gun) -> Sound => match gun {
+    garand => garandLoad
+    thompson => thompsonLoad
+    bar => barLoad
+    colt => coltLoad
+    kar98, springfield, kar98sniper => kar98Load
+    mp40 => mp40Load
+    mp44 => mp44Load
+    shotgun => shotgunLoad
+    p38 => p38Load
+}
+
+/// How fast its bullets fly. Those of pistols are slower than sound or hardly faster.
+pub fn speedOf(_ gun: Gun) -> m/s => match gun {
+    garand, bar, springfield => 850m/s
+    kar98, kar98sniper => 760m/s
+    mp44 => 680m/s
+    mp40, p38 => 370m/s
+    shotgun => 400m/s
+    thompson, colt => 270m/s
+}

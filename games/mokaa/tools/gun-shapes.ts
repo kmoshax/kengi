@@ -41,7 +41,7 @@ interface Source {
   turn?: Quaternion;
 }
 
-/** By their names in games/mokaa/gun.kf. */
+/** By their names in games/mokaa/gun/gun.kf. */
 const GUNS: Record<string, Source> = {
   garand: { model: "m1_garand", picture: "m1garand/garand", pieces: { gun3: "bolt", material8: "rounds" } },
   thompson: { model: "thompsonsmg", picture: "thompsonsmg/thompsonsmg", pieces: { clip: "magazine" } },

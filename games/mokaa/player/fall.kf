@@ -1,0 +1,20 @@
+import engine.*
+import gun.*
+
+/// Who ended a life, with what, and from how far. Nobody did when somebody fell.
+pub struct Fall {
+    pub by: Player? = null
+    pub means: Means = .ground
+    pub far: m = 0
+}
+
+pub enum Means {
+    bullet(gun: Gun)
+    grenade
+    /// With the end of a gun.
+    blow
+    ground
+}
+
+/// How long somebody waits for the next life.
+pub const waiting = 3s

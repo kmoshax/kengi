@@ -1,0 +1,80 @@
+import engine.*
+import gun.*
+import harm.*
+import hud.*
+import math.*
+import sound.*
+
+/// How far somebody reaches with the gun in their hands, how much it hurts, and how long it takes.
+const strikeReach = 96 * unit
+const strikeHarm = 60
+const strikeTime = 0.62s
+/// When it lands, after the gun was drawn back.
+const strikeLands = 0.17s
+
+/// Whoever stands too near for a bullet is struck with the gun itself.
+struct Strike {
+    begun: s? = null
+    hasLanded = false
+
+    isBusy: bool => begun != null
+    age: s => clock - (begun ?? clock)
+
+    /// Gives whether the blow lands at this moment.
+    fn use(isPressed: bool) -> bool {
+        if begun == null {
+            if !isPressed { return false }
+
+            begun = clock
+            hasLanded = false
+        }
+        if age > strikeTime {
+            begun = null
+            return false
+        }
+        if hasLanded || age < strikeLands { return false }
+
+        hasLanded = true
+        return true
+    }
+
+    /// From 0 to 1 while the gun is drawn back, and while its end goes ahead.
+    drawn: float => smooth(ramp(age, from: 0s, to: 0.1s)) * (1 - ramp(age, from: 0.1s, to: strikeLands))
+    swung: float => ramp(age, from: 0.1s, to: strikeLands) * (1 - smooth(ramp(age, from: 0.26s, to: strikeTime)))
+
+    /// A long gun comes around with its stock ahead, and a pistol from above.
+    fn turn(_ look: Look, isPistol: bool) -> Look {
+        if !isBusy { return look }
+        if isPistol { return look.tilted(drawn * 1.1rad - swung * 0.55rad).leaning(drawn * 0.3rad) }
+
+        return Look(yaw: look.yaw + swung * 1.95rad - drawn * 0.5rad, pitch: look.pitch - swung * 0.4rad + drawn * 0.3rad, roll: look.roll + swung * 0.4rad)
+    }
+
+    fn hear(at: vec3<m>) {
+        if isBusy && isFresh(age) { play(whoosh, at, age) }
+    }
+
+    /// Where the gun is instead, to the right, up and ahead.
+    fn away(isPistol: bool) -> vec3<m> {
+        if !isBusy { return 0 }
+        if isPistol { return (-0.08 * swung, 0.16 * drawn - 0.02 * swung, 0.22 * swung - 0.12 * drawn)m }
+
+        return (0.05 * drawn - 0.06 * swung, 0.02 * drawn + 0.14 * swung, 0.62 * swung - 0.1 * drawn)m
+    }
+}
+
+fn drawBlow(_ blow: Shot, _ age: s) {
+    if blow.victim != null { drawBlood(blow, age) }
+}
+
+fn hearBlow(_ blow: Shot, _ age: s, isMine: bool) {
+    if !isFresh(age) { return }
+
+    play(hitOf(blow), at: blow.place + blow.out * 0.05m, age)
+    if isMine && blow.isFelt { tell(hitMark, age) }
+}
+
+/// Someone in front of the hands is easier to hit than a wall: the gun sweeps over all that lies between these.
+const sweep = [0rad, 0.16rad, -0.16rad, 0.32rad, -0.32rad]
+
+const whoosh = sound(74dB, [hiss(from: 200Hz, to: 1500Hz, rises: 90ms, fades: 130ms), recording("clothes", fades: 300ms, louder: -4dB)])

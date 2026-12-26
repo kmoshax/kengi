@@ -1,0 +1,65 @@
+import engine.*
+import harm.*
+import math.*
+import sound.*
+
+/// The left hand throws, and the right one keeps the gun.
+struct Throwing {
+    pub left = 2
+    /// When the pin came out, and when the hand let go.
+    pulled: s? = null
+    thrown: s? = null
+
+    isBusy: bool => pulled != null
+    held: s => clock - (pulled ?? clock)
+    gone: s => clock - (thrown ?? clock)
+
+    /// Gives how long it has burnt when it leaves the hand.
+    fn use(isPressed: bool) -> s? {
+        if pulled == null {
+            if isPressed && left > 0 { pulled = clock }
+            return null
+        }
+        if thrown != null {
+            if gone > 0.45s {
+                pulled = null
+                thrown = null
+            }
+            return null
+        }
+        if held < 0.45s || isPressed && held < fuse { return null }
+
+        left -= 1
+        let burnt = min(held, fuse)
+        thrown = clock
+        return burnt
+    }
+
+    isInHand: bool => isBusy && thrown == null && held > 0.06s
+
+    /// How far the hand is away from the gun, from 0 to 1.
+    away: float => ramp(held, from: 0s, to: 0.12s) - ramp(gone, from: 0.25s, to: 0.45s)
+
+    /// Where the hand is, to the right, up and ahead of the eye.
+    fn hand() -> vec3<m> {
+        let risen = mix(handBelow, to: handUp, ramp(held, from: 0.05s, to: 0.25s))
+        let drawn = mix(risen, to: handBack, ramp(held, from: 0.25s, to: 0.45s))
+        let swung = mix(drawn, to: handAhead, ramp(gone, from: 0s, to: 0.13s))
+        return mix(swung, to: handBelow, ramp(gone, from: 0.13s, to: 0.4s))
+    }
+
+    fn hear(at: vec3<m>) {
+        if !isBusy { return }
+
+        if isFresh(held) { play(pin, at, held) }
+        if thrown != null && isFresh(gone) { play(swing, at, gone) }
+    }
+}
+
+const handBelow: vec3<m> = (-0.22, -0.5, 0.25)m
+const handUp: vec3<m> = (-0.16, -0.12, 0.38)m
+const handBack: vec3<m> = (-0.25, 0.03, 0.3)m
+const handAhead: vec3<m> = (-0.06, 0.06, 0.55)m
+
+const pin = recorded("grenade-pin", 70dB, orElse: [ring(3400Hz, fades: 60ms, after: 240ms), hiss(from: 900Hz, to: 5000Hz, fades: 40ms, after: 240ms)])
+const swing = recorded("grenade-throw", 66dB, orElse: [hiss(from: 300Hz, to: 2600Hz, rises: 60ms, fades: 140ms)])
