@@ -3,8 +3,10 @@
 import { readdirSync } from "node:fs";
 import { add, cross, scale, subtract, unit, type Vector2, type Vector3 } from "../../scene/authoring/vectors.ts";
 import { raised, sewn, type Holds, type Naked, type Sewn } from "./body.ts";
-import { Dressing, insideOf, skinOf, wornBy, type Outfit, type Piece, type Somebody, type Stuff } from "./clothes.ts";
+import { Dressing, insideOf, joined, skinOf, wornBy, type Outfit, type Piece, type Somebody, type Stuff } from "./clothes.ts";
 import { faceMap } from "./face-map.ts";
+import { isSeen } from "./hidden.ts";
+import { type Tissue } from "./tissues.ts";
 import { Glb } from "./glb.ts";
 import { croppedHair, hairiness, grownBrows, grownLashes, shuffled, type Strand } from "./strands.ts";
 import { ball, halfBall, Rays } from "./rays.ts";
@@ -12,7 +14,6 @@ import { lookOf, middle, smooth, type Marks } from "./regions.ts";
 import { readMoves, readShape, type Corner } from "./shapes.ts";
 import { inverseOf, skeletonOf, type Bone } from "./skeleton.ts";
 
-export type Tissue = "skin" | "gums" | "teeth" | "eye" | "tears" | "lids" | "hair";
 type Span = readonly [first: number, last: number];
 
 /** Where everything is in a folder with a head. */
@@ -90,6 +91,7 @@ function seenUnder(pieces: Piece[], whole: Sewn): Corner[][] {
   const sticksOut = 0.012;
   const over = wornBy(pieces);
   const isInside = insideOf(pieces);
+  const clothes = new Rays(...joined(pieces));
   const normals = normalsOf(whole.points, whole.body);
   const isCovered = new Map<number, boolean>();
   for (const [point] of whole.body.flat()) {
@@ -99,7 +101,7 @@ function seenUnder(pieces: Piece[], whole: Sewn): Corner[][] {
     // Out from the skin another layer may be nearer than the inside of this one, and back to it another sleeve, as in the bend of an elbow.
     const isBelow = [-sticksOut, 0].some(from => isInside(add(at, scale(way, from)), way, thickest));
     const isBehind = [0.01, 0.03, thickest].some(from => over.hit(add(at, scale(way, from)), scale(way, -1), from + sticksOut));
-    isCovered.set(point, isBelow || isBehind);
+    isCovered.set(point, isBelow || isBehind || !isSeen(at, clothes));
   }
   // Into an opening one can look a little way, the more so when a hand bends.
   const open = new Set(whole.body.flatMap(polygon => polygon.map(([point]) => point)).filter(point => !isCovered.get(point)));

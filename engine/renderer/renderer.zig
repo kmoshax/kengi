@@ -492,24 +492,18 @@ pub const Renderer = struct {
         self.times.age = milliseconds(self.finished_at - turn.ready_at);
     }
 
+    /// About a picture that is done by now, so it comes a little later than everything else that is watched.
     fn report(self: *Renderer, broken: shaders.Broken) void {
+        const eye = self.movement.eye;
+        self.tell("points of the picture are not a number", @floatFromInt(broken.count), 0, broken.at);
+        self.tell("lamps find no room in the lists of their cells", @floatFromInt(broken.lost_lamps), 0, broken.at);
+        self.tell("most of the picture is only white", broken.burnt, 0.5, eye);
+        self.tell("most of the picture is only black", broken.black, 0.7, eye);
+    }
+
+    fn tell(self: *Renderer, what: []const u8, amount: f32, limit: f32, at: V3) void {
         const watch = self.watch orelse return;
-        _ = watch.look(.{
-            .what = "points of the picture are not a number",
-            .amount = @floatFromInt(broken.count),
-            .limit = 0,
-            .at = broken.at,
-            .who = 0,
-        });
-        _ = watch.look(.{
-            .what = "lamps find no room in the lists of their cells",
-            .amount = @floatFromInt(broken.lost_lamps),
-            .limit = 0,
-            .at = broken.at,
-            .who = 0,
-        });
-        _ = watch.look(.{ .what = "most of the picture is only white", .amount = broken.burnt, .limit = 0.5, .at = self.movement.eye, .who = 0 });
-        _ = watch.look(.{ .what = "most of the picture is only black", .amount = broken.black, .limit = 0.7, .at = self.movement.eye, .who = 0 });
+        _ = watch.look(.{ .what = what, .amount = amount, .limit = limit, .at = at, .who = 0, .seen = .in_the_picture });
     }
 
     /// Everything the shaders need to know about this picture. Nothing while a piece of the world is missing, because light falls on all of

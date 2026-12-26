@@ -8,10 +8,14 @@ const max_faults = 32;
 const max_lines = 64;
 const max_notes = 8;
 
+/// Where a fault can be seen: at a place in the world, or only by whoever sees the whole picture.
+pub const Seen = enum { from_close_by, in_the_picture };
+
 /// Something that must not happen, however often it was looked at.
 pub const Fault = struct {
     /// In words, such as "a hand is inside a wall".
     what: []const u8,
+    seen: Seen = .from_close_by,
     /// Everything up to here is fine.
     limit: f32,
     looks: u32 = 0,
@@ -45,7 +49,7 @@ pub const Note = struct {
 };
 
 /// One thing that was measured.
-pub const Look = struct { what: []const u8, amount: f32, limit: f32, at: V3, who: u32 };
+pub const Look = struct { what: []const u8, amount: f32, limit: f32, at: V3, who: u32, seen: Seen = .from_close_by };
 
 pub const Watch = struct {
     list: [max_faults]Fault = undefined,
@@ -101,7 +105,7 @@ pub const Watch = struct {
             if (std.mem.eql(u8, fault.what, seen.what)) return fault;
         }
         std.debug.assert(self.count < max_faults);
-        self.list[self.count] = .{ .what = seen.what, .limit = seen.limit };
+        self.list[self.count] = .{ .what = seen.what, .seen = seen.seen, .limit = seen.limit };
         self.count += 1;
         return &self.list[self.count - 1];
     }

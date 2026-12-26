@@ -212,7 +212,8 @@ export function insideOf(pieces: Piece[]): (from: Vector3, along: Vector3, reach
   };
 }
 
-function joined(pieces: Piece[]): [points: Float32Array, corners: Uint32Array] {
+/** All of them as one, for rays. */
+export function joined(pieces: Piece[]): [points: Float32Array, corners: Uint32Array] {
   let first = 0;
   const corners = pieces.flatMap(piece => {
     const moved = piece.corners.map(corner => corner + first);
@@ -636,7 +637,7 @@ export function boot(
 
   const under = on.start(rubber);
   const wide = 0.004;
-  // From the leather out, down, and in again under the foot. The middle of the foot does not touch the ground.
+  // From the leather out, down, and in again under the foot, where both sides meet. The middle of the foot does not touch the ground.
   const outline: Vector2[] = [
     [-0.004, sole + 0.004],
     [wide, sole + 0.004],
@@ -646,6 +647,7 @@ export function boot(
     [-0.02, 0],
     [-0.045, 0],
   ];
+  const meets = outline.length - 1;
   const last = sheet.rows - 1;
   under.net(outline.length, sheet.columns + 1, true, (row, column) => {
     const index = sheet.at(last, column);
@@ -655,6 +657,7 @@ export function boot(
     const [out, height] = outline[row]!;
     const arch = smooth(-0.05, -0.02, at[2] - middle[2]) * smooth(0.035, 0.0, at[2] - middle[2]) * 0.012;
     const place = add([at[0], Math.max(height, height < sole - 0.001 ? arch : 0), at[2]], scale(way, out));
+    if (row === meets) place[0] = from[0];
     return { at: place, place: [(column / sheet.columns) * 0.6, height + out], holds: sheet.holds[index]! };
   });
   return [piece, under];

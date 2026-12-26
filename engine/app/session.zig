@@ -11,6 +11,7 @@ const water = @import("water");
 const Beginning = @import("start.zig").Beginning;
 const Blind = @import("blind.zig").Blind;
 const Camera = @import("bridge").Camera;
+const Shared = @import("bridge").Shared;
 const Card = @import("card.zig").Card;
 const Companion = @import("companion.zig").Companion;
 const Evidence = @import("evidence.zig").Evidence;
@@ -66,6 +67,8 @@ pub const Session = struct {
     opened_in: f32 = 0,
     watch: Watch = .{},
     evidence: Evidence,
+    /// Whether a photograph of a fault is on the screen, and not what the player sees.
+    shows_photograph: bool = false,
     companion: ?Companion,
     things: Things,
 
@@ -289,6 +292,7 @@ pub const Session = struct {
 
     fn playOn(self: *Session, look: Look) !void {
         const ready = if (self.renderer) |*renderer| (try renderer.wait()).? else null;
+        try self.keepScreen();
         self.now += step_time;
         self.match.catchUp();
         for (&self.players, 0..) |*player, i| self.walk(player, i);
@@ -305,10 +309,26 @@ pub const Session = struct {
         self.lookForJumps();
         try self.things.look(shared, &self.watch, dt);
         water.examine(&shared.pieces.water, shared.clock_ahead, &self.watch);
-        const renderer = if (self.renderer) |*known| known else return;
-        // A film shows whatever was drawn last, and that must not be a problem from close by.
-        const wants_evidence = self.options.problems.len > 0 and self.options.film == null;
-        if (wants_evidence and self.evidence.isNeeded(&self.watch)) try self.evidence.collect(&self.watch, renderer, shared, self.opened_in + self.time());
+        try self.lookAtFaults(shared);
+    }
+
+    /// Before anything else is drawn over what the player saw.
+    fn keepScreen(self: *Session) !void {
+        const shows_photograph = self.shows_photograph;
+        self.shows_photograph = false;
+        if (shows_photograph or !self.wantsEvidence()) return;
+        if (self.evidence.isNeeded(&self.watch, .in_the_picture)) try self.evidence.keepScreen(&self.watch, &self.renderer.?);
+    }
+
+    fn lookAtFaults(self: *Session, shared: *Shared) !void {
+        if (!self.wantsEvidence() or !self.evidence.isNeeded(&self.watch, .from_close_by)) return;
+        try self.evidence.lookClosely(&self.watch, &self.renderer.?, shared, self.opened_in + self.time());
+        self.shows_photograph = true;
+    }
+
+    /// A film shows whatever was drawn last, and that must not be a problem from close by.
+    fn wantsEvidence(self: *const Session) bool {
+        return self.renderer != null and self.options.problems.len > 0 and self.options.film == null;
     }
 
     /// Nothing when it looks through the eyes of the player.

@@ -47,18 +47,24 @@ is sent, glides and survives a crash like everything else, and what lies still c
 see them, because the server and the client both ask the world of that tick (`worldAt` and `worldSeenAt` in `native/match.zig`).
 
 ## Working on it
-- `engine/kengi play|serve|join|check|build <game folder>` compiles what changed and runs it. While playing, saved code and shaders
+- `engine/kengi play|serve|join|check|tour|build <game folder>` compiles what changed and runs it. While playing, saved code and shaders
   appear by themselves. A file with a mistake is used as it was before, so it holds up nobody else.
 - Run `engine/kengi check games/mokaa games/waha games/course` after every change, with `--bots 20 --delay 100 --loss 2`.
   After a change to drawing look at the picture. `--eye x,y,z,yaw,pitch` takes it from a fixed place, `--clock 290` at night in `waha`.
 - The time of a `check` passes only from picture to picture. A busy computer makes it slower, but the same program always gives the same
   match, so several may run at once. Only while one measures its times do the others wait, and only those that are `check` too.
+- `engine/kengi tour games/mokaa --maps local/mokaa --bots 8,12,16 --blind --release --seconds 8` plays every map of a folder with each of
+  these numbers, and says in the end which matches were wrong and each kind of fault once, where it was worst. Without `--blind` it also
+  looks at the pictures. Run it before every commit that changes how people move or what a map holds.
 - Several `--eye` in one run give a picture and times for each, which is much quicker than several runs. `--stand` lets the first player
   stand still, look somewhere and press keys.
 - `check` looks at every body in every picture: feet that slide or sink, knees, hands in walls, sudden jumps, also of the view. For each kind of fault it says
   how often, how bad, when and where, and puts a photograph of the worst moment, with the bones drawn over it, into `.made/problems/`.
+  What only the whole picture shows, such as one that is all white or black, is photographed through the eyes of the player.
   What a piece should look like is measured by the piece itself: see `pieces/people/examine.zig` and `watch/`. Things that physics moves
   are measured in `app/things.zig`: in walls, outside of the world, sudden jumps, and whether they ever lie still.
+- People that we made are looked at when their files change: `vrm/authoring/hidden.ts` finds skin that lies deep under clothes, which
+  would come through them when a body bends.
 - A function that works through many numbers is made hot with `hot.function` and named in one file of `hot/`. Give it whole lists, not
   single items, because each call crosses a border. Its package must not need Vulkan.
 - Types that cross the border hold `[2]f32` instead of small vectors, and errors have a named set.

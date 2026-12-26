@@ -3,10 +3,12 @@
 //   engine/kengi play|serve|join|check|build <game folder> [options]     add --help for all options
 //   engine/kengi play <game folder> --release                            as fast as it can run, without watching for changes
 //   engine/kengi check <game folder> <game folder> ...                   checks them all at the same time
+//   engine/kengi tour <game folder> --maps <folder> --bots 8,12,16       checks a game in every map of a folder, and sums up
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, extname, resolve } from "node:path";
 import { spawn, type Subprocess } from "bun";
+import { tour } from "./tools/tour.ts";
 
 const [mode = "", folder = "", ...options] = process.argv.slice(2);
 const engine = import.meta.dir;
@@ -21,28 +23,34 @@ function stop(why: string): never {
   process.exit(1);
 }
 
-if (!["play", "serve", "join", "check", "build"].includes(mode)) stop("engine/kengi play|serve|join|check|build <game folder> [options]");
+if (!["play", "serve", "join", "check", "tour", "build"].includes(mode))
+  stop("engine/kengi play|serve|join|check|tour|build <game folder> [options]");
 if (!existsSync(folder) || !readdirSync(folder).some(file => file.endsWith(".kf"))) stop(`there is no game in "${folder}"`);
 
+if (mode === "tour") process.exit(await tour(import.meta.path, folder, options));
 if (others.length > 0) process.exit(await checkAll([folder, ...others], options.slice(others.length)));
 
 // Everything as fast as it can run. Compiling takes a minute or two, and what is saved while playing does not show up.
 const release = options.includes("--release");
 const live = !release && (mode !== "check" || options.includes("--live"));
-const engineOptions = options.filter(option => option !== "--live" && option !== "--release");
+// For whoever has just built it, and plays many matches with it.
+const isBuilt = options.includes("--built");
+const engineOptions = options.filter(option => !["--live", "--release", "--built"].includes(option));
 const engineMade = release ? `${engine}/zig-out/release` : `${engine}/zig-out`;
 const gameMade = release ? `${made}/release` : made;
 
 mkdirSync(`${made}/shapes`, { recursive: true });
 const building = `${made}/building`;
-await buildAlone();
+/** As old as the last time that the people of the game were looked at. */
+const seenPeople = `${made}/seen-people`;
+if (!isBuilt) await buildAlone();
 
 const materials = `${folder}/materials`;
 const code = resolve(made, "game.zig");
 const buildLanguage = ["zig", "build", "--build-file", `${kaflang}/build.zig`];
 const fonts = `${folder}/fonts`;
 const pictures = `${folder}/pictures`;
-const libraries = ["--library", `${engine}/library`, ...libraryOfFiles()];
+const libraries = ["--library", `${engine}/library`, ...(isBuilt ? [] : libraryOfFiles())];
 const writeCode = [`${kaflang}/zig-out/bin/kaf`, "write", ...libraries, "--to", code];
 
 const zigBuild = ["zig", "build", "--build-file", `${engine}/build.zig`];
@@ -57,12 +65,7 @@ const buildCode = [
 const buildGame = [...zigBuild, "game", "-p", gameMade, ...buildCode];
 const buildEngine = [...zigBuild, "engine", "shaders", "-p", engineMade, ...(release ? ["-Dwhole", "-Dengine=fast"] : [])];
 
-await Promise.all([
-  need(buildLanguage, [...writeCode, folder], buildGame),
-  need(buildEngine),
-  ...outdatedMaps().map(command => need(command)),
-]);
-rmSync(building);
+if (!isBuilt) await buildEverything();
 if (mode === "build") process.exit(0);
 
 const running: Subprocess[] = [];
@@ -113,6 +116,27 @@ async function checkAll(folders: string[], options: string[]): Promise<number> {
     return check.exited;
   });
   return Math.max(...(await Promise.all(results)));
+}
+
+async function buildEverything(): Promise<void> {
+  await Promise.all([
+    need(buildLanguage, [...writeCode, folder], buildGame),
+    need(buildEngine),
+    ...outdatedMaps().map(command => need(command)),
+    lookAtPeople(),
+  ]);
+  rmSync(building);
+}
+
+/** Takes a few seconds for each of them, so only those that are new are looked at, and nobody who wants to play waits for it. */
+async function lookAtPeople(): Promise<void> {
+  if (mode !== "check" && mode !== "build") return;
+  const tool = `${engine}/vrm/authoring/hidden.ts`;
+  const last = changedAt(seenPeople);
+  const changed = characters().filter(file => changedAt(file) > last || changedAt(tool) > last);
+  if (changed.length === 0) return;
+  await need(["bun", tool, ...changed]);
+  writeFileSync(seenPeople, "");
 }
 
 /** Several may check the same game at the same time, but only one of them writes its files. */
@@ -170,18 +194,21 @@ function mapFile(source: string): string {
   return `${made}/${source.replace(".ts", ".kengi")}`;
 }
 
+function changedAt(file: string): number {
+  return existsSync(file) ? statSync(file).mtimeMs : 0;
+}
+
 function outdatedMaps(): string[][] {
-  const changed = (file: string) => (existsSync(file) ? statSync(file).mtimeMs : 0);
   const authoring = `${engine}/scene/authoring`;
   const layouts = ["scene/scene.zig", "shaders/layout.zig", "physics/physics.zig"].map(file => `${engine}/${file}`);
-  const tools = Math.max(...[...readdirSync(authoring).map(file => `${authoring}/${file}`), ...layouts].map(changed));
+  const tools = Math.max(...[...readdirSync(authoring).map(file => `${authoring}/${file}`), ...layouts].map(changedAt));
 
   const files = [
     ...mapSources().map(source => ({ source: `${folder}/${source}`, file: mapFile(source) })),
     ...shapes().filter(shape => shape.source),
   ];
   return files
-    .filter(({ source, file }) => changed(file) < Math.max(tools, changed(source!)))
+    .filter(({ source, file }) => changedAt(file) < Math.max(tools, changedAt(source!)))
     .map(({ source, file }) => ["bun", source!, file]);
 }
 
