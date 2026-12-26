@@ -1,0 +1,17 @@
+/// How wide a word is, and what it is made of.
+pub struct Size {
+    pub wide: float
+    pub parts: [Part]
+    pub form = Form.round
+}
+
+pub struct Part {
+    pub name: string
+}
+
+pub enum Form { round, square }
+
+pub native fn measure(_ text: string) -> Size
+pub native fn many(_ count: int) -> [Size]
+pub native fn wide(_ sizes: [Size]) -> float
+pub native fn turned(_ form: Form) -> Form?

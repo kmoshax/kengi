@@ -58,6 +58,11 @@ fn checkMembers(checker: *Checker, made: *const Type, owner: *const Type) Error!
     }
 }
 
+/// So that it is part of the program.
+pub fn nameType(checker: *Checker, scope: Scope, item: *const tree.Item) Error!void {
+    _ = try typeOfItem(checker, scope, .{ .item = item, .file = scope.file, .module = scope.module }, &.{}, item.name().span);
+}
+
 /// Handlers and states are looked at by whoever knows the thing.
 pub fn checkFunctions(checker: *Checker, scope: Scope, owner: *const Type, list: []const tree.Member) Error!void {
     for (list) |*member| switch (member.*) {

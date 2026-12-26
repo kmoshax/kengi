@@ -1,0 +1,10 @@
+/// people.kf has a `secret` and a `secretPrice`.
+fn counted(secret: int) -> int => secret
+
+fn priced() -> int {
+    let secretPrice = secretPrice(2)
+    fn price() -> int => 1
+    return secretPrice + price()
+}
+
+fn wide() -> int => secret.wide

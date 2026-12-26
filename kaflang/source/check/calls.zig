@@ -11,6 +11,7 @@ const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
 const generics = @import("generics.zig");
 const handlers = @import("handlers.zig");
+const hiding = @import("hiding.zig");
 const members = @import("members.zig");
 const names = @import("names.zig");
 const nested = @import("nested.zig");
@@ -162,6 +163,7 @@ fn onItem(body: *Body, declared: Module.Declared, types: []const tree.Type.Of, g
     const name = declared.item.name().text;
     switch (declared.item.is) {
         .function => |*function| {
+            try hiding.use(body.checker, body.scope, declared, .called);
             const scope: Scope = .{ .module = declared.module, .file = declared.file };
             return onDeclared(body, function, scope, null, given, wanted, span);
         },

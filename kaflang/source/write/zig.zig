@@ -54,6 +54,7 @@ pub fn write(arena: std.mem.Allocator, program: *const Program, purpose: Purpose
 
     for (program.structs.items) |structure| try structure_(w, structure);
     for (program.enums.items) |enumeration| try enumeration_(w, enumeration);
+    try nativeTypes(w, used);
     for (program.interfaces.items) |interface| try interfaces.declare(w, interface);
     for (program.kinds.items) |kind| try things.declareKind(w, kind);
     for (program.things.items) |thing| try things.declareThing(w, thing);
@@ -89,6 +90,31 @@ pub fn libraries(arena: std.mem.Allocator, program: *const Program) ![]const *Mo
         if (kind.declared.native) try addOnce(arena, &found, kind.scope.module);
     }
     return found.items;
+}
+
+/// `@import("root").types.water.Wave` is how a library says a type in Zig that it has written in kaflang.
+fn nativeTypes(w: *Writer, used: []const *Module) Error!void {
+    try w.print("\npub const types = struct {{\n", .{});
+    for (used) |module| {
+        try w.print("pub const ", .{});
+        try w.library(module);
+        try w.print(" = struct {{\n", .{});
+        for (w.program.structs.items) |structure| try nativeType(w, module, structure);
+        for (w.program.enums.items) |enumeration| try nativeType(w, module, enumeration);
+        try w.print("}};\n", .{});
+    }
+    try w.print("}};\n", .{});
+}
+
+fn nativeType(w: *Writer, module: *const Module, made: anytype) Error!void {
+    const declared = made.declared;
+    if (made.scope.module != module or declared.generics.len > 0) return;
+    if (@hasField(@TypeOf(declared.*), "native") and declared.native) return;
+    try w.print("pub const ", .{});
+    try w.field(declared.name.text);
+    try w.print(" = ", .{});
+    try types.write(w, made.type);
+    try w.print(";\n", .{});
 }
 
 fn coreOf(program: *const Program) *Module {

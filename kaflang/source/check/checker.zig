@@ -5,6 +5,7 @@ const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
 const changes = @import("changes.zig");
 const waits = @import("waits.zig");
+const hiding = @import("hiding.zig");
 const interfaces = @import("interfaces.zig");
 const names = @import("names.zig");
 const needless = @import("needless.zig");
@@ -41,6 +42,8 @@ pub const Checker = struct {
     contents: std.ArrayList(changes.Contents) = .empty,
     /// The modules that something in a file came from.
     needed: std.AutoHashMapUnmanaged(Imported, void) = .empty,
+    used_names: std.AutoHashMapUnmanaged(hiding.Use, void) = .empty,
+    hidings: std.ArrayList(hiding.Hiding) = .empty,
     /// Every `wait`.
     waits: std.ArrayList(waits.Mark) = .empty,
     /// What was found in each of those that `wait (a, b)` runs at the same time.
@@ -71,6 +74,7 @@ pub const Checker = struct {
             try self.checkWaiting();
         }
         try self.checkMentioned();
+        try goOn(hiding.checkAll(self));
         try changes.checkAll(self);
         try states.checkAll(self);
         if (self.mistakes.list.items.len == 0) self.program.notes = try needless.find(self, modules);
@@ -90,8 +94,21 @@ pub const Checker = struct {
         return all.items;
     }
 
+    /// The Zig of a library may say any of its types, whichever of them the program uses.
+    fn nameTypes(self: *Checker, library: *Module) error{OutOfMemory}!void {
+        for (library.files) |file| for (file.tree.items) |*item| switch (item.is) {
+            inline .structure, .enumeration => |declared| {
+                if (declared.generics.len > 0) continue;
+                const scope: program.Scope = .{ .module = library, .file = file };
+                try goOn(declarations.nameType(self, scope, item));
+            },
+            else => {},
+        };
+    }
+
     /// Types that are only named somewhere still have to be complete, because native code may look inside.
     fn checkMentioned(self: *Checker) error{OutOfMemory}!void {
+        for (self.program.functions.items) |function| if (function.native) try self.nameTypes(function.scope.module);
         // More may be found on the way.
         var structs: usize = 0;
         var enums: usize = 0;

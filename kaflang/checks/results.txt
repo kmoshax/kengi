@@ -961,6 +961,20 @@ fn main() {
 -- (0.6, 1.75, 0.6) (0.6, 1.75, 0.6) [(0, 1, 0), (0, 3, 0)]
 -- here
 
+== a library in Zig gives what it has declared itself
+import shapes.*
+
+fn main() {
+    let size = measure("abc")
+    let shape = turned(size.form) ?? .square
+    print("{size.wide} {size.parts[0].name} {size.form} {turned(.round) == .square} {shape}")
+    print(many(3).map(each => each.parts.count))
+    print(wide(many(3)))
+}
+-- 3 abc square true square
+-- [1, 1, 1]
+-- 6
+
 == the math library
 import math.*
 

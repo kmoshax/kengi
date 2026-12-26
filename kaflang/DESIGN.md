@@ -29,9 +29,10 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   programs may have folders in there. What is native belongs into a library.
 - What has no mark stays inside its module. `pub` lets others use it. A `pub` field can be read by others but changed only by its own
   module, and `pub var` lets them change it too.
-- A name means one thing: nothing may hide another name. There are no global variables, only `const`. `now: Moment => ...` may stand outside
-  too, and is worked out whenever it is read.
-- Brackets tell what does something from what is something, so those two may share a name. In `entity Player(max: 64)`, `max(1, 2)` is the
+- In one file a name means one thing, and nothing may hide another name there. What another file of the folder calls `width` may be a
+  `let width` here, as long as this file does not use the other one too. There are no global variables, only `const`. `now: Moment => ...`
+  may stand outside too, and is worked out whenever it is read.
+- Brackets tell what does something from what is something, so those two may share a name: `let total = total(goods)`. In `entity Player(max: 64)`, `max(1, 2)` is the
   function and `max` is 64. The same holds for fields and for what has a name inside a function. A field that holds a function can be
   called, so there it is the field that is meant, also when it is missing: that is a mistake, and never another function.
 - A `pub fn` says what it returns. Files can then be checked at the same time, and a change inside a body never touches the others.
@@ -139,8 +140,10 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   A short answer needs no braces: `on weigh -> float => weight`.
 - A kind may also say what all of its things have: `label: string => "nobody"`, or without `=>` when each of them has to say so itself.
   Something that the thing uses may answer for it.
-- `native fn` and `native clock: s` have no body, because they are written in Zig. So is `native on`, which takes long. The things of a `native kind` are kept by its library,
-  which may save them, send them elsewhere, or look at how they were before. They hold only what has a fixed size.
+- `native fn` and `native clock: s` have no body, because they are written in Zig. So is `native on`, which takes long. That Zig knows what
+  the library `shapes` declares as `@import("root").types.shapes.Size`, except for what has a `<T>`.
+- The things of a `native kind` are kept by its library, which may save them, send them elsewhere, or look at how they were before. They hold
+  only what has a fixed size.
 - A library with a `pub fn main` begins the programs that have none of their own.
 
 ## What it takes from others

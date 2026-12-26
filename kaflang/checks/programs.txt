@@ -98,11 +98,20 @@ fn f(a: int) {
 -- 2:9 there is already a a
 
 == hidden function
-fn g() { }
+const wide = 2
+fn g() -> int => 3
+fn h(_ n: int) -> int => n
 fn f() {
-    let g = 3
+    let g = g()
+    let h = [g].map(&h)
+    let wide = h
+    fn g() {}
 }
--- 3:9 there is already a g
+fn i(g: &fn()) {}
+-- 7:9 there is already a wide
+-- 8:8 there is already a g
+-- 10:6 there is already a g
+-- 6:9 this file also uses the h of :3, so one of the two needs another name
 
 == two of the same name
 fn g() { }

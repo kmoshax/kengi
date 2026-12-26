@@ -1,6 +1,7 @@
 //! Where the checker is inside a function: what has a name there, and what must be given.
 const std = @import("std");
 const tree = @import("../tree.zig");
+const hiding = @import("hiding.zig");
 const names = @import("names.zig");
 const program = @import("program.zig");
 const Checker = @import("checker.zig").Checker;
@@ -71,7 +72,7 @@ pub const Body = struct {
         return if (gives.is == .fails) gives.is.fails.value else gives;
     }
 
-    /// Nothing may hide another name.
+    /// Nothing may hide another name of the same file.
     pub fn declare(self: *Body, name: tree.Name, type_: *const Type, can_change: bool) Error!*Local {
         const local = try self.checker.new(Local{
             .name = name.text,
@@ -85,9 +86,9 @@ pub const Body = struct {
     }
 
     pub fn addLocal(self: *Body, local: *Local) Error!void {
-        const is_own_name = self.scope.module.names.contains(local.name);
-        const is_taken = is_own_name or self.find(local.name) != null or self.isAround(local.name);
+        const is_taken = self.find(local.name) != null or self.isAround(local.name);
         if (is_taken) return self.fail(local.span, "there is already a {s}", .{local.name});
+        try hiding.declare(self.checker, self.scope, local);
         try self.locals.append(self.checker.arena, local);
     }
 

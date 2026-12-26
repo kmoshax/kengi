@@ -4,6 +4,7 @@ const tree = @import("../tree.zig");
 const close = @import("close.zig");
 const constants = @import("constants.zig");
 const declarations = @import("declarations.zig");
+const hiding = @import("hiding.zig");
 const units = @import("units.zig");
 const Checker = @import("checker.zig").Checker;
 const Error = @import("checker.zig").Error;
@@ -19,7 +20,10 @@ pub const Found = union(enum) { given: Given, declared: Module.Declared, module:
 /// Own names win over those of libraries.
 pub fn find(checker: *Checker, scope: Scope, name: []const u8, span: Span) Error!?Found {
     for (scope.given) |given| if (std.mem.eql(u8, given.name, name)) return .{ .given = given };
-    if (scope.module.names.get(name)) |declared| return .{ .declared = declared };
+    if (scope.module.names.get(name)) |declared| {
+        if (declared.item.is != .function) try hiding.use(checker, scope, declared, .read);
+        return .{ .declared = declared };
+    }
     if (scope.file.short.get(name)) |module| {
         try checker.need(scope.file, module);
         return .{ .module = module };

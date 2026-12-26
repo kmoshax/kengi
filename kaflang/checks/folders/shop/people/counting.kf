@@ -1,0 +1,8 @@
+import shop.*
+
+/// A file has its own names. What people.kf calls `sold` and `total` is something else.
+pub fn dearest(_ shop: Shop) -> int {
+    let sold = shop.sold.map(good => good.price).sorted(.descending, by: price => price)
+    let total = sold.count
+    return total > 0 ? sold[0] : 0
+}

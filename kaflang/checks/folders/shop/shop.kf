@@ -15,7 +15,7 @@ fn main() {
     var shop = Shop("corner")
     shop.sell(goods.Good("tea", price: 3))
     shop.sell(sheet(of: "red"))
-    print("{total(shop)} {goods.cheapest(shop.sold)?.name ?? "nothing"} {pictures}")
+    print("{total(shop)} {dearest(shop)} {goods.cheapest(shop.sold)?.name ?? "nothing"} {pictures}")
 
     let _buyer = Buyer(goods.Good("tea", price: 3).earned())
     let seller = Seller()

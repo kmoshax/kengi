@@ -1,6 +1,9 @@
 -- checks/folders/wrong/goods/goods.kf:17:23: there is no missing here
 --     fn hidden() -> int => missing
 --                           ^^^^^^^
+-- checks/folders/wrong/people/names.kf:2:12: this file also uses the secret of checks/folders/wrong/people/people.kf:15, so one of the two needs another name
+--     fn counted(secret: int) -> int => secret
+--                ^^^^^^
 -- checks/folders/wrong/people/people.kf:4:11: there is already a guest Seller, in checks/folders/wrong/wrong.kf:5, and stage knows them by their names
 --     pub guest Seller {}
 --               ^^^^^^

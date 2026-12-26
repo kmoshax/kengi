@@ -9,6 +9,7 @@ const constants = @import("constants.zig");
 const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
 const handlers = @import("handlers.zig");
+const hiding = @import("hiding.zig");
 const interfaces = @import("interfaces.zig");
 const literals = @import("literals.zig");
 const matches = @import("matches.zig");
@@ -259,6 +260,7 @@ fn valueOfItem(body: *Body, declared: Module.Declared, span: Span) Error!?*const
             return try body.expr(function.gives, .{ .call = .{ .function = function, .self = null, .values = &.{} } });
         },
         .function => |*function| {
+            try hiding.use(checker, body.scope, declared, .read);
             if (function.generics.len > 0) return null;
             const scope: program.Scope = .{ .module = declared.module, .file = declared.file };
             const known = try functions.functionOf(checker, .{ .function = function }, scope, null);
