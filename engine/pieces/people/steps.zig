@@ -32,6 +32,8 @@ const Foot = struct {
     /// How far the toes point up.
     pitch: f32 = 0,
     slope: f32 = 0,
+    /// How far in front of the ankle there still is ground under it. The heel comes up around that place.
+    edge: f32 = ball,
 
     /// How far it is on its way to the next place, from 0 to 1. Nothing while it stands.
     swing: ?f32 = null,
@@ -46,9 +48,11 @@ const Foot = struct {
         self.lifted = .{ .at = self.at, .yaw = self.yaw };
     }
 
-    fn land(self: *Foot) void {
+    fn land(self: *Foot, world: anytype, body: *const Body) void {
         self.swing = null;
         self.stood = 0;
+        self.slope = slopeAt(world, body, self.at, self.yaw) orelse 0;
+        self.edge = edgeAt(world, body, self.at, self.yaw);
     }
 };
 
@@ -151,8 +155,9 @@ pub const Steps = struct {
 
     fn appear(self: *Steps, body: *const Body, world: anytype) V3 {
         for (sides) |side| {
-            const at = self.home(body, side);
-            self.feet.set(side, .{ .at = onGround(world, body, at), .yaw = self.homeYaw(body, side) });
+            const foot = self.feet.getPtr(side);
+            foot.* = .{ .at = onGround(world, body, self.home(body, side)), .yaw = self.homeYaw(body, side) };
+            foot.land(world, body);
         }
         self.drop = 0;
         self.rise = 0;
@@ -215,11 +220,9 @@ pub const Steps = struct {
         self.raise(foot, body, world, 1 - part, dt);
         foot.yaw = foot.lifted.yaw + shortest(goal_yaw - foot.lifted.yaw) * gone;
         foot.swing = part;
+        foot.edge += (ball - foot.edge) * (1 - @exp(-dt * 20));
         const leg_reaches = goal[1] > body.feet[1] - (self.drop + limbs.length(body, side.leg()) * 0.08) * body.model.scale;
-        if (swing < 1 or !leg_reaches) return;
-
-        foot.land();
-        foot.slope = slopeAt(world, body, goal, goal_yaw);
+        if (swing >= 1 and leg_reaches) foot.land(world, body);
     }
 
     /// Over an edge the foot goes up quickly, but not at once.
@@ -265,7 +268,7 @@ pub const Steps = struct {
             const ground = groundUnder(world, body, foot.at) orelse continue;
             if (@abs(foot.at[1] - ground) > 0.1) continue;
             foot.at[1] = ground;
-            foot.land();
+            foot.land(world, body);
         }
     }
 
@@ -373,13 +376,13 @@ pub const Steps = struct {
         body.placeFrom(body.model.node(.hips).?);
     }
 
-    /// A foot whose heel is up stands on its ball.
+    /// A foot whose heel is up stands on its ball, or on the edge of a stair when the ball is past it.
     pub fn ankle(self: *const Steps, body: *const Body, side: Side) V3 {
         const foot = self.feet.get(side);
         const model = body.model;
         const high = model.rest[model.node(side.leg().end).?].p[1] * model.scale;
-        const from_ball = rotation.turn(rx(@min(0, foot.pitch)), .{ 0, high, ball });
-        const on_slope = rotation.turn(rx(foot.slope), from_ball - V3{ 0, 0, ball });
+        const from_edge = rotation.turn(rx(@min(0, foot.pitch)), .{ 0, high, foot.edge });
+        const on_slope = rotation.turn(rx(foot.slope), from_edge - V3{ 0, 0, foot.edge });
         return foot.at + rotation.turn(ry(foot.yaw), on_slope);
     }
 };
@@ -396,11 +399,27 @@ pub fn groundUnder(world: anytype, body: *const Body, at: V3) ?f32 {
     return if (is_something) above[1] - far else null;
 }
 
-/// How far the toes have to point up to lie on the ground. The edge of a stair is not a slope.
-fn slopeAt(world: anytype, body: *const Body, at: V3, yaw: f32) f32 {
-    const toes = groundUnder(world, body, at + rotation.turn(ry(yaw), .{ 0, 0, -ball })) orelse return 0;
-    const slope = std.math.atan2(toes - at[1], ball);
-    return if (@abs(slope) < 0.7) slope else 0;
+/// How far the toes have to point up to lie on the ground. Nothing at the edge of a stair, which is not a slope.
+fn slopeAt(world: anytype, body: *const Body, at: V3, yaw: f32) ?f32 {
+    const slope = std.math.atan2((groundAhead(world, body, at, yaw, ball) orelse return null) - at[1], ball);
+    return if (@abs(slope) < 0.7) slope else null;
+}
+
+/// How far the ground goes on in front of the ankle, up to the ball of the foot.
+fn edgeAt(world: anytype, body: *const Body, at: V3, yaw: f32) f32 {
+    if (slopeAt(world, body, at, yaw) != null) return ball;
+
+    var edge: f32 = 0;
+    for ([_]f32{ 0.02, 0.04, 0.06, 0.08, 0.1 }) |ahead| {
+        const ground = groundAhead(world, body, at, yaw, ahead) orelse break;
+        if (at[1] - ground > 0.05) break;
+        edge = ahead;
+    }
+    return edge;
+}
+
+fn groundAhead(world: anytype, body: *const Body, at: V3, yaw: f32, ahead: f32) ?f32 {
+    return groundUnder(world, body, at + rotation.turn(ry(yaw), .{ 0, 0, -ahead }));
 }
 
 fn flat(way: V3) f32 {

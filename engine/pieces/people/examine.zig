@@ -168,7 +168,8 @@ const Examiner = struct {
 
         var gap: f32 = std.math.inf(f32);
         var is_over_ground = true;
-        for ([_]f32{ heel, -steps.ball }) |along| {
+        // Some of them may be past the edge of a stair, but not all.
+        for ([_]f32{ heel, 0, -0.03, -0.06, -0.09, -steps.ball }) |along| {
             const point = ankle + rotation.turn(turn, .{ 0, -high, along });
             const ground = steps.groundUnder(world, body, point) orelse {
                 is_over_ground = false;

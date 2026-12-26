@@ -113,11 +113,7 @@ pub const Limp = struct {
             own.rotation = mul(mul(rotation.ry(body.yaw), body.places[node].q), back(limp.grips[i]));
             const begins = fromPart(part, bone_rests.p * splat(model.scale));
             const joint = limp.beginOf(pile, parts, i, body.toWorld(body.places[node].p));
-            if (part.carried) |carried| {
-                const straight = limp.straightOn(pile, parts[carried.by], part, carried.by);
-                const is_through = isThrough(world, joint, own.rotation, begins);
-                if (is_through and !isThrough(world, joint, straight, begins)) own.rotation = straight;
-            }
+            own.rotation = besideWalls(world, joint, own.rotation, begins);
             own.position = joint - rotation.turn(own.rotation, begins);
             own.velocity = body.motion.speeds[i];
             if (i == 0) limp.hips = begins;
@@ -135,17 +131,28 @@ pub const Limp = struct {
         return @as(V3, carrier.position) + rotation.turn(carrier.rotation, fromPart(parts[carried.by], joint));
     }
 
-    /// How a part is turned that goes straight on from what carries it.
-    fn straightOn(self: *const Limp, pile: *const Pile, carrier: solid.Part, part: solid.Part, by: usize) Q {
-        const from_carrier = mul(back(carrier.body.rotation), part.body.rotation);
-        return mul(pile.bodies.get(self.ids[by]).rotation, from_carrier);
+    /// Whoever lives may reach through a thin wall. A part that begins to fall there would never come back, so it is turned until it lies
+    /// along the wall. In a corner there is more than one.
+    fn besideWalls(world: anytype, joint: V3, turned: Q, begins: V3) Q {
+        const most_walls = 3;
+        const long = math.length(begins) * 2;
+        var free = turned;
+        for (0..most_walls) |_| {
+            const way = -math.normalize(rotation.turn(free, begins));
+            const wall = physics.hit(world, joint, way, long) orelse break;
+            const along = alongWall(way, wall.out);
+            free = mul(rotation.between(way, math.normalize(along + wall.out * splat(0.1))), free);
+        }
+        return free;
     }
 
-    /// Whoever lives may reach through a thin wall. A part that begins to fall there would never come back.
-    fn isThrough(world: anytype, joint: V3, turned: Q, begins: V3) bool {
-        const to_end = rotation.turn(turned, begins) * splat(-2);
-        const long = math.length(to_end);
-        return physics.ray(world, joint, math.normalize(to_end), long) < long;
+    /// What points straight at the wall hangs down in front of it, and what points straight at the ground lies to any side.
+    fn alongWall(way: V3, out: V3) V3 {
+        for ([_]V3{ way, .{ 0, -1, 0 }, .{ 1, 0, 0 } }) |wanted| {
+            const along = wanted - out * splat(math.dot(wanted, out));
+            if (math.length(along) > 0.1) return math.normalize(along);
+        }
+        unreachable;
     }
 
     /// A place of the resting pose, seen from the middle of a part.
