@@ -1,0 +1,48 @@
+import majlis.people.*
+import ui.*
+
+pub screen Home {
+    title => words.rooms
+    words: Words
+    visit: Visit
+    member: Member
+    rooms: Rooms?
+
+    isAsking = false
+    name = ""
+    problem = ""
+
+    on show(sheet) {
+        let mine = rooms?.all(member) ?? []
+
+        list(words.rooms) {
+            for room in mine {
+                item(room.id) {
+                    link(room.name, to: Place.room(room.id))
+                    text(words.members(room.members.count), tone: .quiet)
+                }
+            }
+        }
+        button(words.newRoom, .main) { isAsking = true }
+
+        dialog(words.newRoom, isOpen: &isAsking) {
+            form(words.newRoom) {
+                field(words.name, &name, wrong: name.trimmed().isEmpty ? words.nameMissing : null)
+                done(words.open) { send self.open() }
+            }
+            text(problem, tone: .bad)
+        }
+    }
+
+    /// While this waits, the button shows that it is at work, and cannot be pressed again.
+    on open {
+        let all = rooms ?? return
+        let id = wait all.open(name.trimmed(), member) catch why {
+            problem = words.refused(why)
+            return
+        }
+        isAsking = false
+        name = ""
+        visit.go(to: Place.room(id))
+    }
+}

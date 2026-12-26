@@ -1,0 +1,130 @@
+//! What people see and use. Nothing in here knows where that is: not of a browser, not of a mouse, and not of a game.
+//!
+//! Only a sketch: nothing is behind these declarations yet.
+import time
+
+/// Looks as long on every screen, however many dots that one has. 160 of them are about an inch.
+pub unit pt
+
+/// What one can go to, as in `enum Place: ui.Address { home, room(id: string) }`. In a browser each case has an address of its own,
+/// and in a window the way back leads over them.
+pub interface Address {}
+
+/// What one person has open. Whatever it holds stays until they leave.
+pub kind screen {
+    title: string
+
+    /// Says what is there now. It is asked again whenever something may have changed, and only the difference is drawn.
+    on show(using sheet: Sheet)
+}
+
+/// Whoever opens a screen, and the device in front of them.
+pub struct Visit {
+    /// The languages that they read, the best one first, such as "ar".
+    pub languages: [string]
+    /// What `remember` was given on this device, whenever that was.
+    pub key: string?
+
+    /// Stays on this device until it is forgotten: `remember(null)`.
+    pub native fn remember(key: string?)
+    pub native fn go<Place: Address>(to: Place)
+}
+
+/// What a screen is written on. A piece is known by its words, as it is for the person who reads them, or hears them read. So two buttons
+/// with the same words need a part, or an item, around them.
+pub struct Sheet {
+    native place: int
+
+    // What is read.
+
+    pub native fn text(_ words: string, tone: Tone = .plain)
+    pub native fn time(_ at: time.Moment)
+    /// `says` is for whoever does not see it.
+    pub native fn picture(_ file: string, says: string)
+
+    // What holds something else.
+
+    pub native fn column(gap: pt = 12pt, contents: &fn())
+    /// Goes on in the next line when there is no room left.
+    pub native fn row(gap: pt = 12pt, contents: &fn())
+    /// As many side by side as have room, when each is at least so wide.
+    pub native fn grid(least: pt, gap: pt = 12pt, contents: &fn())
+    /// Something with a title, inside of whatever is around it.
+    pub native fn part(_ title: string, contents: &fn())
+    pub native fn list(_ title: string, contents: &fn())
+    /// One of a list. Its key stays the same wherever it moves.
+    pub native fn item(_ key: string, contents: &fn())
+    /// Lies above everything else until `isOpen` is false.
+    pub native fn dialog(_ title: string, isOpen: &bool, contents: &fn())
+
+    /// Shows this again whenever the thing has changed. Without it a screen changes only when somebody uses it.
+    pub native fn follow<Thing>(_ thing: Thing?)
+
+    // What is used.
+
+    pub native fn link<Place: Address>(_ words: string, to: Place)
+    /// `press` runs when somebody presses it, and only when it is still there.
+    pub native fn button(_ words: string, weight: Weight = .plain, press: &fn())
+    /// Changes `value` as soon as what was written is one. `wrong` says why it cannot be taken as it is.
+    pub native fn field<Value: Data>(_ words: string, _ value: &Value, wrong: string? = null)
+    pub native fn tick(_ words: string, _ value: &bool)
+    pub native fn choice<Value: Data>(_ words: string, _ value: &Value, among: [Value], called: &fn(Value) -> string)
+    pub native fn form(_ title: string, contents: &fn())
+    /// Ends a form. `press` never runs while one of its fields is wrong.
+    pub native fn done(_ words: string, press: &fn())
+}
+
+/// A field for one of these shows no letters, and the device may fill it in.
+pub struct Secret {
+    pub text = ""
+}
+
+pub enum Tone { plain, quiet, strong, good, bad }
+pub enum Weight { plain, main, dangerous }
+
+/// How everything looks. One for the whole program.
+pub interface Look {
+    fn letters(tone: Tone) -> Letters
+    fn button(weight: Weight, use: Use) -> Box
+    fn field(use: Use) -> Box
+}
+
+/// What somebody does with a piece at this moment.
+pub enum Use { none, near, pressed, chosen, busy }
+
+pub struct Letters {
+    pub size: pt = 16pt
+    pub weight = 400
+    pub color: Color
+}
+
+pub struct Box {
+    pub fill: Color? = null
+    pub edge: Color? = null
+    pub letters: Letters
+    pub corner: pt = 0pt
+    pub inside: pt = 12pt
+}
+
+pub struct Color {
+    pub red: float
+    pub green: float
+    pub blue: float
+}
+
+/// `color(0x5E1233)`
+pub native fn color(_ code: int) -> Color
+
+/// Uses a screen as a person would, and needs neither a browser nor a window for that.
+pub struct Trial {
+    native place: int
+
+    /// Everything that can be read on it now, one piece on each line.
+    pub native words: string
+
+    /// Fails when there is nothing with these words, or when it cannot be used now.
+    pub native on press(_ words: string) -> void!
+    pub native on write(_ value: string, field: string) -> void!
+}
+
+pub native fn trial(_ screen: Screen) -> Trial

@@ -1,0 +1,14 @@
+import majlis.people.*
+import ui.*
+
+/// What is where, and for whom. The same in a browser and in a window.
+pub fn open(place: Place, visit: Visit, rooms: Rooms) -> Screen? {
+    let words = wordsFor(visit.languages)
+    let member = memberWith(visit.key) ?? return SignIn(words, visit)
+
+    return match place {
+        rooms => Home(words, visit, member, rooms)
+        room(id) => rooms.room(id, member) == null ? null : Inside(words, member, rooms, id)
+        signIn => Home(words, visit, member, rooms)
+    }
+}

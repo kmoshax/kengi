@@ -1,0 +1,39 @@
+//! Requests, answers and what keeps strangers out. Only a sketch: nothing is behind these declarations yet.
+import ui
+
+/// Answers everything that comes to this port, many at once, until the program ends. A server is this one function. What it fails with
+/// becomes an answer too: a `Problem` is told as it is, and of anything else a stranger only hears that something went wrong.
+pub native on serve(port: int, reply: &fn(Request) -> Answer!) -> void!
+
+pub struct Request {
+    pub path: string
+    /// Asks for a change, so it is a POST. Everything else is a GET, and may be asked again by anybody at any time.
+    pub isOrder: bool
+    native place: int
+
+    /// The case that the address names: `/player/mona` is `.player("mona")`. Fails with `notFound` when there is none.
+    pub native fn question<Question: ui.Address>(under: string = "/") -> Question!Problem
+    /// What was sent as JSON. Fails with `notValid`, and says in which line and what was wanted there.
+    pub native fn order<Order: Data>() -> Order!Problem
+    /// A screen of `ui`, whose places have addresses in the same way. It works before any script has loaded, and also without one. Whatever
+    /// is pressed on it comes back as a request too. When `open` gives nothing, the answer is `notFound`.
+    pub native fn screen<Place: ui.Address>(begin: Place, look: ui.Look, open: &fn(Place, ui.Visit) -> ui.Screen?) -> Answer!Problem
+}
+
+pub struct Answer {
+    native text: string
+}
+
+pub native fn json<Value: Data>(_ value: Value) -> Answer
+
+pub enum Problem: Error {
+    notFound
+    notAllowed
+    notValid(why: string)
+
+    message => match self {
+        notFound => "There is nothing here"
+        notAllowed => "This is not for you"
+        notValid(why) => why
+    }
+}

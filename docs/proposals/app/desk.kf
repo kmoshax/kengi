@@ -1,0 +1,10 @@
+import majlis.*
+import window
+
+fn main() -> void! {
+    let rooms = try wait openRooms("rooms.json")
+
+    try wait window.open(
+        title: "مجلس", begin: Place.rooms, look: Dates(), open: (place, visit) => open(place, visit, rooms),
+    )
+}

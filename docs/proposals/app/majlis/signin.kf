@@ -1,0 +1,30 @@
+import majlis.people.*
+import ui.*
+
+screen SignIn {
+    title => words.signIn
+    words: Words
+    visit: Visit
+
+    name = ""
+    password = Secret()
+    isWrong = false
+
+    on show(sheet) {
+        form(words.signIn) {
+            field(words.name, &name)
+            field(words.password, &password)
+            done(words.signIn) { enter() }
+        }
+        if isWrong { text(words.notKnown, tone: .bad) }
+    }
+
+    fn enter() {
+        let key = signIn(name, password: password.text)
+        isWrong = key == null
+        if key == null { return }
+
+        visit.remember(key)
+        visit.go(to: Place.rooms)
+    }
+}

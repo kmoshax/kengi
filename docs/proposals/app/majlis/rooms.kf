@@ -1,0 +1,48 @@
+import data
+import majlis.people.*
+import time.*
+
+pub struct Room {
+    pub id: string
+    pub name: string
+    pub members: [string]
+    pub messages: [Message] = []
+}
+
+pub struct Message {
+    pub from: string
+    pub text: string
+    pub at: Moment
+}
+
+pub enum Refusal { noSuchRoom, nothingWritten, notKept }
+
+/// Holds something, and nobody else changes it.
+kind keeper {}
+
+/// Every question says who asks, and nobody can make up a `Member`. So there is no way around these lines, whatever a screen forgets.
+pub keeper Rooms {
+    kept: data.Kept<string, Room>
+
+    pub fn all(member: Member) -> [Room] => kept.all.values.filter(room => room.members.contains(member.name))
+
+    pub fn room(id: string, member: Member) -> Room? => all(member).find(room => room.id == id)
+
+    on open(name: string, member: Member) -> string!Refusal {
+        let id = "{kept.all.count + 1}"
+        let room = Room(id, name: name, members: [member.name])
+        wait kept.keep([id: room]) catch { fail .notKept }
+        return id
+    }
+
+    on post(text: string, to: string, from: Member) -> void!Refusal {
+        let written = text.trimmed()
+        if written.isEmpty { fail .nothingWritten }
+
+        var room = room(to, member: from) ?? fail .noSuchRoom
+        room.messages.append(Message(from: from.name, text: written, at: now))
+        wait kept.keep([to: room]) catch { fail .notKept }
+    }
+}
+
+pub fn openRooms(path: string) -> Rooms! => Rooms(try wait data.open(path))

@@ -1,16 +1,10 @@
-import web.*
+import majlis.*
+import web
 
-page RoomPage("/rooms/{id}", id: string) {
-    let room = Room.find(id) ?? fail notFound()
+fn main() -> void! {
+    let rooms = try wait openRooms("rooms.json")
 
-    head(title: room.name, description: "{room.members.count} أعضاء", index: false)
-    main {
-        RoomView(room)
-    }
-}
-
-service Api("/api") {
-    on get("/rooms/{id}", id: string) -> Room! {
-        return Room.find(id) ?? fail notFound()
-    }
+    try wait web.serve(port: 8080, reply: request => try request.screen(
+        begin: Place.rooms, look: Dates(), open: (place, visit) => open(place, visit, rooms),
+    ))
 }

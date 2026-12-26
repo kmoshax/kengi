@@ -1,0 +1,47 @@
+import majlis.people.*
+import ui.*
+
+pub screen Inside {
+    title => rooms?.room(id, member)?.name ?? ""
+    words: Words
+    member: Member
+    rooms: Rooms?
+    id: string
+
+    draft = ""
+    problem = ""
+
+    on show(sheet) {
+        follow(rooms)
+        let room = rooms?.room(id, member) ?? return
+
+        list(words.messages) {
+            for i in 0..<room.messages.count { said(sheet, message: room.messages[i], key: "{i}") }
+        }
+        form(words.message) {
+            field(words.message, &draft)
+            done(words.send) { send self.post() }
+        }
+        text(problem, tone: .bad)
+    }
+
+    on post {
+        wait (rooms ?? return).post(draft, to: id, from: member) catch why {
+            problem = words.refused(why)
+            return
+        }
+        draft = ""
+        problem = ""
+    }
+}
+
+/// A piece of a screen is only a function, and any screen may use it.
+fn said(using sheet: Sheet, message: Message, key: string) {
+    item(key) {
+        row {
+            text(message.from, tone: .strong)
+            time(message.at)
+        }
+        text(message.text)
+    }
+}

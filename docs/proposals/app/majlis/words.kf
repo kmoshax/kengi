@@ -1,0 +1,73 @@
+import plurals
+
+/// Every text of the app. A language that lacks one of them does not compile, and neither does one that lacks a form of a number.
+pub interface Words {
+    rooms: string
+    newRoom: string
+    name: string
+    messages: string
+    message: string
+    send: string
+    open: string
+    nameMissing: string
+    signIn: string
+    password: string
+    notKnown: string
+    fn members(count: int) -> string
+    fn refused(why: Refusal) -> string
+}
+
+struct Arabic: Words {
+    rooms => "القنوات"
+    newRoom => "قناة جديدة"
+    name => "الاسم"
+    messages => "الرسايل"
+    message => "رسالتك"
+    send => "ابعت"
+    open => "افتح"
+    nameMissing => "اكتب اسم للقناة"
+    signIn => "دخول"
+    password => "كلمة السر"
+    notKnown => "الاسم أو كلمة السر غلط"
+
+    fn members(count: int) -> string => match plurals.arabic(count) {
+        zero => "مفيش أعضاء"
+        one => "عضو واحد"
+        two => "عضوين"
+        few => "{count} أعضاء"
+        many, other => "{count} عضو"
+    }
+
+    fn refused(why: Refusal) -> string => match why {
+        noSuchRoom => "القناة دي مش موجودة"
+        nothingWritten => "اكتب حاجة الأول"
+        notKept => "حصلت مشكلة، جرب تاني"
+    }
+}
+
+struct English: Words {
+    rooms => "Rooms"
+    newRoom => "New room"
+    name => "Name"
+    messages => "Messages"
+    message => "Your message"
+    send => "Send"
+    open => "Open"
+    nameMissing => "A room needs a name"
+    signIn => "Sign in"
+    password => "Password"
+    notKnown => "The name or the password is wrong"
+
+    fn members(count: int) -> string => match plurals.english(count) {
+        one => "1 member"
+        other => "{count} members"
+    }
+
+    fn refused(why: Refusal) -> string => match why {
+        noSuchRoom => "There is no such room"
+        nothingWritten => "Write something first"
+        notKept => "That did not work. Try again"
+    }
+}
+
+pub fn wordsFor(languages: [string]) -> Words => languages.first == "ar" ? Arabic() : English()

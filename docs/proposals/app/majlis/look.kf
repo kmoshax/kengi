@@ -1,0 +1,31 @@
+import ui.*
+
+/// Dark red as of dates, and quiet everywhere else.
+pub struct Dates: Look {
+    fn letters(tone: Tone) -> Letters => match tone {
+        plain => Letters(color: ink)
+        quiet => Letters(size: 14pt, color: faded)
+        strong => Letters(weight: 600, color: ink)
+        good => Letters(color: green)
+        bad => Letters(color: red)
+    }
+
+    fn button(weight: Weight, use: Use) -> Box {
+        let fill = match weight {
+            plain => null
+            main => date
+            dangerous => red
+        }
+        let words = Letters(weight: 600, color: fill == null ? date : paper)
+        return Box(fill, edge: use == .chosen ? ink : null, letters: words, corner: 20pt)
+    }
+
+    fn field(use: Use) -> Box => Box(edge: use == .chosen ? date : faded, letters: letters(.plain), corner: 6pt)
+}
+
+const date = color(0x5E1233)
+const ink = color(0x1C1517)
+const faded = color(0x857376)
+const paper = color(0xFFF8F7)
+const red = color(0xBA1A1A)
+const green = color(0x386A20)

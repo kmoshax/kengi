@@ -1,10 +1,10 @@
 import data
+import ui
 import web
 
 struct Score {
     player: string
     kills: int
-    at = now
 }
 
 struct Report {
@@ -13,30 +13,56 @@ struct Report {
     kills: int
 }
 
-service Scores(port: 8080) {
-    scores: data.Kept<int, Score>
+/// `GET /top` and `GET /player/mona`
+enum Question: ui.Address {
+    top
+    player(name: string)
+}
 
-    on get("/top") -> [Score] {
-        return scores.all.values.sorted(.descending, by: score => score.kills).take(10)
+/// `POST /add` with `{"score": {"player": "mona", "kills": 3}}`
+enum Order {
+    add(score: Score)
+}
+
+kind keeper {}
+
+keeper Scores {
+    kept: data.Kept<int, Score>
+
+    fn best(count: int) -> [Score] => kept.all.values.sorted(.descending, by: score => score.kills).take(count)
+
+    fn report(name: string) -> Report? {
+        let games = kept.all.values.filter(score => score.player == name)
+        return games.isEmpty ? null : Report(name, games: games.count, kills: games.sum(game => game.kills))
     }
 
-    on get("/players/{name}", name: string) -> Report! {
-        let games = scores.all.values.filter(score => score.player == name)
-        if games.isEmpty {
-            fail web.notFound("No player called {name}")
+    on add(score: Score) -> void! {
+        try wait kept.keep([kept.all.count: score])
+    }
+}
+
+fn reply(request: web.Request, scores: Scores) -> web.Answer! {
+    if request.isOrder { return try wait obey(try request.order(), scores) }
+
+    let question: Question = try request.question()
+    return match question {
+        top => web.json(scores.best(10))
+        player(name) => web.json(scores.report(name) ?? fail web.Problem.notFound)
+    }
+}
+
+fn obey(order: Order, scores: Scores) -> web.Answer! {
+    match order {
+        add(score) => {
+            if score.kills < 0 { fail web.Problem.notValid(why: "kills cannot be negative") }
+            try wait scores.add(score)
         }
-        return Report(name, games: games.count, kills: games.sum(game => game.kills))
     }
+    return web.json("kept")
+}
 
-    on post("/scores", score: Score) -> Score! {
-        if score.kills < 0 {
-            fail web.badRequest("Kills cannot be negative")
-        }
-        try wait scores.keep([scores.all.count: score])
-        return score
-    }
+fn main() -> void! {
+    let scores = Scores(try wait data.open("scores.json"))
 
-    on every(1h) {
-        log.info("{scores.all.count} scores")
-    }
+    try wait web.serve(port: 8080, reply: request => try wait reply(request, scores))
 }

@@ -1,0 +1,8 @@
+import ui
+
+/// Everywhere one can go. A link to anything else does not compile, and neither does a program that forgets to say what is there.
+pub enum Place: ui.Address {
+    rooms
+    room(id: string)
+    signIn
+}

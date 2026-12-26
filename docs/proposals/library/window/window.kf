@@ -1,0 +1,5 @@
+//! The same screens in a window of their own. Only a sketch: nothing is behind these declarations yet.
+import ui
+
+/// Until somebody closes it.
+pub native on open<Place: ui.Address>(title: string, begin: Place, look: ui.Look, open: &fn(Place, ui.Visit) -> ui.Screen?) -> void!

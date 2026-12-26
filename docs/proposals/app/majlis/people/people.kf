@@ -1,0 +1,27 @@
+/// Somebody who has signed in. Only this folder can make one, because `key` belongs to it alone.
+pub struct Member {
+    pub name: string
+    key: string
+}
+
+/// A real one never keeps a password, only what a slow hash has made of it. There is no library for that yet.
+struct Account {
+    name: string
+    password: string
+}
+
+const accounts = ["k-7f3a": Account("Mona", password: "...")]
+
+pub fn memberWith(key: string?) -> Member? {
+    let its = key ?? return null
+    let account = accounts[its] ?? return null
+    return Member(account.name, key: its)
+}
+
+/// Gives the key that the device remembers from now on.
+pub fn signIn(name: string, password: string) -> string? {
+    for key, account in accounts {
+        if account.name == name && account.password == password { return key }
+    }
+    return null
+}

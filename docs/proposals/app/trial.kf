@@ -1,0 +1,14 @@
+import majlis.*
+import ui.*
+
+/// Says whether somebody can still open a room.
+fn main() -> void! {
+    let rooms = try wait openRooms("trial.json")
+    let visit = Visit(languages: ["en"], key: "k-7f3a")
+    let home = trial(open(.rooms, visit, rooms) ?? return)
+
+    try wait home.press("New room")
+    try wait home.write("Tea", field: "Name")
+    try wait home.press("Open")
+    print(home.words)
+}

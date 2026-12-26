@@ -1,10 +1,13 @@
-import bank
 import data
+import time.*
 import web
 
 /// Money is counted in whole piastres, so adding it up is always exact.
 unit piastre: int
 unit egp = 100piastre
+
+const prices = ["tea": 45egp, "dates": 120egp]
+const delivery = 50egp
 
 enum Payment {
     cash
@@ -12,33 +15,70 @@ enum Payment {
     wallet(phone: string)
 }
 
-struct Item {
-    name: string
-    price: egp
-    count = 1
-}
-
-struct Order {
-    items: [Item]
+struct Sale {
+    goods: [string: int]
     total: egp
-    receipt: bank.Receipt
+    receipt: string
 }
 
-service Shop(port: 8081) {
-    orders: data.Kept<int, Order>
+/// `POST /buy`. How many of what, and never a price, because whoever buys would choose it. The same `key` is the same order: a phone that
+/// lost its answer simply asks again.
+enum Order {
+    buy(key: string, goods: [string: int], payment: Payment)
+}
 
-    on post("/orders", items: [Item], payment: Payment) -> Order! {
-        let total = items.sum(i => i.price * i.count) + 50egp
-        let order = Order(items, total, receipt: try wait pay(total, payment))
-        try wait orders.keep([orders.all.count: order])
-        return order
+kind keeper {}
+
+keeper Sales {
+    kept: data.Kept<string, Sale>
+
+    fn of(key: string) -> Sale? => kept.all[key]
+
+    on keep(sale: Sale, key: string) -> void! {
+        try wait kept.keep([key: sale])
     }
+}
 
-    fn pay(total: egp, payment: Payment) -> bank.Receipt! {
-        return match payment {
-            cash => bank.Receipt(total)
-            card(number) => try wait bank.charge(number, total)
-            wallet(phone) => try wait bank.request(phone, total)
+fn totalOf(goods: [string: int]) -> egp! {
+    var total = delivery
+    for name, count in goods {
+        if count < 1 { fail web.Problem.notValid(why: "how many {name}?") }
+        total += (prices[name] ?? fail web.Problem.notValid(why: "there is no {name}")) * count
+    }
+    return total
+}
+
+/// Waits for the bank outside of `Sales`, so nobody else stands in line meanwhile. The bank receives the same key, and charges once for it.
+fn buy(key: string, goods: [string: int], payment: Payment, sales: Sales) -> Sale! {
+    if let done = sales.of(key) { return done }
+
+    let total = try totalOf(goods)
+    let sale = Sale(goods, total, receipt: try wait pay(total, payment, key))
+    try wait sales.keep(sale, key)
+    return sale
+}
+
+fn pay(total: egp, payment: Payment, key: string) -> string! {
+    return match payment {
+        cash => "cash, {total}"
+        card(number) => try wait charge(number, total, key)
+        wallet(phone) => try wait charge(phone, total, key)
+    }
+}
+
+/// Stands for a bank. It takes its time, and always says yes.
+fn charge(from: string, total: egp, key: string) -> string! {
+    wait sleep(1s)
+    return "{key}: {total} from {from}"
+}
+
+fn main() -> void! {
+    let sales = Sales(try wait data.open("sales.json"))
+
+    try wait web.serve(port: 8081, reply: request => {
+        let order: Order = try request.order()
+        return match order {
+            buy(key, goods, payment) => web.json(try wait buy(key, goods, payment, sales))
         }
-    }
+    })
 }
