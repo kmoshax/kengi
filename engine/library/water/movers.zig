@@ -33,16 +33,14 @@ const Mover = struct {
     trail: piece.Trail = .none,
 };
 
+pub const All = [most]Mover;
 const most: usize = total: {
     var sum = 0;
     for (engine.entities) |Known| sum += Known.max;
     break :total sum;
 };
-var movers: [most]Mover = @splat(.{});
-
-pub fn forget() void {
-    movers = @splat(.{});
-}
+/// Who was where a moment ago.
+pub var movers: All = @splat(.{});
 
 /// Every entity as it is now in the world where somebody looks.
 pub fn follow(share: *piece.Share, clock: f64) void {

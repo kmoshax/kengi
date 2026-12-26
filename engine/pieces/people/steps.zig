@@ -70,6 +70,12 @@ const Foot = struct {
         self.lifted = .{ .at = self.at, .yaw = self.yaw };
     }
 
+    /// The ground under it may move. Other ground, such as a rail above the foot that was too high to be seen before, takes a step.
+    fn stay(self: *Foot, ground: f32) void {
+        const same_ground = 0.06;
+        if (@abs(ground - self.at[1]) < same_ground) self.at[1] = ground else self.lift();
+    }
+
     fn land(self: *Foot, world: anytype, body: *const Body) void {
         self.swing = null;
         self.stood = 0;
@@ -205,7 +211,7 @@ pub const Steps = struct {
             if (foot.swing) |swing| {
                 self.carry(body, side, world, swing + dt / pace.swingTime(), dt);
             } else {
-                foot.at[1] = groundUnder(world, body, foot.at) orelse foot.at[1];
+                foot.stay(groundUnder(world, body, foot.at) orelse foot.at[1]);
                 foot.stood += if (pace.walks()) dt / pace.groundTime() else -foot.stood;
             }
         }

@@ -39,6 +39,7 @@ pub fn explore(known: *Paths, together: Together) !void {
         work.share(together, checkDoubts);
         first += count;
     }
+    if (first == paths.most_spots) std.log.warn("the map has more places to stand than {d}, so some ways are not known", .{first});
 }
 
 const Work = struct {

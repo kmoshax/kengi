@@ -90,6 +90,9 @@ pub fn isDry(place: V3) bool {
 
 /// What the engine's library asks.
 pub const PartOfWorld = struct {
+    /// Waves lift and slow down whoever wades, so the wakes of everybody belong to the match.
+    pub const Memory = struct { pushes: piece.Pushes, movers: movers.All };
+
     /// Whoever runs the match knows everybody at every tick. Others only know what they see, and that is what their waves come from.
     var runs_the_match = false;
 
@@ -102,8 +105,17 @@ pub const PartOfWorld = struct {
         }
         if (!share().isMade(wanted)) share().make(wanted);
         if (is_new) share().pushes.clear();
-        movers.forget();
+        movers.movers = @splat(.{});
         splashes.forget();
+    }
+
+    pub fn remember() Memory {
+        return .{ .pushes = share().pushes, .movers = movers.movers };
+    }
+
+    pub fn recall(memory: Memory) void {
+        share().pushes = memory.pushes;
+        movers.movers = memory.movers;
     }
 
     pub fn step(_: f32) void {

@@ -16,7 +16,7 @@ pub const Together = explorer.Together;
 const Way = @import("feet.zig").Way;
 
 /// More of them than this are not looked for.
-pub const most_spots = 150_000;
+pub const most_spots = 1_500_000;
 /// Two spots are never nearer to each other than this.
 pub const nearest_spots = 0.3;
 /// People on two floors are at least this far apart.
