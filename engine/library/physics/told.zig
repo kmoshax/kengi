@@ -1,3 +1,4 @@
+const engine = @import("engine");
 const math = @import("math");
 const physics = @import("physics");
 const rotation = math.rotation;
@@ -5,12 +6,6 @@ const V3 = math.V3;
 
 /// The game calculates with twice as many digits.
 const Place = @Vector(3, f64);
-
-/// Everything is sent to everybody, so it is rounded to so many parts of a metre, of a radian, and of one of them each second. That
-/// is too little to be seen, and leaves short numbers.
-const place_parts = 2048;
-const angle_parts = 4096;
-const speed_parts = 64;
 
 /// All that a `Body` says.
 pub const Told = struct {
@@ -53,10 +48,10 @@ pub const Told = struct {
         if (lies_still) return;
 
         const angles = rotation.toAngles(body.rotation);
-        self.position = rounded(body.position, place_parts);
-        self.facing = rounded(.{ angles.yaw, angles.pitch, angles.roll }, angle_parts);
-        self.velocity = if (is_asleep) @splat(0) else rounded(body.velocity, speed_parts);
-        self.spin = if (is_asleep) @splat(0) else rounded(body.spin, speed_parts);
+        self.position = asSent(body.position);
+        self.facing = asSent(.{ angles.yaw, angles.pitch, angles.roll });
+        self.velocity = if (is_asleep) @splat(0) else asSent(body.velocity);
+        self.spin = if (is_asleep) @splat(0) else asSent(body.spin);
     }
 
     pub fn writeTo(self: Told, body: anytype) void {
@@ -66,8 +61,8 @@ pub const Told = struct {
         body.spin = self.spin;
     }
 
-    /// Without -0, which has other bytes than 0.
-    fn rounded(value: V3, parts: f64) Place {
-        return @round(@as(Place, value) * @as(Place, @splat(parts))) / @as(Place, @splat(parts)) + @as(Place, @splat(0));
+    /// Exactly what the entity still holds in the next tick, so whatever differs then was changed by the game.
+    fn asSent(value: V3) Place {
+        return engine.asSent(@as(Place, value));
     }
 };

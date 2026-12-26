@@ -7,6 +7,9 @@ comptime {
     _ = @import("block_choice").Choice.make;
     _ = @import("outlines").Shelf.addLetters;
     _ = @import("puffs").farthestFirst;
-    _ = @import("difference").difference;
+    _ = @import("difference").findChanged;
+    _ = @import("difference").choose;
+    _ = @import("difference").write;
+    _ = @import("difference").read;
     _ = @import("kept").hashOf;
 }

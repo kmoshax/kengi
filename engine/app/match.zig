@@ -110,7 +110,7 @@ pub const Match = struct {
         if (self.options.moment) |moment| {
             if (self.server.tick_count == moment.about.seen) self.goes_as_then = sumOf(shared) == moment.about.sum;
         }
-        self.sum = std.hash.Wyhash.hash(self.sum, shared.kept[0..shared.kept_len]);
+        self.sum = std.hash.Wyhash.hash(self.sum, std.mem.sliceAsBytes(shared.kept[0..shared.kept_count]));
         if (self.host.shared.leaves_level != 0) self.goToNextLevel() catch |reason| {
             std.log.err("cannot go to the next level: {t}", .{reason});
             self.server.beginAgain();

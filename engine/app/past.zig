@@ -35,7 +35,7 @@ const World = struct {
     change_count: u32 = 0,
     seats: [bridge.max_players]net.Seat = @splat(.free),
     size: usize = 0,
-    bytes: [bridge.max_message]u8 = undefined,
+    numbers: [bridge.rows.max_numbers]i64 = undefined,
     memory_size: usize = 0,
     memory: [bridge.max_memory]u8 = undefined,
     asked_keys: Keys = .{},
@@ -79,8 +79,8 @@ pub const Past = struct {
         world.tick = tick;
         world.layout = shared.layout;
         world.change_count = shared.ledger.change_count;
-        world.size = shared.kept_len;
-        @memcpy(world.bytes[0..world.size], shared.kept[0..world.size]);
+        world.size = shared.kept_count;
+        @memcpy(world.numbers[0..world.size], shared.kept[0..world.size]);
         world.memory_size = shared.memory_len;
         @memcpy(world.memory[0..world.memory_size], shared.memory[0..world.memory_size]);
         world.asked_keys = shared.asked_keys;
@@ -163,7 +163,7 @@ pub const Past = struct {
         @memcpy(about.what[0..length], fault.what[0..length]);
         _ = try making.add(.about, about);
         for (shared.fields[0..shared.field_count]) |field| _ = try making.add(.fields, field);
-        for (world.bytes[0..world.size]) |byte| _ = try making.add(.world, byte);
+        for (world.numbers[0..world.size]) |number| _ = try making.add(.world, number);
         for (world.memory[0..world.memory_size]) |byte| _ = try making.add(.memory, byte);
         for (shared.ledger.changes[0..world.change_count]) |change| _ = try making.add(.changes, @bitCast(change));
         for (world.tick + 1..server.tick_count + 1) |tick| {
@@ -205,5 +205,5 @@ pub const Past = struct {
 
 /// Two worlds with the same sum are the same.
 pub fn sumOf(shared: *const bridge.Shared) u64 {
-    return std.hash.Wyhash.hash(0, shared.kept[0..shared.kept_len]);
+    return std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(shared.kept[0..shared.kept_count]));
 }

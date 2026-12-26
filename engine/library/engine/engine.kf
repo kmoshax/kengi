@@ -6,7 +6,8 @@ pub unit cm = 0.01m
 pub unit mm = 0.001m
 pub unit s
 
-/// Something in the match. What it holds is sent to everybody, so all of them see the same.
+/// Something in the match. What it holds is sent to everybody, so all of them see the same. What has a fraction is kept to a 12000th of its
+/// unit, such as 0.08 mm, here and everywhere.
 pub native kind entity(max: int = 256) {
     /// Its place among all of its name, from 0. Whoever is played by the same person keeps the same one.
     native slot: int

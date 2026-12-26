@@ -5,7 +5,7 @@ const Input = @import("input").Input;
 const net = @import("network.zig");
 const packet = @import("packet.zig");
 const wire = @import("wire.zig");
-const History = @import("history.zig").History;
+const difference = @import("difference");
 const Host = @import("host").Host;
 const Address = wire.Address;
 const Wire = wire.Wire;
@@ -35,15 +35,20 @@ pub const Client = struct {
 
     /// Changes have to be made in order, so those that come before others wait here, each by its number in the ledger.
     early: []Early,
-    received: History,
-    newest: u32 = 0,
+    receipt: difference.Receipt = .{},
+    /// How often we began to know nothing of the world.
+    forgotten: u8 = 0,
     assembly: Assembly,
+    book: *difference.Book,
+    /// Whether we have everything that was there when we came. Only then does the world begin for us.
+    knows_all: bool = false,
+    /// The last tick at which we know how our own player was. What we know of others is in `Knowledge`.
+    newest: u32 = 0,
 
     /// The server tick at which others are drawn now, moving smoothly.
     showing: f64 = 0,
     /// Is taken for it in the next picture, when a match is played again.
     has_to_show: ?f64 = null,
-    shown: struct { from: u32 = 0, to: u32 = 0 } = .{},
     prediction_error: PredictionError = .{},
 
     const Early = struct { number: ?u32, change: bridge.Change };
@@ -51,6 +56,7 @@ pub const Client = struct {
     pub fn init(gpa: std.mem.Allocator, host: *Host, clock: net.Clock) !Client {
         host.shared.dt = net.step;
         host.call(.start);
+        host.shared.knowledge.forget(host.shared.layout);
         const early = try gpa.alloc(Early, net.changes_ahead);
         @memset(early, .{ .number = null, .change = undefined });
         return .{
@@ -59,8 +65,8 @@ pub const Client = struct {
             .wire = try .init(gpa, clock, 0),
             .server = undefined,
             .early = early,
-            .received = try .init(gpa),
             .assembly = try .init(gpa),
+            .book = try .init(gpa),
             .heard = clock.now(),
         };
     }
@@ -69,7 +75,7 @@ pub const Client = struct {
         if (self.state == .playing) self.sayGoodbye();
         self.wire.deinit();
         self.assembly.free(self.gpa);
-        self.gpa.free(self.received.bytes);
+        self.gpa.destroy(self.book);
         self.gpa.free(self.early);
     }
 
@@ -77,15 +83,15 @@ pub const Client = struct {
     pub fn beginAgain(self: *Client) void {
         self.host.call(.start);
         @memset(self.early, .{ .number = null, .change = undefined });
-        self.received.forget();
+        self.host.shared.knowledge.forget(self.host.shared.layout);
         self.* = .{
             .gpa = self.gpa,
             .host = self.host,
             .wire = self.wire,
             .server = self.server,
             .early = self.early,
-            .received = self.received,
             .assembly = .{ .bytes = self.assembly.bytes },
+            .book = self.book,
             .prediction_error = .{ .measures = self.prediction_error.measures },
             .heard = self.wire.clock.now(),
         };
@@ -145,7 +151,7 @@ pub const Client = struct {
                 std.log.err("the server refused: {s}", .{reader.rest()});
                 self.state = .refused;
             },
-            .snapshot => if (self.state == .playing) try self.takeSnapshot(&reader),
+            .world => if (self.state == .playing) try self.takeWorld(&reader),
             .changes => if (self.state == .playing) try self.takeChanges(&reader),
             .moved => {
                 const level: bridge.File = try .of(reader.rest());
@@ -175,36 +181,44 @@ pub const Client = struct {
         }
     }
 
-    fn takeSnapshot(self: *Client, reader: *Reader) !void {
+    /// Something of how the world was after a tick. It can come in any order.
+    fn takeWorld(self: *Client, reader: *Reader) !void {
         const shared = self.host.shared;
+        if (shared.knowledge.layout != shared.layout) self.forget();
+
+        const heading: packet.Heading = try .read(reader);
         // While code is changing, the server and we may differ for a moment. Wait until both have the new code.
-        if (try reader.take(u32) != @as(u32, @truncate(shared.layout))) return;
-        const tick_number = try reader.take(u32);
-        const base = try reader.take(u32);
-        const used_input = try reader.take(u32);
-        const in_line = try reader.take(u8);
-        const part = try reader.take(u8);
-        const part_count = try reader.take(u8);
-        if (tick_number <= self.newest) return;
-        const changes = self.assembly.add(tick_number, part, part_count, reader.rest()) orelse return;
+        if (heading.stamp != net.stampOf(shared, self.token)) return;
+        const is_long_gone = heading.tick +| bridge.rows.Knowledge.reach < self.newest;
+        if (is_long_gone or self.receipt.has(heading.number)) return;
+        const message = self.assembly.add(heading.number, heading.part, heading.part_count, reader.rest()) orelse return;
 
-        self.received.follow(shared);
-        const old = if (base == 0) null else self.received.find(base) orelse return;
-        const world = shared.message[0..self.received.size];
-        try packet.apply(world, changes, old);
-        @memcpy(self.received.place(tick_number), world);
-        shared.message_len = @intCast(world.len);
+        const arrival: difference.Arrival = .{ .tick = heading.tick, .me = self.slot, .showing = @intFromFloat(@max(0, self.showing)) };
+        const is_first = try difference.read(message, arrival, &shared.sorts, &shared.knowledge, self.book);
+        self.receipt.add(heading.number);
+        self.knows_all = self.knows_all or heading.knows_all == 1;
+        if (!self.knows_all or !is_first or heading.tick <= self.newest) return;
 
-        self.newest = tick_number;
-        self.acknowledged = @min(used_input, self.newest_input);
-        self.in_line += (@as(f32, @floatFromInt(in_line)) - self.in_line) * 0.1;
+        const begins = self.newest == 0;
+        self.newest = heading.tick;
+        if (begins) self.showing = self.goal();
+        self.acknowledged = @min(heading.used_input, self.newest_input);
+        self.in_line += (@as(f32, @floatFromInt(heading.in_line)) - self.in_line) * 0.1;
         self.correct();
     }
 
-    /// Takes the server's world, then plays our inputs again that it had not seen yet.
+    fn forget(self: *Client) void {
+        self.host.shared.knowledge.forget(self.host.shared.layout);
+        self.receipt = .{};
+        self.forgotten +%= 1;
+        self.knows_all = false;
+    }
+
+    /// Goes back to how the server says that our own player was, then plays our inputs again that it had not seen yet.
     fn correct(self: *Client) void {
         self.prediction_error.begin(self.host);
 
+        self.host.shared.tick = self.newest;
         self.host.call(.load);
         const most: u32 = self.inputs.len - 1;
         var number = @max(self.acknowledged, self.newest_input -| most);
@@ -218,7 +232,10 @@ pub const Client = struct {
 
     /// One step of our own player. Call it about `rate * pace()` times a second.
     pub fn tick(self: *Client, wanted: Input) void {
-        if (self.state != .playing or self.newest == 0) return;
+        if (self.state != .playing) return;
+        // The server has to hear what has arrived, or it says nothing more.
+        if (self.newest == 0) return self.sendInputs();
+
         var input = wanted;
         input.seen = @intFromFloat(@max(0, self.showing));
         input = packet.asSent(input);
@@ -254,7 +271,9 @@ pub const Client = struct {
         var writer: Writer = .start(.input);
         writer.put(u8, self.slot);
         writer.put(u32, self.token);
-        writer.put(u32, self.newest);
+        writer.put(u32, self.receipt.newest);
+        writer.put(u64, self.receipt.earlier);
+        writer.put(u8, self.forgotten);
         writer.put(u32, self.host.shared.ledger.change_count);
         writer.put(u32, self.newest_input);
         writer.put(u8, @intCast(amount));
@@ -271,15 +290,12 @@ pub const Client = struct {
     pub fn show(self: *Client, dt: f32, blend: f32) void {
         if (self.newest == 0) return;
         self.moveOn(dt);
-        while (@as(f64, @floatFromInt(self.shown.to)) < self.showing) if (!self.showNext()) break;
 
         const shared = self.host.shared;
-        const from: f64 = @floatFromInt(self.shown.from);
-        const to: f64 = @floatFromInt(self.shown.to);
+        shared.showing = @max(0, self.showing);
         shared.clock = self.showing / net.rate;
         shared.clock_ahead = net.clockAt(self.tickOf(self.newest_input)) - (1 - blend) * net.step;
         shared.blend = blend;
-        shared.blend_others = if (to > from) @floatCast(std.math.clamp((self.showing - from) / (to - from), 0, 1)) else 1;
     }
 
     /// Small differences to where we should be are smoothed out. After a real gap it jumps.
@@ -288,29 +304,12 @@ pub const Client = struct {
             self.showing = moment;
             return;
         }
-        const goal = @as(f64, @floatFromInt(self.newest)) - net.behind;
         self.showing += dt * net.rate;
-
-        const off = goal - self.showing;
-        if (@abs(off) > 20) self.showing = goal else self.showing += off * @min(1, dt * 2);
+        const off = self.goal() - self.showing;
+        if (@abs(off) > 20) self.showing = self.goal() else self.showing += off * @min(1, dt * 2);
     }
 
-    /// Gives the game the next snapshot to move toward. False when it has not arrived yet.
-    fn showNext(self: *Client) bool {
-        const shared = self.host.shared;
-        const far_behind = self.shown.to == 0 or self.newest - self.shown.to > 40;
-        var next = if (far_behind) self.newest -| net.behind else self.shown.to + net.every;
-        next -= next % net.every;
-
-        const world = while (next <= self.newest) : (next += net.every) {
-            if (self.received.find(next)) |found| break found;
-        } else return false;
-
-        @memcpy(shared.message[0..world.len], world);
-        shared.message_len = @intCast(world.len);
-        shared.tick = next;
-        self.host.call(.show);
-        self.shown = .{ .from = self.shown.to, .to = next };
-        return true;
+    fn goal(self: *const Client) f64 {
+        return @as(f64, @floatFromInt(self.newest)) - net.behind;
     }
 };

@@ -11,7 +11,7 @@ const Stance = @import("people").Stance;
 pub const File = scene.File(struct {
     about: About,
     fields: bridge.Field,
-    world: u8,
+    world: i64,
     memory: u8,
     changes: u64,
     presses: net.Press,
@@ -65,8 +65,9 @@ pub const Moment = struct {
         const file: File = try .read(arena, io, path);
         const abouts = file.list(.about);
         if (abouts.len != 1) return error.BrokenFile;
-        const biggest = @sizeOf(@FieldType(bridge.Shared, "kept"));
-        if (file.list(.memory).len > bridge.max_memory or file.list(.world).len > biggest or file.list(.fields).len > bridge.max_fields) return error.BrokenFile;
+        const fits = file.list(.fields).len <= bridge.rows.max_columns and file.list(.world).len <= bridge.rows.max_numbers and
+            file.list(.memory).len <= bridge.max_memory;
+        if (!fits) return error.BrokenFile;
         return .{ .file = file, .about = &abouts[0] };
     }
 
@@ -80,7 +81,7 @@ pub const Moment = struct {
         server.host.shared.asked_keys = self.about.asked_keys;
         try server.host.goOnWith(.{
             .fields = self.file.list(.fields),
-            .bytes = self.file.list(.world),
+            .numbers = self.file.list(.world),
             .memory = self.file.list(.memory),
             .changes = @ptrCast(self.file.list(.changes)),
         });

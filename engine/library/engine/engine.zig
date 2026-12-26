@@ -51,6 +51,8 @@ pub const sheetOf = @import("native/materials.zig").sheetOf;
 pub const scanOf = @import("native/materials.zig").scanOf;
 pub const brightnessOf = @import("native/materials.zig").brightnessOf;
 pub const shared = &work.shared;
+/// Whatever has a fraction is rounded where others get it.
+pub const asSent = @import("native/written.zig").asSent;
 pub const Change = @import("bridge").Change;
 pub const max_players = @import("bridge").max_players;
 pub const isGuess = work.isGuess;

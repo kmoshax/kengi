@@ -24,7 +24,7 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | `renderer` | one picture, from what the bridge holds. `record` in `renderer.zig` is the order. It names no piece |
 | `bridge` | the memory that the engine and the game program share. Large data that changes a little at a time is in its `Ledger` |
 | `host` | starts the game program, replaces it when its code changes, and goes back after a crash |
-| `network` | the server decides, the client predicts its own player and draws others 6 ticks in the past |
+| `network` | the server decides, the client predicts its own player and draws others 6 ticks in the past. Each player is told what has changed in each entity since they last knew it: see `docs/research/network.md` |
 | `app` | the program: options, the window, `check` |
 
 A piece is something that many games want and none must have. It has one folder in `pieces/`. `build.zig` has its two packages and its
@@ -46,8 +46,9 @@ A game finds both by their names, in `library/engine/space.kf`.
 Two programs run: the engine, and the game. They share the memory in `bridge`, so the game can be replaced while the match goes on.
 
 `library/` is what games written in kaflang can import: `engine`, `people`, `blocks`, `physics`, `paths` and others, each in its folder. Each has `.kf` files, which say what there is,
-and a Zig file for what is `native`. `library/engine/native/match.zig` is where a game program begins, and `written.zig` makes the bytes
-that go to other computers and to the next program. A library that puts something into the world has a `PartOfWorld`: see `native/walls.zig`.
+and a Zig file for what is `native`. `library/engine/native/match.zig` is where a game program begins, and `written.zig` makes the numbers
+that go to other computers and to the next program. What a player's computer knows, and how old that is, stands in `bridge/rows.zig`. A
+library that puts something into the world has a `PartOfWorld`: see `native/walls.zig`.
 What it remembers from tick to tick is its `Memory`, which goes to the next program with the world, so nothing that affects the match may
 be remembered anywhere else.
 

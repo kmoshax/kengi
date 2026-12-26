@@ -191,7 +191,11 @@ pub const Options = struct {
     pub fn readMoment(self: *Options, arena: std.mem.Allocator, io: std.Io) !void {
         if (self.again.len == 0) return;
         const moment = Moment.read(arena, io, self.again) catch |reason| {
-            std.log.err("cannot play {s} again: {t}", .{ self.again, reason });
+            const why = switch (reason) {
+                error.MadeForAnotherEngine => "it was kept by an engine that wrote moments in another way. The check that made it makes a new one",
+                else => @errorName(reason),
+            };
+            std.log.err("cannot play {s} again: {s}", .{ self.again, why });
             return reason;
         };
         self.moment = moment;

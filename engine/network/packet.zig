@@ -10,13 +10,46 @@ const magic = 0x31474e4b;
 pub const size = 1200;
 /// Room for a packet and a little more, so that writing never has to look whether it fits.
 pub const most = size + 64;
-/// What a snapshot carries in each packet, after its own numbers.
-pub const room = size - 44;
+/// So much of a message about the world fits into one packet.
+pub const room = size - Heading.size;
+/// A row that is larger than a packet takes several.
+pub const max_parts = 255;
 
-pub const difference = @import("difference").difference;
-pub const apply = @import("difference").apply;
+pub const Kind = enum(u8) { hello, welcome, refused, input, world, bye, changes, moved };
 
-pub const Kind = enum(u8) { hello, welcome, refused, input, snapshot, bye, changes, moved };
+/// What stands above a message about the world, in each of its packets.
+pub const Heading = struct {
+    /// Another one for each match and each build of the game. What is left from others means nothing here.
+    stamp: u32,
+    number: u32,
+    part: u8,
+    part_count: u8,
+    tick: u32,
+    /// The last input of the player that the server has used, and how many more it has.
+    used_input: u32,
+    in_line: u8,
+    /// 1 once the player has everything that was there when they came.
+    knows_all: u8,
+
+    const info = @typeInfo(Heading).@"struct";
+    const size = @sizeOf(u32) + @sizeOf(Kind) + total: {
+        var total = 0;
+        for (info.field_types) |T| total += @sizeOf(T);
+        break :total total;
+    };
+
+    pub fn write(self: Heading) Writer {
+        var writer: Writer = .start(.world);
+        inline for (info.field_names, info.field_types) |name, T| writer.put(T, @field(self, name));
+        return writer;
+    }
+
+    pub fn read(reader: *Reader) !Heading {
+        var heading: Heading = undefined;
+        inline for (info.field_names, info.field_types) |name, T| @field(heading, name) = try reader.take(T);
+        return heading;
+    }
+};
 
 pub const Writer = struct {
     buffer: [most]u8 = undefined,

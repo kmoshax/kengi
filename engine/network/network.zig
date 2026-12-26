@@ -1,8 +1,9 @@
 //! Multiplayer over UDP. The server runs the real world. Each player's computer sends only keys and aim, runs its
 //! own player ahead without waiting, and corrects itself when the server's answer differs.
 //!
-//! The engine never looks inside the world: a snapshot is a row of bytes made by the game, and only the bytes
-//! that changed since the last snapshot a player confirmed are sent.
+//! The engine does not know what is in the world. To it every entity is a row of numbers (`bridge/rows.zig`), and a player is told which of
+//! them have changed since they last knew how that row was. Each packet can be read without any other. When one is lost, only what was in
+//! it is told again, as it is by then.
 const std = @import("std");
 
 pub const Server = @import("server.zig").Server;
@@ -21,6 +22,11 @@ pub fn versionOf(shared: *const @import("bridge").Shared) u64 {
     return shared.layout ^ shared.ledger.hash;
 }
 
+/// Another one for each match and each build of the game, so that nothing from another one is taken for the world.
+pub fn stampOf(shared: *const @import("bridge").Shared, token: u32) u32 {
+    return @as(u32, @truncate(shared.layout)) ^ token;
+}
+
 /// Longer than every answer to it.
 pub const hello_size = 300;
 
@@ -33,13 +39,12 @@ pub const step: f32 = 1.0 / @as(f32, rate);
 pub fn clockAt(tick: u32) f64 {
     return @as(f64, @floatFromInt(tick)) / rate;
 }
-/// Ticks between snapshots.
-pub const every = 2;
-/// Others are drawn this many ticks in the past, so that one lost snapshot goes unnoticed.
+pub const every = @import("bridge").rows.every;
+/// Others are drawn this many ticks in the past, so that nobody sees it when one message is lost.
 pub const behind = 6;
 /// So many changes of the ledger are on their way to a player at most, before the first of them has arrived.
 pub const changes_ahead = 64 * @import("server.zig").changes_in_packet;
-/// How many snapshots and inputs are remembered.
+/// How many inputs of a player the server remembers.
 pub const kept = 64;
 /// How many of the last inputs go into each packet, so one lost packet changes nothing.
 pub const resend = 10;

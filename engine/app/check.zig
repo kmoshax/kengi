@@ -91,8 +91,8 @@ const Report = struct {
         try self.accuse(corrected > most_corrections, "player {d} is somewhere else than the server says", .{number});
 
         try self.out.print("player {d}: {t}, walked {d:.0} m, {d} snapshots behind, ", .{ number, client.state, walked, snapshots_behind });
-        try self.out.print("corrected in {d:.1} % of all answers, by {d:.3} m at worst, {d} inputs missed, {d} crashes\n", .{
-            corrected, client.prediction_error.worst, missed, crashes,
+        try self.out.print("corrected in {d:.1} % of all answers, by {d:.3} m at worst, {d} inputs missed, {d:.1} % of what it was told lost, {d} crashes\n", .{
+            corrected, client.prediction_error.worst, missed, self.session.match.server.told[client.slot].shareLost(), crashes,
         });
     }
 

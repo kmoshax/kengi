@@ -1,43 +1,51 @@
 const std = @import("std");
-const bridge = @import("bridge");
-const net = @import("network.zig");
+const rows = @import("rows");
+const difference = @import("difference.zig");
+const depth = rows.Knowledge.depth;
 
-/// The last snapshots, by tick, because each new one is sent as what changed since an older one.
+/// The last worlds that the server has told of, by tick, because a row is sent as what has changed in it since an older one.
 pub const History = struct {
-    size: usize = 0,
     layout: u64 = 0,
-    bytes: []u8,
-    ticks: [net.kept]u32 = @splat(0),
+    sorts: rows.Sorts = .{ .count = 0, .list = undefined },
+    /// How many numbers a world has.
+    size: usize = 0,
+    worlds: []i64,
+    ticks: [depth]u32 = @splat(0),
+    /// The last one.
+    tick: u32 = 0,
+    /// When each row was changed the last time. 0 where nobody ever was.
+    changed: []u32,
+    /// In how many rows somebody is or was.
+    row_count: u32 = 0,
 
     pub fn init(gpa: std.mem.Allocator) !History {
-        return .{ .bytes = try gpa.alloc(u8, net.kept * bridge.max_message) };
+        return .{ .worlds = try gpa.alloc(i64, depth * rows.max_numbers), .changed = try gpa.alloc(u32, rows.max_rows) };
     }
 
-    /// New code may change what is in a snapshot. Older ones are then useless, and the next is sent whole.
-    pub fn follow(self: *History, shared: *const bridge.Shared) void {
-        if (self.layout == shared.layout) return;
-        self.* = .{ .bytes = self.bytes, .size = shared.kept_len, .layout = shared.layout };
+    pub fn deinit(self: *History, gpa: std.mem.Allocator) void {
+        gpa.free(self.worlds);
+        gpa.free(self.changed);
     }
 
-    pub fn forget(self: *History) void {
-        self.ticks = @splat(0);
+    /// After this nothing is known of what was before.
+    pub fn begin(self: *History, layout: u64, sorts: *const rows.Sorts, size: usize) void {
+        self.* = .{ .worlds = self.worlds, .changed = self.changed, .layout = layout, .sorts = sorts.*, .size = size };
+        @memset(self.changed, 0);
     }
 
-    pub fn place(self: *History, tick: u32) []u8 {
-        self.ticks[slotOf(tick)] = tick;
-        return self.bytesOf(tick);
+    pub fn add(self: *History, tick: u32, world: []const i64) void {
+        self.row_count = difference.findChanged(self.changed, &self.sorts, tick, world, self.at(self.tick));
+        @memcpy(self.placeOf(tick), world);
+        self.ticks[tick / rows.every % depth] = tick;
+        self.tick = tick;
     }
 
-    pub fn find(self: *History, tick: u32) ?[]u8 {
-        const known = tick != 0 and self.ticks[slotOf(tick)] == tick;
-        return if (known) self.bytesOf(tick) else null;
+    pub fn at(self: *const History, tick: u32) ?[]const i64 {
+        const is_known = tick != 0 and self.ticks[tick / rows.every % depth] == tick;
+        return if (is_known) self.placeOf(tick) else null;
     }
 
-    fn slotOf(tick: u32) usize {
-        return tick / net.every % net.kept;
-    }
-
-    fn bytesOf(self: *History, tick: u32) []u8 {
-        return self.bytes[slotOf(tick) * bridge.max_message ..][0..self.size];
+    fn placeOf(self: *const History, tick: u32) []i64 {
+        return self.worlds[tick / rows.every % depth * rows.max_numbers ..][0..self.size];
     }
 };

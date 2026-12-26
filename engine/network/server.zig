@@ -5,7 +5,10 @@ const Input = @import("input").Input;
 const net = @import("network.zig");
 const packet = @import("packet.zig");
 const wire = @import("wire.zig");
-const History = @import("history.zig").History;
+const difference = @import("difference");
+const History = difference.History;
+const Told = difference.Told;
+const Line = difference.Line;
 const Host = @import("host").Host;
 const bots = @import("bots.zig");
 const Script = @import("script.zig").Script;
@@ -18,6 +21,10 @@ const Reader = packet.Reader;
 /// Silent for so long is gone.
 const patience = 5 * std.time.ns_per_s;
 pub const changes_in_packet = (packet.size - 32) / @sizeOf(bridge.Change);
+/// So many messages about the world go to a player at once, when so much has changed. The rest waits for the next time.
+const messages_at_once = 4;
+/// A message of this size is sent. It mostly stays in one packet then, however large the last row was.
+const full = packet.room - 160;
 /// Nobody is in this place of the world.
 const nobody = bridge.max_players;
 
@@ -26,8 +33,11 @@ pub const Server = struct {
     host: *Host,
     wire: Wire,
     players: [bridge.max_players]Player = @splat(.{}),
-    sent: History,
-    scratch: []u8,
+    /// What each of them knows.
+    told: []Told,
+    history: History,
+    book: *difference.Book,
+    message: []u8,
     /// The match may begin at another time than 0.
     tick_count: u32 = 0,
     random: std.Random.DefaultPrng,
@@ -45,16 +55,20 @@ pub const Server = struct {
             .gpa = gpa,
             .host = host,
             .wire = try .init(gpa, time, port),
-            .sent = try .init(gpa),
-            .scratch = try gpa.alloc(u8, bridge.max_message * 2),
+            .told = try gpa.alloc(Told, bridge.max_players),
+            .history = try .init(gpa),
+            .book = try .init(gpa),
+            .message = try gpa.alloc(u8, packet.max_parts * packet.room),
             .random = .init(seed),
         };
     }
 
     pub fn deinit(self: *Server) void {
         self.wire.deinit();
-        self.gpa.free(self.sent.bytes);
-        self.gpa.free(self.scratch);
+        self.history.deinit(self.gpa);
+        self.gpa.free(self.told);
+        self.gpa.destroy(self.book);
+        self.gpa.free(self.message);
     }
 
     pub fn count(self: *const Server) u32 {
@@ -69,6 +83,7 @@ pub const Server = struct {
         self.tick_count = 0;
         shared.tick, shared.clock, shared.leaves_level = .{ 0, 0, 0 };
         self.host.call(.start);
+        self.beginHistory();
         for (&self.players, 0..) |*player, slot| {
             const is_bot = player.used and player.bot;
             player.* = .{ .used = is_bot, .bot = is_bot };
@@ -174,10 +189,10 @@ pub const Server = struct {
             .input => {
                 // Whoever is unknown was here before the match began again.
                 const slot = self.sender(&reader, from) catch return self.tellLevel(from);
-                try self.players[slot].read(&reader, self.host.shared.ledger.change_count);
+                try self.players[slot].read(&reader, &self.told[slot], self.host.shared.ledger.change_count);
             },
             .bye => self.remove(try self.sender(&reader, from)),
-            .welcome, .refused, .snapshot, .changes, .moved => return error.BadPacket,
+            .welcome, .refused, .world, .changes, .moved => return error.BadPacket,
         }
     }
 
@@ -186,11 +201,14 @@ pub const Server = struct {
         const slot = self.placeOf(from) orelse self.awaitedPlace() orelse self.freePlace() orelse self.placeOfBot() orelse return self.refuse(from, "the server is full");
 
         const player = &self.players[slot];
-        if (!player.used) {
+        const is_new = !player.used;
+        if (is_new or player.is_awaited) {
             player.* = .{ .used = true, .address = from, .token = self.random.random().int(u32) };
-            self.callFor(slot, .join);
+            self.told[slot].begin();
         }
-        if (player.is_awaited) player.* = .{ .used = true, .address = from, .token = self.random.random().int(u32) };
+        if (is_new) self.callFor(slot, .join);
+        // Whoever asks for a place knows nothing of the world.
+        self.told[slot].forget();
         player.heard = self.wire.clock.now();
 
         var writer: Writer = .start(.welcome);
@@ -262,14 +280,60 @@ pub const Server = struct {
         if (self.host.broken) return;
 
         const shared = self.host.shared;
-        const world = shared.kept[0..shared.kept_len];
-        self.sent.follow(shared);
-        @memcpy(self.sent.place(self.tick_count), world);
+        if (self.history.layout != shared.layout) self.beginHistory();
+        self.history.add(self.tick_count, shared.kept[0..shared.kept_count]);
 
-        for (&self.players) |*player| {
+        for (&self.players, 0..) |*player, slot| {
             if (!player.isHere()) continue;
             self.sendChanges(player);
-            self.sendSnapshot(player, world);
+            self.tell(@intCast(slot));
+        }
+    }
+
+    /// A new match, or a new build of the game, which means something else with the same numbers.
+    fn beginHistory(self: *Server) void {
+        const shared = self.host.shared;
+        self.history.begin(shared.layout, &shared.sorts, shared.kept_count);
+        for (&self.players, self.told) |*player, *told| if (player.isHere()) told.forget();
+    }
+
+    /// Says how the player's own part is now, and then what else has changed since they were told of it.
+    fn tell(self: *Server, slot: u32) void {
+        const told = &self.told[slot];
+        var room_of_own: [bridge.rows.max_sorts]Line = undefined;
+        var room: [messages_at_once * Told.most_in_message]Line = undefined;
+        var own: ?[]const Line = told.chooseOwn(&room_of_own, &self.history, slot);
+        var others = difference.choose(told.roomIn(&room, messages_at_once * full), told, &self.history);
+
+        for (0..messages_at_once) |_| {
+            const next = others[0..@min(others.len, Told.most_in_message - bridge.rows.max_sorts)];
+            const written = difference.write(self.message, full, own, next, &self.history, self.book);
+            const number = told.send(self.history.tick, own orelse &.{}, next[0..written.lines], written.size);
+            self.sendMessage(slot, number, self.message[0..written.size]);
+            own = null;
+            others = others[written.lines..];
+            if (others.len == 0) return;
+        }
+    }
+
+    fn sendMessage(self: *Server, slot: u32, number: u32, message: []const u8) void {
+        const player = &self.players[slot];
+        const told = &self.told[slot];
+        const part_count = std.math.divCeil(usize, message.len, packet.room) catch unreachable;
+        for (0..part_count) |part| {
+            const heading: packet.Heading = .{
+                .stamp = net.stampOf(self.host.shared, player.token),
+                .number = number,
+                .part = @intCast(part),
+                .part_count = @intCast(part_count),
+                .tick = self.history.tick,
+                .used_input = player.used_input,
+                .in_line = @intCast(@min(255, player.waiting())),
+                .knows_all = @intFromBool(told.knows_all),
+            };
+            var writer = heading.write();
+            writer.bytes(message[part * packet.room .. @min(message.len, (part + 1) * packet.room)]);
+            self.wire.send(player.address, writer.done());
         }
     }
 
@@ -292,28 +356,6 @@ pub const Server = struct {
             player.next_change += amount;
         }
     }
-
-    /// What changed since the last snapshot that the player confirmed, or everything when that one is long gone.
-    fn sendSnapshot(self: *Server, player: *const Player, world: []const u8) void {
-        const remembered = player.confirmed + (net.kept - 4) * net.every > self.tick_count;
-        const base = if (remembered) self.sent.find(player.confirmed) else null;
-        const data = packet.difference(self.scratch, world, base);
-        const part_count = @max(1, (data.len + packet.room - 1) / packet.room);
-        if (part_count > std.math.maxInt(u8)) return;
-
-        for (0..part_count) |part| {
-            var writer: Writer = .start(.snapshot);
-            writer.put(u32, @truncate(self.host.shared.layout));
-            writer.put(u32, self.tick_count);
-            writer.put(u32, if (base != null) player.confirmed else 0);
-            writer.put(u32, player.used_input);
-            writer.put(u8, @intCast(@min(255, player.waiting())));
-            writer.put(u8, @intCast(part));
-            writer.put(u8, @intCast(part_count));
-            writer.bytes(data[part * packet.room .. @min(data.len, (part + 1) * packet.room)]);
-            self.wire.send(player.address, writer.done());
-        }
-    }
 };
 
 const Player = struct {
@@ -324,8 +366,8 @@ const Player = struct {
     address: Address = undefined,
     token: u32 = 0,
     heard: i96 = 0,
-    /// The newest snapshot this player confirmed.
-    confirmed: u32 = 0,
+    /// How often the player began to know nothing of the world, because a new build of the game means something else with it.
+    forgotten: u8 = 0,
     /// How many changes of the ledger this player has, and which one is sent next.
     changes: u32 = 0,
     next_change: u32 = 0,
@@ -348,8 +390,11 @@ const Player = struct {
         return self.newest_input -| self.used_input;
     }
 
-    fn read(self: *Player, reader: *Reader, change_count: u32) !void {
-        self.confirmed = @max(self.confirmed, try reader.take(u32));
+    fn read(self: *Player, reader: *Reader, told: *Told, change_count: u32) !void {
+        const receipt: difference.Receipt = .{ .newest = try reader.take(u32), .earlier = try reader.take(u64) };
+        const forgotten = try reader.take(u8);
+        if (forgotten != self.forgotten) told.forget() else told.hear(receipt);
+        self.forgotten = forgotten;
         self.changes = @min(try reader.take(u32), change_count);
         const newest = try reader.take(u32);
         const amount = try reader.take(u8);

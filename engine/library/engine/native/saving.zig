@@ -1,101 +1,144 @@
-//! The world as bytes, in memory that belongs to the engine. Other computers get them, and so does the next program when this one
-//! crashes or its code changes.
+//! The world as rows of numbers, in memory that belongs to the engine. Other computers get them, and so does the next program when this
+//! one crashes or its code changes.
 const std = @import("std");
 const bridge = @import("bridge");
 const work = @import("work.zig");
 const worlds = @import("world.zig");
 const written = @import("written.zig");
 const Part = written.Part;
-const World = worlds.World;
+const rows = bridge.rows;
 const things = worlds.things;
 
-/// Before what a thing holds: whether there is one, and its life.
-const Head = struct { is_taken: bool, life: u16 };
-
-/// All bytes of one place.
-fn strideOf(comptime Known: type) u32 {
-    return written.sizeOf(Head) + written.sizeOf(Known.Data);
+fn Place(comptime Known: type) type {
+    return worlds.Pool(Known).Place;
 }
 
-const size = total: {
-    var sum: u32 = 0;
-    for (things) |Known| sum += strideOf(Known) * Known.max;
-    if (sum > bridge.max_message) @compileError(std.fmt.comptimePrint(
-        "all entities together take {d} bytes, and there is only room for {d}. Give them a smaller max",
-        .{ sum, bridge.max_message },
-    ));
-    break :total sum;
+/// Its life, and then what it holds.
+fn widthOf(comptime Known: type) u32 {
+    return 1 + written.widthOf(Known.Data);
+}
+
+const sorts = list: {
+    var list: [things.len]rows.Sort = undefined;
+    var number: u32 = 0;
+    var row: u32 = 0;
+    var column: u32 = 0;
+    for (things, &list) |Known, *sort| {
+        sort.* = .{
+            .first_number = number,
+            .first_row = row,
+            .first_column = column,
+            .width = widthOf(Known),
+            .count = Known.max,
+            .is_played = Known.is_played,
+        };
+        number += sort.width * sort.count;
+        row += sort.count;
+        column += sort.width;
+    }
+    check("entities", row, rows.max_rows, "Give them a smaller max");
+    check("numbers in all entities", number, rows.max_numbers, "Give them a smaller max");
+    check("numbers in one entity of each name", column, rows.max_columns, "Let them hold less");
+    check("names of entities", things.len, rows.max_sorts, "Let some of them be one");
+    break :list list;
 };
 
+const count = sorts[things.len - 1].first_number + sorts[things.len - 1].width * sorts[things.len - 1].count;
+
+fn check(comptime what: []const u8, comptime wanted: u32, comptime most: u32, comptime advice: []const u8) void {
+    if (wanted > most) @compileError(std.fmt.comptimePrint("there are {d} {s}, and at most {d} are possible. {s}", .{ wanted, what, most, advice }));
+}
+
+/// Writes the world down, and goes on with exactly what others can read there.
 pub fn keep() void {
-    var out: written.Writer = .{ .left = work.shared.kept[0..size] };
     inline for (things) |Known| {
-        for (&work.now.pool(Known).places) |*place| {
-            out.write(Head{ .is_taken = place.is_taken, .life = place.life });
-            if (place.is_taken) out.write(place.data) else out.skip(Known.Data);
-        }
+        for (0..Known.max) |slot| keepOne(Known, slot);
     }
 }
 
-/// What the engine got from the server.
-pub fn receive(to: *World) void {
-    if (work.shared.message_len != size) return;
-    // A server that sends what cannot be is broken, and then the rest stays as it was.
-    read(to, work.shared.message[0..size]) catch {};
+pub fn keepOne(comptime Known: type, slot: usize) void {
+    const place = &work.now.pool(Known).places[slot];
+    const row = keptRow(Known, slot);
+    write(Known, row, place);
+    place.* = read(Known, row) catch unreachable;
 }
 
-fn read(to: *World, bytes: []const u8) written.Reader.Error!void {
-    var in: written.Reader = .{ .left = bytes };
-    inline for (things) |Known| {
-        for (&to.pool(Known).places) |*place| {
-            const head = try in.read(Head);
-            place.is_taken = head.is_taken;
-            place.life = head.life;
-            if (head.is_taken) place.data = try in.read(Known.Data) else in.skip(Known.Data);
-        }
-    }
+fn keptRow(comptime Known: type, slot: usize) []i64 {
+    const sort = &sorts[Known.index()];
+    return work.shared.kept[sort.start(rowOf(Known, slot))..][0..sort.width];
+}
+
+fn write(comptime Known: type, row: []i64, place: *const Place(Known)) void {
+    var out: written.Writer = .{ .left = row };
+    out.put(if (place.is_taken) place.life else -@as(i64, place.life));
+    if (place.is_taken) out.write(place.data) else out.skip(Known.Data);
+}
+
+fn read(comptime Known: type, row: []const i64) written.Reader.Error!Place(Known) {
+    var in: written.Reader = .{ .left = row };
+    const head = in.take();
+    const life = std.math.cast(u16, @abs(head)) orelse return error.Impossible;
+    if (head <= 0) return .{ .life = life };
+    return .{ .is_taken = true, .life = life, .data = try in.read(Known.Data) };
+}
+
+/// What the server told of somebody at a tick that is known. A server that tells what cannot be is broken, and then nobody is there.
+pub fn told(comptime Known: type, slot: usize, tick: u32) Place(Known) {
+    const row = work.shared.knowledge.at(&sorts[Known.index()], rowOf(Known, slot), tick);
+    return read(Known, row) catch .{};
+}
+
+pub fn rowOf(comptime Known: type, slot: usize) u32 {
+    return sorts[Known.index()].first_row + @as(u32, @intCast(slot));
+}
+
+/// Whether what the server told means the same to this build of the game.
+pub fn understandsServer() bool {
+    return work.shared.knowledge.layout == layout;
 }
 
 /// Goes on with the world of the program before this one. False when there is none.
 pub fn takeOver() bool {
     const shared = work.shared;
-    const known = shared.fields[0..@min(shared.field_count, bridge.max_fields)];
+    const known = shared.fields[0..@min(shared.field_count, shared.fields.len)];
     if (known.len == 0) return false;
 
     const has_same = std.mem.eql(u8, std.mem.sliceAsBytes(known), std.mem.sliceAsBytes(&fields));
-    if (!has_same) translate(known);
-    read(work.now, shared.kept[0..size]) catch return false;
+    if (!has_same) translate(known) catch return false;
+    inline for (things) |Known| {
+        for (&work.now.pool(Known).places, 0..) |*place, slot| place.* = read(Known, keptRow(Known, slot)) catch return false;
+    }
     return true;
 }
 
-/// Tells the engine and the next program what the bytes mean.
+/// Tells the engine and the next program what the numbers mean.
 pub fn describe() void {
     const shared = work.shared;
     @memcpy(shared.fields[0..fields.len], &fields);
     shared.field_count = fields.len;
+    @memcpy(shared.sorts.list[0..sorts.len], &sorts);
+    shared.sorts.count = sorts.len;
     shared.layout = layout;
-    shared.kept_len = size;
+    shared.kept_count = count;
 }
 
 /// From what an older program wrote to what this one reads. What has the same name and type is the same, and what is new begins
 /// as it does for somebody who comes.
-fn translate(known: []const bridge.Field) void {
-    const old = work.shared.message[0..];
-    @memcpy(old, &work.shared.kept);
+fn translate(known: []const bridge.Field) !void {
+    const gpa = std.heap.page_allocator;
+    const old = try gpa.dupe(i64, &work.shared.kept);
+    defer gpa.free(old);
 
-    var out: written.Writer = .{ .left = work.shared.kept[0..size] };
+    var out: written.Writer = .{ .left = work.shared.kept[0..count] };
     inline for (things) |Known| {
         for (0..Known.max) |_| {
-            out.skip(Head);
+            out.put(0);
             if (Known.can_begin) out.write(Known.begin()) else out.skip(Known.Data);
         }
     }
     for (fields) |to| for (known) |from| {
         if (!isSame(to, from)) continue;
-        for (0..@min(to.count, from.count)) |i| {
-            const before = old[from.offset + i * from.stride ..][0..to.size];
-            @memcpy(work.shared.kept[to.offset + i * to.stride ..][0..to.size], before);
-        }
+        for (0..@min(to.count, from.count)) |i| work.shared.kept[to.first + i * to.stride] = old[from.first + i * from.stride];
     };
 }
 
@@ -104,36 +147,30 @@ fn isSame(one: bridge.Field, other: bridge.Field) bool {
 }
 
 fn partsOf(comptime Known: type) []const Part {
-    return written.partsOf(Head, "") ++ written.partsOf(Known.Data, "");
+    return [_]Part{.{ .name = "", .type = "life" }} ++ written.partsOf(Known.Data, "");
 }
 
 const fields = list: {
-    @setEvalBranchQuota(200_000);
+    @setEvalBranchQuota(400_000);
     var list: []const bridge.Field = &.{};
-    var start = 0;
-    for (things) |Known| {
-        var offset = start;
-        for (partsOf(Known)) |part| {
+    for (things, sorts) |Known, sort| {
+        for (partsOf(Known), 0..) |part, column| {
             list = list ++ .{bridge.Field{
                 .entity = short(32, Known.word),
                 .name = short(32, part.name),
                 .type = short(64, part.type),
-                .offset = offset,
-                .size = part.size,
-                .stride = strideOf(Known),
-                .count = Known.max,
+                .first = sort.first_number + column,
+                .stride = sort.width,
+                .count = sort.count,
             }};
-            offset += part.size;
         }
-        start += strideOf(Known) * Known.max;
     }
-    if (list.len > bridge.max_fields) @compileError("the entities have too many fields");
     break :list list[0..list.len].*;
 };
 
-/// The same for every program that writes the same bytes. Computers with different ones cannot play together.
+/// The same for every program that writes the same numbers. Computers with different ones cannot play together.
 const layout: u64 = hash: {
-    @setEvalBranchQuota(2_000_000);
+    @setEvalBranchQuota(4_000_000);
     var hash = std.hash.Fnv1a_64.init();
     for (things) |Known| {
         hash.update(std.fmt.comptimePrint("{s} {d};", .{ Known.word, Known.max }));

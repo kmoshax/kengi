@@ -8,6 +8,7 @@ const physics = @import("physics");
 const Sounds = @import("sound").Share;
 const Shares = @import("shares").Shares;
 const input = @import("input");
+pub const rows = @import("rows");
 const V3 = math.V3;
 
 pub const create = @import("memory.zig").create;
@@ -19,7 +20,6 @@ pub const Change = @import("ledger.zig").Change;
 
 pub const max_players = 64;
 pub const max_boxes = 131_072;
-pub const max_message = 192 * 1024;
 pub const max_memory = 1024 * 1024;
 /// Things in one picture that move and that nobody walks through.
 pub const max_things = 1024;
@@ -100,12 +100,10 @@ pub const Command = enum(u32) {
     predict,
     /// Fill `camera` and `boxes` for the player in `me`.
     view,
-    /// Replace the world with the one in `message`.
+    /// Our own player goes back to what is known of it at `tick`.
     load,
     /// Everything since then has been predicted again, so now it is known how wrong our own player was.
     correct,
-    /// Everyone except our own player is drawn moving toward the world in `message`. It does not change the world.
-    show,
     /// Give a joining player the place in `me`, or free it.
     join,
     leave,
@@ -116,13 +114,11 @@ pub const Field = extern struct {
     entity: [32]u8,
     name: [32]u8,
     type: [64]u8,
-    /// From the beginning to this number in the first entity, then `stride` bytes to the next one.
-    offset: u32,
-    size: u32,
+    /// Where it is in the world of the first entity, then so many numbers further for the next one.
+    first: u32,
     stride: u32,
     count: u32,
 };
-pub const max_fields = 512;
 
 const names_with_walls = found: {
     var found: []const []const u8 = &.{};
@@ -157,9 +153,10 @@ pub const Shared = extern struct {
     tick: u32,
     /// For a check, which has to go the same way every time. Whatever is worked out in the background is waited for then.
     is_exact: bool,
-    /// How far between the last two ticks to draw our own player, from 0 to 1, and everyone else.
+    /// How far between the last two ticks to draw our own player, from 0 to 1.
     blend: f32,
-    blend_others: f32,
+    /// The tick at which everyone else is drawn, with its fraction.
+    showing: f64,
     inputs: [max_players]input.Input,
     /// Those that the game wanted to know about.
     asked_keys: input.Keys,
@@ -201,20 +198,20 @@ pub const Shared = extern struct {
     scans: [max_scans]Scan,
     /// Boxes [0..level_count] never change.
     level_count: u32,
-    /// A world from the server.
-    message_len: u32,
-    message: [max_message]u8,
     /// The world of the game, written down after every command that changed it. It is what other computers get, and what is left
     /// when the game crashes.
-    kept_len: u32,
-    kept: [max_message]u8,
+    kept_count: u32,
+    kept: [rows.max_numbers]i64,
+    sorts: rows.Sorts,
+    /// What the server has told. Only a player's computer has any.
+    knowledge: rows.Knowledge,
     /// What the game's libraries remember besides that. It stays on this computer.
     memory_len: u32,
     memory: [max_memory]u8,
     boxes: [max_boxes]gpu.Box,
-    /// What the bytes in `kept` mean. Zero fields means there is no world yet.
+    /// What the numbers in `kept` mean. Zero fields means there is no world yet.
     field_count: u32,
-    fields: [max_fields]Field,
+    fields: [rows.max_columns]Field,
     /// The same for every build with the same fields. Computers with different numbers cannot play together.
     layout: u64,
     /// Entities that did not fit. Anything but zero means a limit in the game is too small.

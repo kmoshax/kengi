@@ -43,7 +43,7 @@ pub const Host = struct {
     const proven = 120;
 
     /// What a game program leaves behind.
-    pub const World = struct { fields: []const bridge.Field, bytes: []const u8, memory: []const u8, changes: []const bridge.Change };
+    pub const World = struct { fields: []const bridge.Field, numbers: []const i64, memory: []const u8, changes: []const bridge.Change };
 
     pub fn init(gpa: std.mem.Allocator, io: std.Io, path: []const u8, patience: Patience) !Host {
         const memory_file = try bridge.create();
@@ -79,7 +79,7 @@ pub const Host = struct {
         const shared = self.shared;
         @memcpy(shared.fields[0..world.fields.len], world.fields);
         shared.field_count = @intCast(world.fields.len);
-        @memcpy(shared.kept[0..world.bytes.len], world.bytes);
+        @memcpy(shared.kept[0..world.numbers.len], world.numbers);
         @memcpy(shared.memory[0..world.memory.len], world.memory);
         shared.memory_len = @intCast(world.memory.len);
         @memcpy(shared.ledger.changes[0..world.changes.len], world.changes);
