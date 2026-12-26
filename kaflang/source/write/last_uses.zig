@@ -258,7 +258,11 @@ const Going = struct {
     }
 
     /// Places come first, then the value, and then the places change.
-    fn changes(self: *Going, to: []const *const Expr, new: *const Expr) Error!void {
+    fn changes(self: *Going, places: []const code.Place, new: *const Expr) Error!void {
+        var some: std.ArrayList(*const Expr) = .empty;
+        for (places) |each| if (each) |place_| try some.append(self.w.arena, place_);
+        const to = some.items;
+
         if (new.addition()) |added| {
             try self.addUses(to[0], &self.needed);
             try self.value(added, .{ .passed = null });
@@ -268,7 +272,7 @@ const Going = struct {
         for (to) |place_| if (self.wholePart(place_) == null) try self.addUses(place_, &self.needed);
 
         const before = self.changed;
-        self.changed = to[0];
+        self.changed = if (to.len > 0) to[0] else null;
         try self.value(new, .kept);
         self.changed = before;
 

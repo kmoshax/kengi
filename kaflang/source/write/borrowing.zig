@@ -202,7 +202,7 @@ const Changing = struct {
 
     pub fn statement(self: *Changing, other: code.Statement) error{}!void {
         switch (other) {
-            .change => |change| for (change.to) |place| self.changed(place),
+            .change => |change| for (change.to) |to| if (to) |place| self.changed(place),
             .each => |each| if (each.lent) self.changed(each.of),
             .choice => |choice| if (choice.condition.local) |local| if (local.lent) self.changed(choice.condition.value),
             .send => if (self.sends_now) self.othersWork(),

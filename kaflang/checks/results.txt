@@ -4783,3 +4783,53 @@ fn main() {
 -- 3
 -- 1 [1, 2]
 -- two
+
+== nobody needs all of them
+struct Way {
+    text: string
+    far: float
+}
+
+fn slide(from: float) -> (string, float, [string]) => ("at {from}", from * 2, ["a", "b"])
+
+fn one() -> int => 1
+
+fn main() {
+    let there, _, _ = slide(1)
+    print(there)
+    var place = "nowhere"
+    place, _, _ = slide(2)
+    print(place)
+    var way = Way("a", far: 1)
+    _, way.far, _ = slide(3)
+    _, _, _ = slide(4)
+    way.text, _ = ("b", 3)
+    print(way)
+    for _ in 0..<2 { print("again") }
+    for _, price in ["bread": 3] { print(price) }
+    for _, _ in ["bread": 3] { print("one") }
+    if let _, far, _ = given(true) { print(far) }
+    if let _ = given(false) { print("never") } else { print("not there") }
+    let _ = one()
+    let _ = one()
+    print([1, 2].map(_ => "x").joined())
+    let numbers: fn(int, int) -> int = (_, _) => 3
+    print(numbers(1, 2))
+    var words = ["b", "a"]
+    words[0], _ = (words[1], words[0])
+    print(words)
+}
+
+fn given(is: bool) -> (string, float, [string])? => is ? slide(5) : null
+-- at 1
+-- at 2
+-- Way(text: "b", far: 6)
+-- again
+-- again
+-- 3
+-- one
+-- 10
+-- not there
+-- xx
+-- 3
+-- ["a", "a"]

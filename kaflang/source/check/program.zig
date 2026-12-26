@@ -187,6 +187,9 @@ pub const Kind = struct {
 };
 
 /// There is only one of each that is made. A value of this type says which one.
+/// What is known of a thing while its own fields are being looked at.
+var nothing_yet: Struct = .{ .name = "", .id = 0, .declared = undefined, .scope = undefined };
+
 pub const Thing = struct {
     name: []const u8,
     id: usize,
@@ -198,7 +201,7 @@ pub const Thing = struct {
     /// One for each of the kind.
     settings: []const *const code.Expr = &.{},
     /// What it holds, in all states.
-    fields: *Struct = undefined,
+    fields: *Struct = &nothing_yet,
     /// The place of `state` among the fields.
     state_field: ?usize = null,
     handlers: []const *Handler = &.{},

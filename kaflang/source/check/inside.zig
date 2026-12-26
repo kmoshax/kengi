@@ -85,7 +85,7 @@ pub fn ofStatement(statement: Statement, visitor: anytype) !void {
     switch (statement) {
         .local => |local| try visitor.value(local.value),
         .change => |change| {
-            try all(change.to, visitor);
+            for (change.to) |to| if (to) |place| try visitor.value(place);
             try visitor.value(change.value);
         },
         .do, .later => |value| try visitor.value(value),

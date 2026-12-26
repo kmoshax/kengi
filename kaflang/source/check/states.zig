@@ -62,7 +62,7 @@ const Walk = struct {
             },
             .change => |change| {
                 try inside.ofStatement(each, self);
-                for (change.to) |place| if (changes.isState(place)) {
+                for (change.to) |to| if (to) |place| if (changes.isState(place)) {
                     self.may_end = true;
                 };
             },

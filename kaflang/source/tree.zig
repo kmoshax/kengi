@@ -1,4 +1,5 @@
 //! What a file says, before anybody knows what its names mean.
+const std = @import("std");
 const Span = @import("source.zig").Span;
 
 pub const File = struct {
@@ -14,7 +15,15 @@ pub const Import = struct {
     short: ?Name,
 };
 
-pub const Name = struct { text: []const u8, span: Span };
+pub const Name = struct {
+    text: []const u8,
+    span: Span,
+
+    /// `_` stands where nobody needs a name.
+    pub fn isNobody(self: Name) bool {
+        return std.mem.eql(u8, self.text, "_");
+    }
+};
 
 pub const Item = struct {
     public: bool,

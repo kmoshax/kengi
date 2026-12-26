@@ -65,16 +65,25 @@ fn single(checker: *Checker, scope: Scope, name: []const u8, span: Span) Error!?
 fn measureOf(checker: *Checker, declared: Module.Declared, name: []const u8) Error!Measure {
     const unit = declared.item.is.unit;
     const scope: Scope = .{ .module = declared.module, .file = declared.file };
+    if (std.mem.indexOfScalar(*const tree.Item, checker.measuring.items, declared.item) != null) {
+        return checker.fail(scope, unit.names[0].span, "{s} is made of itself", .{unit.names[0].text});
+    }
+    try checker.measuring.append(checker.arena, declared.item);
+    defer _ = checker.measuring.pop();
     if (unit.value) |value| return written(checker, scope, value);
 
     const own_name = for (unit.names) |each| {
         if (std.mem.eql(u8, each.text, name)) break each;
     } else unit.names[0];
-    const base = try checker.bases.getOrPut(checker.arena, own_name.text.ptr);
-    if (!base.found_existing) base.value_ptr.* = try checker.new(Unit.Base{ .name = own_name.text, .whole = try isWhole(checker, scope, unit) });
-
-    const parts = try checker.arena.dupe(Unit.Part, &.{.{ .base = base.value_ptr.*, .power = 1 }});
+    const parts = try checker.arena.dupe(Unit.Part, &.{.{ .base = try baseOf(checker, scope, unit, own_name.text), .power = 1 }});
     return .{ .unit = .{ .parts = parts }, .factor = try .of(checker.arena, 1) };
+}
+
+fn baseOf(checker: *Checker, scope: Scope, unit: tree.Unit, name: []const u8) Error!*const Unit.Base {
+    if (checker.bases.get(name.ptr)) |known| return known;
+    const base = try checker.new(Unit.Base{ .name = name, .whole = try isWhole(checker, scope, unit) });
+    try checker.bases.put(checker.arena, name.ptr, base);
+    return base;
 }
 
 fn isWhole(checker: *Checker, scope: Scope, unit: tree.Unit) Error!bool {

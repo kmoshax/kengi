@@ -163,7 +163,7 @@ fn apartInto(body: *Body, written: []const tree.Name, value: *const Expr, can_ch
 }
 
 fn partOf(body: *Body, type_: *const Type, index: usize, count: usize, span: Span) Error!*const Type {
-    if (type_.is != .tuple) return body.fail(span, "{f} has no {d} parts", .{ type_, count });
+    if (type_.is != .tuple) return body.fail(span, "{f} is one value, not {d}", .{ type_, count });
     const parts = type_.is.tuple;
     if (parts.len != count) return body.fail(span, "{f} has {d} parts, not {d}", .{ type_, parts.len, count });
     return parts[index].type;
@@ -333,7 +333,7 @@ fn returned(body: *Body, value: ?*const tree.Expr, span: Span) Error!?*const Exp
 fn changeWhenThere(body: *Body, change: tree.Change, span: Span) Error!code.Statement {
     var way: Way = .{};
     const place = try way.memberOf(body, change.to[0].is.member);
-    const changed = try changePlaces(body, try body.checker.arena.dupe(*const Expr, &.{place}), change, span);
+    const changed = try changeOne(body, place, change, span);
     return way.statement(body, changed);
 }
 
@@ -341,25 +341,44 @@ fn makeChange(body: *Body, change: tree.Change, span: Span) Error!code.Statement
     const may_be_missing = change.to.len == 1 and change.to[0].is == .member and change.to[0].is.member.maybe;
     if (may_be_missing) return changeWhenThere(body, change, span);
 
-    const to = try body.checker.arena.alloc(*const Expr, change.to.len);
-    for (change.to, to) |written, *place| place.* = try values.settled(body, written, null);
-    return changePlaces(body, to, change, span);
+    if (change.to.len > 1) return changeSeveral(body, change, span);
+    if (isNobody(change.to[0])) return body.fail(span, "nobody has to say that a value is not needed. Leave out _ =", .{});
+    return changeOne(body, try values.settled(body, change.to[0], null), change, span);
 }
 
-fn changePlaces(body: *Body, to: []const *const Expr, change: tree.Change, span: Span) Error!code.Statement {
-    for (change.to, to) |written, place| try changes.need(body, place, body.checker.newId(), null, written.span);
-
-    if (to.len > 1) {
-        if (change.with != null) return body.fail(span, "only = can change several at once", .{});
-        const parts = try body.checker.arena.alloc(Type.Part, to.len);
-        for (to, parts) |place, *part| part.* = .{ .name = null, .type = place.type };
-        return .{ .change = .{ .to = to, .value = try values.settled(body, change.value, try body.plain(.{ .tuple = parts })) } };
-    }
-
+fn changeOne(body: *Body, to: *const Expr, change: tree.Change, span: Span) Error!code.Statement {
+    try changes.need(body, to, body.checker.newId(), null, change.to[0].span);
+    const places = try body.checker.arena.dupe(code.Place, &.{to});
     const operator = change.with orelse {
-        return .{ .change = .{ .to = to, .value = try values.settled(body, change.value, to[0].type) } };
+        return .{ .change = .{ .to = places, .value = try values.settled(body, change.value, to.type) } };
     };
-    const before = try body.expr(to[0].type, .before);
+    const before = try body.expr(to.type, .before);
     const value = try operators.withLeft(body, operator, before, change.to[0].span, change.value, span);
-    return .{ .change = .{ .to = to, .value = try fit(body, value, to[0].type, span) } };
+    return .{ .change = .{ .to = places, .value = try fit(body, value, to.type, span) } };
+}
+
+/// `a, b = b, a`, and `place, _ = slide()`
+fn changeSeveral(body: *Body, change: tree.Change, span: Span) Error!code.Statement {
+    if (change.with != null) return body.fail(span, "only = can change several at once", .{});
+
+    const to = try body.checker.arena.alloc(code.Place, change.to.len);
+    for (change.to, to) |written, *place| {
+        place.* = if (isNobody(written)) null else try values.settled(body, written, null);
+    }
+    for (change.to, to) |written, place| if (place) |known| try changes.need(body, known, body.checker.newId(), null, written.span);
+
+    const needs_all = std.mem.indexOfScalar(code.Place, to, null) == null;
+    const given = if (needs_all) null else try values.settled(body, change.value, null);
+    const parts = try body.checker.arena.alloc(Type.Part, to.len);
+    for (to, parts, 0..) |place, *part, i| {
+        const type_ = if (place) |known| known.type else try partOf(body, given.?.type, i, to.len, change.value.span);
+        part.* = .{ .name = null, .type = type_ };
+    }
+    const wanted = try body.plain(.{ .tuple = parts });
+    const value = if (given) |known| try fit(body, known, wanted, change.value.span) else try values.settled(body, change.value, wanted);
+    return .{ .change = .{ .to = to, .value = value } };
+}
+
+fn isNobody(written: *const tree.Expr) bool {
+    return written.is == .name and std.mem.eql(u8, written.is.name.text, "_");
 }

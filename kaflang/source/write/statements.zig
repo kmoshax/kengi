@@ -353,11 +353,11 @@ fn throughMap(w: *Writer, each: Each) Error!void {
 }
 
 /// Places first, then the value, then the change. So nothing is worked out twice or too late.
-fn changed(w: *Writer, to: []const *const Expr, value: *const Expr) Error!void {
-    if (value.addition()) |added| return grown(w, to[0], added);
+fn changed(w: *Writer, to: []const code.Place, value: *const Expr) Error!void {
+    if (value.addition()) |added| return grown(w, to[0].?, added);
     const number = w.helper();
     try w.print("{{\n", .{});
-    for (to) |place| try homes.nameWithin(w, place, value);
+    for (to) |each| if (each) |place| try homes.nameWithin(w, place, value);
 
     const before = w.place.changed;
     w.place.changed = to[0];
@@ -369,7 +369,7 @@ fn changed(w: *Writer, to: []const *const Expr, value: *const Expr) Error!void {
     w.place.changed = before;
 
     for (to, 0..) |place, i| {
-        const ending = try beginChange(w, place);
+        const ending = if (place) |known| try beginChange(w, known) else try dropped(w);
         try w.print("new_{d}", .{number});
         if (to.len > 1) try w.print("[{d}]", .{i});
         try w.print("{s};\n", .{ending});
@@ -389,6 +389,12 @@ fn grown(w: *Writer, place: *const Expr, added: *const Expr) Error!void {
     try w.print(";\ncore.grow(&", .{});
     try values.place(w, place);
     try w.print(", new_{d});\n}}\n", .{number});
+}
+
+/// Nobody needs it.
+fn dropped(w: *Writer) Error![]const u8 {
+    try w.print("core.discard(", .{});
+    return ")";
 }
 
 /// Whatever was in the place is dropped. Gives what has to stand behind the new value.

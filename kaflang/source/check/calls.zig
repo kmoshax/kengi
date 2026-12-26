@@ -335,17 +335,23 @@ fn make(body: *Body, type_: *const Type, given: Arguments, span: Span) Error!*co
     return makeWith(body, type_, given, null, span);
 }
 
+fn failTooEarly(body: *Body, type_: *const Type, span: Span) Error {
+    return body.fail(span, "every {f} would make another one here, without an end", .{type_});
+}
+
 /// `checked` has those that were looked at already, to find out which type this is.
 fn makeWith(body: *Body, type_: *const Type, given: Arguments, checked: ?[]const ?*const Expr, span: Span) Error!*const Expr {
     const structure = switch (type_.is) {
         .structure => |structure| structure,
         .thing => |thing| blk: {
             try things.ready(body.checker, thing);
+            if (thing.progress == .started) return failTooEarly(body, type_, span);
             break :blk thing.fields;
         },
         else => return body.fail(span, "{f} is not made this way", .{type_}),
     };
     if (!structure.declared.native) try declarations.readyStruct(body.checker, structure);
+    if (structure.progress == .started) return failTooEarly(body, type_, span);
     const is_own = structure.scope.module == body.scope.module;
     const fits = !structure.declared.native and given.len <= structure.fields.len;
     if (is_own and !fits) {

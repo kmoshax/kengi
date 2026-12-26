@@ -125,8 +125,7 @@ fn casePattern(body: *Body, name: tree.Name, carries: []const tree.Name, type_: 
 
     const locals = try body.checker.arena.alloc(?*Local, carries.len);
     for (carries, fields, locals) |carried, field, *local| {
-        const is_unused = std.mem.eql(u8, carried.text, "_");
-        local.* = if (is_unused) null else try body.declare(carried, field.type, false);
+        local.* = if (carried.isNobody()) null else try body.declare(carried, field.type, false);
     }
     return .{ .case = .{ .index = index, .carries = locals } };
 }

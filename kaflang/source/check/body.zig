@@ -76,15 +76,16 @@ pub const Body = struct {
     }
 
     /// Nothing may hide another name of the same file.
+    /// `_` says that nobody needs it, so it gets no name.
     pub fn declare(self: *Body, name: tree.Name, type_: *const Type, can_change: bool) Error!*Local {
         const local = try self.checker.new(Local{
-            .name = name.text,
+            .name = if (name.isNobody()) "" else name.text,
             .id = self.checker.newId(),
             .type = type_,
             .span = name.span,
             .can_change = can_change,
         });
-        try self.addLocal(local);
+        if (!name.isNobody()) try self.addLocal(local);
         return local;
     }
 

@@ -319,3 +319,7 @@ fn r() { let a = 3 as float }
 -- 16:20 else answers whatever is left
 -- 17:10 a comment begins with //, and goes to the end of the line
 -- 18:18 wanted as?, because it may be something else. A number changes with its new type: float(3)
+
+== an enum without a case
+enum Box<T> { value: T }
+-- 1:6 an enum has at least one case. One that carries something is written as value(is: int)

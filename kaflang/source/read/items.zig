@@ -144,6 +144,7 @@ fn enumeration(reader: *Reader) Error!tree.Enum {
         .cases => |some| try cases.appendSlice(reader.arena, some),
         .member => |member| try others.append(reader.arena, member),
     };
+    if (cases.items.len == 0) return reader.refuse(name.span.from, "an enum has at least one case. One that carries something is written as value(is: int)");
     return .{ .name = name, .generics = generics, .has = has, .follows = follows, .cases = cases.items, .members = others.items };
 }
 

@@ -58,8 +58,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   0m, at.y))` every `(x, y, z)` is a vector. It never changes what a name already is, and only fills in what is still open. Where nothing is
   wanted, a list takes the type that holds all of its items, so `[0, 0.25]` are two floats.
 - `&buffer` lends something to be changed for the length of a call, `for &item in items` for one round, and `if let &user = users[id]` for as
-  long as it is there. `users[id]?.age += 1` and `users[id]?.rename("Mona")` do the same for one change. It cannot be kept, and nothing
-  can be lent twice at once. There are no other pointers.
+  long as it is there. `users[id]?.age += 1` and `users[id]?.rename("Mona")` do the same for one change, also behind several, as in
+  `shop?.best?.count = 3`. It cannot be kept, and nothing can be lent twice at once. There are no other pointers.
 - Whoever receives a function says what happens with it. `change: &fn(T) -> To` is only lent: it can be called and lent on, but not kept. So
   what stands in `names.map(name => ...)`, or in the braces behind a call, looks at everything around it where that is, copies nothing, and
   may change it. `press: fn()` may be kept, so it has copies and changes nothing outside. Neither can `return` from the function around them.
@@ -156,9 +156,10 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - A struct may define `+ - * / <` for itself. No new symbols can be made. `==` and printing work by themselves.
 - `fn(int) -> bool` is a type, and so is `(vec3<m>, bool)`. `let name, age = split(line)` takes one apart,
   and so do `if let word, count = next()` and `for x, y in places`. Several places take several values,
-  as in `a, b = b, a`. Its parts have no numbers, because `.0` tells nobody what it is.
-- What has a `<T>` finds it in what it is given: `Box(3)` is a `Box<int>`, and `Answer.is(3)` an `Answer<int>`. Where nothing shows it, `Box<int>()` or `let box: Box<int> = Box()`
-  says it.
+  as in `a, b = b, a`. `_` stands where nobody needs one, any number of times: `let place, _, _ = slide()`, `place, _ = way()`,
+  `for _, price in prices`. Its parts have no numbers, because `.0` tells nobody what it is.
+- What has a `<T>` finds it in what it is given: `Box(3)` is a `Box<int>`, and `Answer.is(3)` an `Answer<int>`. Where nothing shows
+  it, `Box<int>()` or `let box: Box<int> = Box()` says it.
 - **`state open { }`** holds fields, functions and handlers that exist only in that state. From elsewhere it is something that may be
   missing: `open?.visitors`. A state may carry values, `state closed(reason: string)`, and the first one is where it begins.
   `state = .closed(reason)` changes it at once, and nothing of the old state can be used after that. A handler of the state wins over one

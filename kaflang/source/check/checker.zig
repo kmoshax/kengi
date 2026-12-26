@@ -34,6 +34,8 @@ pub const Checker = struct {
     functions_made: std.StringHashMapUnmanaged(*program.Function) = .empty,
     constants_made: std.AutoHashMapUnmanaged(*const tree.Item, *program.Constant) = .empty,
     bases: std.AutoHashMapUnmanaged([*]const u8, *Unit.Base) = .empty,
+    /// Units that are being worked out from others.
+    measuring: std.ArrayList(*const tree.Item) = .empty,
 
     /// Their bodies are still to be checked.
     waiting: std.ArrayList(*program.Function) = .empty,

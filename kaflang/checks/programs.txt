@@ -2091,3 +2091,46 @@ fn main(given: [string]) {
 -- 13:22 wanted string, found string?. Say what it is when it is missing, as in (a ?? b), or ask first: if let there = a
 -- 14:21 wanted string, found [string]
 -- 15:21 wanted string, found [char]. string(value) is a text
+
+== nobody needs what comes here
+fn slide() -> (string, int) => ("a", 2)
+
+fn main() {
+    var place = ""
+    _ = slide()
+    place, _, _ = slide()
+    place, _ = 3
+    _, place = slide()
+    place, _ += slide()
+    print(_)
+    let _, _ = slide(), 3
+}
+-- 5:5 nobody has to say that a value is not needed. Leave out _ =
+-- 6:19 (string, int) has 2 parts, not 3
+-- 7:16 int is one value, not 2
+-- 8:16 wanted (string, string), found (string, int)
+-- 9:5 only = can change several at once
+-- 10:11 there is no _ here
+
+== what is made of itself
+unit m
+unit km = 2km
+unit one = 2other
+unit other = 0.5one
+unit pence: Kind
+unit half = 0.5pence
+
+struct Kind { next: Kind? = Kind() }
+struct Leaf { tree: Tree = Tree() }
+struct Tree { leaf: Leaf = Leaf() }
+kind actor {}
+actor Player {
+    other: Player? = Player()
+}
+-- 2:6 km is made of itself
+-- 3:6 one is made of itself
+-- 4:6 other is made of itself
+-- 5:13 a unit counts int or float, not Kind
+-- 8:29 every Kind would make another one here, without an end
+-- 10:28 every Leaf would make another one here, without an end
+-- 13:22 every Player would make another one here, without an end

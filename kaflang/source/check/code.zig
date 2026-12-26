@@ -17,11 +17,14 @@ pub const Block = struct {
     leaves: bool = false,
 };
 
+/// Missing where `_` says that nobody needs what comes there.
+pub const Place = ?*const Expr;
+
 pub const Statement = union(enum) {
     /// `let name, age = split(line)` has two.
     local: struct { locals: []const *Local, value: *const Expr },
     /// All values are worked out before anything changes.
-    change: struct { to: []const *const Expr, value: *const Expr },
+    change: struct { to: []const Place, value: *const Expr },
     do: *const Expr,
     /// `defer`
     later: *const Expr,

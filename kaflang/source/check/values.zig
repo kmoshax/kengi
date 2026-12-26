@@ -705,10 +705,7 @@ pub fn innerFunction(body: *Body, written: Inner) Error!*const Expr {
     }
 
     const locals = try body.checker.arena.alloc(*Local, receives.len);
-    for (receives, types, locals) |name, type_, *local| {
-        const is_unused = std.mem.eql(u8, name.text, "_");
-        local.* = if (is_unused) try hidden(body, type_, name.span) else try body.declare(name, type_, false);
-    }
+    for (receives, types, locals) |name, type_, *local| local.* = try body.declare(name, type_, false);
 
     const block = switch (written.inside) {
         .value => |value| if (written.may_fail) try valueOrMistake(body, value) else try functions.valueBody(body, value),
