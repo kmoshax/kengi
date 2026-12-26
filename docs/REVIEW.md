@@ -1,6 +1,9 @@
 # The engine, reviewed
 
 Written 2026-12-26. Read at `af44e7f`, lines checked again at `71133da`.
+
+**Where it stands on 2026-12-26, 23:45.** Done: 1 to 6, 8, 10 and idea A. For 6 the maps got faster without ray queries, because all of `light` on Anzio is 0.4 ms
+(`docs/research/real-maps.md`). Of 9 the face is done, the scene that waits is not. Open: 7, and the ideas C, D and E. Not measured yet: 64 players in release on a quiet computer (5).
 Measured on the RTX 4050 laptop (12 threads) in a copy of the project, while others were compiling, so times are rather too high than too low.
 
 - **[M]** I measured it. **[C]** I read it in our code. **[I]** my conclusion, not tested.

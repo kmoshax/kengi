@@ -9,7 +9,9 @@ pub fn write(comptime T: type, value: *const T, comptime name: []const u8, out: 
         .bool => try out.print("{s} = {}\n", .{ name, value.* }),
         .optional => |info| if (value.*) |*inside| try write(info.child, inside, name, out) else try out.print("{s} = none\n", .{name}),
         .@"enum" => try out.print("{s} = {t}\n", .{ name, value.* }),
-        .@"struct" => |info| inline for (info.field_names, info.field_types) |own, Inside| {
+        .@"struct" => |info| if (@hasDecl(T, "is_each_case")) {
+            inline for (comptime T.cases(), 0..) |case, index| try write(T.Value, &value.values[index], name ++ "." ++ @tagName(case), out);
+        } else inline for (info.field_names, info.field_types) |own, Inside| {
             try write(Inside, &@field(value, own), name ++ "." ++ own, out);
         },
         .array => |info| inline for (0..info.len) |index| {
@@ -29,7 +31,9 @@ pub fn read(comptime T: type, value: *T, comptime name: []const u8, text: []cons
 
 fn give(comptime T: type, value: *T, comptime name: []const u8, of: []const u8, said: []const u8) void {
     switch (@typeInfo(T)) {
-        .@"struct" => |info| inline for (info.field_names, info.field_types) |own, Inside| {
+        .@"struct" => |info| if (@hasDecl(T, "is_each_case")) {
+            inline for (comptime T.cases(), 0..) |case, index| give(T.Value, &value.values[index], name ++ "." ++ @tagName(case), of, said);
+        } else inline for (info.field_names, info.field_types) |own, Inside| {
             give(Inside, &@field(value, own), name ++ "." ++ own, of, said);
         },
         .array => |info| inline for (0..info.len) |index| {
