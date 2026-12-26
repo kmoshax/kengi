@@ -1,0 +1,70 @@
+//! Parts of doors, windows and furniture.
+import building.*
+import engine.*
+
+/// Adds to a thing whatever is made of one material.
+struct Maker {
+    thing: Thing
+    material: Material
+
+    /// From one corner to the opposite one. Its grain runs along the longest side.
+    fn block(from: vec3<m>, to: vec3<m>, bevel: m = 3mm, dye: float? = null) {
+        let size = to - from
+        let middle = middleOf(from, to)
+        let usual = thing.between(0.7, 0.82)
+
+        if size.y >= size.x && size.y >= size.z {
+            let place = lying(middle, above: backward, ahead: up)
+            thing.board((size.x, size.z, size.y), place, material, bevel: bevel, dye: dye ?? usual)
+        } else if size.x >= size.z {
+            let place = lying(middle, above: up, ahead: rightward)
+            thing.board((size.z, size.y, size.x), place, material, bevel: bevel, dye: dye ?? usual)
+        } else {
+            thing.board(size, lying(middle, above: up, ahead: forward), material, bevel: bevel, dye: dye ?? usual)
+        }
+    }
+
+    /// A leg or a rail, as thick as it is wide.
+    fn bar(from: vec3<m>, to: vec3<m>, thick: m, taper: float = 1) {
+        let ahead = (to - from).direction
+        let right = ahead.cross(abs(ahead.z) > 0.9 ? up : backward).direction
+        let place = lying(middleOf(from, to), above: right.cross(ahead), ahead: ahead)
+        thing.board((thick, thick, (to - from).length), place, material, dye: thing.between(0.66, 0.8), taper: taper)
+    }
+
+    /// Cloth over something soft: round at all edges.
+    fn cushion(from: vec3<m>, to: vec3<m>, dye: float = 0.8) {
+        let size = to - from
+        block(from: from, to: to, bevel: min(size.x, min(size.y, size.z)) * 0.3, dye: dye)
+    }
+
+    /// An upright part of a frame. Where only one `side` is seen it is a rim, and thinner.
+    fn stile(at: m, low: m, high: m, wide: m, thick: m, side: float = 0) {
+        rim((at, (low + high) / 2), wide: wide, long: high - low, along: up, thick: thick, side)
+    }
+
+    /// The same from left to right.
+    fn rail(at: m, left: m, right: m, wide: m, thick: m, side: float = 0) {
+        rim(((left + right) / 2, at), wide: wide, long: right - left, along: rightward, thick: thick, side)
+    }
+
+    fn rim(_ middle: vec2<m>, wide: m, long: m, along: vec3, thick: m, _ side: float) {
+        let own = side == 0 ? thick : thick * 0.2
+        let place = lying((middle.x, middle.y, side * thick * 0.4), above: backward, ahead: along)
+        thing.board((wide, own, long), place, material, dye: thing.between(0.68, 0.82))
+    }
+
+    /// A frame around a thinner board, with its front at `z`.
+    fn panelled(_ area: Area, _ z: m) {
+        let border = min(7cm, area.wide * 0.2)
+        let back = z + 22mm
+        for x in [area.left, area.right - border] { block(from: (x, area.low, z), to: (x + border, area.high, back)) }
+
+        let field = area.inside(border)
+        for y in [area.low, area.high - border] { block(from: (field.left, y, z), to: (field.right, y + border, back)) }
+        block(from: (field.left, field.low, z + 10mm), to: (field.right, field.high, z + 20mm), dye: 0.72)
+
+        let raised = area.inside(border + 3cm)
+        block(from: (raised.left, raised.low, z + 4mm), to: (raised.right, raised.high, z + 14mm), bevel: 5mm, dye: 0.84)
+    }
+}

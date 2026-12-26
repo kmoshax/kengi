@@ -17,8 +17,19 @@ pub native struct Level {
     /// `light` is what falls on a wall one metre away. It reaches no farther than `reach`.
     pub native fn lamp(_ place: vec3<m>, reach: m, light: vec3 = (6, 4.32, 2.52))
 
+    /// A thing stands here too. It is in the file once, however often it is put somewhere.
+    pub native fn put(_ thing: Thing, _ at: Frame)
+
+    /// A thing that the game moves, and finds by this name. Its frame is at the middle of its ground and stands upright.
+    pub native fn loosen(_ name: string, _ thing: Thing, _ at: Frame, size: vec3<m>, hinge: vec3<m>, _ stuff: Stuff)
+
     /// Any shape without dents, from its flat sides. The order of their corners does not matter. Nobody bumps into it when it is not `solid`.
-    pub native fn shape(_ sides: [[vec3<m>]], _ material: Material, solid: bool = true)
+    pub fn shape(_ sides: [[vec3<m>]], _ material: Material, solid: bool = true) {
+        addShape(sides, material, material.surface.stuff, solid)
+    }
+
+    native fn addShape(_ sides: [[vec3<m>]], _ material: Material, _ stuff: Stuff, _ solid: bool)
+
     /// Something round, as if made on a lathe. `profile` says how far along it is and how thick there, from one end to the other, and may
     /// come back inside of it. It is only there for the eye.
     pub native fn turned(_ begin: vec3<m>, along: vec3, profile: [vec2<m>], _ material: Material, sides: int = 16)

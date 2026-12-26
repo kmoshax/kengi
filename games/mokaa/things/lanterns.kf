@@ -1,0 +1,158 @@
+//! Lanterns, lit: on walls, on posts, on chains, and to carry.
+import building.*
+import engine.*
+import math.*
+
+/// The corners of a square, one after the other.
+const corners: [vec3] = [(-1, 0, 1), (1, 0, 1), (1, 0, -1), (-1, 0, -1)]
+
+/// Four walls in a square, from so far up and so far out to so far up and so far out.
+fn addWalls(_ thing: Thing, _ foot: vec3<m>, from: vec2<m>, to: vec2<m>, _ material: Material) {
+    let picture: [vec2<m>] = [(0m, 0m), (2 * from.y, 0m), (2 * from.y, to.x - from.x), (0m, to.x - from.x)]
+    var faces: [Face] = []
+    for i in 0..<corners.count {
+        let here = corners[i]
+        let next = corners[(i + 1) % corners.count]
+        let low = foot + up * from.x
+        let high = foot + up * to.x
+        let places = [low + here * from.y, low + next * from.y, high + next * to.y, high + here * to.y]
+        faces.append(Face(places, picture: picture))
+    }
+    thing.add(faces, material)
+}
+
+/// Iron with four panes, wider at the top. It is 0.42 metres high.
+fn addLantern(_ thing: Thing, _ foot: vec3<m>) {
+    addWalls(thing, foot, from: (70, 62)mm, to: (290, 96)mm, milkGlass)
+    addWalls(thing, foot, from: (0, 30)mm, to: (20, 45)mm, blackIron)
+    addWalls(thing, foot, from: (20, 45)mm, to: (70, 72)mm, blackIron)
+    addWalls(thing, foot, from: (286, 118)mm, to: (298, 118)mm, blackIron)
+    addWalls(thing, foot, from: (298, 118)mm, to: (375, 35)mm, blackIron)
+
+    let low = foot + up * 70mm
+    let high = foot + up * 290mm
+    for corner in corners { thing.rod([low + corner * 66mm, high + corner * 100mm], 6mm, blackIron) }
+    for middle, half in [(low, 66mm), (high, 100mm)] {
+        for i in 0..<corners.count {
+            thing.rod([middle + corners[i] * half, middle + corners[(i + 1) % corners.count] * half], 6mm, blackIron)
+        }
+    }
+    let button: [vec2<m>] = [(370, 34)mm, (378, 40)mm, (390, 30)mm, (394, 14)mm, (405, 20)mm, (418, 14)mm, (420, 0)mm]
+    thing.turned(button, upFrom(foot), blackIron, sides: 16)
+}
+
+/// A lantern on a scrolled arm. The wall is to the right.
+pub fn lanternOnWall() -> Thing {
+    let thing = newThing()
+    addLantern(thing, (-150, 40, 10)mm)
+    let plate = lying((394, 590, 10)mm, above: -rightward, ahead: up)
+    thing.board((45, 12, 300)mm, plate, blackIron, bevel: 2mm)
+    thing.rod([(390, 700, 10)mm, (-150, 700, 10)mm], 9mm, blackIron)
+    thing.rod([(-150, 700, 10)mm, (-150, 455, 10)mm], 6mm, blackIron)
+
+    let scroll: [vec3<m>] = [
+        (390, 470, 10)mm, (300, 490, 10)mm, (180, 600, 10)mm, (60, 688, 10)mm, (-20, 660, 10)mm, (0, 610, 10)mm, (30, 630, 10)mm,
+    ]
+    thing.rod(curve(scroll), 7mm, blackIron)
+    return thing
+}
+
+/// Of cast iron, up to where it carries something.
+const lampPost: [vec2<m>] = [
+    (0, 190)mm, (60, 190)mm, (90, 150)mm, (140, 120)mm, (340, 105)mm, (360, 120)mm, (390, 120)mm,
+    (420, 85)mm, (750, 70)mm, (770, 85)mm, (800, 85)mm, (830, 55)mm, (2080, 40)mm,
+]
+
+/// A globe of milk glass on a post, 2.6 metres high.
+pub fn globeOnPost() -> Thing {
+    let thing = newThing()
+    let head: [vec2<m>] = [(2100, 60)mm, (2130, 60)mm, (2150, 40)mm, (2220, 80)mm, (2250, 85)mm, (2250, 0)mm]
+    thing.turned(joined([lampPost, head]), upFrom(0), blackIron)
+    thing.turned(arc((2410, 0)mm, radius: 18cm, from: -66deg, to: 90deg, steps: 16), upFrom(0), milkGlass, sides: 36)
+    return thing
+}
+
+/// Three lanterns around a post, 2.7 metres high. One of them is to the right.
+pub fn lanternsOnPost() -> Thing {
+    let thing = newThing()
+    let head: [vec2<m>] = [(2100, 60)mm, (2140, 45)mm, (2500, 35)mm, (2520, 50)mm, (2570, 20)mm, (2600, 0)mm]
+    thing.turned(joined([lampPost, head]), upFrom(0), blackIron)
+
+    for third in 0..<3 {
+        let out = outAt(third / 3.0)
+        let arm: [vec2<m>] = [(2030, 40)mm, (2040, 160)mm, (2180, 320)mm, (2180, 430)mm, (2260, 480)mm]
+        thing.rod(curve(arm.map(at => up * at.x + out * at.y)), 12mm, blackIron)
+        let scroll: [vec2<m>] = [(2240, 40)mm, (2240, 140)mm, (2130, 240)mm]
+        thing.rod(curve(scroll.map(at => up * at.x + out * at.y)), 8mm, blackIron)
+        addLantern(thing, up * 2260mm + out * 480mm)
+    }
+    return thing
+}
+
+/// A lantern on a chain, seen as it hangs: zero is above, and everything goes ahead from there.
+pub fn lanternOnChain() -> Thing {
+    let upright = newThing()
+    addLantern(upright, (0, -790, 0)mm)
+    addChain(upright, from: (0, -370, 0)mm, to: 0, blackIron)
+    return laidBack(upright)
+}
+
+pub fn lanternChain() -> Thing {
+    let upright = newThing()
+    addChain(upright, from: 0, to: (0, 480, 0)mm, blackIron)
+    return laidBack(upright)
+}
+
+/// What was up is behind now.
+fn laidBack(_ upright: Thing) -> Thing {
+    let thing = newThing()
+    thing.take(upright, Frame(above: forward, ahead: -up))
+    return thing
+}
+
+/// A storm lantern for paraffin, that somebody has put down.
+pub fn stormLantern() -> Thing {
+    let thing = newThing()
+    let tank: [vec2<m>] = [
+        (0, 0)mm, (0, 78)mm, (6, 80)mm, (40, 80)mm, (52, 74)mm, (62, 45)mm, (85, 45)mm, (90, 52)mm, (110, 52)mm, (115, 40)mm,
+    ]
+    let cap: [vec2<m>] = [
+        (260, 34)mm, (268, 55)mm, (276, 55)mm, (290, 36)mm, (320, 36)mm, (328, 46)mm, (350, 30)mm, (355, 0)mm,
+    ]
+    let glass: [vec2<m>] = [(113, 36)mm, (140, 50)mm, (175, 56)mm, (215, 50)mm, (250, 36)mm, (262, 34)mm]
+    thing.turned(tank, upFrom(0), greenEnamel, sides: 28)
+    thing.turned(cap, upFrom(0), greenEnamel, sides: 28)
+    thing.turned(glass, upFrom(0), milkGlass, sides: 26)
+
+    for side in bothSides {
+        let tube: [vec2<m>] = [(60, 45)mm, (90, 70)mm, (95, 160)mm, (92, 260)mm, (70, 310)mm, (34, 315)mm]
+        thing.rod(curve(tube.map(at => rightward * side * at.x + up * at.y)), 8mm, greenEnamel)
+    }
+    let handle: [vec3<m>] = [(-95, 270, 0)mm, (-85, 380, 0)mm, (-40, 455, 0)mm, (40, 455, 0)mm, (85, 380, 0)mm, (95, 270, 0)mm]
+    thing.rod(curve(handle), 2.2mm, blackIron)
+    return thing
+}
+
+/// The same, hung up by its handle.
+pub fn hangingStormLantern() -> Thing {
+    let thing = stormLantern()
+    thing.move((0, -465, 0)mm)
+    return thing
+}
+
+/// A small house of brass and glass that stands or hangs by its ring.
+pub fn brassLantern() -> Thing {
+    let thing = newThing()
+    let foot: vec3<m> = (0, 0, -50)mm
+    addWalls(thing, foot, from: (0, 68)mm, to: (18, 68)mm, brass)
+    addWalls(thing, foot, from: (18, 68)mm, to: (22, 50)mm, brass)
+    addWalls(thing, foot, from: (20, 56)mm, to: (135, 56)mm, milkGlass)
+    addWalls(thing, foot, from: (133, 74)mm, to: (143, 74)mm, brass)
+    addWalls(thing, foot, from: (143, 74)mm, to: (205, 30)mm, brass)
+    addWalls(thing, foot, from: (203, 38)mm, to: (225, 30)mm, brass)
+    addWalls(thing, foot, from: (225, 30)mm, to: (238, 4)mm, brass)
+
+    for corner in corners { thing.rod([foot + corner * 60mm + up * 15mm, foot + corner * 60mm + up * 136mm], 6mm, brass) }
+    thing.rod(circle(Frame(foot + up * 275mm), radius: 40mm, sides: 20), 3mm, brass)
+    return thing
+}

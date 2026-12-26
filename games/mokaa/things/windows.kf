@@ -1,0 +1,72 @@
+//! Windows in their frames, alike on both sides. They stand on the ground around zero and look ahead.
+import building.*
+import engine.*
+
+pub struct Window {
+    /// What stays in the wall, and how wide it is.
+    pub frame: Material
+    pub border: m
+    /// What can be opened, and how wide its thin bars are.
+    pub sash: Material
+    pub bar: m = 22mm
+    pub leaves = 1
+    /// Panes beside each other in each leaf, and above each other from the bottom up, as parts of the height.
+    pub columns: int
+    pub rows: [float]
+    pub glass: Material = darkRoom
+}
+
+pub fn evenRows(_ count: int) -> [float] {
+    var rows: [float] = []
+    for _ in 0..<count { rows.append(1.0 / count) }
+    return rows
+}
+
+/// The size says how wide, high and thick it is.
+pub fn window(_ size: vec3<m>, _ form: Window, seed: int) -> Thing {
+    let thing = newThing(seed)
+    let frame = Maker(thing, form.frame)
+    let border = form.border
+    let left = border - size.x / 2
+    for side in bothSides { frame.stile(at: side * (size.x / 2 - border / 2), low: 0m, high: size.y, wide: border, thick: size.z) }
+    for y in [border / 2, size.y - border / 2] { frame.rail(at: y, left: left, right: -left, wide: border, thick: size.z * 0.98) }
+
+    // A thick wall has a window on each of its sides.
+    let planes = size.z > 12cm ? bothSides.map(side => side * (size.z / 2 - 3.5cm)) : [0m]
+    let deep = min(3.6cm, size.z * 0.7)
+    let each = -2 * left / form.leaves
+    for z in planes {
+        for leaf in 0..<form.leaves {
+            let sash = newThing(seed + leaf + 1)
+            let begin = left + leaf * each
+            addSash(sash, form, Area(begin, right: begin + each, low: border, high: size.y - border), deep: deep)
+            thing.take(sash, Frame((0m, 0m, z)))
+        }
+    }
+    return thing
+}
+
+fn addSash(_ thing: Thing, _ form: Window, _ area: Area, deep: m) {
+    let wood = Maker(thing, form.sash)
+    let border = 45mm
+    let inner = area.inside(border)
+    for x in [area.left + border / 2, area.right - border / 2] {
+        wood.stile(at: x, low: area.low, high: area.high, wide: border - 2mm, thick: deep)
+    }
+    for y in [area.low + border / 2, area.high - border / 2] {
+        wood.rail(at: y, left: inner.left, right: inner.right, wide: border, thick: deep * 0.96)
+    }
+
+    for column in 1..<form.columns {
+        let x = inner.left + column / float(form.columns) * inner.wide
+        wood.stile(at: x, low: inner.low, high: inner.high, wide: form.bar, thick: deep * 0.7)
+    }
+    var part = 0.0
+    for row in form.rows[0 ..< form.rows.count - 1] {
+        part += row
+        wood.rail(at: inner.low + part * inner.tall, left: inner.left, right: inner.right, wide: form.bar, thick: deep * 0.66)
+    }
+
+    let pane = lying(inner.middle(0m), above: backward, ahead: up)
+    thing.board((inner.wide, 4mm, inner.tall), pane, form.glass, bevel: 0.5mm)
+}

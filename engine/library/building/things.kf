@@ -1,0 +1,125 @@
+import engine.*
+import math.*
+
+/// Something made of boards, sheets and round parts, with edges that catch light. Up is `up`, and its front is ahead, toward -z. Things
+/// with different seeds are of the same kind, but no two boards of them are alike.
+pub fn newThing(seed: int = 1) -> Thing => beginThing(seed)
+
+native fn beginThing(_ seed: int) -> Thing
+
+/// `dye` says how bright a part is, from 0 to 1.
+pub native struct Thing {
+    /// From 0 to 1, another one each time.
+    pub native fn chance() -> float
+
+    /// Anything between two numbers.
+    pub fn between<T>(_ low: T, _ high: T) -> T => mix(low, to: high, chance())
+
+    /// Its middle is where the frame is. The size says how wide it is to the right, how thick upward and how long ahead, which is where
+    /// its grain runs. `bevel` is taken off each edge. The end ahead is `taper` times as wide and thick as the other. Nobody sees what is
+    /// below something that `lies`.
+    pub native fn board(
+        _ size: vec3<m>,
+        _ frame: Frame,
+        _ material: Material,
+        bevel: m = 3mm,
+        dye: float = 1,
+        taper: float = 1,
+        lies: bool = false,
+    )
+
+    /// Lines of places beside each other, joined to a sheet. Whoever sees its front has the lines go to the right and their places up.
+    /// `across` and `along` say where each line and each place of a line is on the picture of the material.
+    pub native fn sheet(_ lines: [[vec3<m>]], across: [m], along: [m], _ material: Material, dye: float = 1)
+
+    /// Something round, as if made on a lathe. `profile` says how far ahead it is and how thick there. It goes ahead along the outside.
+    pub native fn turned(_ profile: [vec2<m>], _ frame: Frame, _ material: Material, sides: int = 24, dye: float = 1)
+
+    /// Round and flat, seen from ahead, and cut out of a board: its grain runs upward.
+    pub native fn disc(_ radius: m, _ frame: Frame, _ material: Material, sides: int = 24, dye: float = 1)
+
+    /// Round and as thick everywhere, along these places. It closes where the last is the first.
+    pub native fn rod(_ places: [vec3<m>], _ radius: m, _ material: Material, sides: int = 8)
+
+    /// Flat sides of any shape. Those that nearly go on in the same way are shaded as one round side.
+    pub native fn add(_ faces: [Face], _ material: Material)
+
+    /// All that is there so far becomes as bright as `share` says for each place, compared with before.
+    pub native fn darken(_ share: fn(vec3<m>) -> float)
+
+    /// All of another one, which stands upright in this frame.
+    pub native fn take(_ other: Thing, _ frame: Frame = Frame())
+
+    /// All that is there so far.
+    pub native fn move(_ by: vec3<m>)
+}
+
+/// Seen from outside its places go against the clock. `picture` says where each is on the picture of the material, whose grain runs along
+/// the second number.
+pub struct Face {
+    pub places: [vec3<m>]
+    pub picture: [vec2<m>]
+    pub dye = 1.0
+}
+
+/// Where a part is, and which way it looks. The three ways are at right angles. They are longer than 1 for something larger.
+pub struct Frame {
+    pub at: vec3<m> = 0
+    pub right: vec3 = (1, 0, 0)
+    pub above: vec3 = up
+    pub ahead: vec3 = (0, 0, -1)
+
+    /// A place that is so far to the right, up and ahead.
+    pub fn *(_ away: vec3<m>) -> vec3<m> => at + right * away.x + above * away.y + ahead * away.z
+
+    /// The same, so far to the right, up and ahead of it.
+    pub fn moved(_ by: vec3<m>) -> Frame => Frame(self * by, right: right, above: above, ahead: ahead)
+
+    /// Turned around the way ahead, to the left.
+    pub fn rolled(_ by: rad) -> Frame {
+        let side = right * cos(by) + above * sin(by)
+        return Frame(at, right: side, above: side.cross(ahead), ahead: ahead)
+    }
+
+    /// Where a frame is that was given as if this one stood upright in the middle of the world.
+    pub fn placed(_ inner: Frame) -> Frame {
+        return Frame(at + turned(inner.at), right: turned(inner.right), above: turned(inner.above), ahead: turned(inner.ahead))
+    }
+
+    fn turned<T>(_ way: vec3<T>) -> vec3<T> => right * way.x + above * way.y - ahead * way.z
+}
+
+/// With its upper side toward `above`, and its long side toward `ahead`.
+pub fn lying(_ at: vec3<m>, above: vec3, ahead: vec3) -> Frame => Frame(at, right: ahead.cross(above), above: above, ahead: ahead)
+
+/// Places on a circle around the frame, seen from ahead. The last is the first again.
+pub fn circle(_ frame: Frame, radius: m, sides: int) -> [vec3<m>] {
+    var places: [vec3<m>] = []
+    for side in 0..=sides {
+        let angle = side % sides / float(sides) * 2 * pi * 1rad
+        places.append(frame * (radius * cos(angle), radius * sin(angle), 0m))
+    }
+    return places
+}
+
+/// Goes through all of these places without corners (Catmull and Rom, 1974).
+pub fn curve(_ places: [vec3<m>]) -> [vec3<m>] {
+    let steps = 5
+    let last = places.count - 1
+    var points: [vec3<m>] = []
+
+    for i in 0..<last {
+        let before = places[max(i - 1, 0)]
+        let from = places[i]
+        let to = places[i + 1]
+        let after = places[min(i + 2, last)]
+
+        for step in 0..<steps {
+            let part = step / float(steps)
+            let bend = before * 2 - from * 5 + to * 4 - after + ((from - to) * 3 + after - before) * part
+            points.append(from + (to - before + bend * part) * (part * 0.5))
+        }
+    }
+    points.append(places[last])
+    return points
+}

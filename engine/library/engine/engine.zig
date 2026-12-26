@@ -50,6 +50,7 @@ pub const drawShape = @import("native/shapes.zig").drawShape;
 pub const canvas = drawing.canvas;
 pub const materialOf = @import("native/materials.zig").materialOf;
 pub const sheetOf = @import("native/materials.zig").sheetOf;
+pub const scanOf = @import("native/materials.zig").scanOf;
 pub const brightnessOf = @import("native/materials.zig").brightnessOf;
 pub const shared = &work.shared;
 pub const Change = @import("bridge").Change;

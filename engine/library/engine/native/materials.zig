@@ -27,7 +27,7 @@ pub fn materialOf(material: anytype) gpu.Material {
     return .{
         .tint = brightnessOf(@floatCast(material.color)),
         .kind = switch (material.surface) {
-            .scanned => |with| numberOf(with.scan),
+            .scanned => |with| numberOf(scanOf(with.scan)),
             inline else => |_, surface| @field(gpu.Surface, @tagName(surface)),
         },
     };
@@ -35,7 +35,7 @@ pub fn materialOf(material: anytype) gpu.Material {
 
 /// The same for leaves.
 pub fn sheetOf(sheet: anytype) gpu.Material {
-    return .{ .tint = brightnessOf(@floatCast(sheet.color)), .kind = numberOf(sheet.scan) };
+    return .{ .tint = brightnessOf(@floatCast(sheet.color)), .kind = numberOf(scanOf(sheet.scan)) };
 }
 
 /// Colours are written as they look on a screen. Light calculates with how bright they are.
@@ -45,12 +45,15 @@ pub fn brightnessOf(color: V3) V3 {
     return bright;
 }
 
-fn numberOf(wanted: anytype) gpu.Surface {
+pub fn scanOf(wanted: anytype) bridge.Scan {
     const name = wanted.name.slice();
-    var scan: bridge.Scan = .{ .wide = @floatCast(wanted.wide) };
+    var scan: bridge.Scan = .{ .wide = @floatCast(wanted.wide), .colors = if (wanted.isMatched) .matched else .dyed };
     if (name.len > scan.name.len) std.debug.panic("the name of the scanned material {s} is too long", .{name});
     @memcpy(scan.name[0..name.len], name);
+    return scan;
+}
 
+fn numberOf(scan: bridge.Scan) gpu.Surface {
     const number = for (scans[0..scan_count], 0..) |known, number| {
         if (std.meta.eql(known, scan)) break number;
     } else add(scan);

@@ -1,0 +1,168 @@
+//! Lamps for rooms, lit. Those that hang reach up to a ceiling, and those on a wall have it behind them.
+import building.*
+import engine.*
+import math.*
+
+/// A bowl of milk glass on three chains, below a cap at the ceiling.
+pub fn hangingBowl() -> Thing {
+    let thing = newThing()
+    addBowl(thing, far: 205mm, deep: 190mm, rim: 190mm)
+    let cap: [vec2<m>] = [(600, 0)mm, (585, 20)mm, (600, 30)mm, (615, 62)mm, (638, 70)mm, (640, 70)mm]
+    thing.turned(cap, upFrom(0), brass)
+
+    for third in 0..<3 {
+        let out = outAt(third / 3.0)
+        addChain(thing, from: out * 205mm + up * 198mm, to: out * 24mm + up * 600mm, brass)
+    }
+    return thing
+}
+
+/// The same bowl right below the ceiling.
+pub fn ceilingBowl() -> Thing {
+    let thing = newThing()
+    addBowl(thing, far: 155mm, deep: 120mm, rim: 122mm)
+    thing.turned([(124, 158)mm, (130, 170)mm, (140, 172)mm, (141, 0)mm], upFrom(0), whitePaint, sides: 36)
+    return thing
+}
+
+/// Along the ground, so much of a whole turn away from the right.
+fn outAt(_ part: float) -> vec3 => (cos(part * 2 * pi * 1rad), 0, sin(part * 2 * pi * 1rad))
+
+/// With its rim that far out and up. It ends in a knob of brass.
+fn addBowl(_ thing: Thing, far: m, deep: m, rim: m) {
+    var bowl: [vec2<m>] = []
+    for step in 0..=10 {
+        let angle = step * 9deg
+        bowl.append((rim - (deep - 20mm) * cos(angle), far * sin(angle)))
+    }
+    let inside: [vec2<m>] = [(rim + 2mm, far - 6mm), (rim - 12mm, far - 20mm), (rim - 20mm, 0mm)]
+    thing.turned(joined([bowl, inside]), upFrom(0), milkGlass, sides: 36)
+
+    let band: [vec2<m>] = [(rim - 6mm, far - 2mm), (rim - 4mm, far + 6mm), (rim + 6mm, far + 6mm), (rim + 8mm, far - 4mm)]
+    thing.turned(band, upFrom(0), brass, sides: 36)
+    let button: [vec2<m>] = [(0, 0)mm, (4, 8)mm, (12, 9)mm, (18, 5)mm, (24, 16)mm, (28, 0)mm]
+    let bottom: vec2<m> = (rim - deep, 0m)
+    thing.turned(button.map(at => bottom + at), upFrom(0), brass, sides: 12)
+}
+
+/// Links lie across each other.
+fn addChain(_ thing: Thing, from: vec3<m>, to: vec3<m>, _ material: Material) {
+    let link = 22mm
+    let way = to - from
+    let along = way.direction
+    let level: vec2<m> = (way.x, way.z)
+    let across: vec3 = level.length < 1e-6m ? rightward : (-level.direction.y, 0, level.direction.x)
+    let count = round(way.length / link)
+
+    for i in 0..<count {
+        let middle = from + way * ((i + 0.5) / count)
+        let aside = i % 2 == 0 ? across : along.cross(across)
+        // Longer than wide.
+        let oval = Frame(middle, right: along * 2.48, above: aside, ahead: along.cross(aside))
+        thing.rod(circle(oval, radius: 5.5mm, sides: 8), 1.6mm, material, sides: 5)
+    }
+}
+
+/// A bell of milk glass over a bulb, on an arm that comes out of a plate on the wall.
+pub fn wallBell() -> Thing {
+    let thing = newThing()
+    addPlate(thing, (0, 140, 108)mm, wide: 65mm, high: 130mm)
+    let top: vec3<m> = (0, 215, -30)mm
+    let arm: [vec3<m>] = [(0, 90, 100)mm, (0, 80, 60)mm, (0, 200, 55)mm, (0, 290, 10)mm, (0, 270, -30)mm, top]
+    thing.rod(curve(arm), 5.5mm, brass)
+
+    let bell: [vec2<m>] = [
+        (-195, 88)mm, (-190, 90)mm, (-150, 75)mm, (-110, 60)mm, (-70, 53)mm, (-35, 42)mm, (-15, 24)mm, (0, 20)mm,
+    ]
+    thing.turned(bell, upFrom(top), milkGlass, sides: 30)
+    thing.turned(insideOf(bell, thin: 4mm, lower: 3mm), upFrom(top), milkGlass, sides: 30)
+    thing.turned([(-20, 24)mm, (0, 26)mm, (14, 16)mm, (20, 6)mm], upFrom(top), brass, sides: 20)
+    addBulb(thing, (0, 90, -30)mm, larger: 0.75)
+    return thing
+}
+
+/// Two tulips of milk glass on arms from one plate.
+pub fn wallTulips() -> Thing {
+    let thing = newThing()
+    addPlate(thing, (0, 120, 68)mm, wide: 50mm, high: 110mm)
+    let tulip: [vec2<m>] = [
+        (8, 22)mm, (30, 44)mm, (70, 56)mm, (110, 55)mm, (160, 44)mm, (190, 40)mm, (235, 50)mm, (240, 51)mm,
+    ]
+    for side in bothSides {
+        let foot: vec3<m> = (side * 105, 115, -10)mm
+        let arm: [vec3<m>] = [(0, 120, 60)mm, (side * 30, 70, 20)mm, (side * 80, 50, -10)mm, (side * 105, 75, -10)mm, foot]
+        thing.rod(curve(arm), 5mm, brass)
+        thing.turned([(-20, 4)mm, (-4, 22)mm, (8, 28)mm, (10, 24)mm], upFrom(foot), brass, sides: 20)
+        thing.turned(tulip, upFrom(foot), milkGlass, sides: 26)
+        thing.turned(insideOf(tulip, thin: 3mm), upFrom(foot), milkGlass, sides: 26)
+    }
+    return thing
+}
+
+/// Two candles that burn, on arms from one plate.
+pub fn wallCandles() -> Thing {
+    let thing = newThing()
+    addPlate(thing, (0, 120, 62)mm, wide: 50mm, high: 120mm)
+    for side in bothSides {
+        let cup: vec3<m> = (side * 115, 170, -20)mm
+        thing.rod(curve([(0, 100, 55)mm, (side * 30, 70, 20)mm, (side * 85, 90, -10)mm, cup]), 5mm, brass)
+        addCandle(thing, cup)
+    }
+    return thing
+}
+
+/// Its saucer, the wax, and the flame.
+fn addCandle(_ thing: Thing, _ place: vec3<m>) {
+    let frame = upFrom(place)
+    let saucer: [vec2<m>] = [(0, 4)mm, (12, 34)mm, (16, 36)mm, (12, 16)mm, (30, 16)mm, (30, 12)mm]
+    thing.turned(saucer, frame, brass, sides: 20)
+    thing.turned([(28, 12)mm, (150, 11.5)mm, (156, 9)mm, (153, 0)mm], frame, wax, sides: 16)
+    thing.turned([(158, 1.5)mm, (168, 6)mm, (176, 6.5)mm, (192, 4)mm, (210, 0)mm], frame, litGlass, sides: 12)
+}
+
+/// An oval of brass on the wall. Its middle is there, and it looks ahead.
+fn addPlate(_ thing: Thing, _ place: vec3<m>, wide: m, high: m) {
+    let profile: [vec2<m>] = [(0mm, wide), (4mm, wide), (9mm, wide * 0.85), (7mm, wide * 0.8), (14mm, wide * 0.3), (16mm, 0mm)]
+    thing.turned(profile, Frame(place, above: up * (high / wide)), brass, sides: 28)
+}
+
+/// For a table: a turned foot, and a shade of cloth over the light.
+pub fn tableLamp() -> Thing {
+    let thing = newThing()
+    let foot: [vec2<m>] = [
+        (0, 110)mm, (12, 110)mm, (20, 100)mm, (32, 45)mm, (50, 22)mm, (90, 16)mm, (150, 30)mm,
+        (190, 33)mm, (260, 17)mm, (320, 13)mm, (350, 28)mm, (365, 28)mm, (380, 12)mm, (470, 12)mm,
+    ]
+    thing.turned(foot, upFrom(0), brass, sides: 28)
+
+    let shade: [vec2<m>] = [(460, 208)mm, (720, 90)mm]
+    thing.turned(shade, upFrom(0), litShade, sides: 36)
+    thing.turned(insideOf(shade, thin: 3mm), upFrom(0), litShade, sides: 36)
+    for at in shade { thing.rod(circle(upFrom((0m, at.x, 0m)), radius: at.y - 1mm, sides: 36), 3mm, brass, sides: 6) }
+    addBulb(thing, (0, 560, 0)mm)
+    return thing
+}
+
+/// Arms with cups of milk glass around a stem.
+pub fn chandelier(arms: int, far: m, high: m) -> Thing {
+    let thing = newThing()
+    let stem: [vec2<m>] = [
+        (0, 0)mm, (12, 12)mm, (30, 12)mm, (60, 36)mm, (90, 36)mm, (130, 14)mm, (200, 9)mm, (400, 18)mm, (420, 18)mm, (450, 6)mm,
+    ]
+    thing.turned(stem, upFrom(0), brass, sides: 20)
+    thing.rod([(0, 440, 0)mm, (0m, high, 0m)], 6mm, brass)
+
+    let cup: [vec2<m>] = [(0, 12)mm, (14, 45)mm, (45, 66)mm, (85, 74)mm, (140, 82)mm]
+    for i in 0..<arms {
+        let out = outAt(0.5 + i / float(arms))
+        let arm = [
+            out * 30mm + up * 75mm, out * 90mm + up * 120mm, out * 160mm + up * 50mm, out * far + up * 50mm, out * far + up * 100mm,
+        ]
+        thing.rod(curve(arm), 6mm, brass)
+
+        let foot = upFrom(out * far + up * 90mm)
+        thing.turned(cup, foot, milkGlass, sides: 26)
+        thing.turned(insideOf(cup, thin: 3mm), foot, milkGlass, sides: 26)
+    }
+    return thing
+}

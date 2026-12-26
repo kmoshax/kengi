@@ -1,0 +1,157 @@
+//! Wardrobes, dressers, desks and shelves. They stand on the ground around zero and look ahead. Sizes say how wide, high and deep they are.
+import building.*
+import engine.*
+
+/// Columns stand beside each other, and are as wide as their parts say.
+pub struct Column {
+    pub part = 1.0
+    pub front: Front
+}
+
+pub enum Front {
+    door
+    drawers(count: int)
+    shelves(count: int)
+    /// A hole for legs.
+    nothing
+}
+
+/// It stands `foot` above the ground, and its upper board reaches `over` it. Fronts lie a little behind the edges around them.
+pub fn chest(_ size: vec3<m>, _ material: Material, _ columns: [Column], foot: m = 9cm, over: m = 2cm, seed: int) -> Thing {
+    let made = Maker(newThing(seed), material)
+    let half = size.x / 2 - over
+    let front = over - size.z / 2
+    let back = size.z / 2
+    let top = size.y - 3cm
+
+    made.block(from: (-size.x / 2, top, -back), to: (size.x / 2, size.y, back), bevel: 7mm)
+    for side in bothSides {
+        for z in [front + 3cm, back - 3cm] {
+            let x = side * (half - 3cm)
+            made.bar(from: (x, 0m, z), to: (x, foot, z), thick: 5cm, taper: 1.25)
+        }
+    }
+    made.block(from: (-half, foot, back - 12mm), to: (half, top, back), dye: 0.45)
+
+    var all = 0.0
+    for column in columns { all += column.part }
+    var left = -half
+    for column in columns {
+        let right = left + column.part / all * 2 * half
+        let area = Area(left, right: right, low: foot, high: top)
+        addColumn(made, column.front, area, front: front, back: back - 12mm)
+        left = right
+    }
+    return made.thing
+}
+
+fn addColumn(_ made: Maker, _ content: Front, _ area: Area, front: m, back: m) {
+    if content == .nothing { return }
+
+    let board = 22mm
+    let inside = Area(area.left + board, right: area.right - board, low: area.low + board, high: area.high)
+    for x in [area.left, inside.right] { made.block(from: (x, area.low, front), to: (x + board, area.high, back)) }
+    made.block(from: (inside.left, area.low, front), to: (inside.right, inside.low, back))
+
+    match content {
+        door => addDoor(made, inside, front + 4mm)
+        drawers(count) => addDrawers(made, inside, count, front)
+        shelves(count) => addShelves(made, inside, count, front: front, back: back)
+        nothing => return
+    }
+}
+
+fn addDoor(_ made: Maker, _ area: Area, _ z: m) {
+    made.panelled(Area(area.left + 2mm, right: area.right - 2mm, low: area.low + 3mm, high: area.high - 3mm), z)
+    addButton(made.thing, brass, (area.right - 35mm, (area.low + area.high) / 2, z), radius: 14mm)
+}
+
+fn addShelves(_ made: Maker, _ area: Area, _ count: int, front: m, back: m) {
+    for row in 1..<count { addShelf(made, area, area.low + row * area.tall / count, front: front, back: back) }
+}
+
+fn addShelf(_ made: Maker, _ area: Area, _ y: m, front: m, back: m) {
+    made.block(from: (area.left, y - 9mm, front), to: (area.right, y + 9mm, back))
+}
+
+fn addDrawers(_ made: Maker, _ area: Area, _ count: int, _ front: m) {
+    let each = area.tall / count
+    let z = front + 4mm
+    for row in 0..<count {
+        let low = area.low + row * each
+        if row > 0 { addShelf(made, area, low, front: front, back: front + 5cm) }
+
+        let dye = made.thing.between(0.72, 0.9)
+        let from: vec3<m> = (area.left + 2mm, low + 11mm, z)
+        made.block(from: from, to: (area.right - 2mm, low + each - 11mm, z + 2cm), bevel: 5mm, dye: dye)
+
+        let middle: vec3<m> = ((area.left + area.right) / 2, low + each / 2, z)
+        let handles = area.wide > 0.7m ? bothSides.map(side => side * area.wide * 0.27) : [0m]
+        for x in handles { addHandle(made.thing, brass, middle + rightward * x) }
+    }
+}
+
+/// A bow that hangs from two small plates.
+fn addHandle(_ thing: Thing, _ material: Material, _ place: vec3<m>) {
+    let from = place + (0, 8, 0)mm
+    for side in bothSides { addButton(thing, material, from + rightward * (side * 38mm), radius: 11mm) }
+
+    var wire: [vec3<m>] = []
+    for at in [-1.0, -0.8, -0.4, 0, 0.4, 0.8, 1] {
+        let hanging = 1 - at * at * at * at
+        wire.append(from + (at * 38mm, -18mm * hanging, -12mm))
+    }
+    thing.rod(wire, 3.2mm, material)
+}
+
+fn addButton(_ thing: Thing, _ material: Material, _ place: vec3<m>, radius: m) {
+    let profile: [vec2] = [(0, 0.8), (0.4, 0.5), (0.9, 1), (1.4, 0.7), (1.5, 0)]
+    thing.turned(profile.map(at => at * radius), lying(place, above: up, ahead: forward), material, sides: 12)
+}
+
+/// Of sheet steel, with slits for air.
+pub fn locker(_ size: vec3<m>, _ material: Material, seed: int) -> Thing {
+    let made = cabinetOfSteel(size, material, seed)
+    let half = size.x / 2
+    let front = -size.z / 2
+    made.block(from: (12mm - half, 50mm, front - 4mm), to: (half - 12mm, size.y - 12mm, front + 10mm), bevel: 4mm, dye: 0.8)
+
+    for i in 0..<5 {
+        let y = size.y - 16cm - i * 35mm
+        let cover = lying((0m, y, front - 6mm), above: directionOf((0, 0.5, -1)), ahead: rightward)
+        made.thing.board((20mm, 4mm, size.x * 0.6), cover, material, bevel: 1mm, dye: 0.7)
+        let slit: vec3<m> = (size.x * 0.3, y - 7mm, front)
+        Maker(made.thing, blackIron).block(from: (-slit.x, y - 14mm, front - 4.5mm), to: slit, bevel: 0.5mm, dye: 0.15)
+    }
+
+    let high: vec3<m> = (half - 6cm, size.y * 0.5, front - 4mm)
+    let low: vec3<m> = (half - 6cm, size.y * 0.42, front - 4mm)
+    let out = forward * 26mm
+    made.thing.rod([high, high + out, low + out, low], 6mm, blackIron)
+    return made.thing
+}
+
+/// The same with drawers, each with a frame for a label.
+pub fn fileCabinet(_ size: vec3<m>, _ material: Material, drawers: int, seed: int) -> Thing {
+    let made = cabinetOfSteel(size, material, seed)
+    let half = size.x / 2
+    let front = -size.z / 2
+    let each = (size.y - 6cm) / drawers
+    for row in 0..<drawers {
+        let y = 5cm + row * each
+        made.block(from: (15mm - half, y + 4mm, front - 8mm), to: (half - 15mm, y + each - 4mm, front + 10mm), bevel: 4mm)
+        addHandle(made.thing, blackIron, (0m, y + each * 0.42, front - 8mm))
+
+        let label = y + each * 0.62
+        let frame = Maker(made.thing, brass)
+        frame.block(from: (-45mm, label, front - 11mm), to: (45mm, label + 40mm, front - 6mm), bevel: 1mm, dye: 0.6)
+    }
+    return made.thing
+}
+
+fn cabinetOfSteel(_ size: vec3<m>, _ material: Material, _ seed: int) -> Maker {
+    let made = Maker(newThing(seed), material)
+    let half = size / 2
+    made.block(from: (-half.x, 0m, 4mm - half.z), to: (half.x, size.y, half.z), bevel: 6mm, dye: 0.75)
+    return made
+}

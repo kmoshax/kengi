@@ -13,13 +13,36 @@ pub struct Material {
 
     /// The same in another colour. White changes nothing.
     pub fn dyed(_ color: vec3) -> Material => Material(color, surface, glow)
+
+    /// The same, but this is what all of it together looks like from far away, whatever colour the pictures of a scan have.
+    pub fn matching(_ color: vec3) -> Material => Material(color, surface.matching, glow)
 }
 
-/// All but the last are made from numbers while they are drawn. Eyes and light go through glass and water.
+/// All but the last are made from numbers while they are drawn. Eyes and light go through glass and water. A lamp is milk glass with
+/// light behind it: its colour is the light that comes out, and can be more than 1. A pane is an old window with a room behind it,
+/// whose colour is all that one sees of that.
 pub enum Surface {
     plaster, brick, concrete, planks, metal, gravel, soil, framed, boards, ribbed
-    netting, tiles, sand, rock, grass, bark, leaves, glass, water, steel
+    netting, tiles, sand, rock, grass, bark, leaves, glass, water, steel, lamp, pane
     scanned(scan: Scan)
+
+    pub stuff: Stuff => match self {
+        plaster, brick, concrete, tiles, rock => .stone
+        planks, framed, boards, bark => .wood
+        metal, ribbed, netting, steel => .metal
+        gravel, soil => .earth
+        sand => .sand
+        grass => .grass
+        leaves => .leaves
+        glass, lamp, pane => .glass
+        water => .water
+        scanned(scan) => scan.stuff
+    }
+
+    matching: Surface => match self {
+        scanned(scan) => .scanned(Scan(scan.name, scan.wide, scan.stuff, isMatched: true))
+        else => self
+    }
 }
 
 /// Leaves, blades or branches side by side, with nothing between them.
@@ -35,8 +58,12 @@ pub struct Scan {
     pub name: string
     /// From the left to the right of them. Only a sheet may do without.
     pub wide: m
+    /// What it really is.
+    pub stuff: Stuff = .unknown
+    /// The colour of a material does not dye the pictures, but is what all of it together looks like from far away.
+    pub isMatched = false
 }
 
-pub fn scanned(_ name: string, wide: m) -> Material => Material(surface: .scanned(Scan(name, wide)))
+pub fn scanned(_ name: string, wide: m, _ stuff: Stuff = .unknown) -> Material => Material(surface: .scanned(Scan(name, wide, stuff)))
 
 pub fn sheet(_ name: string, wide: m = 0m) -> Sheet => Sheet(Scan(name, wide))

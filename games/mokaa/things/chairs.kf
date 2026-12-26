@@ -1,0 +1,179 @@
+//! Things to sit on. They stand on the ground around zero and look ahead. Sizes say how wide, high and deep they are.
+import building.*
+import engine.*
+
+pub struct Chair {
+    pub wide: m
+    /// How far the seat reaches ahead, and its back legs behind it.
+    pub ahead: m
+    pub behind: m
+    /// How far the back leans over that.
+    pub lean: m
+    pub seat: m
+    pub high: m
+    pub back: Back
+    pub isRound = false
+    /// What lies on the seat.
+    pub cloth: Material? = null
+
+    front: m => 3cm - ahead
+    rear: m => behind - 2cm
+    slope: float => lean / (high - seat)
+
+    /// Where the back is at this height.
+    fn leaning(_ y: m) -> m => rear + (y - seat) * slope
+}
+
+pub enum Back { rail, slats, panel }
+
+pub fn chair(_ form: Chair, _ material: Material, seed: int) -> Thing {
+    let thing = newThing(seed)
+    let made = Maker(thing, material)
+    addChairLegs(made, form)
+
+    let half = form.wide / 2
+    if form.isRound {
+        addRoundSeat(made, far: half, high: form.seat, back: (form.behind - form.ahead) / 2)
+    } else {
+        made.block(from: (-half, form.seat - 28mm, -form.ahead), to: (half, form.seat, form.behind), bevel: 8mm)
+    }
+    if let cloth = form.cloth {
+        let from: vec3<m> = (15mm - half, form.seat - 4mm, 15mm - form.ahead)
+        Maker(thing, cloth).cushion(from: from, to: (half - 15mm, form.seat + 45mm, form.behind - 35mm))
+    }
+
+    addChairBack(made, form)
+    return thing
+}
+
+fn addChairLegs(_ made: Maker, _ form: Chair) {
+    let x = form.wide / 2 - 22mm
+    let seat = form.seat
+    let front = form.front
+    let rear = form.rear
+
+    for side in bothSides {
+        let aside = side * x
+        let top = form.high - 2cm
+        made.bar(from: (aside, 0m, front), to: (aside, seat - 2cm, front), thick: 3cm, taper: 1.3)
+        made.bar(from: (aside, 0m, rear + 3cm), to: (aside, seat, rear), thick: 32mm, taper: 1.2)
+        made.bar(from: (aside, seat - 1cm, rear), to: (aside, top, form.leaning(top)), thick: 36mm, taper: 0.8)
+        made.bar(from: (aside, seat * 0.42, front), to: (aside, seat * 0.42, rear + 15mm), thick: 2cm)
+        made.bar(from: (aside, seat - 55mm, front), to: (aside, seat - 55mm, rear), thick: 3cm)
+    }
+    for z in [front, rear] { made.bar(from: (-x, seat - 55mm, z), to: (x, seat - 55mm, z), thick: 3cm) }
+    let between = (front + rear) / 2
+    made.bar(from: (-x, seat * 0.42, between), to: (x, seat * 0.42, between), thick: 2cm)
+}
+
+fn addRoundSeat(_ made: Maker, far: m, high: m, back: m) {
+    let middle = upFrom((0m, high, back))
+    let profile: [vec2<m>] = [(-34mm, far - 20mm), (-30mm, far - 4mm), (-18mm, far), (-5mm, far - 4mm), (0mm, far - 20mm)]
+    made.thing.turned(profile, middle, made.material, sides: 28, dye: 0.8)
+    made.thing.disc(far - 2cm, middle, made.material, sides: 28, dye: 0.8)
+}
+
+fn addChairBack(_ made: Maker, _ form: Chair) {
+    let above = directionOf((0, 1, form.slope))
+    fn addRail(_ y: m, tall: m) {
+        let place = lying((0m, y, form.leaning(y)), above: above.cross(rightward), ahead: rightward)
+        made.thing.board((tall, 18mm, form.wide), place, made.material, bevel: 6mm, dye: 0.8)
+    }
+    addRail(form.high - 55mm, tall: 10cm)
+    if form.back == .rail { return }
+
+    let low = form.seat + 10cm
+    let top = form.high - 8cm
+    addRail(low, tall: 35mm)
+
+    fn addSlat(at: m, wide: m) {
+        let from: vec3<m> = (at, low, form.leaning(low))
+        let to: vec3<m> = (at, top, form.leaning(top))
+        let along = (to - from).direction
+        let place = lying(middleOf(from, to), above: rightward.cross(along), ahead: along)
+        made.thing.board((wide, 11mm, (to - from).length), place, made.material, dye: made.thing.between(0.68, 0.82))
+    }
+    if form.back == .panel {
+        addSlat(at: 0m, wide: form.wide * 0.62)
+        return
+    }
+    let half = (form.wide / 2 - 22mm) * 0.8
+    for i in 0..<4 { addSlat(at: (i + 0.5) / 4 * 2 * half - half, wide: 3cm) }
+}
+
+/// It is as deep as wide.
+pub fn stool(wide: m, high: m, _ material: Material, cloth: Material? = null, seed: int) -> Thing {
+    let thing = newThing(seed)
+    let made = Maker(thing, material)
+    let half = wide / 2
+    let top = cloth == null ? high : high - 9cm
+    made.block(from: (-half, top - 35mm, -half), to: (half, top, half), bevel: 7mm)
+    if let soft = cloth {
+        Maker(thing, soft).cushion(from: (5mm - half, top - 5mm, 5mm - half), to: (half - 5mm, high, half - 5mm))
+    }
+
+    let x = half - 35mm
+    for side in bothSides {
+        for end in bothSides {
+            made.bar(from: (side * x * 1.05, 0m, end * x * 1.05), to: (side * x, top - 3cm, end * x), thick: 34mm, taper: 1.15)
+        }
+        made.bar(from: (side * x, high * 0.4, -x), to: (side * x, high * 0.4, x), thick: 22mm)
+        made.bar(from: (-x, top - 55mm, side * x), to: (x, top - 55mm, side * x), thick: 3cm)
+    }
+    made.bar(from: (-x, high * 0.4, 0m), to: (x, high * 0.4, 0m), thick: 22mm)
+    return thing
+}
+
+/// A seat with a back and arms, all of it covered with cloth.
+pub fn armchair(_ size: vec3<m>, seat: m, _ cloth: Material, legs: Material, seed: int) -> Thing {
+    let thing = newThing(seed)
+    let soft = Maker(thing, cloth)
+    let half = size.x / 2
+    let front = -size.z / 2
+    let back = size.z / 2
+    let isWide = size.x > 1m
+    let arm = isWide ? 15cm : 11cm
+
+    for side in bothSides {
+        for z in [front + 6cm, back - 9cm] {
+            let x = side * (half - 7cm)
+            Maker(thing, legs).bar(from: (x, 0m, z), to: (x, 14cm, z), thick: 4cm, taper: 1.4)
+        }
+        let left = side > 0 ? half - arm : -half
+        soft.cushion(from: (left, 13cm, front + 3cm), to: (left + arm, seat + 20cm, back - 5cm))
+    }
+    soft.cushion(from: (4cm - half, 12cm, front + 2cm), to: (half - 4cm, seat - 12cm, back - 6cm), dye: 0.7)
+    soft.cushion(from: (3cm - half, 13cm, back - 20cm), to: (half - 3cm, size.y, back))
+
+    let count = isWide ? 2 : 1
+    let each = (size.x - 2 * arm) / count
+    for i in 0..<count {
+        let left = arm - half + i * each
+        let right = left + each
+        soft.cushion(from: (left + 4mm, seat - 13cm, front), to: (right - 4mm, seat + 1cm, back - 18cm), dye: 0.86)
+        soft.cushion(from: (left + 1cm, seat, back - 29cm), to: (right - 1cm, size.y - 6cm, back - 15cm), dye: 0.86)
+    }
+    return thing
+}
+
+/// Without arms, and high: legs, a thick seat and a covered back that leans.
+pub fn coveredChair(_ size: vec3<m>, seat: m, _ cloth: Material, legs: Material, seed: int) -> Thing {
+    let thing = newThing(seed)
+    let wood = Maker(thing, legs)
+    let half = size.x / 2
+    let front = -size.z / 2
+    let rear = size.z / 2 - 20cm
+    let high = size.y
+
+    for side in bothSides {
+        let x = side * (half - 9cm)
+        wood.bar(from: (x, 0m, front + 6cm), to: (x, seat - 17cm, front + 6cm), thick: 4cm, taper: 1.4)
+        wood.bar(from: (x, 0m, rear + 5cm), to: (x, seat - 17cm, rear - 2cm), thick: 4cm, taper: 1.4)
+    }
+    Maker(thing, cloth).cushion(from: (4cm - half, seat - 20cm, front), to: (half - 4cm, seat, rear + 5cm))
+
+    let along = directionOf((0m, high - seat, 17cm))
+    let back = lying((0m, (seat - 14cm + high) / 2, rear + 5cm), above: rightward.cross(along), ahead: along)
+    thing.board((size.x - 4cm, 12cm, high - seat + 12cm), back, cloth, bevel: 4cm, dye: 0.8, taper: 1.05)
+    return thing
+}

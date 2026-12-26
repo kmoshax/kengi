@@ -1,0 +1,149 @@
+//! A box of boards, held together by battens that are nailed onto it.
+import building.*
+import engine.*
+import math.*
+
+const plankThick = 18mm
+const battenWide = 85mm
+const battenThick = 22mm
+
+/// What a crate is made of, what boards it was mended with, and how bright they are.
+struct Timber {
+    own: Material
+    mended: Material
+    dye: float
+}
+
+const timbers = [
+    Timber(pine, mended: stainedPine, dye: 0.68),
+    Timber(greyPine, mended: pine, dye: 0.72),
+    Timber(stainedPine, mended: greyPine, dye: 0.85),
+    Timber(pine, mended: greyPine, dye: 0.5),
+]
+
+/// Stands on the ground around zero, with its sizes to the right, up and back.
+pub fn crate(_ size: vec3<m>, isStrapped: bool, seed: int) -> Thing {
+    let made = Crate(newThing(seed), timber: timbers[seed % timbers.count])
+    let hasBrace = seed % 3 == 1 && !isStrapped
+    let middle = size.y / 2
+
+    made.addInside(size)
+    for side in bothSides {
+        // Battens in front and at the back are as wide as the crate, and those at its sides fit between them.
+        let front = lying((0m, middle, side * size.z / 2), above: backward * side, ahead: up)
+        made.addSide(front, wide: size.x, high: size.y, hasBrace)
+        let aside = lying((side * size.x / 2, middle, 0m), above: rightward * side, ahead: up)
+        made.addSide(aside, wide: size.z - 2 * battenThick, high: size.y, false)
+    }
+    made.addLid(lying((0m, size.y, 0m), above: up, ahead: forward), wide: size.x - 2 * battenThick, long: size.z - 2 * battenThick)
+    if isStrapped {
+        for part in [-0.25, 0.25] { made.addStrap(at: part * size.x, high: size.y, deep: size.z) }
+    }
+
+    made.thing.darken(place => 1 - 0.45 * power(max(0.0, 1 - place.y / 0.45m), 2))
+    return made.thing
+}
+
+struct Crate {
+    thing: Thing
+    timber: Timber
+
+    /// Dark, for whoever looks through a gap.
+    fn addInside(_ size: vec3<m>) {
+        let less = 2 * (plankThick + battenThick - 2mm)
+        let middle = lying((0m, size.y / 2, 0m), above: up, ahead: forward)
+        thing.board(size - (less, less, less), middle, pine, bevel: 1mm, dye: 0.04)
+    }
+
+    /// Boards that lie one above the other, in a frame of battens. What is above in the frame that it is given looks out of the crate.
+    fn addSide(_ frame: Frame, wide: m, high: m, _ hasBrace: bool) {
+        let across = turned(frame)
+        addPlanks(across, wide: high, long: wide - 4mm)
+
+        let upright = high - 2 * battenWide
+        for side in bothSides {
+            let edge = side * (wide - battenWide) / 2
+            addBatten(frame.moved((edge, 0m, 0m)), upright)
+            addBatten(across.moved((side * (high - battenWide) / 2, 0m, 0m)), wide)
+            for end in bothSides { addNails(frame.moved((edge, 0m, end * (high - battenWide) / 2))) }
+        }
+        if hasBrace { addBrace(frame, wide: wide - 2 * battenWide, high: upright) }
+    }
+
+    fn addLid(_ frame: Frame, wide: m, long: m) {
+        addPlanks(frame, wide: wide, long: long)
+
+        let across = turned(frame)
+        for side in bothSides {
+            addBatten(across.moved((side * long * 0.36, 0m, 0m)), wide)
+            for end in bothSides { addNails(across.moved((side * long * 0.36, 0m, end * (wide / 2 - 5cm)))) }
+        }
+    }
+
+    /// Beside each other to the right, below where battens lie.
+    fn addPlanks(_ frame: Frame, wide: m, long: m) {
+        let count = max(2, round(wide / 0.15m))
+        let each = wide / count
+
+        for i in 0..<count {
+            let depth = -battenThick - plankThick / 2 + thing.between(-1.5mm, 1.5mm)
+            let place = frame.moved(((i + 0.5 - count / 2.0) * each, depth, 0m))
+            let material = thing.chance() < 0.12 ? timber.mended : timber.own
+            let dye = timber.dye * thing.between(0.7, 1.15)
+            let size: vec3<m> = (each - 5mm * thing.between(0.6, 1.6), plankThick, long - thing.between(0mm, 6mm))
+            thing.board(size, place.rolled(thing.between(-0.012rad, 0.012rad)), material, bevel: 2.5mm, dye: dye, lies: true)
+        }
+    }
+
+    fn addBatten(_ frame: Frame, _ long: m) {
+        let place = frame.moved((0m, -battenThick / 2, 0m))
+        let dye = timber.dye * thing.between(0.65, 0.95)
+        thing.board((battenWide, battenThick, long), place, timber.own, bevel: 4mm, dye: dye, lies: true)
+    }
+
+    /// From corner to corner, a little lower than the frame that it is in.
+    fn addBrace(_ frame: Frame, wide: m, high: m) {
+        let angle = angle((high, wide - battenWide))
+        let long = high / cos(angle) - battenWide * tan(angle)
+        let slanted = Frame(
+            frame * (0, -3, 0)mm,
+            right: frame.right * cos(angle) - frame.ahead * sin(angle),
+            above: frame.above,
+            ahead: frame.right * sin(angle) + frame.ahead * cos(angle),
+        )
+        addBatten(slanted, long)
+    }
+
+    /// Iron around the front, the back and the upper side, so far to the right.
+    fn addStrap(at: m, high: m, deep: m) {
+        let wide = 45mm
+        let thick = 2.5mm
+        let dye = thing.between(0.75, 1)
+        let over = lying((at, high + thick / 2, 0m), above: up, ahead: forward)
+        thing.board((wide, thick, deep + 2 * thick), over, oldIron, bevel: 0.8mm, dye: dye)
+
+        for side in bothSides {
+            let front = lying((at, high / 2, side * (deep / 2 + thick / 2)), above: backward * side, ahead: up)
+            thing.board((wide, thick, high), front, oldIron, bevel: 0.8mm, dye: dye)
+            for height in [6cm, high / 2, high - 6cm] { addNail(front.moved((0m, thick / 2, height - high / 2))) }
+        }
+    }
+
+    /// Two in every place where battens meet.
+    fn addNails(_ frame: Frame) {
+        for side in bothSides {
+            let aside = side * 20mm + thing.between(-4mm, 4mm)
+            let along = side * 18mm + thing.between(-4mm, 4mm)
+            addNail(frame.moved((aside, 0m, along)))
+        }
+    }
+
+    /// Its head sticks out of the upper side.
+    fn addNail(_ frame: Frame) {
+        let outward = Frame(frame.at, right: frame.right, above: -frame.ahead, ahead: frame.above)
+        thing.turned([(-1, 6.5)mm, (1.2, 5.2)mm, (1.6, 0)mm], outward, oldIron, sides: 7)
+    }
+
+    /// Ahead is now what was on the right.
+    fn turned(_ frame: Frame) -> Frame => Frame(frame.at, right: -frame.ahead, above: frame.above, ahead: frame.right)
+}

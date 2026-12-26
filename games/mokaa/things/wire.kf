@@ -1,0 +1,81 @@
+//! Barbed wire as armies lay it: long coils on top of each other, and what holds them. The coils go to the right, and stand on zero.
+import building.*
+import engine.*
+import math.*
+
+/// Two coils, one on the other, from one place on the right to another.
+pub fn coils(from: m, to: m, seed: int) -> Thing {
+    let thing = newThing(seed)
+    for high in [0.5m, 1.5m] { addCoil(thing, from: from, to: to, high: high) }
+    return thing
+}
+
+pub fn coilsBetweenPosts(from: m, to: m, seed: int) -> Thing {
+    let thing = coils(from: from + 20cm, to: to - 20cm, seed: seed)
+    addPole(thing, from: (from + 30cm, -39cm, 0m), to: (from, 225cm, 0m))
+    addPole(thing, from: (to - 30cm, -39cm, 0m), to: (to, 225cm, 0m))
+    return thing
+}
+
+pub fn leaningPost() -> Thing {
+    let thing = newThing()
+    addPole(thing, from: (0, -0.19, 0)m, to: (-0.58, 2.2, 0)m)
+    return thing
+}
+
+/// Three poles that are tied together near their upper ends.
+pub fn threePoles() -> Thing {
+    let thing = newThing()
+    addPole(thing, from: (-0.62, -0.06, 0.86)m, to: (0.22, 2.16, -0.02)m)
+    addPole(thing, from: (0.8, -0.06, 0.06)m, to: (-0.03, 2.18, 0.03)m)
+    addPole(thing, from: (-0.26, -0.06, -0.78)m, to: (0.14, 2.14, 0.15)m)
+    return thing
+}
+
+fn addCoil(_ thing: Thing, from: m, to: m, high: m) {
+    let loop = 29cm
+    let steps = 18
+    let loops = round((to - from) / loop)
+
+    // How large each loop is, and how far it was pulled aside. Between two loops one becomes the other.
+    var sizes: [m] = []
+    for _ in 0 ..< loops + 2 { sizes.append(50cm * thing.between(0.9, 1.05)) }
+    var pulled: [m] = []
+    for _ in 0 ..< loops + 2 { pulled.append(loop * thing.between(-0.35, 0.35)) }
+
+    var places: [vec3<m>] = []
+    for step in 0 ..= loops * steps {
+        let i = step / steps
+        let part = step % steps / float(steps)
+        let far = mix(sizes[i], to: sizes[i + 1], part)
+        let x = from + (i + part) * (to - from) / loops + mix(pulled[i], to: pulled[i + 1], part)
+        let angle = part * 2 * pi * 1rad
+        places.append((x, high + far * sin(angle), far * cos(angle)))
+    }
+    thing.rod(places, 2.2mm, oldIron, sides: 3)
+    addBarbs(thing, places)
+}
+
+fn addBarbs(_ thing: Thing, _ places: [vec3<m>]) {
+    let apart = 17cm
+    var next = apart
+    for i in 1..<places.count {
+        let way = places[i] - places[i - 1]
+        while next < way.length {
+            let middle = places[i - 1] + way.direction * next
+            let across: vec3 = (thing.between(-1.0, 1.0), thing.between(-1.0, 1.0), thing.between(-1.0, 1.0))
+            let half = across.direction * 18mm
+            thing.rod([middle - half, middle + half], 1.8mm, oldIron, sides: 3)
+            next += apart
+        }
+        next -= way.length
+    }
+}
+
+fn addPole(_ thing: Thing, from: vec3<m>, to: vec3<m>) {
+    let long = (to - from).length
+    let ahead = (to - from).direction
+    let right = ahead.cross(backward).direction
+    let profile: [vec2<m>] = [(0mm, 48.6mm), (long * 0.5, 45mm), (long - 10mm, 41.85mm), (long, 36mm), (long + 4mm, 0mm)]
+    thing.turned(profile, lying(from, above: right.cross(ahead), ahead: ahead), greyPine, sides: 12, dye: thing.between(0.8, 1.0))
+}

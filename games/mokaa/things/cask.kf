@@ -1,0 +1,180 @@
+//! A cask of staves and hoops, and three of them on a stand.
+import building.*
+import engine.*
+import math.*
+
+const caskHalf = 0.5m
+const staveCount = 20
+/// How deep a head is set into the ends of the staves.
+const headDeep = 35mm
+/// How far a head and what is in it reach from the axis.
+const headFar = 31cm
+const caskEnd = 33cm
+const hoopThick = 4mm
+
+/// Two below and one above, on a stand of beams, 1.74 metres high. The taps are ahead.
+pub fn casks(seed: int) -> Thing {
+    let thing = newThing(seed)
+    for place in [(-0.42, 0.66, 0)m, (0.42, 0.66, 0)m, (0, 1.341, 0.015)m] {
+        addCask(thing, lying(place, above: up, ahead: forward))
+    }
+
+    for z in [-45cm, 45cm] {
+        addBeam(thing, (0m, 27cm, z), along: rightward, long: 1.65m)
+        for x in [-79cm, -27cm, 27cm, 79cm] { addBeam(thing, (x, 11.8cm, z), along: up, long: 23.6cm) }
+        for x in [-42cm, 42cm] {
+            for side in bothSides { addWedge(thing, axis: (x, 66cm, z), side) }
+        }
+    }
+    for x in [-79cm, 79cm] { addBeam(thing, (x, 12cm, 0m), along: forward, long: 86cm) }
+    return thing
+}
+
+fn addBeam(_ thing: Thing, _ middle: vec3<m>, along: vec3, long: m) {
+    let place = lying(middle, above: along.y == 0 ? up : backward, ahead: along)
+    thing.board((68mm, 66mm, long), place, oak, bevel: 6mm, dye: thing.between(0.35, 0.5))
+}
+
+/// Keeps the cask with this axis from rolling away, on its left for -1.
+fn addWedge(_ thing: Thing, axis: vec3<m>, _ side: float) {
+    let lean = side * 0.62rad
+    let thick = 7cm
+    let inward: vec3 = (-sin(lean), cos(lean), 0)
+    let place = lying(axis - inward * (reachAt(axis.z) + thick / 2), above: inward, ahead: forward)
+    thing.board((10cm, thick, 6cm), place, oak, bevel: 4mm, dye: thing.between(0.5, 0.7))
+}
+
+/// Around the middle of the frame, with its tap ahead.
+fn addCask(_ thing: Thing, _ frame: Frame) {
+    let dye = thing.between(0.62, 0.85)
+    let turned = frame.rolled(thing.between(0rad, 2 * pi * 1rad))
+    for stave in 0..<staveCount { addStave(thing, turned, stave, dye: dye * thing.between(0.8, 1.15)) }
+
+    // Where each hoop is, and how wide.
+    for ahead, wide in [(482mm, 30mm), (360mm, 34mm), (170mm, 34mm)] {
+        for side in bothSides { addHoop(thing, turned, at: side * ahead, wide: wide) }
+    }
+
+    let back = Frame(frame.at, right: -frame.right, above: frame.above, ahead: -frame.ahead)
+    for end in [frame, back] { addHead(thing, end.moved((0m, 0m, caskHalf - headDeep)), dye) }
+    addTap(thing, frame.moved((0m, -20cm, caskHalf - headDeep)))
+}
+
+/// How far staves reach from the axis, that far ahead of the middle.
+fn reachAt(_ ahead: m) -> m {
+    let belly = 398mm
+    let part = ahead / caskHalf
+    return belly - (belly - caskEnd) * part * part
+}
+
+/// Bent along its length, and round at the edges, so that one sees where the next one begins.
+fn addStave(_ thing: Thing, _ frame: Frame, _ stave: int, dye: float) {
+    let moved: vec2<m> = (thing.between(0m, 5m), thing.between(0m, 5m))
+    let proud = thing.between(-1.2mm, 1.2mm)
+    let steps = 6
+    let wide = 2 * pi * 398mm / staveCount
+
+    var lines: [[vec3<m>]] = []
+    var across: [m] = []
+    for part, higher in [(0.0, -5mm), (0.05, 0mm), (0.5, 1.5mm), (0.95, 0mm), (1.0, -5mm)] {
+        let angle = -(stave + part) / staveCount * 2 * pi * 1rad
+        var line: [vec3<m>] = []
+        for step in 0..=steps {
+            let ahead = caskHalf * (2 * step / float(steps) - 1)
+            let far = reachAt(ahead) + higher + proud
+            line.append(frame * (far * cos(angle), far * sin(angle), ahead))
+        }
+        lines.append(line)
+        across.append(moved.x + part * wide)
+    }
+    thing.sheet(lines, across: across, along: evenly(steps, long: 2 * caskHalf).map(at => moved.y + at), oak, dye: min(1.0, dye))
+}
+
+fn addHoop(_ thing: Thing, _ frame: Frame, at: m, wide: m) {
+    let back = at - wide / 2
+    let front = at + wide / 2
+    let profile: [vec2<m>] = [
+        (back, reachAt(back) - 4mm),
+        (back + 1mm, reachAt(back) + hoopThick),
+        (front - 1mm, reachAt(front) + hoopThick),
+        (front, reachAt(front) - 4mm),
+    ]
+    thing.turned(profile, frame, oldIron, sides: 28, dye: thing.between(0.75, 1.0))
+
+    // Its ends lie over each other and are held by two rivets.
+    let seam = thing.between(0rad, 2 * pi * 1rad)
+    for aside in [-0.035rad, 0.035rad] {
+        let out = frame.right * cos(seam + aside) + frame.above * sin(seam + aside)
+        let head = lying(frame * (0m, 0m, at) + out * (reachAt(at) + hoopThick), above: frame.ahead, ahead: out)
+        thing.turned([(-2, 7)mm, (2, 5.5)mm, (3.2, 0)mm], head, oldIron, sides: 6)
+    }
+}
+
+/// Boards that fill the end, seen from ahead, and the rim of the staves around them.
+fn addHead(_ thing: Thing, _ frame: Frame, _ dye: float) {
+    let rim: [vec2<m>] = [(headDeep - 1mm, caskEnd - 2mm), (headDeep, headFar), (0m, headFar - 4mm)]
+    thing.turned(rim, frame, oak, sides: 2 * staveCount, dye: dye * 0.9)
+
+    let count = 5
+    var seams: [m] = []
+    for edge in 0..=count {
+        let isInside = edge > 0 && edge < count
+        seams.append(headFar * (2 * edge / float(count) - 1) + (isInside ? thing.between(-2cm, 2cm) : 0m))
+    }
+    for board in 0..<count { addHeadBoard(thing, frame, left: seams[board], right: seams[board + 1], dye) }
+}
+
+fn addHeadBoard(_ thing: Thing, _ frame: Frame, left: m, right: m, _ dye: float) {
+    let groove = thing.between(0.4mm, 1.8mm)
+    let moved: vec2<m> = (thing.between(0m, 5m), thing.between(0m, 5m))
+    let own = min(1.0, dye * thing.between(0.75, 1.05))
+
+    let outlines = [
+        (cutOfHead(left + groove, right - groove), own),
+        (edgeOfHead((left, -groove), (left + groove, 0m)), 0.08),
+        (edgeOfHead((right - groove, 0m), (right, -groove)), 0.08),
+    ]
+    var faces: [Face] = []
+    for outline, light in outlines {
+        let picture = outline.map(at => moved + (at.x, at.y))
+        faces.append(Face(outline.map(at => frame * at), picture: picture, dye: light))
+    }
+    thing.add(faces, oak)
+}
+
+/// What the circle of a head leaves of the strip between two edges.
+fn cutOfHead(_ left: m, _ right: m) -> [vec3<m>] {
+    let steps = 6
+    var outline: [vec3<m>] = []
+    for side in bothSides {
+        for i in 0..=steps {
+            let step = side < 0 ? i : steps - i
+            let x = right + (left - right) * step / steps
+            outline.append((x, side * highOfHead(x), 0m))
+        }
+    }
+    return outline
+}
+
+/// Hardly any light gets between two boards. Both ends say how far to the right they are, and how far ahead.
+fn edgeOfHead(_ left: vec2<m>, _ right: vec2<m>) -> [vec3<m>] {
+    let high = highOfHead(left.x)
+    let low = highOfHead(right.x)
+    return [(left.x, high, left.y), (left.x, -high, left.y), (right.x, -low, right.y), (right.x, low, right.y)]
+}
+
+fn highOfHead(_ x: m) -> m => sqrt(max(0m*m, headFar * headFar - x * x))
+
+fn addTap(_ thing: Thing, _ frame: Frame) {
+    let pipe: [vec2<m>] = [(0, 22)mm, (12, 20)mm, (20, 13)mm, (85, 12)mm, (90, 16)mm, (105, 16)mm, (108, 0)mm]
+    thing.turned(pipe, frame, brass, sides: 14)
+
+    let down = lying(frame * (0, 0, 80)mm, above: frame.ahead, ahead: -frame.above)
+    thing.turned([(0, 12)mm, (30, 10)mm, (45, 11.5)mm, (45, 8)mm, (30, 7)mm], down, brass, sides: 12)
+
+    let stem = lying(frame * (0, 0, 55)mm, above: frame.ahead, ahead: frame.above)
+    thing.turned([(0, 9)mm, (35, 8)mm, (36, 0)mm], stem, brass, sides: 10)
+
+    let handle = lying(frame * (0, 36, 55)mm, above: frame.above, ahead: frame.right)
+    thing.board((14, 8, 75)mm, handle, brass)
+}

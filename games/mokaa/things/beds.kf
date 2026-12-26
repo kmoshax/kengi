@@ -1,0 +1,178 @@
+//! Things to sleep on. One lies along them, with the feet ahead.
+import building.*
+import engine.*
+import math.*
+
+pub struct Bed {
+    pub wide: m
+    pub deep: m
+    pub isSteel = false
+    /// Heights of the upper side of what one lies on.
+    pub beds: [m]
+    pub headHigh: m
+    pub footHigh: m
+    pub blanket: Material
+    pub pillows = 1
+}
+
+pub fn bed(_ form: Bed, _ material: Material, seed: int) -> Thing {
+    let made = Maker(newThing(seed), material)
+    let post = form.isSteel ? 35mm : 75mm
+    let half = form.wide / 2
+    let foot = -form.deep / 2
+    let head = form.deep / 2
+    let lowest = form.beds[0] - 20cm
+
+    for z, high in [(foot, form.footHigh), (head - post, form.headHigh)] {
+        let area = Area(-half, right: half, low: lowest, high: high)
+        if form.isSteel {
+            addSteelEnd(made, area, z + post / 2, post: post)
+        } else {
+            addWoodenEnd(made, area, z, post: post)
+        }
+    }
+
+    for high in form.beds {
+        for side in bothSides {
+            let x = side * (half - 3cm)
+            made.block(from: (x - 15mm, high - 24cm, foot + post), to: (x + 15mm, high - 11cm, head - post))
+        }
+        addBedding(made.thing, form, high: high, foot: foot + post + 1cm, head: head - post - 1cm)
+    }
+    return made.thing
+}
+
+fn addSteelEnd(_ made: Maker, _ area: Area, _ z: m, post: m) {
+    let left = area.left + post / 2
+    for x in [left, -left] { made.thing.rod([(x, 0m, z), (x, area.high, z)], post / 2, made.material, sides: 14) }
+    for y in [area.high - 2cm, (area.high + area.low) / 2] {
+        made.thing.rod([(left, y, z), (-left, y, z)], 12mm, made.material, sides: 10)
+    }
+    for i in 1..<6 {
+        let x = area.left + i / 6.0 * area.wide
+        made.thing.rod([(x, area.low, z), (x, area.high - 2cm, z)], 7mm, made.material)
+    }
+}
+
+fn addWoodenEnd(_ made: Maker, _ area: Area, _ z: m, post: m) {
+    let left = area.left + post / 2
+    for x in [left, -left] { made.bar(from: (x, 0m, z + post / 2), to: (x, area.high, z + post / 2), thick: post) }
+
+    let panel = Area(area.left + post, right: area.right - post, low: area.low, high: area.high - 5cm)
+    made.panelled(panel, z + post * 0.35)
+    let top: vec3<m> = (area.right - 1cm, area.high, z + post - 5mm)
+    made.block(from: (area.left + 1cm, panel.high, z + 5mm), to: top, bevel: 12mm)
+}
+
+fn addBedding(_ thing: Thing, _ form: Bed, high: m, foot: m, head: m) {
+    let wide = form.wide - 8cm
+    Maker(thing, linen).cushion(from: (-wide / 2, high - 17cm, foot), to: (wide / 2, high - 2cm, head), dye: 0.75)
+    addBlanket(thing, form.blanket, wide: wide, high: high, foot: foot + 1cm, head: head - 50cm)
+
+    let each = (wide - 6cm) / form.pillows
+    for i in 0..<form.pillows {
+        let x = 3cm - wide / 2 + (i + 0.5) * each
+        addPillow(thing, (x, high - 3cm, head - 24cm), size: (min(each * 0.92, 72cm), 13cm, 40cm))
+    }
+}
+
+/// One wave in a blanket.
+struct Crease {
+    across: float
+    along: float
+    begin: float
+    deep: float
+}
+
+/// It has creases, and hangs down at both sides.
+fn addBlanket(_ thing: Thing, _ material: Material, wide: m, high: m, foot: m, head: m) {
+    let columns = 26
+    let rows = 22
+    let all = wide + 32cm
+    var creases: [Crease] = []
+    for _ in 0..<6 {
+        let across = thing.between(2.0, 9.0)
+        let along = thing.between(2.0, 9.0)
+        creases.append(Crease(across, along: along, begin: thing.between(0.0, 6.0), deep: thing.between(0.4, 1.0)))
+    }
+
+    var lines: [[vec3<m>]] = []
+    for column in 0..=columns {
+        let across = (column / float(columns) - 0.5) * all
+        let side = across < 0m ? -1 : 1
+        let over = abs(across) - (wide / 2 - 2cm)
+        var line: [vec3<m>] = []
+        for row in 0..=rows {
+            let z = head + (foot - head) * (row / float(rows))
+            var fold = 0.0
+            for crease in creases {
+                let angle = across / 1m * crease.across + z / 1m * crease.along + crease.begin
+                fold += crease.deep * sin(angle * 1rad) / 6
+            }
+
+            if over <= 0m {
+                line.append((across, high + 8mm + 22mm * fold, z))
+            } else {
+                let bend = min(over / 5cm, 1)
+                let out = wide / 2 + 12mm * bend + 12mm * fold * bend
+                line.append((side * out, high + 8mm + 22mm * fold * (1 - bend) - over, z))
+            }
+        }
+        lines.append(line)
+    }
+    thing.sheet(lines, across: evenly(columns, long: all), along: evenly(rows, long: head - foot), material, dye: 0.8)
+}
+
+/// Thick in the middle, and thin with four corners at its edge.
+fn addPillow(_ thing: Thing, _ place: vec3<m>, size: vec3<m>) {
+    let steps = 10
+    var lines: [[vec3<m>]] = []
+    for column in 0..=steps {
+        let across = 2 * column / float(steps) - 1
+        var line: [vec3<m>] = []
+        for row in 0..=steps {
+            let along = 2 * row / float(steps) - 1
+            let a = across * across
+            let b = along * along
+            let full = sqrt(max(0.0, (1 - a * a) * (1 - b * b)))
+            let pinched = 1 - 0.07 * (1 - min(a, b)) * max(a, b)
+            let dent = 0.25 * exp(-6 * (a + b))
+            let high = size.y * (0.15 + 0.85 * full * (1 - dent))
+            line.append(place + (across * pinched * size.x / 2, high, -along * pinched * size.z / 2))
+        }
+        lines.append(line)
+    }
+    thing.sheet(lines, across: evenly(steps, long: size.x), along: evenly(steps, long: size.z), linen, dye: 0.95)
+}
+
+/// Canvas over a frame that can be folded. The size says how wide, high and deep it is.
+pub fn cot(_ size: vec3<m>, seed: int) -> Thing {
+    let made = Maker(newThing(seed), pine)
+    let x = size.x / 2 - 18mm
+    let deep = size.z / 2
+    for side in bothSides {
+        made.bar(from: (side * x, size.y - 2cm, -deep), to: (side * x, size.y - 2cm, deep), thick: 34mm)
+    }
+    for z in [3cm - deep, 0m, deep - 3cm] {
+        for side in bothSides {
+            let at = z + side * 17mm
+            made.bar(from: (side * x, 0m, at), to: (-side * x, size.y - 3cm, at), thick: 32mm)
+        }
+    }
+
+    let columns = 10
+    let rows = 12
+    var lines: [[vec3<m>]] = []
+    for column in 0..=columns {
+        let across = 2 * column / float(columns) - 1
+        var line: [vec3<m>] = []
+        for row in 0..=rows {
+            let along = 1 - 2 * row / float(rows)
+            let sag = 35mm * (1 - across * across) * (1 - power(along, 6))
+            line.append((across * (x + 2cm), size.y + 1mm - sag, along * deep))
+        }
+        lines.append(line)
+    }
+    made.thing.sheet(lines, across: evenly(columns, long: size.x), along: evenly(rows, long: size.z), canvas, dye: 0.85)
+    return made.thing
+}

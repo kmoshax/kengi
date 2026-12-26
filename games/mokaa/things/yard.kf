@@ -1,0 +1,125 @@
+//! What stands around outside: tank traps, pews, spools and boxes.
+import building.*
+import engine.*
+import math.*
+
+/// Three beams of rolled steel that cross each other, held by plates and bolts, as armies put them onto beaches.
+pub fn hedgehog(seed: int) -> Thing {
+    let thing = newThing(seed)
+    let middle: vec3<m> = (0, 0.93, 0.07)m
+    let rise = 0.57
+    let flat = sqrt(1 - rise * rise)
+    for third in 0..<3 {
+        let angle = (pi / 2 + third / 3.0 * 2 * pi) * 1rad
+        let along: vec3 = (flat * cos(angle), rise, flat * sin(angle))
+        let beside = along.cross(up).direction
+        addGirder(thing, middle + beside * 75mm, along: along, beside: beside)
+    }
+    for side in bothSides {
+        let above = directionOf((side, 0.4, 0.5))
+        let plate = lying(middle + above * 12cm, above: above, ahead: above.cross(up).direction)
+        thing.board((340, 14, 340)mm, plate, oldIron, dye: 0.7)
+    }
+    soil(thing, most: 0.4, end: 30cm)
+    return thing
+}
+
+/// A web between two flanges.
+fn addGirder(_ thing: Thing, _ middle: vec3<m>, along: vec3, beside: vec3) {
+    let high = 15cm
+    let thick = 13mm
+    let long = 3.18m
+    let dye = thing.between(0.75, 1.0)
+    let above = beside.cross(along)
+    thing.board((thick, high, long), lying(middle, above: above, ahead: along), oldIron, bevel: 2mm, dye: dye)
+    for side in bothSides {
+        let flange = lying(middle + above * (side * high / 2), above: above, ahead: along)
+        thing.board((13cm, thick, long), flange, oldIron, dye: dye)
+    }
+}
+
+/// A bench for a church, with its back behind. The size says how wide, high and deep it is.
+pub fn pew(_ size: vec3<m>, _ material: Material, seed: int) -> Thing {
+    let thing = newThing(seed)
+    let half = size.x / 2
+    let back = size.z / 2
+    let high = size.y
+
+    for side in bothSides {
+        let x = side * (half - 24mm)
+        let out = rightward * side
+        let foot = lying((x, 34cm, -3cm), above: out, ahead: up)
+        thing.board((size.z - 6cm, 48mm, 68cm), foot, material, bevel: 1cm, dye: 0.8)
+
+        let lean = directionOf((0m, high - 60cm, 12cm))
+        let post = lying((x, (high + 55cm) / 2, back - 16cm), above: out, ahead: lean)
+        thing.board((20cm, 48mm, high - 55cm), post, material, bevel: 1cm, dye: 0.8)
+
+        let end = lying((x, high - 10cm, back - 11cm), above: up, ahead: out)
+        thing.turned([(-27, 110)mm, (0, 115)mm, (27, 110)mm, (30, 0)mm], end, material, dye: 0.85)
+    }
+
+    fn addPlank(_ place: vec3<m>, above: vec3, wide: m, dye: float) {
+        thing.board((wide, 3cm, size.x - 9cm), lying(place, above: above, ahead: rightward), material, bevel: 6mm, dye: dye)
+    }
+    let leaning = directionOf((0, 0.14, -1))
+    addPlank((0m, 50cm, 20cm - back), above: (0, 1, 0.06), wide: 40cm, dye: 0.86)
+    for i in 0..<3 {
+        let place: vec3<m> = (0m, 72cm + i * 19cm, back - 21cm + i * 27mm)
+        addPlank(place, above: leaning, wide: 18.6cm, dye: thing.between(0.75, 0.88))
+    }
+    addPlank((0m, high - 10cm, back - 11cm), above: up, wide: 9cm, dye: 0.85)
+    addPlank((0m, 30cm, back - 24cm), above: backward, wide: 30cm, dye: 0.6)
+    return thing
+}
+
+/// Two discs of planks with cable wound between them. It lies on one of them.
+pub fn spool(seed: int) -> Thing {
+    let thing = newThing(seed)
+    let far = 60cm
+    let edge = far - 6mm
+    let high = 91cm
+    let thick = 75mm
+
+    for low in [0cm, high - thick] {
+        let profile: [vec2<m>] = [(0mm, edge), (6mm, far), (thick - 6mm, far), (thick, edge)]
+        thing.turned(profile, upFrom((0m, low, 0m)), pine, sides: 36, dye: 0.75)
+        thing.disc(edge, upFrom((0m, low + thick, 0m)), pine, sides: 36, dye: 0.75)
+    }
+    thing.disc(edge, lying((0m, high - thick, 0m), above: backward, ahead: -up), pine, sides: 36, dye: 0.75)
+
+    let turns = 17
+    let each = (high - 2 * thick) / turns
+    var wound: [vec2<m>] = []
+    for i in 0..<turns {
+        for at in [-0.5, -0.3, 0, 0.3, 0.5] {
+            let out = sqrt(max(0.0, 0.25 - at * at))
+            wound.append((thick + (i + 0.5 + at) * each, 49cm + out * each))
+        }
+    }
+    thing.turned(wound, upFrom(0), rubber, sides: 32)
+
+    for i in 0..<8 {
+        let angle = i / 8.0 * 2 * pi * 1rad
+        let bolt = upFrom((36cm * cos(angle), high, 36cm * sin(angle)))
+        thing.turned([(0, 18)mm, (8, 14)mm, (10, 0)mm], bolt, blackIron, sides: 6)
+    }
+    return thing
+}
+
+/// For fuses, on a wall behind it. Its zero is at its lower end.
+pub fn fuseBox(seed: int) -> Thing {
+    let thing = newThing(seed)
+    fn addSteelPlate(from: vec3<m>, to: vec3<m>, bevel: m = 4mm, dye: float) {
+        let size = to - from
+        thing.board((size.x, size.z, size.y), lying(middleOf(from, to), above: forward, ahead: up), greySteel, bevel: bevel, dye: dye)
+    }
+    addSteelPlate(from: (-170, 20, -105)mm, to: (170, 470, -20)mm, dye: 0.7)
+    addSteelPlate(from: (-175, 12, -120)mm, to: (175, 478, -107)mm, dye: 0.85)
+    addSteelPlate(from: (-130, 60, -134)mm, to: (130, 430, -118)mm, bevel: 8mm, dye: 0.9)
+
+    thing.rod([(150, 250, -120)mm, (150, 250, -140)mm, (150, 200, -143)mm], 6mm, blackIron)
+    for y in [100mm, 380mm] { thing.rod([(-178mm, y, -112mm), (-178mm, y + 60mm, -112mm)], 7mm, blackIron) }
+    for x in [-90mm, 20mm] { thing.rod([(x, 470mm, -60mm), (x, 485mm, -60mm)], 22mm, blackIron, sides: 14) }
+    return thing
+}

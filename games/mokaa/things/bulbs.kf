@@ -1,0 +1,95 @@
+//! Bulbs, lit, and what is around them. Zero is where their light comes from, and those on a wall have it behind them.
+import building.*
+import engine.*
+import math.*
+
+/// It hangs from a wire that belongs to the map.
+pub fn bulb() -> Thing {
+    let thing = newThing()
+    addBulb(thing, 0)
+    return thing
+}
+
+pub fn bulbOnWire() -> Thing {
+    let thing = bulb()
+    thing.rod([(0, 130, 0)mm, (2, 400, 1)mm, (0, 640, 0)mm], 4mm, blackIron)
+    return thing
+}
+
+/// A flat hat of enamelled tin, green outside and white inside. It is large, for whoever makes it smaller.
+pub fn coveredBulb() -> Thing {
+    let thing = newThing()
+    let over: [vec2<m>] = [
+        (-12, 690)mm, (4, 692)mm, (24, 660)mm, (130, 420)mm, (235, 200)mm, (275, 120)mm, (300, 100)mm, (355, 100)mm, (360, 0)mm,
+    ]
+    let under: [vec2<m>] = [(262, 0)mm, (255, 120)mm, (215, 200)mm, (112, 420)mm, (6, 660)mm, (-12, 690)mm]
+    thing.turned(over, upFrom(0), greenEnamel, sides: 40)
+    thing.turned(under, upFrom(0), enamel, sides: 40)
+    addBulb(thing, 0, larger: 2.9)
+    return thing
+}
+
+/// A bulb in its socket, around where its light comes from.
+fn addBulb(_ thing: Thing, _ place: vec3<m>, larger: float = 1) {
+    let frame = upFrom(place)
+    let glass = joined([arc((0, 0)mm, radius: 36mm, from: -90deg, to: 54deg, steps: 8), [(45, 16.5)mm, (55, 13.5)mm]])
+    thing.turned(glass.map(at => at * larger), frame, litGlass, sides: 20)
+
+    var thread: [vec2<m>] = [(52, 12.5)mm]
+    for i in 0..<5 {
+        thread.append((56mm + i * 4mm, 14.2mm))
+        thread.append((58mm + i * 4mm, 12.8mm))
+    }
+    thing.turned(thread.map(at => at * larger), frame, brass, sides: 16)
+
+    let socket: [vec2<m>] = [(74, 17)mm, (77, 20.5)mm, (108, 20.5)mm, (120, 13)mm, (126, 6)mm, (135, 4)mm]
+    thing.turned(socket.map(at => at * larger), frame, brass, sides: 18, dye: 0.55)
+}
+
+/// A base on the wall, a jar of thick glass, and wires around that.
+pub fn cagedBulb(_ glass: Material) -> Thing {
+    let thing = newThing()
+    let frame = Frame((0, 85, 90)mm)
+    let base: [vec2<m>] = [(0, 76)mm, (12, 76)mm, (18, 70)mm, (22, 58)mm, (45, 56)mm, (48, 50)mm, (48, 0)mm]
+    thing.turned(base, frame, blackIron, sides: 28)
+
+    let dome = arc((135, 4)mm, radius: 40mm, from: 0deg, to: 90deg, steps: 6)
+    thing.turned(joined([[(46, 42)mm, (60, 44)mm, (135, 44)mm], dome, [(175, 0)mm]]), frame, glass, sides: 22)
+
+    let wire = 3.2mm
+    let bent = arc((150, 12)mm, radius: 43mm, from: 0deg, to: 90deg, steps: 5)
+    let outline = joined([[(40, 55)mm, (100, 55)mm], bent, [(195, 0)mm]])
+    for i in 0..<6 {
+        let angle = i / 6.0 * 2 * pi * 1rad
+        thing.rod(outline.map(at => frame * (at.y * cos(angle), at.y * sin(angle), at.x)), wire, blackIron)
+    }
+    for ahead in [75mm, 130mm] { thing.rod(circle(frame.moved((0m, 0m, ahead)), radius: 55.5mm, sides: 24), wire, blackIron) }
+    return thing
+}
+
+/// As ships and tunnels have them: an oval box on a wall, with a dome of thick glass behind wires.
+pub fn bulkheadLamp() -> Thing {
+    let thing = newThing()
+    let oval = Frame(above: up * 1.7)
+    let box: [vec2<m>] = [(0, 70)mm, (44, 70)mm, (50, 66)mm, (52, 58)mm, (46, 56)mm]
+    thing.turned(box, oval, greySteel, sides: 32)
+    let dome = arc((46, 20)mm, radius: 36mm, from: 0deg, to: 90deg, steps: 5)
+    thing.turned(joined([dome, [(83, 0)mm]]), oval, litGlass, sides: 28)
+
+    let steps = 10
+    for isUpright, across in [(true, -26mm), (true, 0mm), (true, 26mm), (false, -30mm), (false, 0mm), (false, 30mm)] {
+        let reach = sqrt(cageSpan - across * across)
+        var wire: [vec3<m>] = []
+        for step in 0..=steps {
+            let along = (2 * step / float(steps) - 1) * reach
+            wire.append(oval * (isUpright ? onCage(across, along) : onCage(along, across)))
+        }
+        thing.rod(wire, 2.8mm, blackIron)
+    }
+    return thing
+}
+
+/// How far wires reach from the middle of the dome, times itself.
+const cageSpan = 3800mm*mm
+
+fn onCage(_ x: m, _ y: m) -> vec3<m> => (x, y, 50mm + 62mm * sqrt(max(0.0, 1 - (x * x + y * y) / cageSpan)))

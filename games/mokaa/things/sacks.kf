@@ -1,0 +1,124 @@
+//! Sacks that lie on each other: walls of sandbags, and flour.
+import building.*
+import engine.*
+import math.*
+
+/// Where a wall of sandbags goes, given as x and z, and which part of its height it has there, from 0 to 1 along it.
+pub struct Course {
+    pub path: [vec2<m>]
+    pub height: fn(float) -> float
+}
+
+/// Two sacks deep. Each layer covers the gaps of the one below.
+pub fn sandbags(_ course: Course, high: m, seed: int) -> Thing {
+    let thing = newThing(seed)
+    let bag: vec3<m> = (0.3, 0.165, 0.5)m
+    let long = lengthOf(course.path)
+    let layers = round(high / (bag.y * 0.82))
+    let count = round(long / (bag.z * 0.93))
+
+    for layer in 0..<layers {
+        let isShifted = layer % 2 == 1
+        for i in 0..<(isShifted ? count + 1 : count) {
+            let part = (i + (isShifted ? 0 : 0.5)) / count
+            if (layer + 0.6) / layers > course.height(part) { continue }
+
+            let isEnd = isShifted && (i == 0 || i == count)
+            let bagLong = bag.z * (isEnd ? 0.6 : 1)
+            let ground, ahead = alongPath(course.path, clamp(part * long, bagLong / 2, long - bagLong / 2))
+            let middle = ground + up * (bag.y / 2 + layer * (high - bag.y) / (layers - 1))
+            let aside = ahead.cross(up).direction
+
+            for side in bothSides {
+                let out = side * (175mm - layer * 6mm) + thing.between(-12mm, 12mm)
+                let along = (ahead + aside * thing.between(-0.09, 0.09)).direction
+                let above = (up + aside * thing.between(-0.05, 0.05)).direction
+                let size: vec3<m> = (bag.x * thing.between(0.98, 1.1), bag.y, bagLong * thing.between(0.96, 1.02))
+                addSack(thing, lying(middle + aside * out, above: above, ahead: along), size, sacking, dye: thing.between(0.62, 0.95))
+            }
+        }
+    }
+    soil(thing, most: 0.35, end: 25cm)
+    return thing
+}
+
+/// So many sacks of flour on top of each other.
+pub fn flour(count: int, seed: int) -> Thing {
+    let thing = newThing(seed)
+    let size: vec3<m> = (0.36, 0.13, 0.52)m
+    for i in 0..<count {
+        let turn = thing.between(-0.22rad, 0.22rad)
+        let middle: vec3<m> = (thing.between(-2cm, 2cm), size.y * (0.5 + 0.84 * i), 0m)
+        addSack(thing, lying(middle, above: up, ahead: (sin(turn), 0, -cos(turn))), size, linen, dye: thing.between(0.8, 1.0))
+    }
+    return thing
+}
+
+/// Part of a circle around a place, given as x and z. `0deg` is to the right, and `90deg` is ahead.
+pub fn bow(_ middle: vec2<m>, radius: m, from: rad, to: rad) -> [vec2<m>] {
+    let steps = 14
+    var places: [vec2<m>] = []
+    for step in 0..=steps {
+        let angle = from + (to - from) * step / steps
+        places.append((middle.x + radius * cos(angle), middle.y - radius * sin(angle)))
+    }
+    return places
+}
+
+/// One wave on a sack.
+struct Fold {
+    around: int
+    along: float
+    begin: float
+}
+
+/// Filled, flat where it lies, and pinched at both ends. It is long ahead, and the frame is at its middle.
+fn addSack(_ thing: Thing, _ frame: Frame, _ size: vec3<m>, _ material: Material, dye: float) {
+    var folds: [Fold] = []
+    for _ in 0..<4 { folds.append(Fold(round(thing.between(1.0, 4.0)), thing.between(3.0, 9.0), begin: thing.between(0.0, 6.0))) }
+
+    let around = 10
+    let steps = 7
+    var lines: [[vec3<m>]] = []
+    for line in 0..=around {
+        let angle = -(line % around) / float(around) * 2 * pi
+        var places: [vec3<m>] = []
+        for step in 0..=steps {
+            let part = 2 * step / float(steps) - 1
+            let full = sqrt(max(0.0, 1 - power(part, 6)))
+            var fold = 0.0
+            for wave in folds { fold += sin((wave.around * angle + wave.along * part + wave.begin) * 1rad) * 0.012 }
+
+            let x = bulged(cos(angle * 1rad)) * size.x * (0.62 + 0.38 * full + fold) / 2
+            let y = bulged(sin(angle * 1rad)) * size.y * (0.1 + 0.9 * full + fold) / 2
+            places.append(frame * (x, y, part * size.z / 2))
+        }
+        lines.append(places)
+    }
+
+    let across = evenly(around, long: 2 * (size.x + size.y))
+    thing.sheet(lines, across: across, along: evenly(steps, long: size.z), material, dye: dye)
+}
+
+/// Between round and square.
+fn bulged(_ value: float) -> float => value < 0 ? -power(-value, 0.7) : power(value, 0.7)
+
+fn lengthOf(_ path: [vec2<m>]) -> m {
+    var long = 0m
+    for i in 1..<path.count { long += (path[i] - path[i - 1]).length }
+    return long
+}
+
+/// The place on the ground after so many metres of a path, and which way it leads there.
+fn alongPath(_ path: [vec2<m>], _ far: m) -> (vec3<m>, vec3) {
+    var left = far
+    for i in 1..<path.count {
+        let way = path[i] - path[i - 1]
+        if left < way.length - 0.001mm || i == path.count - 1 {
+            let place = path[i - 1] + way.direction * left
+            return ((place.x, 0m, place.y), (way.direction.x, 0, way.direction.y))
+        }
+        left -= way.length
+    }
+    crash("a path needs two places")
+}

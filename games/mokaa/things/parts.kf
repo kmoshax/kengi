@@ -1,0 +1,72 @@
+//! What several things need.
+import building.*
+import engine.*
+import math.*
+
+const bothSides = [-1.0, 1.0]
+
+const forward: vec3 = (0, 0, -1)
+const backward: vec3 = (0, 0, 1)
+const rightward: vec3 = (1, 0, 0)
+
+/// Whatever is made in this frame goes up from that place.
+fn upFrom(_ place: vec3<m>) -> Frame => lying(place, above: backward, ahead: up)
+
+fn directionOf<T>(_ way: vec3<T>) -> vec3 => way.direction
+
+fn middleOf(_ a: vec3<m>, _ b: vec3<m>) -> vec3<m> => (a + b) / 2
+
+/// Dirt from the ground makes a thing darker there by `most`, and no longer at the height `end`.
+fn soil(_ thing: Thing, most: float, end: m) {
+    thing.darken(place => 1 - most * max(0.0, 1 - place.y / end))
+}
+
+/// A part of something flat, seen from ahead.
+struct Area {
+    left: m
+    right: m
+    low: m
+    high: m
+
+    wide: m => right - left
+    tall: m => high - low
+
+    fn middle(_ back: m) -> vec3<m> => ((left + right) / 2, (low + high) / 2, back)
+    fn inside(_ border: m) -> Area => Area(left + border, right: right - border, low: low + border, high: high - border)
+}
+
+/// One after the other.
+fn joined(_ profiles: [[vec2<m>]]) -> [vec2<m>] {
+    var whole: [vec2<m>] = []
+    for profile in profiles {
+        for place in profile { whole.append(place) }
+    }
+    return whole
+}
+
+/// The inner side of something as thin as this. It goes back to where the outer side began.
+fn insideOf(_ profile: [vec2<m>], thin: m, lower: m = 0) -> [vec2<m>] {
+    var inner: [vec2<m>] = []
+    for i in 1..=profile.count {
+        let place = profile[profile.count - i]
+        inner.append((place.x - lower, max(0m, place.y - thin)))
+    }
+    return inner
+}
+
+/// Part of a circle around a place of a profile. At `0deg` it is the farthest from the axis, and at `90deg` ahead.
+fn arc(_ middle: vec2<m>, radius: m, from: rad, to: rad, steps: int) -> [vec2<m>] {
+    var places: [vec2<m>] = []
+    for step in 0..=steps {
+        let angle = from + (to - from) * step / steps
+        places.append((middle.x + radius * sin(angle), max(0m, middle.y + radius * cos(angle))))
+    }
+    return places
+}
+
+/// Where the ends of so many equal pieces are, from 0 on.
+fn evenly(_ count: int, long: m) -> [m] {
+    var places: [m] = []
+    for i in 0..=count { places.append(i / float(count) * long) }
+    return places
+}

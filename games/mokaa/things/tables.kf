@@ -1,0 +1,50 @@
+//! Boards on legs. They stand on the ground around zero. Sizes say how wide, high and deep they are.
+import building.*
+import engine.*
+
+/// With a rail its legs are also joined near the ground.
+pub fn table(_ size: vec3<m>, _ material: Material, apron: m = 13cm, leg: m = 65mm, hasRail: bool = false, seed: int) -> Thing {
+    let made = Maker(newThing(seed), material)
+    let count = max(2, round(size.z / 17cm))
+    let each = size.z / count
+    let under = size.y - 32mm
+    for i in 0..<count {
+        let z = i * each - size.z / 2
+        let dye = made.thing.between(0.68, 0.86)
+        let top = size.y - made.thing.between(0mm, 1.2mm)
+        made.block(from: (-size.x / 2, under, z + 0.8mm), to: (size.x / 2, top, z + each - 0.8mm), dye: dye)
+    }
+
+    let x = size.x / 2 - 5cm - leg / 2
+    let z = size.z / 2 - 5cm - leg / 2
+    for side in bothSides {
+        for end in bothSides {
+            made.bar(from: (side * x, 0m, end * z), to: (side * x, under, end * z), thick: leg * 0.72, taper: 1.4)
+        }
+        made.block(from: (-x, under - apron, side * z - 11mm), to: (x, under, side * z + 11mm))
+        made.block(from: (side * x - 11mm, under - apron, -z), to: (side * x + 11mm, under, z))
+        if hasRail { made.bar(from: (side * x, 16cm, -z), to: (side * x, 16cm, z), thick: 4cm) }
+    }
+    if hasRail { made.bar(from: (-x, 16cm, 0m), to: (x, 16cm, 0m), thick: 4cm) }
+    return made.thing
+}
+
+/// Two boards on legs that cross each other.
+pub fn bench(_ size: vec3<m>, _ material: Material, seed: int) -> Thing {
+    let made = Maker(newThing(seed), material)
+    let half = size.x / 2
+    let deep = size.z / 2
+    for front, back in [(-deep, -2mm), (2mm, deep)] {
+        made.block(from: (-half, size.y - 4cm, front), to: (half, size.y, back), bevel: 5mm)
+    }
+
+    for side in bothSides {
+        for lean in bothSides {
+            let x = side * (half - 12cm) + lean * 22mm
+            let z = lean * size.z * 0.42
+            made.bar(from: (x, 0m, z), to: (x, size.y - 4cm, -z), thick: 45mm)
+        }
+    }
+    made.bar(from: (12cm - half, size.y * 0.45, 0m), to: (half - 12cm, size.y * 0.45, 0m), thick: 4cm)
+    return made.thing
+}

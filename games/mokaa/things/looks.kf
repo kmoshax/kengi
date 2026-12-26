@@ -1,0 +1,59 @@
+//! What things are made of. The colour is what all of it together looks like from far away.
+import engine.*
+
+const roughWood = scanned("rough_wood", wide: 0.5m, .wood)
+const paintedWood = scanned("rough_wood", wide: 0.6m, .wood)
+const polishedWood = scanned("wood_table_001", wide: 1.2m, .wood)
+
+pub const pine = roughWood.matching(rgb(0x9c7c5a))
+/// It has been in the rain for some years.
+pub const greyPine = roughWood.matching(rgb(0x847868))
+pub const stainedPine = roughWood.matching(rgb(0x7b5f44))
+pub const oak = roughWood.matching(rgb(0x7b5d44))
+pub const walnut = polishedWood.matching(rgb(0x443126))
+/// For rooms.
+pub const waxedOak = polishedWood.matching(rgb(0x5f4837))
+
+pub const creamPaint = paintedWood.matching(rgb(0xcaba9e))
+pub const redPaint = paintedWood.matching(rgb(0x945f4a))
+pub const greenPaint = paintedWood.matching(rgb(0x4f574f))
+pub const bluePaint = paintedWood.matching(rgb(0x8da2a0))
+/// Years of sun have taken most of its red.
+pub const fadedPaint = paintedWood.matching(rgb(0xa08878))
+pub const whitewash = paintedWood.matching(rgb(0xcdcac2))
+pub const whitePaint = Material(color: rgb(0xcdcac2), surface: .plaster)
+
+const roughLinen = scanned("rough_linen", wide: 0.27m, .cloth)
+const herringbone = scanned("poly_wool_herringbone", wide: 0.35m, .cloth)
+
+pub const linen = roughLinen.matching(rgb(0xaca596))
+pub const sacking = roughLinen.matching(rgb(0x8d8068))
+pub const canvas = roughLinen.matching(rgb(0x7b7661))
+pub const greyWool = herringbone.matching(rgb(0x615f5a))
+pub const redWool = herringbone.matching(rgb(0x5d312b))
+pub const leather = scanned("brown_leather", wide: 0.6m, .cloth).matching(rgb(0x654430))
+pub const rubber = Material(color: rgb(0x2b2b2c), surface: .plaster)
+pub const wax = Material(color: rgb(0xd3cab1), surface: .plaster)
+
+const paintedSteel = scanned("green_metal_rust", wide: 1m, .metal)
+
+pub const oldIron = scanned("rusty_metal_02", wide: 0.5m, .metal).matching(rgb(0x4f4334))
+pub const blackIron = scanned("rusty_metal_02", wide: 0.7m, .metal).matching(rgb(0x34312c))
+pub const brass = scanned("green_metal_rust", wide: 0.4m, .metal).matching(rgb(0x8d7044))
+pub const greySteel = paintedSteel.matching(rgb(0x6c645e))
+pub const fieldSteel = paintedSteel.matching(rgb(0x53574a))
+pub const greenEnamel = paintedSteel.matching(rgb(0x3e4f3e))
+pub const enamel = paintedSteel.matching(rgb(0xd9d6ca))
+
+pub const litGlass = Material(color: rgb(0xffd394) * 2.4218, surface: .lamp)
+pub const milkGlass = Material(color: rgb(0xffdda6) * 1.431, surface: .lamp)
+pub const redSignal = Material(color: rgb(0xff4932) * 2.0783, surface: .lamp)
+pub const greenSignal = Material(color: rgb(0x5eff81) * 1.79, surface: .lamp)
+/// Cloth with a bulb behind it.
+pub const litShade = Material(color: rgb(0xffcf8f) * 1.2024, surface: .lamp)
+
+/// What one sees of the room behind a window.
+pub const darkRoom = Material(color: rgb(0x383837), surface: .pane)
+pub const curtains = Material(color: rgb(0x948d83), surface: .pane)
+pub const strawBlind = Material(color: rgb(0x8a7d65), surface: .pane)
+pub const frosted = Material(color: rgb(0x838d8f), surface: .pane)

@@ -1,0 +1,223 @@
+//! Doors and shutters, alike on both sides. They stand on the ground around zero and look ahead, with their hinges on the left. Their
+//! sizes say how wide, high and thick they are.
+import building.*
+import engine.*
+import math.*
+
+/// Panels beside each other, from one height to another as parts of all of it.
+pub struct Row {
+    low: float
+    high: float
+    columns = 1
+    filling: Filling = .raised
+}
+
+enum Filling { raised, planks, glass }
+
+/// What a door is divided into. The first row is the lowest.
+pub const painted = [Row(0.05, high: 0.22, filling: .planks), Row(0.27, high: 0.74), Row(0.8, high: 0.94)]
+pub const twoByTwo = [Row(0.07, high: 0.46, columns: 2), Row(0.54, high: 0.95, columns: 2)]
+pub const twoPanels = [Row(0.06, high: 0.47), Row(0.52, high: 0.96)]
+pub const glazed = [Row(0.06, high: 0.5, filling: .planks), Row(0.58, high: 0.94, filling: .glass)]
+
+/// Upright planks with nothing around them, held by two iron bands that are also its hinges.
+pub fn plankDoor(_ size: vec3<m>, _ material: Material, seed: int) -> Thing {
+    let thing = newThing(seed)
+    let half = size.x / 2
+    addPlanks(Maker(thing, material), Area(-half, right: half, low: 4mm, high: size.y - 4mm), thick: size.z * 0.8)
+
+    for y in [size.y * 0.16, size.y * 0.82] {
+        for side in bothSides {
+            let band = lying((-size.x * 0.06, y, side * size.z * 0.4), above: backward * side, ahead: rightward)
+            thing.board((5cm, size.z * 0.12, size.x * 0.84), band, blackIron, bevel: 1.5mm)
+            for part in [0.12, 0.36, 0.6, 0.84] {
+                addStud(thing, (part * size.x * 0.84 - size.x * 0.48, y, side * size.z * 0.46), side, radius: 11mm)
+            }
+        }
+    }
+    addRingHandle(thing, (half - 10cm, size.y * 0.43), thick: size.z)
+    addSplashes(thing)
+    return thing
+}
+
+/// A frame with panels in it.
+pub fn panelDoor(_ size: vec3<m>, _ material: Material, _ rows: [Row], hasStuds: bool = false, seed: int) -> Thing {
+    let thing = newThing(seed)
+    let wood = Maker(thing, material)
+    let stile = 11cm
+    let left = stile - size.x / 2
+    for side in bothSides { wood.stile(at: side * (size.x / 2 - stile / 2), low: 0m, high: size.y, wide: stile, thick: size.z) }
+
+    var bottom = 0m
+    for i in 0..=rows.count {
+        let top = i < rows.count ? rows[i].low * size.y : size.y
+        wood.rail(at: (bottom + top) / 2, left: left, right: -left, wide: top - bottom, thick: size.z)
+        if i < rows.count { bottom = rows[i].high * size.y }
+    }
+
+    for row in rows {
+        let each = -2 * left / row.columns
+        let low = row.low * size.y
+        let high = row.high * size.y
+        for column in 0..<row.columns {
+            let begin = left + column * each
+            let isFirst = column == 0
+            let isLast = column + 1 == row.columns
+            if !isFirst { wood.stile(at: begin, low: low, high: high, wide: 7cm, thick: size.z) }
+
+            let area = Area(begin + (isFirst ? 0cm : 3.5cm), right: begin + each - (isLast ? 0cm : 3.5cm), low: low, high: high)
+            match row.filling {
+                raised => addRaised(wood, area, thick: size.z)
+                planks => addPlanks(wood, area, thick: size.z * 0.4)
+                glass => addPane(thing, area)
+            }
+            if hasStuds { addStuds(thing, area, out: size.z * 0.32) }
+        }
+    }
+    addHinges(thing, size)
+    addKnob(thing, (size.x / 2 - stile / 2, size.y * 0.44), thick: size.z)
+    addSplashes(thing)
+    return thing
+}
+
+/// A plate of steel with a rim, a slit to look through and levers that press it shut.
+pub fn steelDoor(_ size: vec3<m>, _ material: Material, seed: int) -> Thing {
+    let thing = newThing(seed)
+    let half = size.x / 2
+    let middle = size.y / 2
+    let plate = lying((0m, middle, 0m), above: backward, ahead: up)
+    thing.board((size.x, size.z * 0.6, size.y), plate, material, bevel: 4mm, dye: 0.8)
+
+    for side in bothSides {
+        let steel = Maker(thing, material)
+        for x in bothSides { steel.stile(at: x * (half - 3cm), low: 0m, high: size.y, wide: 6cm, thick: size.z, side: side) }
+        for y in [3cm, middle, size.y - 3cm] {
+            steel.rail(at: y, left: 6cm - half, right: half - 6cm, wide: 6cm, thick: size.z, side: side)
+        }
+        for y in [3cm, size.y * 0.25, middle, size.y * 0.75, size.y - 3cm] {
+            for x in bothSides { addStud(thing, (x * (half - 3cm), y, side * size.z * 0.5), side, radius: 13mm) }
+        }
+
+        let slit = lying((0m, size.y * 0.76, side * size.z * 0.32), above: backward * side, ahead: rightward)
+        thing.board((13, 2, 28)cm, slit, material, bevel: 5mm)
+        thing.board((50, 4, 180)mm, slit.moved((0, 1, 0)cm), blackIron, dye: 0.2)
+        for part in [0.3, 0.62] { addLever(thing, (half - 5cm, size.y * part, side * size.z * 0.5), side) }
+    }
+    addHinges(thing, size)
+    addSplashes(thing)
+    return thing
+}
+
+/// One leaf with slats, or two if it is too wide for one.
+pub fn shutter(_ size: vec3<m>, _ material: Material, seed: int) -> Thing {
+    let wood = Maker(newThing(seed), material)
+    let leaves = size.x > 0.95m ? 2 : 1
+    let each = size.x / leaves
+    for leaf in 0..<leaves {
+        let left = leaf * each - size.x / 2
+        addShutterLeaf(wood, Area(left + 2mm, right: left + each - 2mm, low: 0m, high: size.y), thick: size.z)
+    }
+    return wood.thing
+}
+
+fn addShutterLeaf(_ wood: Maker, _ leaf: Area, thick: m) {
+    let border = min(6cm, leaf.wide * 0.16)
+    for x in [leaf.left + border / 2, leaf.right - border / 2] {
+        wood.stile(at: x, low: leaf.low, high: leaf.high, wide: border, thick: thick)
+    }
+
+    let left = leaf.left + border
+    let right = leaf.right - border
+    let rails = leaf.high > 1.2m ? [4cm, leaf.high * 0.45, leaf.high - 4cm] : [4cm, leaf.high - 4cm]
+    for y in rails { wood.rail(at: y, left: left, right: right, wide: 8cm, thick: thick) }
+    for i in 1..<rails.count { addSlats(wood, Area(left, right: right, low: rails[i - 1] + 4cm, high: rails[i] - 4cm)) }
+}
+
+fn addSlats(_ wood: Maker, _ area: Area) {
+    let count = round(area.tall / 5cm)
+    for i in 0..<count {
+        let y = area.low + (i + 0.5) * area.tall / count
+        let lean = 0.62rad + wood.thing.between(-0.05rad, 0.05rad)
+        let place = lying(((area.left + area.right) / 2, y, 0m), above: (0, cos(lean), -sin(lean)), ahead: rightward)
+        wood.thing.board((55mm, 7mm, area.wide), place, wood.material, bevel: 1.5mm, dye: wood.thing.between(0.62, 0.85))
+    }
+}
+
+fn addPlanks(_ wood: Maker, _ area: Area, thick: m) {
+    let count = max(1, round(area.wide / 14cm))
+    let each = area.wide / count
+    for i in 0..<count {
+        let middle: vec3<m> = (area.left + (i + 0.5) * each, (area.low + area.high) / 2, 0m)
+        let size: vec3<m> = (each - wood.thing.between(1mm, 3mm), thick - wood.thing.between(0mm, 3mm), area.tall)
+        wood.thing.board(size, lying(middle, above: backward, ahead: up), wood.material, dye: wood.thing.between(0.6, 0.82))
+    }
+}
+
+/// Thin where it goes into the frame, and thicker inside of that.
+fn addRaised(_ wood: Maker, _ area: Area, thick: m) {
+    let place = lying(area.middle(0m), above: backward, ahead: up)
+    let dye = wood.thing.between(0.62, 0.78)
+    wood.thing.board((area.wide, thick * 0.3, area.tall), place, wood.material, bevel: 1mm, dye: dye * 0.85)
+
+    let inner: vec3<m> = (area.wide - 7cm, thick * 0.64, area.tall - 7cm)
+    wood.thing.board(inner, place, wood.material, bevel: min(2cm, thick * 0.17), dye: dye)
+}
+
+fn addPane(_ thing: Thing, _ area: Area) {
+    let place = lying(area.middle(0m), above: backward, ahead: up)
+    thing.board((area.wide, 5mm, area.tall), place, darkRoom, bevel: 1mm)
+}
+
+fn addStuds(_ thing: Thing, _ area: Area, out: m) {
+    for side in bothSides {
+        for y in [area.low + 12cm, area.high - 12cm] { addStud(thing, ((area.left + area.right) / 2, y, side * out), side, radius: 18mm) }
+    }
+}
+
+/// The head of a nail that looks to that side.
+fn addStud(_ thing: Thing, _ place: vec3<m>, _ side: float, radius: m) {
+    let profile: [vec2<m>] = [(-2mm, radius), (radius * 0.3, radius * 0.8), (radius * 0.5, radius * 0.4), (radius * 0.55, 0m)]
+    thing.turned(profile, lying(place, above: up, ahead: backward * side), blackIron, sides: 10)
+}
+
+fn addHinges(_ thing: Thing, _ size: vec3<m>) {
+    for part in [0.12, 0.5, 0.88] {
+        let middle: vec3<m> = (4mm - size.x / 2, part * size.y, size.z / 2)
+        thing.rod([middle - (0, 5, 0)cm, middle + (0, 5, 0)cm], 8mm, blackIron)
+    }
+}
+
+/// A plate with a knob and a hole for the key, on both sides.
+fn addKnob(_ thing: Thing, _ place: vec2<m>, thick: m) {
+    let profile: [vec2<m>] = [(0, 20)mm, (8, 12)mm, (26, 9)mm, (34, 20)mm, (45, 27)mm, (56, 24)mm, (62, 0)mm]
+    for side in bothSides {
+        let out = backward * side
+        let front: vec3<m> = (place.x, place.y, side * thick / 2)
+        thing.board((45, 4, 200)mm, lying(front + out * 1mm, above: out, ahead: up), brass, bevel: 1.5mm, dye: 0.6)
+        thing.turned(profile, lying(front + (0, 30, 0)mm, above: up, ahead: out), brass, sides: 18)
+
+        let hole = front + out * 2mm
+        thing.rod([hole - (0, 45, 0)mm, hole - (0, 60, 0)mm], 4mm, blackIron)
+    }
+}
+
+fn addRingHandle(_ thing: Thing, _ place: vec2<m>, thick: m) {
+    for side in bothSides {
+        let front: vec3<m> = (place.x, place.y, side * thick * 0.4)
+        addStud(thing, front, side, radius: 24mm)
+
+        let middle = front + (0mm, -34mm, side * 14mm)
+        thing.rod(circle(lying(middle, above: rightward, ahead: backward), radius: 36mm, sides: 16), 5mm, blackIron)
+    }
+}
+
+fn addLever(_ thing: Thing, _ place: vec3<m>, _ side: float) {
+    let out = backward * side
+    thing.rod([place, place + out * 3cm], 16mm, blackIron, sides: 12)
+    thing.rod([place + (30, 10, 0)mm + out * 30mm, place + out * 32mm, place - (160, 40, 0)mm + out * 34mm], 1cm, blackIron)
+}
+
+/// They rot the lower end.
+fn addSplashes(_ thing: Thing) {
+    soil(thing, most: 0.5, end: 40cm)
+}
