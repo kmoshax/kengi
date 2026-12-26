@@ -7,6 +7,7 @@ overlay Display {
     instrument = Instrument()
     passing = Passing()
     scores = Scores()
+    choice = Choice()
     opening = Opening()
     closing = Closing()
     hint = Hint()
@@ -35,6 +36,7 @@ overlay Display {
             }
             instrument.draw(below, player, landed: opening.landed, dt)
             passing.draw(below, player, dt)
+            choice.draw(below, player, dt)
             drawNews(below)
             if opening.isOver { scores.draw(Pane(), player, dt) }
             closing.draw(Pane(), player)

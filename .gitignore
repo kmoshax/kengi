@@ -9,5 +9,6 @@ local.json
 games/*/characters
 games/*/materials
 games/*/shapes/*.kengi
+games/*/pictures/gun-*.png
 games/*/sounds
 __pycache__/

@@ -179,6 +179,7 @@ entity Player(max: 64) {
 
         on update(input) {
             reads = input.holds(table)
+            pick = input.pick % team.guns.count
             if !rest.isOver { return }
 
             body = arrive()
