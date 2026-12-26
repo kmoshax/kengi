@@ -38,7 +38,7 @@ pub fn match(reader: *Reader) Error!*const tree.Expr {
 fn questionArm(reader: *Reader) Error!Arm {
     if (reader.at(.@"else")) return elseArm(reader);
     const from = reader.now().span.from;
-    const question = try expressions.rest(reader, try expressions.operation(reader));
+    const question = try expressions.restBefore(reader, try expressions.operation(reader), .arrow);
     const body = try answer(reader);
     return .{ .span = reader.since(from), .is = .{ .question = question }, .body = body };
 }

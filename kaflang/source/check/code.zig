@@ -63,6 +63,13 @@ pub const Expr = struct {
     /// Where it is written.
     pub const At = struct { source: *const Source, place: u32 };
 
+    /// What comes behind everything that is there already: `more` in `list += more`.
+    pub fn addition(self: *const Expr) ?*const Expr {
+        if (self.is != .join) return null;
+        const parts = self.is.join;
+        return if (parts.len == 2 and parts[0].is == .before) parts[1] else null;
+    }
+
     pub const Is = union(enum) {
         whole: i128,
         decimal: f64,
@@ -70,7 +77,7 @@ pub const Expr = struct {
         letter: u21,
         boolean: bool,
         null,
-        /// Pieces of a text put together.
+        /// Pieces of a text put together, or lists one after another.
         join: []const *const Expr,
 
         local: *Local,

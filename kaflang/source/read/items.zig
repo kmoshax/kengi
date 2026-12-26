@@ -50,7 +50,9 @@ pub fn item(reader: *Reader) Error!tree.Item {
         else if (atNativeKind(reader))
             .{ .kind = try nativeKind(reader) }
         else if (reader.atWord("native", &.{.name}))
-            .{ .native = try members.nativeField(reader, public) }
+            .{ .value = try members.nativeField(reader, public) }
+        else if (reader.next().tag == .@":" or reader.next().tag == .@"=>")
+            .{ .value = try value(reader, public) }
         else if (reader.atWord("on", &.{.name}))
             return reader.fail("only a thing has an on. What is outside is a fn, also when it waits")
         else
@@ -64,6 +66,15 @@ fn constant(reader: *Reader, public: bool) Error!tree.Field {
     _ = reader.take();
     var field = try members.field(reader);
     field.public = public;
+    return field;
+}
+
+fn value(reader: *Reader, public: bool) Error!tree.Field {
+    const from = reader.now().span.from;
+    var field = try members.field(reader);
+    field.public = public;
+    if (field.worked_out == null) return reader.refuse(from, "only a const can stand outside, because nothing is shared by everybody");
+    if (public and field.type == null) return reader.refuse(from, "what is public says its type");
     return field;
 }
 

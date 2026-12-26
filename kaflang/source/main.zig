@@ -36,18 +36,23 @@ pub fn main(init: std.process.Init) !u8 {
             return 2;
         };
         const command: Command = .{ .arena = arena, .io = init.io, .out = &out.interface, .home = home };
-        if (try obey(command, known, words[2..])) |status| return status;
+        return obey(command, known, words[2..]);
     }
     std.debug.print(help, .{});
     return 2;
 }
 
-/// Nothing when it is not clear what is wanted.
-fn obey(from: Command, name: Command.Name, words: []const [:0]const u8) !?u8 {
-    if (name == .self) return try checkLanguage(from, words.len > 0 and std.mem.eql(u8, words[0], "--write"));
+fn obey(from: Command, name: Command.Name, words: []const [:0]const u8) !u8 {
+    if (name == .self) {
+        const writes = words.len == 1 and std.mem.eql(u8, words[0], "--write");
+        if (words.len > 0 and !writes) return unclear("kaf self takes only --write");
+        return checkLanguage(from, writes);
+    }
 
-    const options = try Options.read(from.arena, words) orelse return null;
-    if (options.rest.len == 0) return null;
+    const options = switch (try Options.read(from.arena, name, words)) {
+        .good => |options| options,
+        .wrong => |why| return unclear(why),
+    };
     var command = from;
     command.libraries = options.libraries;
 
@@ -59,13 +64,18 @@ fn obey(from: Command, name: Command.Name, words: []const [:0]const u8) !?u8 {
         .run => try command.run(path, options.rest[1..]),
         .build => try command.build(path),
         .write => {
-            const to = options.to orelse return null;
+            const to = options.to.?;
             const status = try command.write(path, to);
             if (!options.watch) return status;
             try command.out.flush();
             try (Watching{ .command = command, .path = path, .to = to }).run();
         },
     };
+}
+
+fn unclear(why: []const u8) u8 {
+    std.debug.print("{s}. kaf alone says what it can do\n", .{why});
+    return 2;
 }
 
 /// The nearest folder around this program that has the libraries in it.

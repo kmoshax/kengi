@@ -10,6 +10,8 @@ const List = @import("list.zig").List;
 const Text = @import("text.zig").Text;
 
 pub var io: std.Io = undefined;
+/// The names and values that this program was started with.
+pub var environ: std.process.Environ = undefined;
 
 /// `kaf self` wants to hear about everything that is given back twice, too late or never.
 pub const is_watching_memory = @hasDecl(program, "watches_memory");
@@ -30,6 +32,7 @@ var threaded: std.Io.Threaded = undefined;
 pub fn start(init: std.process.Init.Minimal) List(Text) {
     threaded = .init(lasting, .{ .argv0 = .init(init.args), .environ = init.environ });
     io = threaded.io();
+    environ = init.environ;
     const stdout = std.Io.File.stdout();
     out = stdout.writerStreaming(io, &out_buffer);
     is_read_now = stdout.isTty(io) catch false;
@@ -41,8 +44,12 @@ pub fn start(init: std.process.Init.Minimal) List(Text) {
     return given;
 }
 
+/// What a library has to do before the program is gone, also when it is broken. Another library would need a list of them.
+pub var before_end: ?*const fn () void = null;
+
 pub fn end() void {
     flush();
+    if (before_end) |do| do();
     if (!is_watching_memory) return;
     if (turns.is_slow) outside.end();
     turns.end();
@@ -125,7 +132,12 @@ pub fn beginText() *std.Io.Writer {
 }
 
 pub fn endText() Text {
-    return Text.part(scratch.written()).copied();
+    return Text.part(written()).copied();
+}
+
+/// Until the next text begins.
+pub fn written() []const u8 {
+    return scratch.written();
 }
 
 /// Before a thread does something else, or nothing any more.

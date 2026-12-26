@@ -227,7 +227,7 @@ fn valueOfItem(body: *Body, declared: Module.Declared, span: Span) Error!?*const
             const constant = try constants.constantOf(checker, declared);
             return try body.expr(constant.value.type, .{ .constant = constant });
         },
-        .native => |*field| {
+        .value => |*field| {
             const scope: program.Scope = .{ .module = declared.module, .file = declared.file };
             const function = try functions.functionOf(checker, .{ .value = field }, scope, null);
             return try body.expr(function.gives, .{ .call = .{ .function = function, .self = null, .values = &.{} } });

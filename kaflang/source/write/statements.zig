@@ -323,6 +323,7 @@ fn throughMap(w: *Writer, each: Each) Error!void {
 
 /// Places first, then the value, then the change. So nothing is worked out twice or too late.
 fn changed(w: *Writer, to: []const *const Expr, value: *const Expr) Error!void {
+    if (value.addition()) |added| return grown(w, to[0], added);
     const number = w.helper();
     try w.print("{{\n", .{});
     for (to) |place| try homes.nameWithin(w, place, value);
@@ -343,6 +344,20 @@ fn changed(w: *Writer, to: []const *const Expr, value: *const Expr) Error!void {
         try w.print("{s};\n", .{ending});
     }
     try w.print("}}\n", .{});
+}
+
+/// What is there already stays where it is, as long as there is room behind it.
+fn grown(w: *Writer, place: *const Expr, added: *const Expr) Error!void {
+    const number = w.helper();
+    try w.print("{{\n", .{});
+    try homes.nameWithin(w, place, added);
+    try w.print("const new_{d}: ", .{number});
+    try types.write(w, added.type);
+    try w.print(" = ", .{});
+    try values.held(w, added);
+    try w.print(";\ncore.grow(&", .{});
+    try values.place(w, place);
+    try w.print(", new_{d});\n}}\n", .{number});
 }
 
 /// Whatever was in the place is dropped. Gives what has to stand behind the new value.

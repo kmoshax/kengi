@@ -25,7 +25,7 @@ pub fn checkItem(checker: *Checker, declared: Module.Declared) Error!void {
             _ = try units.called(checker, scope, name.text, name.span);
         },
         .constant => _ = try constants.constantOf(checker, declared),
-        .native => |*field| _ = try functions.functionOf(checker, .{ .value = field }, scope, null),
+        .value => |*field| _ = try functions.functionOf(checker, .{ .value = field }, scope, null),
         .function => |*function| {
             if (function.generics.len == 0) _ = try functions.functionOf(checker, .{ .function = function }, scope, null);
         },

@@ -150,6 +150,15 @@ const Search = struct {
     }
 };
 
+/// Nothing that the function receives shows what it is.
+pub fn isOnlyWanted(function: *const tree.Function, generic: tree.Generic) bool {
+    var unknown: ?Is = null;
+    const searching: Search = .{ .body = undefined, .scope = undefined, .generics = &.{generic}, .found = (&unknown)[0..1] };
+    return for (function.receives) |field| {
+        if (field.type != null and searching.mentionsUnknown(field.type.?)) break false;
+    } else true;
+}
+
 fn givenOf(type_: *const Type) ?[]const Given {
     return switch (type_.is) {
         inline .structure, .enumeration, .interface => |declared| declared.scope.given,

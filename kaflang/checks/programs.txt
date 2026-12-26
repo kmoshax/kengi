@@ -1466,3 +1466,30 @@ fn main() {}
 -- 83:13 the state has changed before this, so nothing of open is left
 -- 87:23 contents may run more than once, and after the first time nothing of open is left
 -- 94:23 the state has changed before this, so nothing of open is left
+
+== lists of different things do not go together
+fn main() {
+    var numbers = [1]
+    numbers += ["a"]
+    numbers += 2
+}
+-- 3:17 wanted int, found string
+
+== only numbers have bytes
+fn main() {
+    print("{["a"].bytes}")
+}
+-- 2:19 [string] has no bytes
+
+== only numbers are read from bytes
+fn main() {
+    let words: [string] = [u8(1)].numbers(at: 0, count: 1)
+    print("{words}")
+}
+-- 2:27 string is no Number
+
+== what is outside cannot be kept there
+count: int = 4
+pub name => "a"
+fn main() {}
+-- 1:1 only a const can stand outside, because nothing is shared by everybody

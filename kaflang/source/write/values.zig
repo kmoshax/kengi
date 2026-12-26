@@ -95,9 +95,10 @@ fn expression(w: *Writer, value: *const Expr, want: Want) Error!void {
         .boolean => |boolean| try w.print("{}", .{boolean}),
         .null => try typed(w, value.type, "null", .{}),
         .join => |parts| {
-            const home = try homes.open(w, value, try operandsOf(w, parts, .seen));
-            try w.print("core.join(.{{", .{});
-            try several(w, parts, write);
+            const is_list = value.type.is == .list;
+            const home = try homes.open(w, value, try operandsOf(w, parts, if (is_list) .held else .seen));
+            try w.print("core.{s}(.{{", .{if (is_list) "joined" else "join"});
+            if (is_list) try several(w, parts, held) else try several(w, parts, write);
             try w.print("}})", .{});
             try homes.close(w, home);
         },

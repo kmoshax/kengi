@@ -21,8 +21,8 @@ pub const Item = struct {
     is: union(enum) {
         unit: Unit,
         constant: Field,
-        /// `native clock: s`
-        native: Field,
+        /// `now: Moment => ...` is worked out whenever it is read, and `native clock: s` in Zig.
+        value: Field,
         function: Function,
         structure: Struct,
         interface: Interface,

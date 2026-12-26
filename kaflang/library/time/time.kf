@@ -1,5 +1,18 @@
 pub unit s
 pub unit ms = 0.001s
 
+/// A point in time. One is less than another when it is earlier, and `later - earlier` is how long it took.
+pub struct Moment {
+    /// Since 1970 began.
+    pub nanoseconds: int
+
+    pub fn -(earlier: Moment) -> s => (nanoseconds - earlier.nanoseconds) * 0.000_000_001s
+    pub fn <(other: Moment) -> bool => nanoseconds < other.nanoseconds
+}
+
+/// What the clock of this computer says.
+pub now: Moment => Moment(clock)
+native clock: int
+
 /// Stays for this long, and others go on meanwhile.
 pub native on sleep(_ time: s)

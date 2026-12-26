@@ -76,6 +76,8 @@ pub fn follows(checker: *Checker, type_: *const Type, interface: *Interface) Err
             try declarations.readyEnum(checker, enumeration);
             break :blk enumeration.follows;
         },
+        // The core library knows only its name.
+        .number => return interface.scope.module == checker.core and std.mem.eql(u8, interface.name, "Number"),
         else => return false,
     };
     return std.mem.indexOfScalar(*Interface, followed, interface) != null;

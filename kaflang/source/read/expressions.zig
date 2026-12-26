@@ -74,8 +74,13 @@ fn isFunction(reader: *const Reader) bool {
     return reader.tokens[i].tag == .@")" and reader.tokens[i + 1].tag == .@"=>";
 }
 
-/// `a ?? b`, `a ?? { ... }`, `a catch b` and `a catch error { ... }`, any number of them.
+/// `a ?? b`, `a ?? { ... }`, `a catch b`, `a catch why { ... }` and `a catch why => b`, any number of them.
 pub fn rest(reader: *Reader, first: *const Expr) Error!*const Expr {
+    return restBefore(reader, first, .anything);
+}
+
+/// `=>` ends a question in a `match`, and otherwise it may belong to the value.
+pub fn restBefore(reader: *Reader, first: *const Expr, what: enum { anything, arrow }) Error!*const Expr {
     const depth = reader.depth;
     defer reader.depth = depth;
 
@@ -83,8 +88,10 @@ pub fn rest(reader: *Reader, first: *const Expr) Error!*const Expr {
     while (reader.follows(.@"??") or reader.follows(.@"catch")) {
         try reader.goDeeper();
         const is_missing = reader.take().tag == .@"??";
-        const names_mistake = !is_missing and !reader.in_head and reader.at(.name) and reader.next().tag == .@"{";
-        const mistake = if (names_mistake) try reader.name() else null;
+        const has_short_body = what == .anything and reader.next().tag == .@"=>";
+        const has_name = reader.at(.name) and (reader.next().tag == .@"{" or has_short_body);
+        const mistake = if (has_name and !is_missing and !reader.in_head) try reader.name() else null;
+        if (mistake != null and has_short_body) try reader.need(.@"=>");
         const then: tree.Body = if (reader.at(.@"{"))
             .{ .block = try code.body(reader) }
         else if (code.atLeave(reader))

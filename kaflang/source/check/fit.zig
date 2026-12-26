@@ -28,7 +28,10 @@ pub fn tryFit(body: *Body, value: *const Expr, to: *const Type, span: Span) Erro
         .number => |number| {
             if (value.type.is == .tuple) return partsAs(body, value, number, to);
             const from = value.type.number() orelse return null;
-            return if (number.takes(from)) try body.expr(to, .{ .convert = value }) else null;
+            if (number.takes(from)) return try body.expr(to, .{ .convert = value });
+            // A sum of numbers that are written out, as in `16 - 1`.
+            const is_known = value.is == .whole and number.whole and number.wide == 1 and number.unit.eql(from.unit);
+            return if (is_known and number.canHold(value.is.whole)) try body.expr(to, .{ .whole = value.is.whole }) else null;
         },
         .kind => |kind| {
             const is_one = value.type.is == .thing and value.type.is.thing.kind == kind;

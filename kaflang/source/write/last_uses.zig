@@ -212,6 +212,11 @@ const Going = struct {
 
     /// Places come first, then the value, and then the places change.
     fn changes(self: *Going, to: []const *const Expr, new: *const Expr) Error!void {
+        if (new.addition()) |added| {
+            try self.addUses(to[0], &self.needed);
+            try self.value(added, .{ .passed = null });
+            return self.within(to[0]);
+        }
         for (to) |place_| if (place_.is == .local) self.forget(place_.is.local);
         for (to) |place_| if (place_.is != .local) try self.addUses(place_, &self.needed);
 
@@ -270,6 +275,7 @@ const Going = struct {
             .before => try self.addUses(of, &self.needed),
 
             .make, .list => |parts| try self.several(parts, .kept),
+            .join => |parts| try self.several(parts, if (of.type.is == .list) .{ .passed = null } else .seen),
             .case => |case| try self.several(case.carries, .kept),
             .fill, .attempt => |given| try self.value(given, .kept),
             .map => |pairs| {

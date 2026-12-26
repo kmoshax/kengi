@@ -2543,7 +2543,7 @@ fn main() -> void! {
 -- one wakes up, 2
 -- 0 0 true
 -- (1, 5, 4)
--- cannot read /nowhere: there is no such file
+-- cannot read /nowhere: it is not there
 -- two is still known
 
 == a circle of waiting that takes long
@@ -2577,3 +2577,135 @@ fn main() {
 }
 -- program.kf:18: two that wait for each other would wait forever
 --     called from program.kf:26
+
+== lists and texts grow at their end
+fn main() {
+    var numbers = [1, 2]
+    numbers += [3]
+    numbers += numbers
+    numbers += numbers[0..<2]
+    print("{numbers} {numbers + [4] + numbers[0..<1]}")
+
+    var names = ["x{1}", "y"]
+    let others = ["z{2}"]
+    names += others
+    names += [names[0]] + others
+    names += names
+    print("{names} {others}")
+
+    var bytes: [[u8]] = [[]]
+    bytes[0] += [16 - 1, 2]
+    bytes += [[7]]
+    print("{bytes}")
+
+    var text = "a"
+    text += 'b'
+    text += "c{1}"
+    text += text
+    print(text)
+}
+-- [1, 2, 3, 1, 2, 3, 1, 2] [1, 2, 3, 1, 2, 3, 1, 2, 4, 1]
+-- ["x1", "y", "z2", "x1", "z2", "x1", "y", "z2", "x1", "z2"] ["z2"]
+-- [[15, 2], [7]]
+-- abc1abc1
+
+== numbers as they stand in a file
+fn main() {
+    let header: [u32] = [0x46546c67, 2]
+    var out = header.bytes
+    out += u16(7).bytes
+    out += [i16(-2)].bytes
+    out += "abc".bytes
+    out += [1]
+    let points: [vec3<f32>] = [(1, 2, 3), (4.5, 5, 6)]
+    let start = out.count
+    out += points.bytes
+    print("{out}")
+
+    print("{out.u32(at: 0) == 0x46546c67} {out.u32(at: 4)} {out.u16(at: 8)} {out.i16(at: 10)} {out.f32(at: start)}")
+    let back: [vec3<f32>] = out.numbers(at: start, count: 2)
+    let same: [f32] = out.numbers(at: start, count: 6)
+    print("{back} {same} {string(out[12..<15])}")
+    print("{1.bytes} {0.5.bytes} {[u8(233), 97].latin1}")
+    print("{out.u32(at: out.count - 3)}")
+}
+-- [103, 108, 84, 70, 2, 0, 0, 0, 7, 0, 254, 255, 97, 98, 99, 1, 0, 0, 128, 63, 0, 0, 0, 64, 0, 0, 64, 64, 0, 0, 144, 64, 0, 0, 160, 64, 0, 0, 192, 64]
+-- true 2 7 -2 1
+-- [(1, 2, 3), (4.5, 5, 6)] [1, 2, 3, 4.5, 5, 6] abc
+-- [1, 0, 0, 0, 0, 0, 0, 0] [0, 0, 0, 0, 0, 0, 224, 63] éa
+-- program.kf:18: the bytes end before the number that was asked for
+
+== files and folders
+import file
+import time.*
+
+fn main() {
+    wait work() catch why { print(why.message) }
+}
+
+fn work() -> void! {
+    let start = now
+    let folder = try file.makeTemporaryFolder()
+    defer file.removeFolder(folder) catch { }
+
+    try wait file.write("hello".bytes, to: "{folder}/a/b/c.txt")
+    try wait file.write("x".bytes, to: "{folder}/z.txt")
+    print("{(try file.list(folder)).map(path => file.name(of: path))} {(try file.listAll(folder)).count}")
+    print("{try wait file.read("{folder}/a/b/c.txt")} {try wait file.readBytes("{folder}/z.txt")}")
+    print("{file.isThere(folder)} {file.isFolder("{folder}/z.txt")} {file.isThere("/nowhere")}")
+    print("{file.changed("/nowhere")} {(file.changed(folder) ?? start) - start < 10s} {file.folder(of: "a/b/c")}")
+
+    try file.move(from: "{folder}/z.txt", to: "{folder}/y.txt")
+    try file.remove("{folder}/y.txt")
+    file.remove("{folder}/y.txt") catch why { print("{why.message.endsWith("it is not there")}") }
+
+    let part = try file.open("{folder}/a/b/c.txt")
+    defer part.close()
+    print("{try part.size()} {string(try wait part.readBytes(at: 1, count: 3))}")
+    let _more = wait part.readBytes(at: 3, count: 3) catch why {
+        print("{why.message.endsWith("it ends before that")}")
+        return
+    }
+}
+-- ["a", "z.txt"] 2
+-- hello [120]
+-- true false false
+-- null true a/b
+-- true
+-- 5 ell
+-- true
+
+== a value outside is worked out whenever it is read
+struct Pair {
+    left: int
+    right: int
+}
+
+pub both: Pair => Pair(count, right: count + 1)
+count => [1, 2, 3].count
+
+fn main() {
+    print("{both}")
+}
+-- Pair(left: 3, right: 4)
+
+== a mistake becomes a value
+fn half(of: int) -> int! {
+    if of % 2 == 1 { fail Failure("{of} is odd") }
+    return of / 2
+}
+
+fn main() {
+    print(string(half(4) catch why => why.message.bytes.count))
+    let words = say(3) catch why => "no, {why.message}"
+    print(words)
+    print(match {
+        (half(3) catch 0) == 0 => "nothing"
+        else => "something"
+    })
+}
+
+fn say(number: int) -> string! => "{try half(number)}"
+-- 2
+-- no, 3 is odd
+-- nothing

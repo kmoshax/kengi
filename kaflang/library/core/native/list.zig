@@ -1,7 +1,10 @@
 const std = @import("std");
+const bytes_ = @import("bytes.zig");
 const owning = @import("owning.zig");
 const process = @import("process.zig");
+const show = @import("show.zig");
 const values = @import("values.zig");
+const Text = @import("text.zig").Text;
 
 /// `[T]`
 pub fn List(comptime Item: type) type {
@@ -76,14 +79,47 @@ pub fn List(comptime Item: type) type {
             self.items[length] = item;
         }
 
+        /// `more` belongs to this list from now on. What it only shows is copied, also when that is a part of this one.
+        pub fn join(self: *Self, more: Self) void {
+            const count_before = self.items.len;
+            const shown_at = self.placeOf(more);
+            self.reserve(count_before + more.items.len);
+            self.items.len += more.items.len;
+
+            const from: []const Item = if (shown_at) |at| self.items[at..][0..more.items.len] else more.items;
+            const to = self.items[count_before..];
+            @memcpy(to, from);
+            if (more.capacity > 0) return process.giveBack(Item, more.items.ptr[0..more.capacity]);
+            if (comptime owning.holdsMemory(Item)) for (to) |*item| {
+                item.* = owning.copy(item.*);
+            };
+        }
+
+        /// Where the other one begins in the memory of this one, if it is a part of it.
+        fn placeOf(self: Self, other: Self) ?usize {
+            if (@sizeOf(Item) == 0 or other.items.len == 0) return null;
+            const start = @intFromPtr(self.items.ptr);
+            const at = @intFromPtr(other.items.ptr);
+            return if (at >= start and at < start + self.items.len * @sizeOf(Item)) (at - start) / @sizeOf(Item) else null;
+        }
+
+        fn reserve(self: *Self, count_: usize) void {
+            if (count_ <= self.capacity) return;
+            self.growTo(@max(count_, self.capacity * 2));
+        }
+
         fn grow(self: *Self) void {
+            self.growTo(@max(8, self.capacity * 2));
+        }
+
+        fn growTo(self: *Self, count_: usize) void {
             // Nothing takes no room.
             if (@sizeOf(Item) == 0) {
                 self.capacity = std.math.maxInt(usize);
                 return;
             }
             const before = self.items.ptr[0..self.capacity];
-            const larger = process.more(Item, before, @max(8, self.capacity * 2));
+            const larger = process.more(Item, before, count_);
             self.* = .{ .items = larger[0..self.items.len], .capacity = larger.len };
         }
 
@@ -109,6 +145,59 @@ pub fn List(comptime Item: type) type {
             var result: Self = .empty(self.items.len);
             for (places) |from| result.append(owning.lent(self.items[from]));
             return result;
+        }
+
+        /// Of a list of numbers.
+        pub fn bytes(self: Self) List(u8) {
+            return bytes_.of(Item, self.items);
+        }
+
+        // Of a list of bytes.
+
+        pub fn latin1(self: Self) Text {
+            const scratch = process.beginText();
+            for (self.items) |letter| show.plain(scratch, @as(u21, letter)) catch @panic("there is no memory left");
+            return process.endText();
+        }
+
+        pub fn numbers(comptime Number: type, self: Self, at: i64, count_: i64) List(Number) {
+            return bytes_.several(Number, self.items, at, count_);
+        }
+
+        pub fn @"i8"(self: Self, at: i64) i8 {
+            return bytes_.one(i8, self.items, at);
+        }
+
+        pub fn @"u16"(self: Self, at: i64) u16 {
+            return bytes_.one(u16, self.items, at);
+        }
+
+        pub fn @"i16"(self: Self, at: i64) i16 {
+            return bytes_.one(i16, self.items, at);
+        }
+
+        pub fn @"u32"(self: Self, at: i64) u32 {
+            return bytes_.one(u32, self.items, at);
+        }
+
+        pub fn @"i32"(self: Self, at: i64) i32 {
+            return bytes_.one(i32, self.items, at);
+        }
+
+        pub fn @"u64"(self: Self, at: i64) u64 {
+            return bytes_.one(u64, self.items, at);
+        }
+
+        pub fn @"i64"(self: Self, at: i64) i64 {
+            return bytes_.one(i64, self.items, at);
+        }
+
+        pub fn @"f32"(self: Self, at: i64) f32 {
+            return bytes_.one(f32, self.items, at);
+        }
+
+        pub fn @"f64"(self: Self, at: i64) f64 {
+            return bytes_.one(f64, self.items, at);
         }
 
         /// Where each one comes from. The same ones keep their order.

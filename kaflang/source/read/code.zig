@@ -36,7 +36,8 @@ fn withoutSpan(reader: *Reader) Error!Statement.Is {
         .@"return", .@"break", .@"continue", .fail => return .{ .leave = try leave(reader) },
         .@"defer" => {
             _ = reader.take();
-            return .{ .later = try call(reader) };
+            const later = try call(reader);
+            return .{ .later = if (reader.follows(.@"catch")) try expressions.rest(reader, later) else later };
         },
         .@"fn" => return .{ .function = try members.function(reader, false, .must) },
         .name => {

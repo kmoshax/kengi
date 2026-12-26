@@ -1,11 +1,56 @@
-/// Everything in the file.
+import time.*
+
+/// Everything in the file, as a text.
 pub native on read(_ path: string) -> string!
+/// Everything in the file, as it is.
+pub native on readBytes(_ path: string) -> [u8]!
+/// Makes the file, or replaces what was in it. The folders on the way are made too.
+pub native on write(_ bytes: [u8], to: string) -> void!
+
 pub native fn open(_ path: string) -> File!
 pub native fn create(_ path: string) -> File!
+
+/// A file or a folder.
+pub native fn isThere(_ path: string) -> bool
+pub native fn isFolder(_ path: string) -> bool
+
+/// When somebody wrote it for the last time.
+pub fn changed(_ path: string) -> Moment? {
+    let nanoseconds = changedAt(path) ?? return null
+    return Moment(nanoseconds)
+}
+native fn changedAt(_ path: string) -> int?
+
+/// Everything that is directly in the folder, in order. Each is a path that can be read: `maps/bridge.map` in `maps`.
+pub native fn list(_ folder: string) -> [string]!
+/// All files, also those in folders inside of it, in order.
+pub native fn listAll(_ folder: string) -> [string]!
+
+/// Also the folders on the way there. It may be there already.
+pub native fn makeFolder(_ path: string) -> void!
+/// An empty one of its own, somewhere outside. Whoever asks for it removes it.
+pub native fn makeTemporaryFolder() -> string!
+
+/// Something that is there already goes.
+pub native fn move(from: string, to: string) -> void!
+/// One file, or a link.
+pub native fn remove(_ path: string) -> void!
+/// With everything in it. It may be gone already.
+pub native fn removeFolder(_ path: string) -> void!
+
+/// The same path from the beginning of the disk on. It has to be there.
+pub native fn whole(_ path: string) -> string!
+/// `bridge.map` of `maps/bridge.map`
+pub native fn name(of: string) -> string
+/// `maps` of `maps/bridge.map`, and `.` when there is no folder in it.
+pub native fn folder(of: string) -> string
 
 pub native struct File {
     /// Fills the start of `into`, and gives how much that was. 0 is the end of the file.
     pub native on read<N: int>(_ into: &[u8; N]) -> int!
+    /// A part of the file, wherever it is. It has to be there.
+    pub native on readBytes(at: int, count: int) -> [u8]!
     pub native on write(_ bytes: [u8]) -> void!
+    pub native fn size() -> int!
     pub native fn close()
 }

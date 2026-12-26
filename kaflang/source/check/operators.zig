@@ -43,10 +43,11 @@ pub fn withLeft(body: *Body, operator: Operator, left: *const Expr, left_span: S
     const asks_case = left.type.is == .enumeration and written_right.is == .case and (operator == .@"==" or operator == .@"!=");
     if (asks_case) return isCase(body, operator, left, written_right.is.case, written_right.span);
 
+    const joins = left.type.is == .list and operator == .@"+";
     const right = if (adapts(written_right))
         try values.adapted(body, written_right, try likeOther(body, operator, left.type, written_right))
     else
-        try values.settled(body, written_right, null);
+        try values.settled(body, written_right, if (joins) left.type else null);
     return combine(body, operator, left, right, written_right.span, span);
 }
 
@@ -136,6 +137,11 @@ fn alike(body: *Body, left: *const Expr, right: *const Expr, right_span: Span, s
 fn calculated(body: *Body, operator: Operator, of: *const Expr, with: *const Expr, right_span: Span, span: Span) Error!*const Expr {
     const joins = operator == .@"+" and (of.type.is == .text or with.type.is == .text) and isWritten(of) and isWritten(with);
     if (joins) return body.expr(try body.plain(.text), .{ .join = try body.checker.arena.dupe(*const Expr, &.{ of, with }) });
+
+    if (operator == .@"+" and of.type.is == .list) {
+        const more = try fit.fit(body, with, of.type, right_span);
+        return body.expr(of.type, .{ .join = try body.checker.arena.dupe(*const Expr, &.{ of, more }) });
+    }
 
     const left = try sideBySide(body, of, span);
     const right = try sideBySide(body, with, right_span);

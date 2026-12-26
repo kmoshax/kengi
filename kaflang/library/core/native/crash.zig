@@ -28,6 +28,7 @@ fn stop(why: []const u8, from: debug.StackUnwindOptions) noreturn {
     if (is_crashing) std.process.exit(broken);
     is_crashing = true;
     process.flush();
+    if (process.before_end) |do| do();
 
     tell(&.{
         .why = why.ptr,

@@ -134,8 +134,8 @@ fn lookInside(checker: *Checker, close: *Close, type_: *const Type) void {
         },
         .interface => |interface| for (interface.promises) |promise| close.look(promise.name),
         else => {
-            const structure = (members.coreStruct(checker, type_) catch return) orelse return;
-            close.lookAtMembers(structure.declared.members);
+            const structures = members.coreStructs(checker, type_) catch return;
+            for (structures) |structure| close.lookAtMembers(structure.declared.members);
         },
     }
 }

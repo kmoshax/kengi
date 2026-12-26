@@ -1,5 +1,6 @@
 //! What the core library does in Zig, and what every program needs while it runs.
 const std = @import("std");
+const bytes = @import("native/bytes.zig");
 const crash_ = @import("native/crash.zig");
 const list = @import("native/list.zig");
 const map = @import("native/map.zig");
@@ -7,6 +8,7 @@ const owning = @import("native/owning.zig");
 const text = @import("native/text.zig");
 const values = @import("native/values.zig");
 const function = @import("native/function.zig");
+const growing = @import("native/growing.zig");
 const show = @import("native/show.zig");
 const process = @import("native/process.zig");
 const things = @import("native/things.zig");
@@ -17,6 +19,7 @@ pub const List = list.List;
 pub const Map = map.Map;
 pub const Text = text.Text;
 pub const Letter = text.Letter;
+pub const Numeral = bytes.Numeral;
 pub const Function = function.Function;
 pub const Hidden = owning.Hidden;
 
@@ -29,7 +32,12 @@ pub const crash = crash_.crash;
 pub const Panic = crash_.Panic;
 pub const fellOver = crash_.fellOver;
 pub const io = &process.io;
+pub const environ = &process.environ;
+pub const lasting = process.lasting;
+pub const before_end = &process.before_end;
 pub const memory = &process.memory;
+pub const space = process.space;
+pub const giveBack = process.giveBack;
 
 pub const copy = owning.copy;
 pub const drop = owning.drop;
@@ -43,6 +51,8 @@ pub const everywhere = owning.everywhere;
 pub const equal = values.equal;
 pub const before = values.before;
 pub const join = show.join;
+pub const joined = growing.joined;
+pub const grow = growing.grow;
 pub const written = show.written;
 pub const Show = show.Show;
 pub const showing = show.showing;
@@ -59,6 +69,7 @@ pub const allGood = turns.allGood;
 
 /// For libraries that do something slow.
 pub const elsewhere = outside.elsewhere;
+pub const beside = outside.beside;
 pub const sleep = outside.sleep;
 
 /// What a function gives that may fail.

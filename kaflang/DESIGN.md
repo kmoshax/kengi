@@ -23,7 +23,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   a library used in every line. Your own names win, and a clash between two libraries must be written out.
 - What has no mark stays inside its module. `pub` lets others use it. A `pub` field can be read by others but changed only by its own
   module, and `pub var` lets them change it too.
-- A name means one thing: nothing may hide another name. There are no global variables, only `const`.
+- A name means one thing: nothing may hide another name. There are no global variables, only `const`. `now: Moment => ...` may stand outside
+  too, and is worked out whenever it is read.
 - Brackets tell what does something from what is something, so those two may share a name. In `entity Player(max: 64)`, `max(1, 2)` is the
   function and `max` is 64. The same holds for fields and for what has a name inside a function. A field that holds a function can be
   called, so there it is the field that is meant, also when it is missing: that is a mistake, and never another function.
@@ -54,7 +55,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 | `T?` | may be missing: `a ?? b`, `a ?? return`, `a?.name`, `if let user = find(id) { }`, `while let` |
 | `T!`, `T!Mistake` | may fail, with any error or only these |
 | `fail notFound()` | leaves with an error. `return` always means success |
-| `try` | hands on the error of anything after it, as in `try a() + b()`. `catch error { ... }` handles it here, and must leave or give a value |
+| `try` | hands on the error of anything after it, as in `try a() + b()`. `catch why { ... }` handles it here and must leave, and `catch why => value` gives something else |
 | `wait` | stays for an answer from somebody else, and others may run meanwhile. One is enough for everything after it, like `try`. `wait (a(), b())` asks both at once, and fails when one of them does |
 | `send` | does not stay, and there is no answer |
 
@@ -93,6 +94,9 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   `top - 3 ..< top`. Something that receives one says `Range<int>`.
 - **Texts** hold code in `{ }`, and `\{` is a brace. `"""` begins a long one. A text has no `[0]` and no length of its own: `text.letters`
   or `text.bytes` says which is meant. `'a'` is one letter, and goes into a text by itself.
+- `a + b` puts two lists one after another, as with texts, and `list += more` moves what is there only when there is no room behind it.
+- **Bytes:** `u32(size).bytes` and `points.bytes` are numbers as they stand in a file, the smallest byte first. `bytes.u32(at: 4)` reads one,
+  and `let points: [vec3<f32>] = bytes.numbers(at: 80, count: 3)` many. The type always says how large they are in there.
 
 ## Types
 - `struct`, `enum` whose cases carry values, and `match`, which must answer every case: `1, 2 =>`, `'a'..='z' =>`, `card(number) =>`.

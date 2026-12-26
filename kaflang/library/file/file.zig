@@ -1,59 +1,99 @@
 //! Files on the disk.
 const std = @import("std");
 const core = @import("core");
-const files = std.Io.Dir.cwd;
+const Text = core.Text;
+const Bytes = core.List(u8);
+const here = std.Io.Dir.cwd;
 
-fn Result(comptime Good: type) type {
-    return core.Result(Good, core.Text);
-}
+pub const File = @import("native/open.zig").File;
+const folders = @import("native/folders.zig");
+pub const list = folders.list;
+pub const listAll = folders.listAll;
+pub const makeFolder = folders.make;
+pub const makeTemporaryFolder = folders.makeTemporary;
+pub const removeFolder = folders.remove;
 
-pub fn read(path: core.Text) Result(core.Text) {
+const failing = @import("native/failing.zig");
+const Result = failing.Result;
+const sentence = failing.sentence;
+
+pub fn read(path: Text) Result(Text) {
     const text = core.elsewhere(everythingIn, .{path.slice()}) catch |why| return .{ .bad = sentence("read", path, why) };
     return .{ .good = .own(text) };
 }
 
-fn everythingIn(path: []const u8) ![]const u8 {
-    return files().readFileAlloc(core.io.*, path, core.memory.*, .unlimited);
+pub fn readBytes(path: Text) Result(Bytes) {
+    const bytes = core.elsewhere(everythingIn, .{path.slice()}) catch |why| return .{ .bad = sentence("read", path, why) };
+    return .{ .good = .{ .items = bytes, .capacity = bytes.len } };
 }
 
-pub fn open(path: core.Text) Result(File) {
-    const file = files().openFile(core.io.*, path.slice(), .{}) catch |why| return .{ .bad = sentence("open", path, why) };
-    return .{ .good = .{ .file = file, .path = path.copied() } };
+fn everythingIn(path: []const u8) ![]u8 {
+    return here().readFileAlloc(core.io.*, path, core.memory.*, .unlimited);
 }
 
-pub fn create(path: core.Text) Result(File) {
-    const file = files().createFile(core.io.*, path.slice(), .{}) catch |why| return .{ .bad = sentence("create", path, why) };
-    return .{ .good = .{ .file = file, .path = path.copied() } };
+pub fn write(bytes: Bytes, to: Text) Result(void) {
+    core.elsewhere(replace, .{ to.slice(), bytes.items }) catch |why| return .{ .bad = sentence("write", to, why) };
+    return .{ .good = {} };
 }
 
-pub const File = struct {
-    file: std.Io.File,
-    path: core.Text,
-
-    pub fn read(self: File, into: anytype) Result(i64) {
-        const count = self.file.readStreaming(core.io.*, &.{into}) catch |why| switch (why) {
-            error.EndOfStream => 0,
-            else => return .{ .bad = sentence("read", self.path, why) },
-        };
-        return .{ .good = @intCast(count) };
-    }
-
-    pub fn write(self: File, bytes: core.List(u8)) Result(void) {
-        self.file.writeStreamingAll(core.io.*, bytes.items) catch |why| return .{ .bad = sentence("write", self.path, why) };
-        return .{ .good = {} };
-    }
-
-    pub fn close(self: File) void {
-        self.file.close(core.io.*);
-    }
-};
-
-fn sentence(comptime what: []const u8, path: core.Text, why: anyerror) core.Text {
-    const reason: []const u8 = switch (why) {
-        error.FileNotFound => "there is no such file",
-        error.AccessDenied, error.PermissionDenied => "that is not allowed",
-        error.IsDir => "it is a folder",
-        else => @errorName(why),
+fn replace(path: []const u8, bytes: []const u8) !void {
+    const whole_file: std.Io.Dir.WriteFileOptions = .{ .sub_path = path, .data = bytes };
+    here().writeFile(core.io.*, whole_file) catch |why| {
+        const folder_ = std.fs.path.dirname(path) orelse return why;
+        if (why != error.FileNotFound) return why;
+        try here().createDirPath(core.io.*, folder_);
+        try here().writeFile(core.io.*, whole_file);
     };
-    return core.join([_]core.Text{ .fixed("cannot " ++ what ++ " "), path, .fixed(": "), .fixed(reason) });
+}
+
+pub fn open(path: Text) Result(File) {
+    const file = here().openFile(core.io.*, path.slice(), .{}) catch |why| return .{ .bad = sentence("open", path, why) };
+    return .{ .good = .{ .file = file, .path = path.copied() } };
+}
+
+pub fn create(path: Text) Result(File) {
+    const file = here().createFile(core.io.*, path.slice(), .{ .read = true }) catch |why| return .{ .bad = sentence("create", path, why) };
+    return .{ .good = .{ .file = file, .path = path.copied() } };
+}
+
+pub fn isThere(path: Text) bool {
+    return known(path) != null;
+}
+
+pub fn isFolder(path: Text) bool {
+    const file = known(path) orelse return false;
+    return file.kind == .directory;
+}
+
+pub fn changedAt(path: Text) ?i64 {
+    const file = known(path) orelse return null;
+    return @intCast(file.mtime.nanoseconds);
+}
+
+fn known(path: Text) ?std.Io.File.Stat {
+    return here().statFile(core.io.*, path.slice(), .{}) catch null;
+}
+
+pub fn move(from: Text, to: Text) Result(void) {
+    here().rename(from.slice(), here(), to.slice(), core.io.*) catch |why| return .{ .bad = sentence("move", from, why) };
+    return .{ .good = {} };
+}
+
+pub fn remove(path: Text) Result(void) {
+    here().deleteFile(core.io.*, path.slice()) catch |why| return .{ .bad = sentence("remove", path, why) };
+    return .{ .good = {} };
+}
+
+pub fn whole(path: Text) Result(Text) {
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const length = here().realPathFile(core.io.*, path.slice(), &buffer) catch |why| return .{ .bad = sentence("find", path, why) };
+    return .{ .good = Text.part(buffer[0..length]).copied() };
+}
+
+pub fn name(of: Text) Text {
+    return .part(std.fs.path.basename(of.slice()));
+}
+
+pub fn folder(of: Text) Text {
+    return .part(std.fs.path.dirname(of.slice()) orelse ".");
 }

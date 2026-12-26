@@ -116,6 +116,11 @@ fn native(w: *Writer, structure: *const program.Struct) Error!void {
 pub fn home(w: *Writer, type_: *const Type) Error!void {
     switch (type_.is) {
         .letter => try w.print("core.Letter", .{}),
+        .number => {
+            try w.print("core.Numeral(", .{});
+            try write(w, type_);
+            try w.print(")", .{});
+        },
         else => try write(w, type_),
     }
 }

@@ -46,6 +46,26 @@ pub const Text = struct {
         if (self.size.owner == .itself) process.giveBack(u8, self.slice());
     }
 
+    /// Puts more letters behind these. Memory is given out in steps, so this rarely moves them.
+    pub fn grow(self: *Text, more: Bytes) void {
+        const length = self.size.count;
+        if (self.size.owner != .itself) {
+            const memory = process.space(u8, length + more.len);
+            @memcpy(memory[0..length], self.slice());
+            @memcpy(memory[length..], more);
+            self.* = .own(memory);
+            return;
+        }
+        const start = @intFromPtr(self.start);
+        const at = @intFromPtr(more.ptr);
+        const is_part = at >= start and at < start + length;
+
+        const memory = process.more(u8, @constCast(self.slice()), length + more.len);
+        const from = if (is_part) memory[at - start ..][0..more.len] else more;
+        @memcpy(memory[length..], from);
+        self.* = .own(memory);
+    }
+
     pub fn lent(self: Text) Text {
         return if (self.size.owner == .nobody) self else .part(self.slice());
     }

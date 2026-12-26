@@ -71,8 +71,10 @@ pub fn find(checker: *Checker, type_: *const Type, name: []const u8) Error!?Foun
         },
         else => {
             if (type_.number()) |number| if (partCalled(name, number)) |index| return .{ .part = index };
-            const structure = try coreStruct(checker, type_) orelse return null;
-            return inList(structure.declared.members, structure.scope, name);
+            for (try coreStructs(checker, type_)) |structure| {
+                if (inList(structure.declared.members, structure.scope, name)) |member| return member;
+            }
+            return null;
         },
     }
 }
@@ -151,6 +153,7 @@ pub fn builtInOf(checker: *Checker, made: *const Type) Error!?*const Type {
     const name = made.is.structure.name;
     if (std.mem.eql(u8, name, "Text")) return try checker.types.of(.text);
     if (std.mem.eql(u8, name, "Letter")) return try checker.types.of(.letter);
+    if (std.mem.eql(u8, name, "Bytes")) return try checker.types.list(try checker.types.number(byte));
     for (vector_names, 2..) |vector, wide| {
         if (!std.mem.eql(u8, name, vector)) continue;
         const given = made.is.structure.scope.given[0].is.type;
@@ -162,12 +165,15 @@ pub fn builtInOf(checker: *Checker, made: *const Type) Error!?*const Type {
 
 const vector_names = [_][]const u8{ "Vec2", "Vec3", "Vec4" };
 
-/// The core library says what lists, texts, letters and vectors can do, in structs of these names.
-pub fn coreStruct(checker: *Checker, type_: *const Type) Error!?*const program.Struct {
+const byte = Number.called("u8").?;
+
+/// The core library says what lists, texts, letters and numbers can do, in structs of these names. Some lists can do more
+/// than others.
+pub fn coreStructs(checker: *Checker, type_: *const Type) Error![]const *const program.Struct {
     const name: []const u8, const given: []const Given = switch (type_.is) {
         .text => .{ "Text", &.{} },
         .letter => .{ "Letter", &.{} },
-        .list => |item| .{ "List", &.{.{ .name = "T", .is = .{ .type = item } }} },
+        .list => |item| return ofList(checker, item),
         .array => |array| .{ "Array", &.{
             .{ .name = "T", .is = .{ .type = array.of } },
             .{ .name = "N", .is = .{ .number = array.size } },
@@ -176,13 +182,28 @@ pub fn coreStruct(checker: *Checker, type_: *const Type) Error!?*const program.S
             .{ .name = "K", .is = .{ .type = map.from } },
             .{ .name = "V", .is = .{ .type = map.to } },
         } },
-        .number => |number| if (number.wide > 1)
-            .{ vector_names[number.wide - 2], &.{.{ .name = "T", .is = .{ .type = try checker.types.number(number.part()) } }} }
-        else
-            return null,
-        else => return null,
+        .number => |number| .{
+            if (number.wide > 1) vector_names[number.wide - 2] else "Numeral",
+            &.{.{ .name = "T", .is = .{ .type = try checker.types.number(number.part()) } }},
+        },
+        else => return &.{},
     };
-    const declared = checker.core.names.get(name) orelse return null;
+    return checker.arena.dupe(*const program.Struct, &.{try coreStruct(checker, name, given)});
+}
+
+fn ofList(checker: *Checker, item: *const Type) Error![]const *const program.Struct {
+    var all: std.ArrayList(*const program.Struct) = .empty;
+    const given: []const Given = &.{.{ .name = "T", .is = .{ .type = item } }};
+    try all.append(checker.arena, try coreStruct(checker, "List", given));
+    if (item.number()) |number| {
+        try all.append(checker.arena, try coreStruct(checker, "Numbers", given));
+        if (number.sameKind(byte)) try all.append(checker.arena, try coreStruct(checker, "Bytes", &.{}));
+    }
+    return all.items;
+}
+
+fn coreStruct(checker: *Checker, name: []const u8, given: []const Given) Error!*const program.Struct {
+    const declared = checker.core.names.get(name).?;
     const scope: Scope = .{ .module = declared.module, .file = declared.file };
     const kept = try checker.arena.dupe(Given, given);
     const found = try declarations.typeOfItem(checker, scope, declared, kept, declared.item.name().span);

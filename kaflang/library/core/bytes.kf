@@ -1,0 +1,32 @@
+/// Every number, whatever its size and unit. Several side by side are one too, such as `vec3`.
+pub interface Number {}
+
+pub native struct Numeral<T> {
+    /// As it stands in a file: the smallest byte first, and as many as its type says. An `int` has eight.
+    pub native bytes: [u8]
+}
+
+/// What a list of numbers can do besides.
+pub native struct Numbers<T> {
+    /// All of them as they stand in a file, one after another.
+    pub native bytes: [u8]
+}
+
+/// What a list of bytes can do besides. It reads numbers that begin with their smallest byte.
+pub native struct Bytes {
+    /// As a text in which each byte is one letter, as files had it before UTF-8. `string(bytes)` is for all others.
+    pub native latin1: string
+
+    pub native fn i8(at: int) -> i8
+    pub native fn u16(at: int) -> u16
+    pub native fn i16(at: int) -> i16
+    pub native fn u32(at: int) -> u32
+    pub native fn i32(at: int) -> i32
+    pub native fn u64(at: int) -> u64
+    pub native fn i64(at: int) -> i64
+    pub native fn f32(at: int) -> f32
+    pub native fn f64(at: int) -> f64
+
+    /// One after another, of the type that is wanted: `let points: [vec3<f32>] = bytes.numbers(at: 80, count: 3)`.
+    pub native fn numbers<T: Number>(at: int, count: int) -> [T]
+}

@@ -1,6 +1,7 @@
 //! Functions as Zig sees them: how they are named, called, and handed around.
 const std = @import("std");
 const code = @import("../check/code.zig");
+const generics = @import("../check/generics.zig");
 const homes = @import("homes.zig");
 const interfaces = @import("interfaces.zig");
 const program = @import("../check/program.zig");
@@ -113,6 +114,19 @@ pub fn begin(w: *Writer, function: *const Function) Error!void {
     try w.print(".", .{});
     try w.field(function.name);
     try w.print("(", .{});
+    try onlyWanted(w, function);
+}
+
+/// Zig cannot see from the values what these types are, so it is told.
+fn onlyWanted(w: *Writer, function: *const Function) Error!void {
+    if (function.declared != .function) return;
+    const declared = function.declared.function;
+    const given = function.scope.given;
+    for (declared.generics, given[given.len - declared.generics.len ..]) |generic, each| {
+        if (each.is != .type or !generics.isOnlyWanted(declared, generic)) continue;
+        try types.write(w, each.is.type);
+        try w.print(", ", .{});
+    }
 }
 
 /// Native code says what went wrong in words, which become a `Failure`.

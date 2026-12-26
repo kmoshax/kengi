@@ -9,6 +9,15 @@ const Turn = turns.Turn;
 /// Runs a function of Zig on another thread, and stays for what it gives. Others go on meanwhile, so what it is given has
 /// to stay as it is, and it must not touch anything that kaflang holds.
 pub fn elsewhere(function: anytype, given: anytype) Given(@TypeOf(function)) {
+    return onAnother(.works, function, given);
+}
+
+/// The same for one that only waits for somebody else, perhaps for hours. It holds up nobody.
+pub fn beside(function: anytype, given: anytype) Given(@TypeOf(function)) {
+    return onAnother(.waits, function, given);
+}
+
+fn onAnother(comptime does: Does, function: anytype, given: anytype) Given(@TypeOf(function)) {
     // Another thread would only cost time.
     if (!turns.othersCould()) return @call(.auto, function, given);
 
@@ -24,10 +33,13 @@ pub fn elsewhere(function: anytype, given: anytype) Given(@TypeOf(function)) {
     };
     var known: Known = .{ .given = given };
     known.job.worker = turns.now;
-    jobs.begin(&known.job);
+    jobs.begin(&known.job, does);
     turns.stay();
+    jobs.finished(does);
     return known.answer;
 }
+
+const Does = enum { works, waits };
 
 fn Given(comptime Function: type) type {
     return @typeInfo(Function).@"fn".return_type.?;
@@ -42,22 +54,32 @@ const Job = struct {
 
 const Jobs = struct {
     group: std.Io.Group = .init,
-    running_count: usize = 0,
+    working_count: usize = 0,
+    waiting_count: usize = 0,
     line: Line = .{},
 
     /// More at once would not make a disk faster.
     const most = 64;
 
-    fn begin(self: *Jobs, job: *Job) void {
-        if (self.running_count == most) return self.line.add(&job.turn);
-        self.running_count += 1;
+    fn begin(self: *Jobs, job: *Job, does: Does) void {
+        if (does == .works and self.working_count == most) return self.line.add(&job.turn);
+        self.countOf(does).* += 1;
         self.group.concurrent(process.io, onThread, .{job}) catch @panic("there is no thread left for something slow");
     }
 
-    fn finished(self: *Jobs) void {
-        self.running_count -= 1;
+    fn finished(self: *Jobs, does: Does) void {
+        self.countOf(does).* -= 1;
+        if (does == .waits) return;
         const turn = self.line.next() orelse return;
-        self.begin(@fieldParentPtr("turn", turn));
+        self.begin(@fieldParentPtr("turn", turn), .works);
+    }
+
+    fn countOf(self: *Jobs, does: Does) *usize {
+        return if (does == .works) &self.working_count else &self.waiting_count;
+    }
+
+    fn anyRuns(self: *const Jobs) bool {
+        return self.working_count + self.waiting_count > 0;
     }
 };
 var jobs: Jobs = .{};
@@ -97,7 +119,6 @@ const Answered = struct {
         while (first) |turn| {
             first = turn.next;
             turns.ready.add(turn);
-            jobs.finished();
         }
     }
 };
@@ -148,7 +169,7 @@ var look_count: u8 = 0;
 
 /// Whether somebody outside has finished. Asking for the time takes longer, so that is only done now and then.
 pub fn look() void {
-    if (jobs.running_count > 0) answered.takeAll();
+    if (jobs.anyRuns()) answered.takeAll();
     look_count +%= 1;
     if (look_count == 0 and sleepers.items.len > 0) wakeSleepers();
 }
@@ -160,7 +181,7 @@ pub fn stay() void {
     if (sleepers.items.len > 0) wakeSleepers();
     if (turns.ready.first != null) return;
 
-    const has_nobody = jobs.running_count == 0 and sleepers.items.len == 0;
+    const has_nobody = !jobs.anyRuns() and sleepers.items.len == 0;
     if (has_nobody) @panic("those who are left wait for each other, and would wait forever");
 
     process.flush();
