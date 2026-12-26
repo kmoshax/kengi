@@ -3,6 +3,7 @@ const std = @import("std");
 const bytes = @import("native/bytes.zig");
 const crash_ = @import("native/crash.zig");
 const deep = @import("native/deep.zig");
+const each_case = @import("native/each_case.zig");
 const list = @import("native/list.zig");
 const map = @import("native/map.zig");
 const owning = @import("native/owning.zig");
@@ -19,6 +20,9 @@ const outside = @import("native/outside.zig");
 
 pub const List = list.List;
 pub const Map = map.Map;
+pub const EachCase = each_case.EachCase;
+pub const placeOf = each_case.placeOf;
+pub const forEachCase = each_case.forEachCase;
 pub const Text = text.Text;
 pub const Letter = text.Letter;
 pub const Numeral = bytes.Numeral;

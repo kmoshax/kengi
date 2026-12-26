@@ -108,6 +108,12 @@ pub native struct Array<T, N: int> {
     pub count: int => N
 }
 
+/// `[T; C]` for an enum `C`
+pub native struct EachCase<C, T> {
+    /// In the order of the cases.
+    pub values: [T] => C.all.map(case => self[case])
+}
+
 pub native struct Map<K, V> {
     pub native count: int
     pub isEmpty: bool => count == 0

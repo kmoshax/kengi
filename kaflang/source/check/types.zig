@@ -22,7 +22,7 @@ pub const Type = struct {
         number: Number,
         range: *const Type,
         list: *const Type,
-        array: struct { of: *const Type, size: u64 },
+        array: Array,
         map: struct { from: *const Type, to: *const Type },
         tuple: []const Part,
         maybe: *const Type,
@@ -38,6 +38,13 @@ pub const Type = struct {
         function: struct { receives: []const *const Type, gives: *const Type },
     };
 
+    pub const Array = struct {
+        of: *const Type,
+        size: u64,
+        /// The enum in `[Key?; Deed]`, which has one place for each of its cases.
+        cases: ?*const Type = null,
+    };
+
     pub const Part = struct { name: ?[]const u8, type: *const Type };
 
     /// Without a mistake of its own, it may fail with any.
@@ -50,6 +57,11 @@ pub const Type = struct {
     /// What is there when it is not missing.
     pub fn present(self: *const Type) *const Type {
         return if (self.is == .maybe) self.is.maybe else self;
+    }
+
+    /// `[Key?; Deed]`, with a place for each case.
+    pub fn isForCases(self: *const Type) bool {
+        return self.is == .array and self.is.array.cases != null;
     }
 
     pub fn isThing(self: *const Type) bool {

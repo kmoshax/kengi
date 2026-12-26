@@ -190,6 +190,11 @@ fn nameDefault(w: *Writer, default: *const Expr, while_: ?*const Expr) Error!voi
 }
 
 fn nameKey(w: *Writer, key: *const Expr, while_: ?*const Expr) Error!void {
-    if (key.is == .whole or key.is == .text) return;
+    const is_written_out = switch (key.is) {
+        .whole, .text => true,
+        .case => |case| case.carries.len == 0,
+        else => false,
+    };
+    if (is_written_out) return;
     try name(w, .{ .value = key }, while_);
 }

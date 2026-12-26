@@ -37,7 +37,7 @@ const tryFit = @import("fit.zig").tryFit;
 /// A value that cannot fail any more, of the wanted type.
 pub fn settled(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Error!*const Expr {
     const type_ = wanted orelse return adapted(body, written, null);
-    if (type_.is == .array and isSingle(written)) {
+    if (type_.is == .array and (isSingle(written) or isOneForAll(written, type_.is.array))) {
         return body.expr(type_, .{ .fill = try settled(body, written, type_.is.array.of) });
     }
     return fit(body, try unfailing(body, try rawAs(body, written, type_, true), written.span), type_, written.span);
@@ -55,9 +55,19 @@ pub fn within(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Erro
 }
 
 /// `var buffer: [u8; 64] = 0` puts it everywhere.
+/// `[[string]; Side] = []`. The values of several cases would stand behind their names.
+fn isOneForAll(written: *const tree.Expr, array: Type.Array) bool {
+    if (array.cases == null) return false;
+    return switch (written.is) {
+        .list => array.of.is == .list or array.of.is == .array,
+        .map => |pairs| pairs.len == 0 and array.of.is == .map,
+        else => false,
+    };
+}
+
 fn isSingle(written: *const tree.Expr) bool {
     return switch (written.is) {
-        .letter, .boolean, .null, .case => true,
+        .letter, .text, .boolean, .null, .case => true,
         else => isBareNumber(written),
     };
 }
@@ -192,6 +202,11 @@ pub fn selfValue(body: *Body, span: Span) Error!*const Expr {
     return body.expr(local.type, .{ .local = local });
 }
 
+fn failUnknown(body: *Body, name: []const u8, span: Span) Error {
+    if (names.builtIn(name) != null) return body.fail(span, "{s} is a type, and no value", .{name});
+    return body.fail(span, "there is no {s} here{f}", .{ name, close.toValue(body, name).orElsewhere() });
+}
+
 pub fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
     if (try body.use(name)) |local| {
         if (local.function) |function| return nested.asValue(body, function, span);
@@ -203,7 +218,7 @@ pub fn named(body: *Body, name: []const u8, span: Span) Error!*const Expr {
 
     const found = try names.find(body.checker, body.scope, name, span) orelse
         try names.findHidden(body.checker, body.scope, name, span) orelse
-        return body.fail(span, "there is no {s} here{f}", .{ name, close.toValue(body, name).orElsewhere() });
+        return failUnknown(body, name, span);
     switch (found) {
         .given => |given| switch (given.is) {
             .number => |number| return body.expr(try body.checker.types.number(.int), .{ .whole = number }),
@@ -449,6 +464,7 @@ pub fn needPublic(body: *Body, owner: *const Module, public: bool, name: []const
 fn indexed(body: *Body, written: *const tree.Expr, given: []const tree.Argument, span: Span) Error!*const Expr {
     const of = try settled(body, written, null);
     if (of.type.is == .map) return entryOf(body, of, given, span);
+    if (of.type.isForCases()) return ofCase(body, of, given, span);
 
     const item = switch (of.type.is) {
         .list => |item| item,
@@ -466,6 +482,14 @@ fn indexed(body: *Body, written: *const tree.Expr, given: []const tree.Argument,
 
     if (at.is != .range) return body.fail(place.span, "write the range here, such as 0..<3", .{});
     return body.expr(try body.checker.types.list(item), .{ .some = .{ .of = of, .range = at.is.range } });
+}
+
+/// `keys[.jump]`, which is always there.
+fn ofCase(body: *Body, of: *const Expr, given: []const tree.Argument, span: Span) Error!*const Expr {
+    const array = of.type.is.array;
+    if (given.len != 1 or given[0].name != null) return body.fail(span, "wanted one {f} inside [ ]", .{array.cases.?});
+    const case = try settled(body, given[0].value, array.cases);
+    return body.expr(array.of, .{ .item = .{ .of = of, .at = case } });
 }
 
 /// `counts[word]` may be missing, and `counts[word, default: 0]` is not.

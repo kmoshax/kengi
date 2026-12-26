@@ -28,7 +28,7 @@ const Looking = struct {
         return switch (type_.is) {
             .boolean, .letter, .text, .number => null,
             .maybe, .list => |of| self.at(of, where),
-            .array => |array| self.at(array.of, where),
+            .array => |array| if (array.cases == null or try self.canBeName(array.cases.?)) self.at(array.of, where) else .{ .where = where, .type = type_ },
             .map => |map| if (try self.canBeName(map.from)) self.at(map.to, where) else .{ .where = where, .type = type_ },
             .tuple => |parts| for (parts) |part| {
                 if (try self.at(part.type, where)) |found| break found;

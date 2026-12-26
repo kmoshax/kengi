@@ -148,10 +148,7 @@ fn plainType(checker: *Checker, scope: Scope, written: *const tree.Type) Error!*
     return switch (written.is) {
         .name => |name| namedType(checker, scope, name.text, name.of, written.span),
         .list => |of| types.list(try typeOf(checker, scope, of)),
-        .array => |array| types.of(.{ .array = .{
-            .of = try typeOf(checker, scope, array.of),
-            .size = try constants.count(checker, scope, array.size),
-        } }),
+        .array => |array| types.of(.{ .array = try arrayOf(checker, scope, array) }),
         .map => |map| types.of(.{ .map = .{
             .from = try typeOf(checker, scope, map.from),
             .to = try typeOf(checker, scope, map.to),
@@ -170,6 +167,37 @@ fn plainType(checker: *Checker, scope: Scope, written: *const tree.Type) Error!*
             return types.of(.{ .function = .{ .receives = receives, .gives = gives } });
         },
     };
+}
+
+fn arrayOf(checker: *Checker, scope: Scope, written: @FieldType(tree.Type.Is, "array")) Error!Type.Array {
+    const of = try typeOf(checker, scope, written.of);
+    const cases = try casesOf(checker, scope, written.size) orelse {
+        return .{ .of = of, .size = try constants.count(checker, scope, written.size) };
+    };
+    return .{ .of = of, .size = cases.is.enumeration.declared.cases.len, .cases = cases };
+}
+
+/// `Side` in `[int; Side]`. Nothing for a number, even if it is called `N`.
+fn casesOf(checker: *Checker, scope: Scope, written: *const tree.Expr) Error!?*const Type {
+    const name = try typeCalled(checker, written) orelse return null;
+    for (scope.given) |given| if (given.is == .number and std.mem.eql(u8, given.name, name)) return null;
+
+    const found = try namedType(checker, scope, name, &.{}, written.span);
+    if (found.is != .enumeration) return checker.fail(scope, written.span, "wanted a number or an enum, found {f}", .{found});
+    for (found.is.enumeration.declared.cases) |case| {
+        if (case.carries.len > 0) return checker.fail(scope, written.span, "{s} carries something, so nobody knows how many {f} there are", .{ case.name.text, found });
+    }
+    return found;
+}
+
+/// The name of a type begins with a capital letter: `Side`, `rules.Side`.
+fn typeCalled(checker: *Checker, written: *const tree.Expr) Error!?[]const u8 {
+    if (written.is == .name) return if (std.ascii.isUpper(written.is.name.text[0])) written.is.name.text else null;
+    if (written.is != .member) return null;
+
+    const member = written.is.member;
+    const is_type = member.of.is == .name and std.ascii.isUpper(member.name.text[0]);
+    return if (is_type) try std.fmt.allocPrint(checker.arena, "{s}.{s}", .{ member.of.is.name.text, member.name.text }) else null;
 }
 
 pub fn builtIn(name: []const u8) ?Type.Is {

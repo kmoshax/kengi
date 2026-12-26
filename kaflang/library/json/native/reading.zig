@@ -65,6 +65,7 @@ const Reading = struct {
                 if (@hasDecl(Value, "is_raw_json")) return self.raw(Value, mark);
                 if (@hasDecl(Value, "is_list")) return self.list(Value, mark);
                 if (@hasDecl(Value, "is_map")) return self.map(Value, mark);
+                if (@hasDecl(Value, "is_each_case")) return self.eachCase(Value, mark);
                 return if (info.is_tuple) self.tuple(Value, mark) else self.fields(Value, mark);
             },
             else => comptime unreachable,
@@ -137,6 +138,36 @@ const Reading = struct {
             self.goBack();
         }
         return found;
+    }
+
+    /// By the names of the cases, so they may change their order. What is missing has to be something that may be.
+    fn eachCase(self: *Reading, comptime Value: type, mark: Token) Error!Value {
+        if (mark != .object_begin) return self.wanted("an object", mark);
+        const start = self.from;
+        const Held = @typeInfo(@FieldType(Value, "values")).array.child;
+        var made: Value = nothingYet(Value);
+        errdefer core.drop(&made);
+        var is_there: [made.values.len]bool = @splat(false);
+
+        while (try self.name()) |written| {
+            const known = std.meta.stringToEnum(Value.Case, written) orelse {
+                try self.skip();
+                continue;
+            };
+            const place = core.placeOf(known);
+            try self.goInto(.{ .name = @tagName(known) });
+            if (is_there[place]) return self.unfit("it is there twice", .{});
+            made.values[place] = try self.one(Held, try self.next());
+            is_there[place] = true;
+            self.goBack();
+        }
+
+        if (@typeInfo(Held) == .optional) return made;
+        for (is_there, Value.cases()) |is_written, known| if (!is_written) {
+            self.from = start;
+            return self.unfit("there is no {s}", .{@tagName(known)});
+        };
+        return made;
     }
 
     /// Whatever it is, in a file it is a text.

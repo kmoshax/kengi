@@ -19,7 +19,10 @@ pub const TypeName = struct {
             .number => |number| try self.writeNumber(out, number),
             .range => |number| try out.print("Range<{f}>", .{self.with(number)}),
             .list => |item| try out.print("[{f}]", .{self.with(item)}),
-            .array => |array| try out.print("[{f}; {d}]", .{ self.with(array.of), array.size }),
+            .array => |array| if (array.cases) |cases|
+                try out.print("[{f}; {f}]", .{ self.with(array.of), self.with(cases) })
+            else
+                try out.print("[{f}; {d}]", .{ self.with(array.of), array.size }),
             .map => |map| try out.print("[{f}: {f}]", .{ self.with(map.from), self.with(map.to) }),
             .tuple => |parts| try self.writeTuple(out, parts),
             .maybe => |inside| try out.print("{f}?", .{self.with(inside)}),

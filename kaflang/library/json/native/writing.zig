@@ -57,7 +57,7 @@ fn one(out: *Stringify, value: anytype) Error!void {
         .@"struct" => |info| {
             if (@hasDecl(Value, "is_raw_json")) return out.print("{s}", .{value.json.slice()});
             if (@hasDecl(Value, "is_list")) return several(out, value.items);
-            if (@hasDecl(Value, "is_map")) return pairs(out, value);
+            if (@hasDecl(Value, "is_map") or @hasDecl(Value, "is_each_case")) return pairs(out, value);
             if (!info.is_tuple) return fields(out, value);
 
             try out.beginArray();

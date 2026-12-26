@@ -4979,3 +4979,111 @@ fn main() {
 }
 -- [heading(level: 1, text: "Hello"), paragraph(text: "This is text"), items(texts: ["one", "two"]), code(lines: ["let a = 1"])]
 -- copies of values with memory: 13
+
+== one place for each case
+import json
+
+enum Deed { jump, run, look }
+
+enum Side { left, right }
+
+struct Settings {
+    keys: [string?; Deed] = null
+    volume: [float; Side] = 0.5
+}
+
+const names: [string; Deed] = [.look: "umsehen", .jump: "springen", .run: "laufen"]
+
+fn total<C>(counts: [int; C]) -> int => counts.values.sum()
+
+fn main() -> void! {
+    var settings = Settings()
+    settings.keys[.jump] = "space"
+    settings.keys[.run] = "shift"
+    let deed = Deed.look
+    settings.keys[deed] = "mouse"
+    print(settings.keys[.jump] ?? "none")
+    settings.volume[.left] *= 0.5
+    print(settings)
+
+    for each, key in settings.keys { print("{names[each]}: {key ?? "nothing"}") }
+
+    var counts: [int; Side] = 0
+    for side in [Side.left, .right, .left] { counts[side] += 1 }
+    print(counts)
+    print(total(counts))
+    for &count in counts { count *= 10 }
+    print(counts.values)
+    print(counts == [.left: 20, .right: 10])
+
+    counts[.left], counts[.right] = counts[.right], counts[.left]
+    print(counts)
+
+    let text = json.write(settings)
+    print(text)
+    let again: Settings = json.read(text) catch why { fail why }
+    print(again == settings)
+    let older: Settings = json.read("\{\"keys\": \{\"look\": \"l\", \"crouch\": \"c\"}}") catch why { fail why }
+    print(older)
+    print(lessThanAll())
+    var texts: [[string]; Side] = []
+    texts[.left].append("a" + "b")
+    var other = texts
+    other[.right].append("c")
+    print(texts)
+    print(other)
+
+    longer(&texts[.left])
+    if let &key = settings.keys[.jump] { key += "!" }
+    settings.keys[.look] = "look"
+    print(settings.keys)
+    print(texts.values.map(list => list.count))
+    for side, list in texts {
+        texts[side] = list + ["d"]
+    }
+    print(texts)
+    print(moved()[.right])
+
+    var grid: [[int; Side]; Deed] = [.jump: 1, .run: [.left: 2, .right: 3], .look: 4]
+    grid[.run][.left] += 5
+    print(grid)
+    let empty: [[string: int]; Side] = [:]
+    print(empty)
+    let all: [[string: int]; Side] = [.left: ["a": 1], .right: [:]]
+    print(all)
+}
+
+fn longer(words: &[string]) {
+    words.append("more")
+}
+
+fn moved() -> [string; Side] => [.left: "l" + "eft", .right: "r" + "ight"]
+
+fn lessThanAll() -> string {
+    let _less: Settings = json.read("\{\"volume\": \{\"left\": 1}}") catch why { return why.message }
+    return "right"
+}
+-- space
+-- Settings(keys: [jump: "space", run: "shift", look: "mouse"], volume: [left: 0.25, right: 0.5])
+-- springen: space
+-- laufen: shift
+-- umsehen: mouse
+-- [left: 2, right: 1]
+-- 3
+-- [20, 10]
+-- true
+-- [left: 10, right: 20]
+-- {"keys":{"jump":"space","run":"shift","look":"mouse"},"volume":{"left":0.25,"right":0.5}}
+-- true
+-- Settings(keys: [jump: null, run: null, look: "l"], volume: [left: 0.5, right: 0.5])
+-- 1:12: volume: there is no right
+-- [left: ["ab"], right: []]
+-- [left: ["ab"], right: ["c"]]
+-- [jump: "space!", run: "shift", look: "look"]
+-- [2, 0]
+-- [left: ["ab", "more", "d"], right: ["d"]]
+-- right
+-- [jump: [left: 1, right: 1], run: [left: 7, right: 3], look: [left: 4, right: 4]]
+-- [left: [:], right: [:]]
+-- [left: ["a": 1], right: [:]]
+-- copies of values with memory: 8

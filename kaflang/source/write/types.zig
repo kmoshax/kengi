@@ -22,6 +22,13 @@ pub fn write(w: *Writer, type_: *const Type) Error!void {
             try write(w, of);
         },
         .array => |array| {
+            if (array.cases) |cases| {
+                try w.print("core.EachCase(", .{});
+                try write(w, cases);
+                try w.print(", ", .{});
+                try write(w, array.of);
+                return w.print(")", .{});
+            }
             try w.print("[{d}]", .{array.size});
             try write(w, array.of);
         },

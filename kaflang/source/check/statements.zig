@@ -269,7 +269,13 @@ fn itemTypes(body: *Body, type_: *const Type, loop: tree.For) Error![]const *con
     const count = loop.names.len;
     const item = switch (type_.is) {
         .range, .list => |item| item,
-        .array => |array| array.of,
+        .array => |array| blk: {
+            const cases = array.cases orelse break :blk array.of;
+            if (loop.lent and count == 1) break :blk array.of;
+            if (loop.lent) return body.fail(loop.of.span, "only what is in it can be lent: for &value in", .{});
+            if (count != 2) return body.fail(loop.of.span, "this has two names in a loop: for case, value in. With .values it is one", .{});
+            return body.checker.arena.dupe(*const Type, &.{ cases, array.of });
+        },
         .map => |map| {
             if (count != 2) return body.fail(loop.of.span, "a map has two names in a loop: for key, value in. With .keys or .values it is one", .{});
             return body.checker.arena.dupe(*const Type, &.{ map.from, map.to });

@@ -68,7 +68,8 @@ const Search = struct {
             .array => |array| if (type_.is == .array) {
                 try self.compare(array.of, type_.is.array.of);
                 if (array.size.is != .name) return;
-                if (self.indexOf(array.size.is.name.text)) |index| self.keep(index, .{ .number = type_.is.array.size });
+                const size: Is = if (type_.is.array.cases) |cases| .{ .type = cases } else .{ .number = type_.is.array.size };
+                if (self.indexOf(array.size.is.name.text)) |index| self.keep(index, size);
             },
             .map => |map| if (type_.is == .map) {
                 try self.compare(map.from, type_.is.map.from);

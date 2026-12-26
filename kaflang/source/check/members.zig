@@ -180,7 +180,10 @@ pub fn coreStructs(checker: *Checker, type_: *const Type) Error![]const *const p
         .letter => .{ "Letter", &.{} },
         .range => |item| .{ "Range", &.{.{ .name = "T", .is = .{ .type = item } }} },
         .list => |item| return ofList(checker, item),
-        .array => |array| .{ "Array", &.{
+        .array => |array| if (array.cases) |cases| .{ "EachCase", &.{
+            .{ .name = "C", .is = .{ .type = cases } },
+            .{ .name = "T", .is = .{ .type = array.of } },
+        } } else .{ "Array", &.{
             .{ .name = "T", .is = .{ .type = array.of } },
             .{ .name = "N", .is = .{ .number = array.size } },
         } },

@@ -3,6 +3,7 @@ const std = @import("std");
 const tree = @import("../tree.zig");
 const units = @import("units.zig");
 const values = @import("values.zig");
+const Open = @import("matches.zig").Open;
 const Body = @import("body.zig").Body;
 const Error = @import("checker.zig").Error;
 const Exact = @import("exact.zig").Exact;
@@ -226,6 +227,7 @@ fn allAlike(body: *Body, written: []const *const tree.Expr, found: []*const Expr
 
 pub fn list(body: *Body, written: []const *const tree.Expr, wanted: ?*const Type, span: Span) Error!*const Expr {
     const like = inside(wanted);
+    if (like != null and like.?.isForCases()) return body.fail(span, "each value stands behind its case here, as in [.{s}: ...]", .{firstCase(like.?)});
     const array_size: ?u64 = if (body.insists and like != null and like.?.is == .array) like.?.is.array.size else null;
     if (array_size) |size| if (size != written.len) return body.fail(span, "wanted {d} values, found {d}", .{ size, written.len });
 
@@ -248,6 +250,7 @@ pub fn list(body: *Body, written: []const *const tree.Expr, wanted: ?*const Type
 /// `[0; 100]`. The value is worked out once, and then copied.
 pub fn repeated(body: *Body, written: *const tree.Expr, count: *const tree.Expr, wanted: ?*const Type) Error!*const Expr {
     const like = inside(wanted);
+    if (like != null and like.?.isForCases()) return body.fail(count.span, "{f} says how many there are, so the value stands alone", .{like.?});
     if (body.insists and like != null and like.?.is == .array) return repeatedIn(body, written, count, like.?);
 
     const known = if (like != null and like.?.is == .list) like.?.is.list else null;
@@ -266,6 +269,7 @@ fn repeatedIn(body: *Body, written: *const tree.Expr, count: *const tree.Expr, t
 
 pub fn map(body: *Body, written: []const [2]*const tree.Expr, wanted: ?*const Type, span: Span) Error!*const Expr {
     const like = inside(wanted);
+    if (like != null and like.?.isForCases()) return forCases(body, written, like.?, span);
     const known = if (like != null and like.?.is == .map) like else null;
     if (written.len == 0 and known == null) return body.fail(span, "say what is in this map, such as let a: [string: int] = [:]", .{});
 
@@ -282,4 +286,32 @@ pub fn map(body: *Body, written: []const [2]*const tree.Expr, wanted: ?*const Ty
     const pairs = try arena.alloc([2]*const Expr, written.len);
     for (pairs, keys, contents) |*pair, key, value| pair.* = .{ key, value };
     return body.expr(try body.plain(.{ .map = .{ .from = from, .to = to } }), .{ .map = pairs });
+}
+
+fn firstCase(type_: *const Type) []const u8 {
+    const cases = type_.is.array.cases.?.is.enumeration.declared.cases;
+    return cases[0].name.text;
+}
+
+/// `[.left: 1, .right: 2]`, where every case has a value. They are worked out in the order of the cases.
+fn forCases(body: *Body, written: []const [2]*const tree.Expr, type_: *const Type, span: Span) Error!*const Expr {
+    const array = type_.is.array;
+    const cases = array.cases.?.is.enumeration.declared.cases;
+    const found = try body.checker.arena.alloc(?*const tree.Expr, cases.len);
+    @memset(found, null);
+    for (written) |pair| {
+        const key = try values.settled(body, pair[0], array.cases);
+        if (key.is != .case) return body.fail(pair[0].span, "wanted the name of a case, as in .{s}", .{firstCase(type_)});
+        const place = &found[key.is.case.index];
+        if (place.* != null) return body.fail(pair[0].span, "{s} has a value already", .{cases[key.is.case.index].name.text});
+        place.* = pair[1];
+    }
+
+    var open: Open = .{};
+    for (cases, found) |case, value| if (value == null) try open.names.append(body.checker.arena, case.name.text);
+    if (open.names.items.len > 0) return body.fail(span, "{f} no value", .{open});
+
+    const items = try body.checker.arena.alloc(*const Expr, cases.len);
+    for (items, found) |*item, value| item.* = try values.settled(body, value.?, array.of);
+    return body.expr(type_, .{ .list = items });
 }

@@ -165,6 +165,9 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   missing: `open?.visitors`. A state may carry values, `state closed(reason: string)`, and the first one is where it begins.
   `state = .closed(reason)` changes it at once, and nothing of the old state can be used after that. A handler of the state wins over one
   of the same name outside of it, which is for all other states.
+- `keys: [Key?; Deed] = null` has one place for each case of the enum `Deed`, and `keys[.jump]` is always there. Nobody counts the cases,
+  and `[.left: 1, .right: 2]` for an `[int; Side]` has to name every one. `for deed, key in keys` goes through them in the order of the
+  cases, which is also the order in which they are worked out. A file has them by their names.
 - `payment == .card` asks which case it is, whatever it carries, and is false when there is no payment. `Weekday.all` is every case, when none of them carries something.
 - **`kind`** lets a library add a word of its own, such as `actor` or `service`, and says what its handlers are given. With
   `using page: Page` the functions of what is given are called directly. Only the handler that is given one can call them, so nothing else

@@ -81,7 +81,8 @@ pub fn tryFit(body: *Body, value: *const Expr, to: *const Type, span: Span) Erro
             return if (items) |fitting| try body.expr(to, .{ .list = fitting }) else null;
         },
         .array => |array| {
-            const items = if (value.is == .list and value.is.list.len == array.size) try allFit(body, value.is.list, array.of, span) else null;
+            const has_all = value.is == .list and value.is.list.len == array.size and array.cases == null;
+            const items = if (has_all) try allFit(body, value.is.list, array.of, span) else null;
             return if (items) |fitting| try body.expr(to, .{ .list = fitting }) else null;
         },
         .tuple => |parts| return writtenAs(body, value, parts, to, span),

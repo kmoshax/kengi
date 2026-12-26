@@ -2174,3 +2174,58 @@ fn main() {
 -- 24:9 Side has no .up
 -- 27:19 Side has no .up
 -- 28:25 this is one too many: it takes nothing
+
+== a value for each case
+enum Side { left, right }
+enum Shape { round(radius: int), flat }
+struct Pair { side: Side }
+
+fn main() {
+    let listed: [int; Side] = [1, 2]
+    let some: [int; Side] = [.left: 1]
+    let twice: [int; Side] = [.left: 1, .left: 2, .right: 3]
+    let none: [int; Side] = [:]
+    let repeated: [int; Side] = [0; 2]
+    let shapes: [int; Shape] = 0
+    let pairs: [int; Pair] = 0
+    let texts: [int; string] = 0
+    let floats: [int; Sides] = 0
+    let side = Side.left
+    let named: [int; Side] = [side: 1, .right: 2]
+}
+-- 6:31 each value stands behind its case here, as in [.left: ...]
+-- 7:29 right has no value
+-- 8:41 left has a value already
+-- 9:29 left and right have no value
+-- 10:37 [int; Side] says how many there are, so the value stands alone
+-- 11:23 round carries something, so nobody knows how many Shape there are
+-- 12:22 wanted a number or an enum, found Pair
+-- 13:22 string is a type, and no value
+-- 14:23 there is no type called Sides, but there is Side
+-- 16:31 wanted the name of a case, as in .left
+
+== a place for each case
+enum Side { left, right }
+
+fn main() {
+    var counts: [int; Side] = 0
+    print(counts[0])
+    print(counts[.up])
+    counts[.left] = "a"
+    for count in counts { print(count) }
+    for &side, count in counts { count += 1 }
+    print(counts.count)
+    var three: [int; 3] = counts
+    three = 1
+    print(counts[.left, default: 1])
+    print(counts[0..<1])
+}
+-- 5:18 wanted Side, found int
+-- 6:18 Side has no .up
+-- 7:21 wanted int, found string
+-- 8:18 this has two names in a loop: for case, value in. With .values it is one
+-- 9:25 only what is in it can be lent: for &value in
+-- 10:18 [int; Side] has no count
+-- 11:27 wanted [int; 3], found [int; Side]
+-- 13:11 wanted one Side inside [ ]
+-- 14:18 wanted Side, found Range<int>

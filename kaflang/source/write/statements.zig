@@ -274,7 +274,7 @@ const Each = @FieldType(code.Statement, "each");
 
 fn goThrough(w: *Writer, each: Each) Error!void {
     if (each.of.type.is == .range) return throughRange(w, each.of, each.locals[0], each.body);
-    if (each.of.type.is == .map) return throughMap(w, each);
+    if (each.of.type.is == .map or (each.locals.len == 2 and each.of.type.isForCases())) return throughPairs(w, each);
 
     const home = try homeOf(w, each);
     const gives_items = home != null and last_uses.givesItems(each) and w.kept.contains(each.locals[0]);
@@ -282,7 +282,7 @@ fn goThrough(w: *Writer, each: Each) Error!void {
 
     try w.print("for (", .{});
     if (home) |number| try w.print("of_{d}", .{number}) else if (each.lent) try values.place(w, each.of) else try values.write(w, each.of);
-    const ending = if (each.of.type.is == .list) ".items" else if (each.lent) "[0..]" else "";
+    const ending = if (each.of.type.is == .list) ".items" else if (each.of.type.isForCases()) ".values[0..]" else if (each.lent) "[0..]" else "";
     try w.print("{s}) |{s}", .{ ending, if (each.lent) "*" else "" });
 
     const locals = each.locals;
@@ -336,12 +336,13 @@ fn homeOf(w: *Writer, each: Each) Error!?usize {
     return number;
 }
 
-fn throughMap(w: *Writer, each: Each) Error!void {
+/// A map, or `for side, count in counts`, which has a value for each case.
+fn throughPairs(w: *Writer, each: Each) Error!void {
     const home = try homeOf(w, each);
     const number = w.helper();
-    try w.print("{{\nconst map_{d} = ", .{number});
+    try w.print("{{\nconst pairs_{d} = ", .{number});
     if (home) |of| try w.print("of_{d}", .{of}) else try values.write(w, each.of);
-    try w.print(";\nfor (map_{d}.keySlice(), map_{d}.valueSlice()) |", .{ number, number });
+    try w.print(";\nfor (pairs_{d}.keySlice(), pairs_{d}.valueSlice()) |", .{ number, number });
     for (each.locals, 0..) |local, i| {
         if (i > 0) try w.print(", ", .{});
         try w.name(local.name, local.id);

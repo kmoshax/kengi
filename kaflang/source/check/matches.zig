@@ -173,7 +173,7 @@ fn needEveryCase(body: *Body, type_: *const Type, arms: []const Match.Arm, span:
 }
 
 /// `zero, two and many have`
-const Open = struct {
+pub const Open = struct {
     names: std.ArrayList([]const u8) = .empty,
 
     pub fn format(self: Open, out: *std.Io.Writer) std.Io.Writer.Error!void {

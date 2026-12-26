@@ -162,12 +162,13 @@ fn expression(w: *Writer, value: *const Expr, want: Want) Error!void {
         },
         .fill => |item| {
             if (borrowing.ownerOf(w, item) == .nobody) {
+                const is_for_cases = value.type.isForCases();
                 try start(w, value.type);
-                try w.print("@splat(", .{});
+                try w.print("{s}@splat(", .{if (is_for_cases) ".{ .values = " else ""});
                 try write(w, item);
-                return w.print("))", .{});
+                return w.print("){s})", .{if (is_for_cases) " }" else ""});
             }
-            try w.print("core.everywhere(", .{});
+            try w.print("core.{s}(", .{if (value.type.isForCases()) "forEachCase" else "everywhere"});
             try types.write(w, value.type);
             try w.print(", ", .{});
             try kept(w, item);
@@ -445,6 +446,11 @@ fn placeFor(w: *Writer, value: *const Expr, what: enum { looking, changing }) Er
         },
         .item => |item| {
             try placeFor(w, item.of, what);
+            if (item.of.type.isForCases()) {
+                try w.print(".values[core.placeOf(", .{});
+                try write(w, item.at);
+                return w.print(")]", .{});
+            }
             if (item.of.type.is == .list) try w.print(".items", .{});
             try lines.comeTo(w, value);
             try w.print("[core.place(", .{});
@@ -559,10 +565,11 @@ fn makeCase(w: *Writer, type_: *const Type, index: usize, carries: []const *cons
 
 fn list(w: *Writer, type_: *const Type, items: []const *const Expr) Error!void {
     if (type_.is == .array) {
+        const is_for_cases = type_.isForCases();
         try start(w, type_);
-        try w.print(".{{ ", .{});
+        try w.print("{s}.{{ ", .{if (is_for_cases) ".{ .values = " else ""});
         try several(w, items, kept);
-        return w.print(" }})", .{});
+        return w.print(" }}{s})", .{if (is_for_cases) " }" else ""});
     }
     if (items.len == 0) return typed(w, type_, ".{{}}", .{});
     try types.write(w, type_);
