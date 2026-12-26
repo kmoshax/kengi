@@ -41,7 +41,7 @@ pub const Garden = struct {
         defer patterns.free(gpa);
 
         const forest: Forest = try .init(gpa, gpu, share.kinds[0..share.kind_count]);
-        const placing: Placing = try .init(gpa, share.placed[0..share.placed_count], forest.kinds.items[0..share.kind_count]);
+        const placing: Placing = try .init(gpa, share.placed[0..share.placed_count], forest.known[0..share.kind_count]);
         defer placing.free(gpa);
 
         const squares = share.squares[0 .. @as(usize, share.side) * share.side];

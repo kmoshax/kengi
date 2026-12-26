@@ -12,6 +12,8 @@ const most_models = plants.most_kinds * models_of_kind;
 
 pub const Forest = struct {
     kinds: vk.Buffer(layout.Kind),
+    /// The same for the processor, which reads very slowly what is in the memory of the GPU.
+    known: [plants.most_kinds]layout.Kind = undefined,
     models: vk.Buffer(layout.Model),
     sticks: vk.Buffer(layout.Stick),
     sprays: vk.Buffer(layout.Spray),
@@ -87,12 +89,14 @@ pub const Forest = struct {
             stick += one.sticks.len;
             spray += one.sprays.len;
         }
-        for (descriptions, self.kinds.items[0..descriptions.len], 0..) |plant, *kind, number| {
+        const known = self.known[0..descriptions.len];
+        for (descriptions, known, 0..) |plant, *kind, number| {
             const models = grown[number * models_of_kind ..][0..models_of_kind];
             kind.* = describe(plant, models);
             kind.models = self.models.address.plus(number * models_of_kind);
             self.highest = @max(self.highest, kind.height * plants.most_size);
         }
+        @memcpy(self.kinds.items[0..known.len], known);
     }
 
     /// How much light a metre of this crown takes away, as a power of e.

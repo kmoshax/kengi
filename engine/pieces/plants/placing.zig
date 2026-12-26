@@ -1,6 +1,7 @@
 //! Looks at what a map puts somewhere: how crowded each plant grew, and where its leaves are in the way of light.
 const std = @import("std");
 const plants = @import("plants");
+const Crowd = @import("crowd.zig").Crowd;
 const layout = plants.layout;
 
 pub const Placing = struct {
@@ -14,8 +15,12 @@ pub const Placing = struct {
     pub fn init(gpa: std.mem.Allocator, placed: []const plants.Placed, kinds: []const layout.Kind) !Placing {
         const known = try gpa.alloc(layout.Placed, placed.len);
         errdefer gpa.free(known);
+
+        var scratch: std.heap.ArenaAllocator = .init(gpa);
+        defer scratch.deinit();
+        const crowds: []const Crowd = try Crowd.sortAll(scratch.allocator(), placed, kinds);
         for (placed, known) |plant, *one| {
-            const neighbours: Neighbours = .around(plant, placed, kinds);
+            const neighbours: Neighbours = .around(plant, crowds, kinds);
             one.* = .{
                 .foot = plant.foot,
                 .size = plant.size,
@@ -41,19 +46,28 @@ const Neighbours = struct {
     room: [2]f32,
 
     const Ways = std.bit_set.IntegerBitSet(16);
+    /// Whoever is lower than this share of a plant takes no light from it.
+    const as_high = 0.7;
+    /// Nor does anybody farther away than this many times what both reach.
+    const as_near = 1.3;
 
     /// Looks into all directions for something that is about as high and stands so near that it takes light away.
-    fn around(plant: plants.Placed, all: []const plants.Placed, kinds: []const layout.Kind) Neighbours {
+    fn around(plant: plants.Placed, crowds: []const Crowd, kinds: []const layout.Kind) Neighbours {
         const height = kinds[plant.kind].height * plant.size;
         const reach = kinds[plant.kind].reach * plant.size;
         var closed: Ways = .empty;
-        for (all) |other| {
-            const x = other.foot[0] - plant.foot[0];
-            const z = other.foot[2] - plant.foot[2];
-            const far = @sqrt(x * x + z * z);
-            const other_reach = kinds[other.kind].reach * other.size;
-            const is_near = far > 0.01 and far < (reach + other_reach) * 1.3;
-            if (is_near and kinds[other.kind].height * other.size > height * 0.7) close(&closed, std.math.atan2(z, x), std.math.atan2(other_reach * 0.8, far));
+        for (crowds, kinds) |*crowd, kind| {
+            if (crowd.height <= height * as_high) continue;
+
+            var near = crowd.near(plant.foot, (reach + crowd.reach) * as_near);
+            while (near.next()) |others| for (others) |other| {
+                const x = other.foot[0] - plant.foot[0];
+                const z = other.foot[2] - plant.foot[2];
+                const far = @sqrt(x * x + z * z);
+                const other_reach = kind.reach * other.size;
+                const is_near = far > 0.01 and far < (reach + other_reach) * as_near;
+                if (is_near and kind.height * other.size > height * as_high) close(&closed, std.math.atan2(z, x), std.math.atan2(other_reach * 0.8, far));
+            };
         }
         return .of(closed);
     }
