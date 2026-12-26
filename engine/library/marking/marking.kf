@@ -1,6 +1,5 @@
 //! What is left on walls and on the ground and stays there: holes, burns, tracks.
 import engine.*
-import math.*
 
 /// A shader in the folder `marks` beside the game, which says what such a mark looks like. `import marks` has a name for each of them, and
 /// `pieces/marks/look.slang` in the engine says what they are asked.

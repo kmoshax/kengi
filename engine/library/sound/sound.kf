@@ -1,7 +1,6 @@
 //! What one hears. The engine finds the way from every sound to whoever listens: how far it is, what stands between, and what the place
 //! around answers. So a sound is described as it is one metre away, in the open, and with nothing after it.
 import engine.*
-import math.*
 
 /// How loud something is one metre away, as a meter on "fast" shows it: a breath 20dB, a step 55dB, a voice 65dB, a hammer 100dB, a banger
 /// 140dB. As a difference, 6dB more is twice the pressure, and 10dB more sounds twice as loud.

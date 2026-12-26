@@ -1,5 +1,4 @@
 import engine.*
-import math.*
 
 /// What cloth can lie on: skin, or what is worn already.
 pub native struct Layer {

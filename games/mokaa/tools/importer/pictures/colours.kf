@@ -1,5 +1,4 @@
 import original.*
-import program.*
 import rules.*
 
 const averagesAtOnce = 32
@@ -53,28 +52,16 @@ fn averagesOf(_ paths: [string: string], _ packs: Packs) -> [string: vec3]! {
     for _, path in paths { seen[path] = true }
     let pictures = namesIn(seen)
 
+    let found = try wait pictures.mapTogether(path => try wait averageOf(path, packs), atMost: averagesAtOnce)
     var averages: [string: vec3] = [:]
-    for round in 0 ..< (pictures.count + averagesAtOnce - 1) / averagesAtOnce {
-        let some = pictures[round * averagesAtOnce ..< min((round + 1) * averagesAtOnce, pictures.count)]
-        var running: [Running] = []
-        for path in some { running.append(try averaging(try wait pictureAt(path, packs)).start()) }
-        for i in 0..<some.count { averages[some[i]] = try averageIn(try wait running[i].finish(), some[i]) }
-    }
+    for i in 0..<pictures.count { averages[pictures[i]] = found[i] }
     return averages
 }
 
 /// Added up as light and not as numbers in a file. What is clear counts for nothing.
-fn averaging(_ picture: Picture) -> Program {
-    let format = "%[fx:s.r] %[fx:s.g] %[fx:s.b]"
-    return Program(
-        "magick",
-        [picture.source, "-colorspace", "RGB", "-scale", "1x1!", "-format", format, "info:"],
-        input: picture.bytes,
-    )
-}
-
-fn averageIn(_ ended: Ended, _ path: string) -> vec3! {
-    let parts = ended.printed.split(" ").map(word => word.trimmed().toFloat() ?? 0)
-    if !ended.isGood || parts.count != 3 { fail Failure("{path} has no average: {ended.complained}") }
+fn averageOf(_ path: string, _ packs: Packs) -> vec3! {
+    let picture = try wait pictureAt(path, packs)
+    let parts = try wait picture.numbers("%[fx:s.r] %[fx:s.g] %[fx:s.b]", ["-colorspace", "RGB", "-scale", "1x1!"])
+    if parts.count != 3 { fail Failure("{path} has no average") }
     return (parts[0], parts[1], parts[2])
 }

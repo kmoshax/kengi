@@ -3686,3 +3686,27 @@ fn run(_ name: string, _ words: [string]) -> string! {
 -- no: cannot write /real: that is not allowed
 -- newer true 2
 -- copies of values with memory: 7
+
+== parts of a text are replaced, and numbers keep their decimals
+import math.*
+
+fn main() {
+    print("a//b//c".replaced("//", by: "/"))
+    print("[{"aaa".replaced("a", by: "aa")}] [{"none".replaced("x", by: "y")}] [{"xx".replaced("x", by: "")}] [{"".replaced("x", by: "y")}]")
+    print("سلام عليكم".replaced("سلام", by: "السلام"))
+    print("{fixed(2.5, decimals: 2)} {fixed(13.4467, decimals: 1)} {fixed(-0.04, decimals: 1)} {fixed(-1.26, decimals: 1)}")
+    print("{fixed(12, decimals: 0)} {fixed(0.5, decimals: 0)} {fixed(1e21, decimals: 1)} {fixed(0, decimals: 3)}")
+}
+-- a/b/c
+-- [aaaaaa] [none] [] []
+-- السلام عليكم
+-- 2.50 13.4 0.0 -1.3
+-- 12 1 1000000000000000000000.0 0.000
+
+== a range is asked like a list
+fn main() {
+    print("{(1..<10).any(n => n * n == 49)} {(1..<10).all(n => n < 9)} {(1..<10).find(n => n * n > 30)}")
+    print("{(5..<5).any(_ => true)} {(5..<5).all(_ => false)} {('a'..='z').find(letter => letter > 'd')}")
+}
+-- true false 6
+-- false true e

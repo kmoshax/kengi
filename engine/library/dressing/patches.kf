@@ -1,5 +1,4 @@
 import engine.*
-import math.*
 
 fn patchOn(_ sheet: Cloth, _ middle: Spot, _ size: vec2<m>, _ thick: m, lift: m) -> [[Knot]] {
     let cell = min(8mm, min(size.x, size.y) / 6)

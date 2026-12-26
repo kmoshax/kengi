@@ -1,5 +1,4 @@
 import engine.*
-import math.*
 import water.*
 
 /// The sea around the island and the lake in it are one water. Where there is a block of water, it can go.

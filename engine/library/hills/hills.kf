@@ -1,6 +1,5 @@
 //! Hills to walk on, as high as a function says. The middle of them is at x 0 and z 0.
 import engine.*
-import math.*
 
 /// What every soil has to say. A game lists its soils in an enum of up to five, and the first one is wherever no other is.
 pub interface Soil {

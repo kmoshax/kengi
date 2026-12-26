@@ -1,7 +1,6 @@
 //! A yard with a wall around it, and a low ramp in the middle that crates slide down from.
 import building.*
 import engine.*
-import math.*
 
 const half = 13m
 

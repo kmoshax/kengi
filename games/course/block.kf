@@ -1,5 +1,4 @@
 import engine.*
-import math.*
 import physics.*
 
 const wide = 0.7m

@@ -19,5 +19,26 @@ pub native struct Range<T> {
         return kept
     }
 
+    pub fn find(_ fits: &fn(T) -> bool) -> T? {
+        for item in self {
+            if fits(item) { return item }
+        }
+        return null
+    }
+
+    pub fn any(_ fits: &fn(T) -> bool) -> bool {
+        for item in self {
+            if fits(item) { return true }
+        }
+        return false
+    }
+
+    pub fn all(_ fit: &fn(T) -> bool) -> bool {
+        for item in self {
+            if !fit(item) { return false }
+        }
+        return true
+    }
+
     pub fn reversed() -> [T] => map(item => item).reversed()
 }

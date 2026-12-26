@@ -1,5 +1,4 @@
 //! A match that several people play together. One computer decides what happens, and all others see it.
-import math.*
 
 pub unit m
 pub unit cm = 0.01m

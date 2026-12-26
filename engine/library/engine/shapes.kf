@@ -1,5 +1,4 @@
 //! Things made of triangles, from the files in `shapes/` beside the game. `import shapes` has a name for each of them.
-import math.*
 
 pub struct Shape {
     /// Its place among all of them.

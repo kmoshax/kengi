@@ -1,6 +1,5 @@
 //! A world made of blocks. Each is a metre large. The middle of the world is at x 0 and z 0, and its floor is at y 0.
 import engine.*
-import math.*
 
 /// What every kind of block has to say. A game lists its kinds in an enum, and the first one is what is there when nothing is. Whoever
 /// moves goes only through water.

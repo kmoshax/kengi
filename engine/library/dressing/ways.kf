@@ -1,5 +1,4 @@
 import engine.*
-import math.*
 
 /// A line through a body, and the cloth goes around it.
 pub native struct Way {

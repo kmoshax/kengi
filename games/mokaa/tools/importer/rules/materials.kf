@@ -170,7 +170,7 @@ pub fn isShown(_ paint: Paint, _ surfaces: Surfaces) -> bool {
 /// The original shows it in place of a window that somebody has shot at.
 fn isBrokenPane(_ paint: string) -> bool {
     let behind = lastName(paint).split("window")
-    return behind[1 ..< behind.count].any(word => word.contains("broken"))
+    return behind[1..<behind.count].any(word => word.contains("broken"))
 }
 
 /// What stands around says nothing about what it is made of, so it has no flags.

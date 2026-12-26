@@ -10,6 +10,8 @@ pub native struct Text {
     /// What stands between spaces and signs.
     pub native fn words() -> [string]
     pub native fn split(_ between: string) -> [string]
+    /// Every `part` in it has become something else, from the first to the last. What came in that way is not looked at again.
+    pub native fn replaced(_ part: string, by: string) -> string
     pub native fn trimmed() -> string
     pub native fn lowercased() -> string
     pub native fn uppercased() -> string

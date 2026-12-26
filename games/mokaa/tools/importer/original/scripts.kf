@@ -53,7 +53,7 @@ fn readScript(_ text: string, _ scripts: &[string: Script]) {
             depth == 0 => { name = words[0] }
             depth == 1 && words[0] == "surfaceparm" => { flags = flags | flagOf(wordAt(words, 1)) }
             depth == 2 => readLayer(&layers[layers.count - 1], words)
-            else => { }
+            else => {}
         }
     }
 }
@@ -72,14 +72,14 @@ fn readLayer(_ layer: &Layer, _ words: [string]) {
             layer.blends = ["blend", "gl_src_alpha gl_one_minus_src_alpha"].contains(how)
         }
         "alphafunc" => { layer.isCut = true }
-        else => { }
+        else => {}
     }
 }
 
 fn scriptOf(_ layers: [Layer], _ flags: int) -> Script {
     let shown = layers.filter(layer => layer.picture != null && !layer.isMirrored)
     var glow: string? = null
-    for i in 1 ..< max(1, shown.count) {
+    for i in 1..<max(1, shown.count) {
         if shown[i].shines { glow = glow ?? shown[i].picture }
     }
     return Script(

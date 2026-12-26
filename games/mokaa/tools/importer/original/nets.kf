@@ -1,5 +1,4 @@
 //! Nets of points, which is what curved patches and open ground are made of.
-import math.*
 
 pub struct Net {
     pub points: [Point]

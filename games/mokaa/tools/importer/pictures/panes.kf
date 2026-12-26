@@ -54,7 +54,7 @@ fn spreadOneWay(_ values: [u8], _ by: int, _ colour: u8, step: int, lines: int, 
         var done = 0
         for i in 0..<long {
             if values[line * next + i * step] != colour { continue }
-            for near in max(done, i - by) ..< min(i + by + 1, long) { changed[line * next + near * step] = colour }
+            for near in max(done, i - by)..<min(i + by + 1, long) { changed[line * next + near * step] = colour }
             done = i + by + 1
         }
     }

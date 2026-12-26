@@ -1,5 +1,4 @@
 import engine.*
-import math.*
 
 const colors = [rgb(0xe0523a), rgb(0x3a86e0), rgb(0xe8b83a), rgb(0x52b36a)]
 const side = 6m

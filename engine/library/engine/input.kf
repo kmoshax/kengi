@@ -1,4 +1,3 @@
-import math.*
 
 /// What somebody does with the keyboard, the mouse and a gamepad. What each key means is the game's own affair.
 pub struct Input {

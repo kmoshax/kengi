@@ -1,6 +1,5 @@
 //! A sea, lakes and pools with waves. All computers know the same waves at the same time, so nothing about them is sent.
 import engine.*
-import math.*
 
 /// All the water there is. Whichever is named, everything here asks about the water that is at the place.
 pub native struct Water {

@@ -2,7 +2,6 @@
 //!
 //! What was scanned from real things comes with `import materials`: a library that is made while building, with a name for every
 //! folder in `materials/` beside the game.
-import math.*
 
 pub struct Material {
     /// Before any light falls on it. What was scanned is dyed with it.

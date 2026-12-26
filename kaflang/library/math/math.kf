@@ -16,6 +16,9 @@ pub native fn power(_ value: float, _ exponent: float) -> float
 pub native fn exp(_ value: float) -> float
 pub native fn log(_ value: float) -> float
 
+/// As a text that always has so many digits behind the point: `fixed(2.5, decimals: 2)` is `2.50`.
+pub native fn fixed(_ value: float, decimals: int) -> string
+
 /// From 0 to 1, as if by chance, but always the same for the same number.
 pub native fn chance(_ number: int) -> float
 

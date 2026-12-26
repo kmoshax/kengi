@@ -1,0 +1,26 @@
+//! Takes the recordings that mokaa can use. The game finds them through a link, and also runs without them:
+//! ln -s ../../local/sounds games/mokaa/sounds
+import file
+import math.*
+import original.*
+
+/// More of the same thing are not used by the engine.
+const most = 6
+
+pub fn takeRecordings(_ packs: Packs, to: string) -> void! {
+    let names = packs.names(from: "", ending: ".wav").sorted()
+    let wanted = recordings()
+
+    var size = 0
+    for ours, theirs in wanted {
+        let found = names.filter(name => holds(name, theirs)).take(most)
+        if found.isEmpty { fail Failure("the original game has nothing for {ours}") }
+
+        for i in 0..<found.count {
+            let recording = try wait packs.read(found[i])
+            try wait file.write(recording, to: "{to}/{ours}-{i + 1}.wav")
+            size += recording.count
+        }
+    }
+    print("{wanted.count} sounds, {fixed(size / 1e6, decimals: 1)} MB")
+}

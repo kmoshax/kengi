@@ -64,7 +64,7 @@ fn addEntries(_ entries: &[string: Entry], _ path: string) -> void! {
 
     let list = try wait pack.readBytes(at: tail.i32(at: end + 16), count: tail.i32(at: end + 12))
     var at = 0
-    for _ in 0 ..< tail.u16(at: end + 10) {
+    for _ in 0..<tail.u16(at: end + 10) {
         let nameSize = list.u16(at: at + 28)
         let name = plain(list[at + 46 ..< at + 46 + nameSize].latin1)
         entries[name] = Entry(path, at: list.i32(at: at + 42), size: list.i32(at: at + 20), isPacked: list.u16(at: at + 10) == 8)

@@ -1,7 +1,6 @@
 //! Ways on foot through a map, for whoever walks without a person at the keys. The engine finds them out by walking everywhere from the
 //! places that the map marks.
 import engine.*
-import math.*
 
 /// The ways of people who are so large, walk over so high a stair and jump so high. In regions of the map that are called `climbs` they
 /// climb. A game asks once, for a constant. They are found out when a match begins, on the server only, and until then none leads anywhere.

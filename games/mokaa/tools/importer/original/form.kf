@@ -64,7 +64,7 @@ fn poseIn(_ data: [u8]) -> [string: vec4]? {
     let names = data.i32(at: 40)
     let values = data.i32(at: 48 + 44)
     var pose: [string: vec4] = [:]
-    for i in 0 ..< data.i32(at: 36) { pose[textAt(data, names + i * 32, size: 32)] = quadAt(data, values + i * 16) }
+    for i in 0..<data.i32(at: 36) { pose[textAt(data, names + i * 32, size: 32)] = quadAt(data, values + i * 16) }
     return pose
 }
 
@@ -89,7 +89,7 @@ fn formIn(_ data: [u8], _ pose: [string: vec4]?, _ known: Description, _ packed:
     let bones = bonesIn(data, boneCount, pose, usual: packed ?? upright) ?? return null
     var parts: [FormPart] = []
     var at = data.i32(at: 84)
-    for _ in 0 ..< data.i32(at: 72) {
+    for _ in 0..<data.i32(at: 72) {
         parts.append(partAt(data, at, bones, known))
         at += data.i32(at: at + 92)
     }
@@ -129,7 +129,7 @@ fn partAt(_ data: [u8], _ at: int, _ bones: [Bone], _ known: Description) -> For
     var points: [Point] = []
     var holders: [string] = []
     var next = at + data.i32(at: at + 84)
-    for _ in 0 ..< data.i32(at: at + 72) {
+    for _ in 0..<data.i32(at: at + 72) {
         let weights = data.i32(at: next + 20)
         let begin = next + 28 + data.i32(at: next + 24) * 16
         let holder = bones[data.i32(at: begin)]

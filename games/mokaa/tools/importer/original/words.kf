@@ -2,8 +2,8 @@
 fn linesOf(_ text: string) -> [[string]] {
     var lines: [[string]] = []
     for line in text.split("\n") {
-        let said = replaced(replaced(line.split("//")[0], "\{", by: "\n\{\n"), "}", by: "\n}\n")
-        for part in said.split("\n") {
+        let said = line.split("//")[0]
+        for part in said.replaced("\{", by: "\n\{\n").replaced("}", by: "\n}\n").split("\n") {
             let words = wordsOf(part)
             if !words.isEmpty { lines.append(words) }
         }
@@ -12,22 +12,15 @@ fn linesOf(_ text: string) -> [[string]] {
 }
 
 fn wordsOf(_ line: string) -> [string] {
-    return replaced(replaced(line, "\t", by: " "), "\r", by: " ").split(" ").filter(word => !word.isEmpty)
+    return line.replaced("\t", by: " ").replaced("\r", by: " ").split(" ").filter(word => !word.isEmpty)
 }
 
 /// Or nothing where the line has ended.
 fn wordAt(_ words: [string], _ place: int) -> string => place < words.count ? words[place] : ""
 
-pub fn replaced(_ text: string, _ old: string, by: string) -> string {
-    let parts = text.split(old)
-    var joined = parts[0]
-    for i in 1..<parts.count { joined += by + parts[i] }
-    return joined
-}
-
 /// The original does not care about capitals or a second slash.
 pub fn plain(_ name: string) -> string {
-    var joined = replaced(name.lowercased(), "\\", by: "/")
-    while joined.contains("//") { joined = replaced(joined, "//", by: "/") }
+    var joined = name.lowercased().replaced("\\", by: "/")
+    while joined.contains("//") { joined = joined.replaced("//", by: "/") }
     return joined
 }

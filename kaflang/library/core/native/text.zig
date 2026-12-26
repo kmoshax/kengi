@@ -132,6 +132,18 @@ pub const Text = struct {
         return found;
     }
 
+    pub noinline fn replaced(self: Text, part_: Text, by: Text) Text {
+        if (part_.size.count == 0) crash("something is replaced, and not nothing");
+        const scratch = process.beginText();
+        var parts = std.mem.splitSequence(u8, self.slice(), part_.slice());
+        scratch.writeAll(parts.first()) catch @panic("there is no memory left");
+        while (parts.next()) |after| {
+            scratch.writeAll(by.slice()) catch @panic("there is no memory left");
+            scratch.writeAll(after) catch @panic("there is no memory left");
+        }
+        return process.endText();
+    }
+
     pub fn trimmed(self: Text) Text {
         return .part(std.mem.trim(u8, self.slice(), " \t\r\n"));
     }
