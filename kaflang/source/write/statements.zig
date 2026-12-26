@@ -330,7 +330,7 @@ fn throughMap(w: *Writer, each: Each) Error!void {
     const number = w.helper();
     try w.print("{{\nconst map_{d} = ", .{number});
     if (home) |of| try w.print("of_{d}", .{of}) else try values.write(w, each.of);
-    try w.print(";\nfor (map_{d}.keys(), map_{d}.held()) |", .{ number, number });
+    try w.print(";\nfor (map_{d}.keySlice(), map_{d}.valueSlice()) |", .{ number, number });
     for (each.locals, 0..) |local, i| {
         if (i > 0) try w.print(", ", .{});
         try w.name(local.name, local.id);

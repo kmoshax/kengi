@@ -109,6 +109,9 @@ pub native struct Array<T, N: int> {
 pub native struct Map<K, V> {
     pub native count: int
     pub isEmpty: bool => count == 0
+    /// In the order in which they came, like everything else that goes through a map.
+    pub native keys: [K]
+    pub native values: [V]
 
     pub native fn remove(&self, _ key: K) -> V?
     pub native fn sorted<By: Ordered>(_ order: Order = .ascending, by: &fn(K, V) -> By = (key, _) => key) -> [(K, V)]

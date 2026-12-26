@@ -49,7 +49,7 @@ fn start(how: How) !std.process.Child {
     for (how.arguments.items, words[1..]) |argument, *word| word.* = argument.slice();
 
     var environment = try core.environ.createMap(arena.allocator());
-    for (how.environment.keys(), how.environment.held()) |key, value| try environment.put(key.slice(), value.slice());
+    for (how.environment.keySlice(), how.environment.valueSlice()) |key, value| try environment.put(key.slice(), value.slice());
 
     const prints: std.process.SpawnOptions.StdIo = if (how.is_shown) .inherit else .pipe;
     return std.process.spawn(core.io.*, .{

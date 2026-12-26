@@ -106,8 +106,10 @@ fn several(out: *Stringify, items: anytype) Error!void {
 
 fn pairs(out: *Stringify, map: anytype) Error!void {
     try out.beginObject();
-    for (map.keys(), map.held()) |key, value| {
-        const name = Whole.of(key.slice());
+    for (map.keySlice(), map.valueSlice()) |key, value| {
+        const written = core.join(.{key});
+        defer core.discard(written);
+        const name = Whole.of(written.slice());
         defer name.drop();
         try out.objectField(name.letters);
         try one(out, value);

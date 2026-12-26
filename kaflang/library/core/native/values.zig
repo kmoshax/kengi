@@ -42,7 +42,7 @@ fn sameItems(one: anytype, other: @TypeOf(one)) bool {
 
 fn sameEntries(one: anytype, other: @TypeOf(one)) bool {
     if (one.count() != other.count()) return false;
-    for (one.keys(), one.held()) |key, value| {
+    for (one.keySlice(), one.valueSlice()) |key, value| {
         const same = other.get(key) orelse return false;
         if (!equal(value, same)) return false;
     }

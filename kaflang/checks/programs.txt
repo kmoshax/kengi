@@ -1521,7 +1521,7 @@ struct Look {
 }
 
 fn main() {
-    print(json.write([1: "a"]))
+    print(json.write([1.5: "a"]))
 }
 
 fn a(button: Button) -> string => json.write([button])
@@ -1531,7 +1531,7 @@ fn b() -> Button! => json.read("")
 fn c() {
     let _what = json.read("") catch return
 }
--- 13:11 [int: string] is no Data
+-- 13:11 [float: string] is no Data
 -- 16:35 [Button] is no Data, because its look.pressed is a fn(int) -> int
 -- 18:22 Button is no Data, because its look.pressed is a fn(int) -> int
 -- 21:17 nothing here says what T is. Say what is wanted, such as let a: ... =

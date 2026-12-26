@@ -1,0 +1,99 @@
+import file
+import json
+
+/// A map that is still there when the program begins again, also after a crash or when the power failed. Everything is in memory as well, so
+/// it is read like any other map: `accounts.all["mona"]`.
+///
+/// The file has a line of JSON for each change, `{"mona": {"money": 70}}`, and `null` for what is gone. Each change goes to its end, as in the
+/// append-only files of Redis, and it is written anew when most of it is old.
+pub struct Kept<K: Data, V: Data> {
+    pub all: [K: V] = [:]
+    path: string
+    changes: file.File
+    /// So many changes are in the file.
+    count = 0
+    /// Nobody knows what is at its end, because writing there has failed.
+    isBroken = false
+
+    /// Keeps all of these at once, and when it fails, `all` is as before. Many take as long as one, because it stays until the disk has them.
+    pub fn keep(_ some: [K: V]) -> void! {
+        var changed: [K: V?] = [:]
+        for key, value in some { changed[key] = value }
+        try wait change(changed)
+    }
+
+    pub fn forget(_ some: [K]) -> void! {
+        var changed: [K: V?] = [:]
+        for key in some { changed[key] = null }
+        try wait change(changed)
+    }
+
+    /// Lets others open it.
+    pub fn close() { changes.close() }
+
+    fn change(_ changed: [K: V?]) -> void! {
+        if isBroken || isMostlyOld { try wait writeAnew() }
+
+        isBroken = true
+        try wait changes.write("{json.write(changed)}\n".bytes)
+        try wait changes.sync()
+        isBroken = false
+        take(changed)
+    }
+
+    fn take(_ changed: [K: V?]) {
+        count += 1
+        for key, value in changed {
+            if let there = value { all[key] = there } else { all.remove(key) }
+        }
+    }
+
+    isMostlyOld: bool => count > 2 * all.count + 1000
+
+    fn writeAnew() -> void! {
+        let name = "{path}.new"
+        if file.isThere(name) { try file.remove(name) }
+
+        let fresh = try file.append(name)
+        wait fill(fresh) catch why {
+            fresh.close()
+            fail why
+        }
+        changes.close()
+        changes = fresh
+        count = all.count
+        isBroken = false
+    }
+
+    fn fill(_ fresh: file.File) -> void! {
+        var lines = ""
+        for key, value in all { lines += "{json.write([key: value])}\n" }
+        try wait fresh.write(lines.bytes)
+        try wait fresh.sync()
+        try file.move(from: "{path}.new", to: path)
+        try wait syncFolder(of: path)
+    }
+}
+
+/// `let accounts: Kept<string, Account> = try wait data.open("accounts.json")`. A field that has been added since needs a usual value, as
+/// with all JSON. Fails when another program has it open.
+pub fn open<K: Data, V: Data>(_ path: string) -> Kept<K, V>! {
+    var kept = Kept<K, V>(path: path, changes: try file.append(path))
+    let lines = (try wait file.read(path)).split("\n")
+    for i in 0 ..< lines.count - 1 {
+        kept.take(json.read(lines[i]) catch why { fail Failure("{path}, line {i + 1}: {why.message}") })
+    }
+
+    // A change ends its line, so whoever wrote what stands behind the last end was stopped before it was kept.
+    let isTorn = !lines[lines.count - 1].isEmpty
+    if isTorn || kept.isMostlyOld { try wait kept.writeAnew() }
+    if kept.count == 0 { try wait syncFolder(of: path) }
+    return kept
+}
+
+/// A new name is only safe when the folder is. (Pillai and others 2014, "All file systems are not created equal")
+fn syncFolder(of: string) -> void! {
+    let folder = try file.open(file.folder(of: of))
+    defer folder.close()
+    try wait folder.sync()
+}

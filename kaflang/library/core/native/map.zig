@@ -2,7 +2,8 @@ const std = @import("std");
 const owning = @import("owning.zig");
 const process = @import("process.zig");
 const result = @import("result.zig");
-const values = @import("values.zig");
+const equal = @import("values.zig").equal;
+const hashOf = @import("values.zig").hash;
 const List = @import("list.zig").List;
 
 /// `[K: V]`, which goes through its keys in the order in which they came.
@@ -19,11 +20,11 @@ pub fn Map(comptime Key: type, comptime Value: type) type {
 
         const Hashing = struct {
             pub fn hash(_: Hashing, key: Key) u32 {
-                return @truncate(values.hash(key));
+                return @truncate(hashOf(key));
             }
 
             pub fn eql(_: Hashing, one: Key, other: Key, _: usize) bool {
-                return values.equal(one, other);
+                return equal(one, other);
             }
         };
 
@@ -44,7 +45,7 @@ pub fn Map(comptime Key: type, comptime Value: type) type {
         pub fn copied(self: Self) Self {
             if (self.table.count() > 0) process.noteCopy();
             var map: Self = .{};
-            for (self.keys(), self.held()) |key, value| map.set(key, owning.copy(value));
+            for (self.keySlice(), self.valueSlice()) |key, value| map.set(key, owning.copy(value));
             return map;
         }
 
@@ -65,12 +66,20 @@ pub fn Map(comptime Key: type, comptime Value: type) type {
             if (self.is_lent) self.* = self.copied();
         }
 
-        pub fn keys(self: Self) []const Key {
+        pub fn keySlice(self: Self) []const Key {
             return self.table.keys();
         }
 
-        pub fn held(self: Self) []const Value {
+        pub fn valueSlice(self: Self) []const Value {
             return self.table.values();
+        }
+
+        pub fn keys(self: Self) List(Key) {
+            return .part(self.keySlice());
+        }
+
+        pub fn values(self: Self) List(Value) {
+            return .part(self.valueSlice());
         }
 
         pub fn count(self: Self) i64 {
@@ -120,7 +129,7 @@ pub fn Map(comptime Key: type, comptime Value: type) type {
         pub fn sorted(self: Self, order: anytype, by: anytype) result.Through(List(Pair), @TypeOf(by)) {
             var pairs: List(Pair) = .empty(self.table.count());
             defer process.giveBack(Pair, pairs.items);
-            for (self.keys(), self.held()) |key, value| pairs.append(.{ owning.lent(key), owning.lent(value) });
+            for (self.keySlice(), self.valueSlice()) |key, value| pairs.append(.{ owning.lent(key), owning.lent(value) });
             return pairs.sorted(order, struct {
                 by: @TypeOf(by),
 

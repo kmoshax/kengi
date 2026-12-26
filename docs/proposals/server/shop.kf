@@ -1,5 +1,5 @@
 import bank
-import store
+import data
 import web
 
 /// Money is counted in whole piastres, so adding it up is always exact.
@@ -25,12 +25,12 @@ struct Order {
 }
 
 service Shop(port: 8081) {
-    orders: store.Table<Order>
+    orders: data.Kept<int, Order>
 
     on post("/orders", items: [Item], payment: Payment) -> Order! {
         let total = items.sum(i => i.price * i.count) + 50egp
         let order = Order(items, total, receipt: try wait pay(total, payment))
-        try orders.insert(order)
+        try wait orders.keep([orders.all.count: order])
         return order
     }
 

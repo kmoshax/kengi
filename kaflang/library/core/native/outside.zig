@@ -19,8 +19,11 @@ pub fn beside(function: anytype, given: anytype) Given(@TypeOf(function)) {
 }
 
 fn onAnother(comptime does: Does, function: anytype, given: anytype) Given(@TypeOf(function)) {
-    // Another thread would only cost time.
-    if (!turns.othersCould()) return @call(.auto, function, given);
+    // Another thread would only cost time. Whoever reads along sees everything that was said before.
+    if (!turns.othersCould()) {
+        process.flush();
+        return @call(.auto, function, given);
+    }
 
     const Known = struct {
         job: Job = .{ .run = run },

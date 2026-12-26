@@ -15,6 +15,7 @@ pub fn sentence(comptime what: []const u8, path: Text, why: anyerror) Text {
         error.DirNotEmpty => "there is something in it",
         error.NoSpaceLeft => "the disk is full",
         error.CrossDevice => "the other place is on another disk",
+        error.WouldBlock => "somebody else has it open",
         error.EndOfStream => "it ends before that",
         else => @errorName(why),
     };

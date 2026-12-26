@@ -42,6 +42,11 @@ pub const File = struct {
         return .{ .good = {} };
     }
 
+    pub fn sync(self: File) Result(void) {
+        core.elsewhere(std.Io.File.sync, .{ self.file, core.io.* }) catch |why| return .{ .bad = sentence("write", self.path, why) };
+        return .{ .good = {} };
+    }
+
     pub fn size(self: File) Result(i64) {
         const found = self.file.stat(core.io.*) catch |why| return .{ .bad = sentence("look at", self.path, why) };
         return .{ .good = @intCast(found.size) };

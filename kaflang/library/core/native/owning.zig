@@ -56,7 +56,7 @@ pub fn holdsWhatIsGone(value: anytype) bool {
     switch (@typeInfo(Value)) {
         .@"struct" => |info| {
             if (@hasDecl(Value, "is_thing")) return !value.at.isThere();
-            if (@hasDecl(Value, "is_map")) return anyIsGone(value.keys()) or anyIsGone(value.held());
+            if (@hasDecl(Value, "is_map")) return anyIsGone(value.keySlice()) or anyIsGone(value.valueSlice());
             if (@hasDecl(Value, "is_list")) return anyIsGone(value.items);
             inline for (info.field_names) |name| if (holdsWhatIsGone(@field(value, name))) return true;
         },

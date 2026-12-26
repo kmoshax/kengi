@@ -9,6 +9,8 @@ pub native on write(_ bytes: [u8], to: string) -> void!
 
 pub native fn open(_ path: string) -> File!
 pub native fn create(_ path: string) -> File!
+/// Goes on behind what is in there, and makes the file when there is none. Until it is closed, nobody else can open it like this.
+pub native fn append(_ path: string) -> File!
 
 /// A file or a folder.
 pub native fn isThere(_ path: string) -> bool
@@ -51,6 +53,8 @@ pub native struct File {
     /// A part of the file, wherever it is. It has to be there.
     pub native on readBytes(at: int, count: int) -> [u8]!
     pub native on write(_ bytes: [u8]) -> void!
+    /// Stays until the disk has all of it, so that it is there even when the power fails. For a folder, these are the names in it.
+    pub native on sync() -> void!
     pub native fn size() -> int!
     pub native fn close()
 }

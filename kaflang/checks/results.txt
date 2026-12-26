@@ -3710,3 +3710,103 @@ fn main() {
 }
 -- true false 6
 -- false true e
+
+== whole numbers, letters and cases can be names in JSON
+import json
+
+enum Size {
+    small
+    big
+}
+
+fn main() -> void! {
+    print(json.write([3: "three", -7: "minus seven"]))
+    print("{json.write([Size.small: 2, .big: 9])} {json.write(['a': true])}")
+    let numbers: [int: string] = try json.read("\{\"3\": \"three\", \"-7\": \"minus seven\"}")
+    let sizes: [Size: int] = try json.read("\{\"big\": 9}")
+    let letters: [char: bool] = try json.read("\{\"ش\": true}")
+    print("{numbers} {sizes[.big]} {sizes[.small]} {letters}")
+
+    for text in ["\{\"x\": \"a\"}", "\{\"3\": \"a\", \"03\": \"b\"}", "\{\"99999999999999999999\": \"a\"}"] {
+        let _unfit: [int: string] = json.read(text) catch why {
+            print(why.message)
+            continue
+        }
+    }
+}
+-- {"3":"three","-7":"minus seven"}
+-- {"small":2,"big":9} {"a":true}
+-- [3: "three", -7: "minus seven"] 9 null ['ش': true]
+-- 1:2: wanted a whole number, found "x"
+-- 1:12: 03: it is there twice
+-- 1:2: 99999999999999999999 does not fit into int
+-- copies of values with memory: 3
+
+== what is kept is still there, wherever somebody was stopped
+import data
+import file
+
+struct Account {
+    owner: string
+    money = 0
+}
+
+/// Money goes from one to the other, so there are always 100.
+fn main() -> void! {
+    let folder = try file.makeTemporaryFolder()
+    let path = "{folder}/accounts.json"
+    var accounts: data.Kept<string, Account> = try wait data.open(path)
+    try wait accounts.keep(["mona": Account("Mona", 100), "omar": Account("Omar")])
+    try wait accounts.keep(["mona": Account("Mona", 30), "omar": Account("Omar", 70), "ali": Account("Ali")])
+    try wait accounts.forget(["ali"])
+    print(accounts.all)
+
+    try wait tryToOpen(path, folder)
+    accounts.close()
+    try wait tryToOpen(path, folder)
+
+    let lines = try wait file.read(path)
+    var totals: [int] = []
+    for size in 0..=lines.bytes.count {
+        try wait file.write(lines.bytes[0..<size], to: path)
+        let left: data.Kept<string, Account> = try wait data.open(path)
+        totals.append(left.all.values.sum(account => account.money))
+        left.close()
+    }
+    print("{totals.count} times stopped, with {totals.filter(total => total == 0).count} times nothing and {totals.filter(total => total == 100).count} times 100")
+
+    try wait file.write("{lines}\{\"mona\": 5}\n".bytes, to: path)
+    try wait tryToOpen(path, folder)
+    try file.removeFolder(folder)
+}
+
+fn tryToOpen(_ path: string, _ folder: string) -> void! {
+    let accounts: data.Kept<string, Account> = wait data.open(path) catch why {
+        print(why.message.replaced(folder, by: "."))
+        return
+    }
+    print("{accounts.all.count} are there")
+    accounts.close()
+}
+-- ["mona": Account(owner: "Mona", money: 30), "omar": Account(owner: "Omar", money: 70)]
+-- cannot open ./accounts.json: somebody else has it open
+-- 2 are there
+-- 190 times stopped, with 72 times nothing and 118 times 100
+-- ./accounts.json, line 4: 1:10: mona: wanted an object, found 5
+-- copies of values with memory: 2672
+
+== the keys and the values of a map are lists
+fn main() {
+    var ages = ["mona": 31, "omar": 28, "ali": 45]
+    let before = ages.keys
+    ages.remove("omar")
+    ages["zeinab"] = 19
+    print("{before} {ages.keys} {ages.values}")
+    print("{ages.values.sum()} {ages.keys.joined(", ")} {ages.values.largest()} {ages.keys.map(name => name.uppercased())}")
+    for name in ages.keys { ages[name] = null }
+    print("{ages} {ages.keys}")
+}
+-- ["mona", "omar", "ali"] ["mona", "ali", "zeinab"] [31, 45, 19]
+-- 95 mona, ali, zeinab 45 ["MONA", "ALI", "ZEINAB"]
+-- [:] []
+-- copies of values with memory: 2

@@ -97,9 +97,9 @@ fn showSeveral(out: *Writer, items: anytype) Writer.Error!void {
 }
 
 fn showEntries(out: *Writer, map: anytype) Writer.Error!void {
-    if (map.keys().len == 0) return out.writeAll("[:]");
+    if (map.keySlice().len == 0) return out.writeAll("[:]");
     try out.writeByte('[');
-    for (map.keys(), map.held(), 0..) |key, value, i| {
+    for (map.keySlice(), map.valueSlice(), 0..) |key, value, i| {
         if (i > 0) try out.writeAll(", ");
         try show(out, key);
         try out.writeAll(": ");

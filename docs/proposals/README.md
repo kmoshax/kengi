@@ -1,7 +1,7 @@
 # Proposals
 
-How libraries and programs written in kaflang could look. Nothing here is built. The language itself is described in
-`kaflang/DESIGN.md` and knows none of these words.
+How libraries and programs written in kaflang could look. Only `data` and `plurals` are built, and lie in `kaflang/library/`. The language
+itself is described in `kaflang/DESIGN.md` and knows none of these words.
 
 | Folder | What it tries |
 |---|---|
@@ -15,7 +15,7 @@ An interface is not a game, and it is not a browser either. Each library keeps t
 
 | Library | Knows about | Never knows about |
 |---|---|---|
-| `data` | what is stored, and who may see and change it | the screen |
+| `data` | what stays when the program ends. A map that is kept in a file | who may see it, the screen |
 | `ui` | titles, lists, forms, buttons, and where they stand | the browser, games |
 | `web` | addresses, HTTP, forms without scripts, search engines, APIs | games |
 | `engine` | games | the web |

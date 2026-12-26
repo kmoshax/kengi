@@ -87,6 +87,9 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - `import json` turns values into JSON and back: `let settings: Settings = try json.read(text)`. The type that is wanted says what has to stand
   there, and a text that does not fit says where: `2:57: guns[2].weight: wanted a number, found "heavy"`. `Data` in `<T: Data>` is every
   type that is made only of numbers and texts, without anybody saying so.
+- `import data` has a map that is still there when the program begins again, wherever it was stopped: `var accounts: data.Kept<string, Account>
+  = try wait data.open("accounts.json")`. `try wait accounts.keep(["mona": mona, "omar": omar])` keeps both or neither, and stays until the
+  disk has them. `accounts.all` is an ordinary map, so a store needs no language of its own to be asked something.
 - `import deflate` makes bytes smaller with `deflate.pack(bytes)`, and gives them back with `try deflate.unpack(packed)`. `form: .zlib` and
   `.gzip` have a sum behind the bytes, and `unpack` says so when it is wrong. `atMost` keeps the bytes of a stranger from filling the memory.
 - `import program.*` starts other programs: `try wait Program("git", ["status"]).run()`, and `wait (a.run(), b.run())` two at once. They
@@ -120,7 +123,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - **Texts** hold code in `{ }`, and `\{` is a brace. `"""` begins a long one. A text has no `[0]` and no length of its own: `text.letters`
   or `text.bytes` says which is meant. `'a'` is one letter, and goes into a text by itself.
 - **Lists** answer the usual questions: `people.sorted(by: person => person.age)`, `prices.largest()`, `goods.sum(good => good.price)`,
-  `names.find(name => name.isEmpty)`, `names.joined(", ")`. A range can be asked too, as in `(0..<3).map(row => row * 2)`. What may be sorted
+  `names.find(name => name.isEmpty)`, `names.joined(", ")`. `ages.keys` and `ages.values` of a map are lists, and a range can be asked too, as in `(0..<3).map(row => row * 2)`. What may be sorted
   is `Ordered`: numbers, letters, texts, `bool`, and several of them side by side, so `by: person => (person.town, person.name)`. There is
   no `reduce`, because a `for` with a `var` before it says the same and is read more easily.
 - `[0; 100]` is a list with the same value a hundred times. How often may be worked out: `[0.0; width * height]`.

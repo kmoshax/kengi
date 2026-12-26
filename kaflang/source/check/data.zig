@@ -29,14 +29,27 @@ const Looking = struct {
             .boolean, .letter, .text, .number => null,
             .maybe, .list => |of| self.at(of, where),
             .array => |array| self.at(array.of, where),
-            // The names in a file are texts.
-            .map => |map| if (map.from.is == .text) self.at(map.to, where) else .{ .where = where, .type = type_ },
+            .map => |map| if (try self.canBeName(map.from)) self.at(map.to, where) else .{ .where = where, .type = type_ },
             .tuple => |parts| for (parts) |part| {
                 if (try self.at(part.type, where)) |found| break found;
             } else null,
             .structure => |structure| self.inStruct(structure, where),
             .enumeration => |enumeration| self.inEnum(enumeration, where),
             else => .{ .where = where, .type = type_ },
+        };
+    }
+
+    /// The names in a file are texts, so it has to be something that is one text.
+    fn canBeName(self: *Looking, type_: *const Type) Error!bool {
+        return switch (type_.is) {
+            .text, .letter => true,
+            .number => |number| number.whole and number.wide == 1,
+            .enumeration => |enumeration| {
+                if (try self.inEnum(enumeration, "") != null) return false;
+                for (enumeration.cases) |case| if (case.carries.len > 0) return false;
+                return true;
+            },
+            else => false,
         };
     }
 

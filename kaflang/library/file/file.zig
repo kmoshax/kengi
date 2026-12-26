@@ -69,6 +69,28 @@ pub fn create(path: Text) Result(File) {
     return .{ .good = .{ .file = file, .path = path.copied() } };
 }
 
+pub fn append(path: Text) Result(File) {
+    const file = openLast(path.slice()) catch |why| return .{ .bad = sentence("open", path, why) };
+    return .{ .good = .{ .file = file, .path = path.copied() } };
+}
+
+fn openLast(path: []const u8) !std.Io.File {
+    const io = core.io.*;
+    while (true) {
+        const file = try here().createFile(io, path, .{ .read = true, .truncate = false, .lock = .exclusive, .lock_nonblocking = true });
+        errdefer file.close(io);
+
+        // Whoever had it may have put another one in its place before letting go, and then this one has no name any more.
+        const known_ = try file.stat(io);
+        const named = here().statFile(io, path, .{}) catch |why| if (why == error.FileNotFound) null else return why;
+        if (named != null and named.?.inode == known_.inode) {
+            try io.vtable.fileSeekTo(io.userdata, file, known_.size);
+            return file;
+        }
+        file.close(io);
+    }
+}
+
 pub fn isThere(path: Text) bool {
     return known(path) != null;
 }

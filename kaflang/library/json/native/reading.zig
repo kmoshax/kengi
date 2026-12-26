@@ -126,16 +126,25 @@ const Reading = struct {
 
     fn map(self: *Reading, comptime Value: type, mark: Token) Error!Value {
         if (mark != .object_begin) return self.wanted("an object", mark);
-        const Held = @typeInfo(Value.Inside).@"struct".field_types[1];
+        const Key, const Held = @typeInfo(Value.Inside).@"struct".field_types[0..2].*;
         var found: Value = .{};
         errdefer core.drop(&found);
-        while (try self.name()) |key| {
-            try self.goInto(.{ .name = key });
-            if (found.table.contains(.part(key))) return self.unfit("it is there twice", .{});
-            found.set(.part(key), try self.one(Held, try self.next()));
+        while (try self.name()) |written| {
+            const key = try self.keyOf(Key, written);
+            try self.goInto(.{ .name = written });
+            if (found.table.contains(key)) return self.unfit("it is there twice", .{});
+            found.set(key, try self.one(Held, try self.next()));
             self.goBack();
         }
         return found;
+    }
+
+    /// Whatever it is, in a file it is a text.
+    fn keyOf(self: *Reading, comptime Key: type, written: []const u8) Error!Key {
+        if (Key == Text) return .part(written);
+        const mark: Token = .{ .string = written };
+        if (Key == u21 or @typeInfo(Key) == .@"enum") return self.one(Key, mark);
+        return std.fmt.parseInt(Key, written, 10) catch |why| if (why == error.Overflow) self.tooLarge(Key, written) else self.wanted("a whole number", mark);
     }
 
     /// As many as the type says, one after another.
