@@ -182,6 +182,10 @@ fn onItem(body: *Body, declared: Module.Declared, types: []const tree.Type.Of, g
         .thing => return make(body, try things.typeOf(body.checker, declared), given, span),
         .constant => return onFunctionValue(body, (try constants.constantOf(body.checker, declared)).value, given, span),
         .unit => return body.fail(span, "a unit stands behind what it counts, such as (length){s}", .{name}),
+        .interface, .kind => {
+            const example = if (std.mem.eql(u8, name, "Error")) ", such as Failure" else "";
+            return body.fail(span, "{s} is what others answer, so make one of those{s}", .{ name, example });
+        },
         else => return body.fail(span, "{s} cannot be called", .{name}),
     }
 }
@@ -346,7 +350,7 @@ fn fieldsWith(body: *Body, list: []const program.Field, given: Arguments, checke
     const places = try arena.alloc(Place, list.len);
     const types = try arena.alloc(*const Type, list.len);
     for (list, places, types) |field, *place, *type_| {
-        place.* = .{ .name = field.name, .optional = field.default != null };
+        place.* = .{ .name = field.name, .optional = field.default != null, .unnamed = field.unnamed };
         type_.* = field.type;
     }
     const ordered = try arguments.order(body, places, given, span);

@@ -173,16 +173,20 @@ pub fn readyStruct(checker: *Checker, structure: *program.Struct) Error!void {
     const scope = structure.scope;
     try needDifferentNames(checker, scope, structure.declared.members);
 
-    structure.fields = try ownFields(checker, scope, structure.declared.members);
+    const fields = try ownFields(checker, scope, structure.declared.members);
     structure.follows = try followedBy(checker, scope, structure.declared.follows);
+    structure.fields = fields;
+    deepen(fields, structure.type);
     structure.progress = .ready;
-    if (holds(structure.type, structure.type)) {
-        return checker.fail(scope, structure.declared.name.span, "a {s} would hold itself, and never end. Put the inner ones in a list", .{structure.name});
-    }
+    if (try needsAnother(checker, structure.type)) return failEndless(checker, scope, structure.declared.name);
+}
+
+fn failEndless(checker: *Checker, scope: Scope, name: tree.Name) Error {
+    return checker.fail(scope, name.span, "every {s} would need another one inside, without an end. Say where that may be missing, with ? or in a list", .{name.text});
 }
 
 /// What takes up space, and is not worked out.
-pub fn ownFields(checker: *Checker, scope: Scope, list: []const tree.Member) Error![]const program.Field {
+pub fn ownFields(checker: *Checker, scope: Scope, list: []const tree.Member) Error![]program.Field {
     const written = try writtenFields(checker, list);
     const fields = try checker.arena.alloc(program.Field, written.len);
     for (fields, written) |*to, *field| to.* = try fieldOf(checker, scope, field);
@@ -209,6 +213,11 @@ fn needDifferentNames(checker: *Checker, scope: Scope, list: []const tree.Member
     }
 }
 
+/// The size of whoever has these would include itself.
+fn deepen(fields: []program.Field, owner: *const Type) void {
+    for (fields) |*field| field.deep = field.type == owner or holds(field.type, owner);
+}
+
 /// Directly, so that its size would include the other. Lists and maps keep theirs elsewhere.
 fn holds(outer: *const Type, wanted: *const Type) bool {
     return switch (outer.is) {
@@ -224,9 +233,50 @@ fn holds(outer: *const Type, wanted: *const Type) bool {
 }
 
 fn anyHolds(parts: anytype, wanted: *const Type) bool {
-    for (parts) |part| if (part.type == wanted or holds(part.type, wanted)) return true;
+    for (parts) |part| if (!isDeep(part) and (part.type == wanted or holds(part.type, wanted))) return true;
     return false;
 }
+
+/// The parts of a tuple never are.
+fn isDeep(part: anytype) bool {
+    return @hasField(@TypeOf(part), "deep") and part.deep;
+}
+
+/// Nobody could ever make the first one.
+fn needsAnother(checker: *Checker, type_: *const Type) Error!bool {
+    var needing: Needing = .{ .arena = checker.arena, .wanted = type_ };
+    return needing.inside(type_);
+}
+
+const Needing = struct {
+    arena: std.mem.Allocator,
+    wanted: *const Type,
+    /// Those that go in a circle of their own say so themselves.
+    seen: std.ArrayList(*const Type) = .empty,
+
+    fn at(self: *Needing, type_: *const Type) Error!bool {
+        return type_ == self.wanted or try self.inside(type_);
+    }
+
+    fn inside(self: *Needing, type_: *const Type) Error!bool {
+        if (std.mem.indexOfScalar(*const Type, self.seen.items, type_) != null) return false;
+        try self.seen.append(self.arena, type_);
+        return switch (type_.is) {
+            .structure => |structure| self.any(structure.fields),
+            .enumeration => |enumeration| for (enumeration.cases) |case| {
+                if (!try self.any(case.carries)) break false;
+            } else enumeration.cases.len > 0,
+            .tuple => |parts| self.any(parts),
+            .array => |array| array.size > 0 and try self.at(array.of),
+            else => false,
+        };
+    }
+
+    fn any(self: *Needing, parts: anytype) Error!bool {
+        for (parts) |part| if (try self.at(part.type)) return true;
+        return false;
+    }
+};
 
 /// Something in here that may be of any length, and is kept elsewhere.
 pub fn partWithoutSize(checker: *Checker, type_: *const Type) Error!?*const Type {
@@ -249,7 +299,10 @@ pub fn partWithoutSize(checker: *Checker, type_: *const Type) Error!?*const Type
 }
 
 fn anyWithoutSize(checker: *Checker, parts: anytype) Error!?*const Type {
-    for (parts) |part| if (try partWithoutSize(checker, part.type)) |found| return found;
+    for (parts) |part| {
+        if (isDeep(part)) return part.type;
+        if (try partWithoutSize(checker, part.type)) |found| return found;
+    }
     return null;
 }
 
@@ -277,6 +330,7 @@ fn fieldOf(checker: *Checker, scope: Scope, field: *const tree.Field) Error!prog
         .public = field.public,
         .open = field.open,
         .using = try isUsed(checker, scope, field, type_),
+        .unnamed = field.unnamed,
     };
 }
 
@@ -320,8 +374,10 @@ pub fn readyEnum(checker: *Checker, enumeration: *program.Enum) Error!void {
 
     enumeration.has = try fieldsOf(checker, scope, declared.has);
     const cases = try checker.arena.alloc(program.Enum.Case, declared.cases.len);
-    for (declared.cases, cases) |case, *to| {
-        to.* = .{ .name = case.name.text, .carries = try fieldsOf(checker, scope, case.carries) };
+    const carried = try checker.arena.alloc([]program.Field, declared.cases.len);
+    for (declared.cases, cases, carried) |case, *to, *carries| {
+        carries.* = try fieldsOf(checker, scope, case.carries);
+        to.* = .{ .name = case.name.text, .carries = carries.* };
         if (case.values.len != enumeration.has.len) {
             return checker.fail(scope, case.name.span, "every case has {d} values, and this one {d}", .{ enumeration.has.len, case.values.len });
         }
@@ -331,10 +387,12 @@ pub fn readyEnum(checker: *Checker, enumeration: *program.Enum) Error!void {
         }
         to.values = values;
     }
-    enumeration.cases = cases;
     enumeration.follows = try followedBy(checker, scope, declared.follows);
+    enumeration.cases = cases;
+    for (carried) |fields| deepen(fields, enumeration.type);
     enumeration.progress = .ready;
     try needDifferentCases(checker, enumeration);
+    if (try needsAnother(checker, enumeration.type)) return failEndless(checker, scope, declared.name);
 }
 
 fn needDifferentCases(checker: *Checker, enumeration: *program.Enum) Error!void {
@@ -344,12 +402,9 @@ fn needDifferentCases(checker: *Checker, enumeration: *program.Enum) Error!void 
         const first = enumeration.caseIndex(case.name.text).?;
         if (first != i) return checker.failTaken(enumeration.scope, case.name.text, case.name.span, declared.cases[first].name.span);
     }
-    if (holds(enumeration.type, enumeration.type)) {
-        return checker.fail(enumeration.scope, declared.name.span, "a {s} would hold itself, and never end. Put the inner ones in a list", .{enumeration.name});
-    }
 }
 
-pub fn fieldsOf(checker: *Checker, scope: Scope, written: []const tree.Field) Error![]const program.Field {
+pub fn fieldsOf(checker: *Checker, scope: Scope, written: []const tree.Field) Error![]program.Field {
     const fields = try checker.arena.alloc(program.Field, written.len);
     for (written, fields) |*field, *to| {
         to.* = try fieldOf(checker, scope, field);

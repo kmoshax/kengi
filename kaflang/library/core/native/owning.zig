@@ -58,6 +58,7 @@ pub fn holdsWhatIsGone(value: anytype) bool {
             if (@hasDecl(Value, "is_thing")) return !value.at.isThere();
             if (@hasDecl(Value, "is_map")) return anyIsGone(value.keySlice()) or anyIsGone(value.valueSlice());
             if (@hasDecl(Value, "is_list")) return anyIsGone(value.items);
+            if (@hasDecl(Value, "is_deep")) return holdsWhatIsGone(value.seen().*);
             inline for (info.field_names) |name| if (holdsWhatIsGone(@field(value, name))) return true;
         },
         .@"union" => switch (value) {

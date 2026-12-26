@@ -71,6 +71,12 @@ pub const Expr = struct {
         return if (parts.len == 2 and parts[0].is == .before) parts[1] else null;
     }
 
+    /// A field whose value lies elsewhere, because its type leads back to whoever has it.
+    pub fn isDeep(self: *const Expr) bool {
+        if (self.is != .field or self.is.field.of.type.is != .structure) return false;
+        return self.is.field.of.type.is.structure.fields[self.is.field.index].deep;
+    }
+
     pub const Is = union(enum) {
         whole: i128,
         decimal: f64,

@@ -101,7 +101,10 @@ pub const Type = struct {
     }
 
     fn anyHoldsMemory(parts: anytype) bool {
-        for (parts) |part| if (part.type.holdsMemory()) return true;
+        for (parts) |part| {
+            const is_deep = @hasField(@TypeOf(part), "deep") and part.deep;
+            if (is_deep or part.type.holdsMemory()) return true;
+        }
         return false;
     }
 

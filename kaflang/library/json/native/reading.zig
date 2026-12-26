@@ -198,7 +198,7 @@ const Reading = struct {
                     try self.goInto(.{ .name = known });
                     if (is_there[i]) return self.unfit("it is there twice", .{});
                     const place = &@field(made, known);
-                    place.* = try self.one(@TypeOf(place.*), try self.next());
+                    place.* = core.asField(@TypeOf(place.*), try self.one(core.Reached(@TypeOf(place.*)), try self.next()));
                     is_there[i] = true;
                     self.goBack();
                     break;
@@ -209,8 +209,8 @@ const Reading = struct {
         inline for (names, is_there) |known, is_known| if (!is_known) {
             const place = &@field(made, known);
             if (@hasDecl(Value.kaf_usual, known)) {
-                place.* = @field(Value.kaf_usual, known)();
-            } else if (@typeInfo(@TypeOf(place.*)) != .optional) {
+                place.* = core.asField(@TypeOf(place.*), @field(Value.kaf_usual, known)());
+            } else if (@typeInfo(core.Reached(@TypeOf(place.*))) != .optional) {
                 self.from = start;
                 return self.unfit("there is no {s}", .{known});
             }

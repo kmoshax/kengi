@@ -191,13 +191,14 @@ fn condition(w: *Writer, asked: code.Condition, then: code.Block) Error!void {
         return w.print("}}", .{});
     };
 
-    const has_owner = asked.local == null or borrowing.ownerOf(w, asked.value) != .receiver;
+    // What the name shows would change under it, so it gets its own. That is no copy when nobody else needs it, as in `at = node.next`.
+    const needs_own = if (asked.local) |local| howToShow(local) != .shown or borrowing.ownerOf(w, asked.value) == .receiver else false;
     try w.print("(", .{});
-    try values.present(w, asked.value, if (has_owner) .seen else .kept);
+    try values.present(w, asked.value, if (needs_own) .kept else .seen);
     try w.print(") ", .{});
     const local = asked.local orelse return inBraces(w, then);
 
-    const how: Settled = if (has_owner) howToShow(local) else .moved;
+    const how: Settled = if (needs_own) .moved else .shown;
     try w.print("|", .{});
     try captured(w, local, how);
     try w.print("| {{\n", .{});

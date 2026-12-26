@@ -1530,7 +1530,7 @@ fn main() {
 -- one0
 -- changed2 ["grown", "two and more"] changed2
 -- ["grown", "two and more"]
--- copies of values with memory: 57
+-- copies of values with memory: 55
 
 == a library that keeps its things itself knows nothing about who owns what is sent
 import stage.*
@@ -1663,7 +1663,7 @@ fn main() {
 -- z Pack(more: "two", words: ["newz"])
 -- loud calm
 -- first? second!
--- copies of values with memory: 5
+-- copies of values with memory: 3
 
 == functions inside of a thing that use nothing of it
 kind room {
@@ -4172,3 +4172,495 @@ fn main() {
 -- found 4
 -- nothing in 2
 -- nothing in 2
+
+== what holds itself
+enum Expr {
+    number(value: float)
+    name(text: string)
+    sum(_ left: Expr, _ right: Expr)
+    times(_ left: Expr, _ right: Expr)
+    call(name: string, with: [Expr])
+}
+
+fn worth(expr: Expr, names: [string: float]) -> float => match expr {
+    number(value) => value
+    name(text) => names[text, default: 0]
+    sum(left, right) => worth(left, names) + worth(right, names)
+    times(left, right) => worth(left, names) * worth(right, names)
+    call(name, with) => with.sum(each => worth(each, names))
+}
+
+/// Without what is nothing.
+fn simple(expr: Expr) -> Expr => match expr {
+    sum(left, right) => {
+        let one = simple(left)
+        let other = simple(right)
+        return one == .number(0) ? other : other == .number(0) ? one : .sum(one, other)
+    }
+    times(left, right) => {
+        let one = simple(left)
+        let other = simple(right)
+        if one == .number(0) || other == .number(0) { return .number(0) }
+        return .times(one, other)
+    }
+    else => expr
+}
+
+struct Tree {
+    key: int
+    left: Tree? = null
+    right: Tree? = null
+
+    fn add(more: int) {
+        if more < key {
+            if let &there = left { there.add(more) } else { left = Tree(more) }
+        } else {
+            if let &there = right { there.add(more) } else { right = Tree(more) }
+        }
+    }
+
+    fn all() -> [int] => (left?.all() ?? []) + [key] + (right?.all() ?? [])
+
+    depth: int => 1 + max(left?.depth ?? 0, right?.depth ?? 0)
+}
+
+/// Two that lead to each other.
+struct House {
+    name: string
+    owner: Person? = null
+}
+
+struct Person {
+    name: string
+    house: House? = null
+}
+
+const known = Expr.sum(.name("x"), .number(1))
+
+fn main() {
+    let tree = Expr.sum(.times(.number(2), .name("x")), .sum(.number(0), .call("f", with: [.number(1), .name("x")])))
+    print("{worth(tree, ["x": 5])} {worth(known, ["x": 5])}")
+    let less = simple(tree)
+    print(less)
+    print("{tree == less} {simple(less) == less}")
+
+    var root = Tree(50)
+    for i in 0..<20 { root.add(i * 37 % 100) }
+    print("{root.all()} {root.depth}")
+
+    var mona = Person("Mona", house: House("Old", owner: Person("Omar")))
+    let before = mona
+    if let &house = mona.house { house.owner?.name = "Ali" }
+    print("{mona} {before.house?.owner?.name}")
+    mona.house = null
+    print("{mona} {mona.house?.name}")
+
+    var seen = [Expr.number(1): "one"]
+    seen[.sum(.number(1), .number(2))] = "three"
+    print(seen[.sum(.number(1), .number(2)), default: "nothing"])
+}
+-- 16 6
+-- sum(left: times(left: number(value: 2), right: name(text: "x")), right: call(name: "f", with: [number(value: 1), name(text: "x")]))
+-- false true
+-- [0, 3, 7, 11, 18, 22, 29, 33, 37, 44, 48, 50, 55, 59, 66, 70, 74, 81, 85, 92, 96] 7
+-- Person(name: "Mona", house: House(name: "Old", owner: Person(name: "Ali", house: null))) Omar
+-- Person(name: "Mona", house: null) null
+-- three
+-- copies of values with memory: 5
+
+== a chain that is longer than any stack
+import json
+
+struct Node {
+    value: int
+    text: string
+    next: Node? = null
+}
+
+fn sum(chain: Node?) -> int {
+    var total = 0
+    var at = chain
+    while let node = at {
+        total += node.value
+        at = node.next
+    }
+    return total
+}
+
+fn main() -> void! {
+    var chain: Node? = null
+    for i in 0..<100_000 { chain = Node(i, text: "{i}", next: chain) }
+    print(sum(chain))
+    let other = chain
+    chain?.next = null
+    print("{chain} {sum(other)}")
+
+    let read: Node = try json.read("\{\"value\": 1, \"text\": \"a\", \"next\": \{\"value\": 2, \"text\": \"b\"}}")
+    print("{read} {json.write(read)}")
+    let wrong: Node = json.read("\{\"value\": 1, \"text\": \"a\", \"next\": \{\"value\": 2}}") catch why {
+        print(why.message)
+        return
+    }
+    print(wrong)
+}
+-- 4999950000
+-- Node(value: 99999, text: "99999", next: null) 4999950000
+-- Node(value: 1, text: "a", next: Node(value: 2, text: "b", next: null)) {"value":1,"text":"a","next":{"value":2,"text":"b"}}
+-- 1:35: next: there is no text
+-- copies of values with memory: 399999
+
+== what is emptied while nobody looks
+kind actor {
+    on look
+    on meet(other: Queue)
+    on tell(name: string)
+}
+
+actor Queue {
+    me: Queue? = null
+    waiting: [string] = []
+    said: [[string]] = []
+
+    fn count() -> int => waiting.count
+
+    on tell(name) {
+        waiting.append(name)
+        if waiting.count < 3 { return }
+        let all = waiting
+        waiting = []
+        said.append(all)
+    }
+
+    on meet(other) { me = other }
+
+    on look {
+        let all = waiting
+        print("{count()} {me?.waiting}")
+        waiting = []
+        print("{all} {said} {me?.waiting}")
+
+        let first = said
+        let there = me?.said?.count ?? 0
+        said = []
+        print("{first} {there} {said}")
+    }
+}
+
+struct Pair {
+    one: [int]
+    other: [int]
+
+    fn swap() {
+        let kept = one
+        one = other
+        other = kept
+    }
+
+    fn turn() { one, other = other, one }
+
+    fn joined() {
+        one = one + other
+        other = []
+    }
+
+    fn early(leaves: bool) {
+        let was = one
+        if leaves { return }
+        one = [was.count]
+    }
+
+    fn may(fails: bool) -> void! {
+        let was = one
+        if fails { fail Failure("no") }
+        one = was + [0]
+    }
+
+    fn looped() {
+        for i in 0..<3 {
+            let was = one
+            if i == 1 { continue }
+            one = was + [i]
+        }
+    }
+
+    fn later() {
+        defer print("at the end {one}")
+        let was = one
+        one = []
+        print(was)
+    }
+}
+
+fn empty(list: &[int]) -> [int] {
+    let all = list
+    list = []
+    return all
+}
+
+fn both(list: &[int], other: &[int]) {
+    let all = list
+    list = other
+    other = all
+}
+
+fn main() {
+    let queue = Queue()
+    send queue.meet(queue)
+    for name in ["a", "b", "c", "d", "e"] { send queue.tell(name) }
+    send queue.look()
+
+    var pair = Pair([1, 2], other: [3])
+    pair.swap()
+    print(pair)
+    pair.turn()
+    print(pair)
+    pair.joined()
+    print(pair)
+    pair.early(true)
+    print(pair)
+    pair.early(false)
+    print(pair)
+    pair.may(true) catch why { print("{why.message} {pair}") }
+    pair.may(false) catch why { print(why.message) }
+    pair.looped()
+    print(pair)
+    pair.later()
+    print(pair)
+
+    var list = [1, 2, 3]
+    let all = empty(&list)
+    print("{list} {all}")
+    var other = all
+    both(&list, &other)
+    print("{list} {other} {all}")
+}
+-- 2 ["d", "e"]
+-- ["d", "e"] [["a", "b", "c"]] []
+-- [["a", "b", "c"]] 1 []
+-- Pair(one: [3], other: [1, 2])
+-- Pair(one: [1, 2], other: [3])
+-- Pair(one: [1, 2, 3], other: [])
+-- Pair(one: [1, 2, 3], other: [])
+-- Pair(one: [3], other: [])
+-- no Pair(one: [3], other: [])
+-- Pair(one: [3, 0, 0, 2], other: [])
+-- [3, 0, 0, 2]
+-- at the end []
+-- Pair(one: [], other: [])
+-- [] [1, 2, 3]
+-- [1, 2, 3] [] [1, 2, 3]
+-- copies of values with memory: 13
+
+== a tree that keeps its balance
+struct Tree {
+    key: int
+    name: string
+    left: Tree? = null
+    right: Tree? = null
+
+    height: int => 1 + max(left?.height ?? 0, right?.height ?? 0)
+
+    fn balance() -> int => (left?.height ?? 0) - (right?.height ?? 0)
+
+    fn add(more: int) {
+        if more < key {
+            if let &there = left { there.add(more) } else { left = Tree(more, name: "n{more}") }
+        } else if more > key {
+            if let &there = right { there.add(more) } else { right = Tree(more, name: "n{more}") }
+        }
+        settle()
+    }
+
+    fn settle() {
+        if balance() > 1 {
+            if (left?.balance() ?? 0) < 0 { left?.turnLeft() }
+            turnRight()
+        }
+        if balance() < -1 {
+            if (right?.balance() ?? 0) > 0 { right?.turnRight() }
+            turnLeft()
+        }
+    }
+
+    fn turnRight() {
+        var up = left ?? return
+        left = up.right
+        up.right = self
+        self = up
+    }
+
+    fn turnLeft() {
+        var up = right ?? return
+        right = up.left
+        up.left = self
+        self = up
+    }
+
+    fn all(into: &[int]) {
+        left?.all(&into)
+        into.append(key)
+        right?.all(&into)
+    }
+
+    fn has(wanted: int) -> bool {
+        if wanted == key { return name == "n{key}" }
+        return (wanted < key ? left : right)?.has(wanted) ?? false
+    }
+}
+
+/// The tree without its smallest, and that.
+fn withoutFirst(tree: Tree) -> (Tree?, Tree) {
+    var rest = tree
+    let left = rest.left ?? return (tree.right, Tree(tree.key, name: tree.name))
+    let smaller, first = withoutFirst(left)
+    rest.left = smaller
+    rest.settle()
+    return (rest, first)
+}
+
+fn without(tree: Tree?, key: int) -> Tree? {
+    var here = tree ?? return null
+    if key < here.key { here.left = without(here.left, key) }
+    if key > here.key { here.right = without(here.right, key) }
+    if key == here.key {
+        let right = here.right ?? return here.left
+        let rest, first = withoutFirst(right)
+        here = Tree(first.key, name: first.name, left: here.left, right: rest)
+    }
+    here.settle()
+    return here
+}
+
+fn main() {
+    var seed = 7
+    var tree: Tree? = null
+    var known: [int: bool] = [:]
+    var before: Tree? = null
+    var mistakes = 0
+
+    for round in 0..<600 {
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        let key = seed / 65536 % 200
+        if seed / 1000 % 3 == 0 {
+            tree = without(tree, key)
+            known.remove(key)
+        } else {
+            if let &there = tree { there.add(key) } else { tree = Tree(key, name: "n{key}") }
+            known[key] = true
+        }
+        if round % 20 != 0 { continue }
+
+        var found: [int] = []
+        tree?.all(&found)
+        if found != known.keys.sorted() { mistakes += 1 }
+        if !found.all(each => tree?.has(each) ?? false) { mistakes += 1 }
+        if (tree?.height ?? 0) > 10 { mistakes += 1 }
+        if round > 0 && before == tree { mistakes += 1 }
+        before = tree
+    }
+    print("{mistakes} {known.count} {tree?.height}")
+}
+-- 0 127 9
+-- copies of values with memory: 7068
+
+== types that lead back to themselves
+import json
+
+/// The smallest is always at the top. Two heaps become one along their right sides.
+struct Heap<T: Ordered> {
+    top: T
+    left: Heap<T>? = null
+    right: Heap<T>? = null
+    rank = 1
+}
+
+enum List<T> {
+    end
+    link(first: T, rest: List<T>)
+
+    count: int => match self {
+        end => 0
+        link(first, rest) => 1 + rest.count
+    }
+}
+
+interface Shape {
+    fn area() -> float
+}
+
+struct Square: Shape {
+    side: float
+    fn area() -> float => side * side
+}
+
+struct Group: Shape {
+    parts: (first: Shape, second: Shape)
+    more: Group? = null
+    fn area() -> float => parts.first.area() + parts.second.area() + (more?.area() ?? 0)
+}
+
+struct Menu {
+    title: string
+    inner: [string: Menu] = [:]
+    beside: (Menu?, int) = (null, 0)
+    last: Menu? = null
+
+    fn add(path: [string]) {
+        let first = path.first ?? return
+        if inner[first] == null { inner[first] = Menu(first) }
+        if let &there = inner[first] { there.add(path.skip(1)) }
+    }
+
+    fn lines(depth: int) -> [string] {
+        var all = ["{[' '; depth].joined()}{title}"]
+        for name, menu in inner { all += menu.lines(depth + 1) }
+        return all
+    }
+}
+
+fn main() -> void! {
+    var list = List<string>.end
+    for name in ["a", "b", "c"] { list = .link(name, rest: list) }
+    print("{list} {list.count}")
+
+    let group = Group((first: Square(2), second: Square(3)), more: Group((first: Square(1), second: Square(1))))
+    print(group.area())
+
+    var menu = Menu("top")
+    menu.add(["file", "open"])
+    menu.add(["file", "save"])
+    menu.add(["edit"])
+    menu.last = Menu("last")
+    menu.last?.title += "!"
+    menu.last?.add(["deep"])
+    menu.beside = (menu, 3)
+    print(menu.lines(0).joined("|"))
+    print(menu)
+    let back: Menu = try json.read(json.write(menu))
+    print(back == menu)
+
+    var node = menu.last
+    while let &there = node {
+        there.title = "seen"
+        break
+    }
+    print(node)
+    let heap = Heap(3, left: Heap(4))
+    print(heap)
+}
+-- link(first: "c", rest: link(first: "b", rest: link(first: "a", rest: end))) 3
+-- 15
+-- top| file|  open|  save| edit
+-- Menu(title: "top", inner: ["file": Menu(title: "file", inner: ["open": Menu(title: "open", inner: [:], beside: (null, 0), last: null), "save": Menu(title: "save", inner: [:], beside: (null, 0), last: null)], beside: (null, 0), last: null), "edit": Menu(title: "edit", inner: [:], beside: (null, 0), last: null)], beside: (Menu(title: "top", inner: ["file": Menu(title: "file", inner: ["open": Menu(title: "open", inner: [:], beside: (null, 0), last: null), "save": Menu(title: "save", inner: [:], beside: (null, 0), last: null)], beside: (null, 0), last: null), "edit": Menu(title: "edit", inner: [:], beside: (null, 0), last: null)], beside: (null, 0), last: Menu(title: "last!", inner: ["deep": Menu(title: "deep", inner: [:], beside: (null, 0), last: null)], beside: (null, 0), last: null)), 3), last: Menu(title: "last!", inner: ["deep": Menu(title: "deep", inner: [:], beside: (null, 0), last: null)], beside: (null, 0), last: null))
+-- true
+-- Menu(title: "seen", inner: ["deep": Menu(title: "deep", inner: [:], beside: (null, 0), last: null)], beside: (null, 0), last: null)
+-- Heap<int>(top: 3, left: Heap<int>(top: 4, left: null, right: null, rank: 1), right: null, rank: 1)
+-- copies of values with memory: 24
+
+== the first ones and the rest
+fn main() {
+    let words = ["a", "b", "c"]
+    print("{words.take(2)} {words.skip(2)} {words.skip(0)} {words.skip(9)} {[1, 2, 3].skip(1).sum()}")
+}
+-- ["a", "b"] ["c"] ["a", "b", "c"] [] 5
+-- copies of values with memory: 4

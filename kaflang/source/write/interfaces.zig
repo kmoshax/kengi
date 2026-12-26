@@ -56,9 +56,10 @@ fn table(w: *Writer, interface: *const Interface, answer: Interface.Answer, inde
         try w.print(" = @ptrCast(@alignCast(value));\nreturn ", .{});
         switch (part) {
             .field => |field| {
+                const answering = answer.type.is.structure.fields[field];
                 try w.print("core.copy(self.", .{});
-                try w.field(answer.type.is.structure.fields[field].name);
-                try w.print(")", .{});
+                try w.field(answering.name);
+                try w.print("{s})", .{if (answering.deep) ".seen().*" else ""});
             },
             .case_field => |field| {
                 try calls.caseFieldName(w, answer.type.is.enumeration, field);

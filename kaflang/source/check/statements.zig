@@ -295,14 +295,20 @@ pub fn leaving(body: *Body, written: tree.Leave, span: Span) Error!code.Leave {
         .fail => {
             if (body.failing) |handed_on| {
                 try handed_on.fails(body, span);
-                return .{ .fail = try values.settled(body, written.value.?, try interfaces.anyMistake(body.checker, body.scope, span)) };
+                return .{ .fail = try mistake(body, written.value.?, try interfaces.anyMistake(body.checker, body.scope, span)) };
             }
             const gives = body.gives orelse return body.fail(span, "say what this function gives", .{});
             if (gives.is != .fails) return body.fail(span, "only a function that gives {f}! can fail", .{gives});
             const wanted = gives.is.fails.mistake orelse try interfaces.anyMistake(body.checker, body.scope, span);
-            return .{ .fail = try values.settled(body, written.value.?, wanted) };
+            return .{ .fail = try mistake(body, written.value.?, wanted) };
         },
     }
+}
+
+fn mistake(body: *Body, written: *const tree.Expr, wanted: *const Type) Error!*const Expr {
+    const is_only_text = written.is == .text and wanted.is == .interface;
+    if (is_only_text) return body.fail(written.span, "a text says only what happened. Write fail Failure(...) around it", .{});
+    return values.settled(body, written, wanted);
 }
 
 fn returned(body: *Body, value: ?*const tree.Expr, span: Span) Error!?*const Expr {

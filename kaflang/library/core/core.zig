@@ -2,6 +2,7 @@
 const std = @import("std");
 const bytes = @import("native/bytes.zig");
 const crash_ = @import("native/crash.zig");
+const deep = @import("native/deep.zig");
 const list = @import("native/list.zig");
 const map = @import("native/map.zig");
 const owning = @import("native/owning.zig");
@@ -50,6 +51,10 @@ pub const lent = owning.lent;
 pub const take = owning.take;
 pub const put = owning.put;
 pub const everywhere = owning.everywhere;
+pub const Deep = deep.Deep;
+pub const reached = deep.reached;
+pub const Reached = deep.Reached;
+pub const asField = deep.asField;
 pub const orNothing = @import("native/tiny.zig").orNothing;
 
 pub const equal = values.equal;

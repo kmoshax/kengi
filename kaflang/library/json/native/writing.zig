@@ -120,7 +120,7 @@ fn pairs(out: *Stringify, map: anytype) Error!void {
 fn fields(out: *Stringify, value: anytype) Error!void {
     try out.beginObject();
     inline for (@typeInfo(@TypeOf(value)).@"struct".field_names) |name| {
-        const field = @field(value, name);
+        const field = core.reached(@field(value, name));
         const is_missing = @typeInfo(@TypeOf(field)) == .optional and field == null;
         if (!is_missing) {
             try out.objectField(name);

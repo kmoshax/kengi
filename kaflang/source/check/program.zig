@@ -78,6 +78,10 @@ pub const Field = struct {
     open: bool = false,
     /// What is in it can be used as if it were here.
     using: bool = false,
+    /// It never has to be named.
+    unnamed: bool = false,
+    /// Its type leads back to the one that has it, so it lies elsewhere.
+    deep: bool = false,
 };
 
 pub const Enum = struct {

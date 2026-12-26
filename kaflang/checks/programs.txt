@@ -517,12 +517,6 @@ fn f() => Pair(1, b: 2) + Pair(3, b: 4)
 fn g() => Pair(1, b: 2) - Pair(3, b: 4)
 -- 8:11 Pair has no -
 
-== holds itself
-struct Node {
-    next: Node?
-}
--- 1:8 a Node would hold itself, and never end. Put the inner ones in a list
-
 == holds itself in a list
 struct Node {
     children: [Node]
@@ -1962,3 +1956,37 @@ class Shape {}
 -- 14:11 int? may be missing. Say what counts then, as in (a ?? 0), or ask first: if let there = a
 -- 15:17 wanted string, found int. A text takes in any value: "{price} EGP"
 -- 18:1 there is no kind called class here: a type of your own is a struct
+
+== a mistake is more than a text
+fn half(count: int) -> int! {
+    if count == 1 { fail "too few" }
+    if count == 3 { fail Error("too many") }
+    return count / 2
+}
+-- 2:26 a text says only what happened. Write fail Failure(...) around it
+-- 3:26 Error is what others answer, so make one of those, such as Failure
+
+== what nobody could ever make
+struct Node { next: Node }
+
+struct House { owner: Person }
+struct Person { house: House }
+
+enum Expr {
+    sum(left: Expr, right: Expr)
+    minus(of: Expr)
+}
+
+/// These end.
+struct Tree {
+    inner: [Tree]
+    best: Tree?
+}
+
+enum List {
+    end
+    next(first: int, rest: List)
+}
+-- 1:8 every Node would need another one inside, without an end. Say where that may be missing, with ? or in a list
+-- 4:8 every Person would need another one inside, without an end. Say where that may be missing, with ? or in a list
+-- 6:6 every Expr would need another one inside, without an end. Say where that may be missing, with ? or in a list

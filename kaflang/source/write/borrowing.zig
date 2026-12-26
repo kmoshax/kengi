@@ -37,8 +37,8 @@ pub fn ownerOf(w: *const Writer, value: *const Expr) Owner {
             return ownerOfPart(w, entry.of, value).with(usual);
         },
 
-        .make => |parts| ownerOfAll(w, parts),
-        .case => |case| ownerOfAll(w, case.carries),
+        .make => |parts| if (goesDeep(value)) .receiver else ownerOfAll(w, parts),
+        .case => |case| if (goesDeep(value)) .receiver else ownerOfAll(w, case.carries),
         .fill => |item| ownerOfAll(w, &.{item}),
         .list => |items| if (value.type.is == .array or items.len == 0) ownerOfAll(w, items) else .receiver,
         .map => |pairs| if (pairs.len == 0) .nobody else .receiver,
@@ -55,6 +55,17 @@ pub fn ownerOf(w: *const Writer, value: *const Expr) Owner {
         .join, .case_field, .call, .call_value, .ask, .wait, .together, .everyone, .failed, .attempt => .receiver,
         else => .nobody,
     };
+}
+
+/// Whether one of the parts of this new value needs a place elsewhere. What is missing needs none.
+pub fn goesDeep(made: *const Expr) bool {
+    const fields, const parts = switch (made.is) {
+        .make => |parts| .{ if (made.type.is == .structure) made.type.is.structure.fields else return false, parts },
+        .case => |case| .{ made.type.is.enumeration.cases[case.index].carries, case.carries },
+        else => return false,
+    };
+    for (fields, parts) |field, part| if (field.deep and part.is != .null) return true;
+    return false;
 }
 
 /// Of something that is changed at the same time, there has to be a copy.

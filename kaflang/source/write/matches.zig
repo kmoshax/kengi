@@ -101,6 +101,7 @@ fn answer(w: *Writer, match: Match, arm: Match.Arm, type_: *const Type, want: va
         try statements.captured(w, present, how);
         try w.print(" = carried_{d}.", .{number});
         try w.field(field.name);
+        if (field.deep) try w.print(".seen().*", .{});
         try w.print(";\n", .{});
         if (how != .shown) is_own_copy = true;
         if (how != .shown) try statements.settle(w, present, how);

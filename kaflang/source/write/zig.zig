@@ -1,5 +1,6 @@
 //! Writes a program that is understood as one Zig file.
 const std = @import("std");
+const borrowing = @import("borrowing.zig");
 const calls = @import("calls.zig");
 const interfaces = @import("interfaces.zig");
 const last_uses = @import("last_uses.zig");
@@ -155,9 +156,15 @@ fn fields(w: *Writer, list: []const program_.Field) Error!void {
     for (list) |field| {
         try w.field(field.name);
         try w.print(": ", .{});
-        try types.write(w, field.type);
+        try fieldType(w, field);
         try w.print(",\n", .{});
     }
+}
+
+fn fieldType(w: *Writer, field: program_.Field) Error!void {
+    if (field.deep) try w.print("core.Deep(", .{});
+    try types.write(w, field.type);
+    if (field.deep) try w.print(")", .{});
 }
 
 fn enumeration_(w: *Writer, enumeration: *const program_.Enum) Error!void {
@@ -222,9 +229,10 @@ fn isKnown(value: *const Expr) bool {
         .minus, .not, .fill => |inside| isKnown(inside),
         .two => |two| value.type.is == .number and !value.type.is.number.whole and isKnown(two.left) and isKnown(two.right),
         .convert => |inside| (value.type.is == .number or value.type.is == .maybe) and isKnown(inside),
-        .make, .list => |parts| allKnown(parts),
+        .list => |parts| allKnown(parts),
+        .make => |parts| !borrowing.goesDeep(value) and allKnown(parts),
         .repeated => |repeated| isKnown(repeated.value) and isKnown(repeated.count),
-        .case => |case| allKnown(case.carries),
+        .case => |case| !borrowing.goesDeep(value) and allKnown(case.carries),
         else => false,
     };
 }

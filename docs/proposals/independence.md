@@ -29,13 +29,13 @@ A small reader, checker and type table were written to find out, and checked wit
 
 | | Today | Wanted |
 |---|---|---|
-| **A type inside itself** | `enum Expr { add(left: Expr, right: Expr) }` is refused, and parts have to lie in lists | it works, and the compiler puts the inner ones elsewhere. No sign for that: a value stays a value |
 | **Two that mean the same thing** | a name points at its declaration in Zig. Values cannot point | places in a list, with a type of their own: `struct TypeId { place: int }`. That works today, and is what fast compilers do anyway |
 | **An interface that changes something** | no promise may change its value | needed for several ways to write a program. An enum and `match` do as well, so it can wait |
 | **Several at once** | everything in kaflang runs on one thread | files can be read and checked side by side only when that changes. Our 0.15 s for all of mokaa do not need it |
 | **Memory in one go** | each value gives back its own | a compiler makes a million small ones and ends. To be measured in step 1, and perhaps nothing has to be done |
 
-Files, maps, texts, starting programs, exit codes and reading arguments are all there.
+Files, maps, texts, starting programs, exit codes and reading arguments are all there. So is what was missing most when this was written first: a type
+may lead back to itself, as in `enum Expr { sum(left: Expr, right: Expr) }`. Two million parts of a tree are made, counted and given back in 63 ms.
 
 ## Steps
 Each has a proof that a machine can give, and each can be the last one.

@@ -72,6 +72,7 @@ pub fn show(out: *Writer, value: anytype) Writer.Error!void {
         },
         .@"struct" => |info| {
             if (@hasDecl(Value, "is_list")) return showItems(out, value.items);
+            if (@hasDecl(Value, "is_deep")) return show(out, value.seen().*);
             if (@hasDecl(Value, "is_map")) return showEntries(out, value);
             if (@hasDecl(Value, "is_range")) return showRange(out, value);
             if (@hasDecl(Value, "is_thing")) return out.print("{s} {d}", .{ value.name(), value.number() });

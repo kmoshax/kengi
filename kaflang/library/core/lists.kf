@@ -13,6 +13,8 @@ pub native struct List<T> {
 
     /// The first ones, or all when there are fewer.
     pub fn take(_ wanted: int) -> [T] => self[0..<min(wanted, count)]
+    /// All but so many from its beginning.
+    pub fn skip(_ first: int) -> [T] => self[min(first, count)..<count]
     pub native fn contains(_ item: T) -> bool
     pub native fn index(of: T) -> int?
 

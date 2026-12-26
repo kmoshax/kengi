@@ -69,11 +69,24 @@ pub fn mayTake(w: *const Writer, value: *const Expr) bool {
 }
 
 fn taken(w: *Writer, value: *const Expr, want: Want, owned: Writer.Owned) Error!void {
+    if (value.isDeep()) return takenFromBelow(w, value, owned);
+
     const may_be_lent = want == .kept and owned == .maybe;
     if (may_be_lent) try w.print("core.owned(", .{});
     try w.print("core.take(&", .{});
     try place(w, value);
     try w.print("){s}", .{if (may_be_lent) ")" else ""});
+}
+
+fn takenFromBelow(w: *Writer, value: *const Expr, owned: Writer.Owned) Error!void {
+    if (owned == .maybe) {
+        try w.print("core.copy(", .{});
+        try seen(w, value);
+        return w.print(")", .{});
+    }
+    try place(w, value.is.field.of);
+    try fieldOf(w, value.is.field);
+    try w.print(".taken()", .{});
 }
 
 /// Each of its answers has an owner of its own.
@@ -103,7 +116,7 @@ fn expression(w: *Writer, value: *const Expr, want: Want) Error!void {
             try homes.close(w, home);
         },
 
-        .local, .before, .held, .inside_state => try place(w, value),
+        .local, .before, .held, .inside_state => try seen(w, value),
         .field, .item, .some, .entry, .as => try part(w, value, want),
         .constant => |constant| try w.name(constant.name, constant.id),
         .named => |function| try calls.asValue(w, function, value.type),
@@ -283,8 +296,8 @@ fn part(w: *Writer, value: *const Expr, want: Want) Error!void {
     switch (value.is) {
         .entry => |entry| try lookedUp(w, entry, want),
         // The rest of it goes with its home.
-        .field => |field| if (want == .seen) try place(w, value) else try taken(w, value, want, w.named.get(field.of).?.owned.?),
-        .item => |item| if (want == .seen) try place(w, value) else try taken(w, value, want, w.named.get(item.of).?.owned.?),
+        .field => |field| if (want == .seen) try seen(w, value) else try taken(w, value, want, w.named.get(field.of).?.owned.?),
+        .item => |item| if (want == .seen) try seen(w, value) else try taken(w, value, want, w.named.get(item.of).?.owned.?),
         else => {
             if (want != .seen) try w.print("core.copy(", .{});
             if (value.is == .some) try some_(w, value.is.some) else try back(w, value);
@@ -298,7 +311,7 @@ fn part(w: *Writer, value: *const Expr, want: Want) Error!void {
 fn lookedUp(w: *Writer, entry: @FieldType(Expr.Is, "entry"), want: Want) Error!void {
     if (entry.default != null) try w.print("(", .{});
     if (want != .seen) try w.print("core.copy(", .{});
-    try place(w, entry.of);
+    try seen(w, entry.of);
     try w.print(".get(", .{});
     try write(w, entry.key);
     try w.print(")", .{});
@@ -403,32 +416,34 @@ fn prefixed(w: *Writer, comptime sign: []const u8, value: *const Expr) Error!voi
 
 /// Something that can also stand on the left of `=`.
 pub fn place(w: *Writer, value: *const Expr) Error!void {
+    try placeFor(w, value, .changing);
+}
+
+fn seen(w: *Writer, value: *const Expr) Error!void {
+    try placeFor(w, value, .looking);
+}
+
+fn placeFor(w: *Writer, value: *const Expr, what: enum { looking, changing }) Error!void {
     if (w.named.contains(value)) return write(w, value);
     switch (value.is) {
         .local => |used| try local(w, used),
-        .before => try place(w, w.place.changed.?),
+        .before => try placeFor(w, w.place.changed.?, what),
         .held => |thing| {
             try write(w, thing);
             try w.print(".held()", .{});
         },
         .inside_state => |state| {
-            try place(w, state.of);
+            try placeFor(w, state.of, what);
             try w.print(".", .{});
             try w.field(state.of.type.is.enumeration.cases[state.index].name);
         },
         .field => |field| {
-            try place(w, field.of);
-            switch (field.of.type.is) {
-                .tuple, .number => try w.print("[{d}]", .{field.index}),
-                .structure => |structure| {
-                    try w.print(".", .{});
-                    try w.field(structure.fields[field.index].name);
-                },
-                else => unreachable,
-            }
+            try placeFor(w, field.of, what);
+            try fieldOf(w, field);
+            if (value.isDeep()) try w.print(".{s}().*", .{if (what == .looking) "seen" else "place"});
         },
         .item => |item| {
-            try place(w, item.of);
+            try placeFor(w, item.of, what);
             if (item.of.type.is == .list) try w.print(".items", .{});
             try lines.comeTo(w, value);
             try w.print("[core.place(", .{});
@@ -448,6 +463,13 @@ pub fn place(w: *Writer, value: *const Expr) Error!void {
         },
         else => try write(w, value),
     }
+}
+
+/// `.name`, or `[1]` of a tuple.
+fn fieldOf(w: *Writer, field: @FieldType(Expr.Is, "field")) Error!void {
+    if (field.of.type.is != .structure) return w.print("[{d}]", .{field.index});
+    try w.print(".", .{});
+    try w.field(field.of.type.is.structure.fields[field.index].name);
 }
 
 fn local(w: *Writer, used: *const Local) Error!void {
@@ -511,9 +533,9 @@ fn fieldsOf(w: *Writer, fields: []const Field, parts: []const *const Expr) Error
     for (fields, parts) |field, value| {
         try w.print(".", .{});
         try w.field(field.name);
-        try w.print(" = ", .{});
+        try w.print(" = {s}", .{if (field.deep) ".of(" else ""});
         try kept(w, value);
-        try w.print(", ", .{});
+        try w.print("{s}, ", .{if (field.deep) ")" else ""});
     }
     try w.print("}}", .{});
 }

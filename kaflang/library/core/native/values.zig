@@ -15,6 +15,7 @@ pub fn equal(one: anytype, other: @TypeOf(one)) bool {
     switch (@typeInfo(Value)) {
         .@"struct" => |info| {
             if (comptime isListOrMap(Value)) return if (@hasDecl(Value, "is_list")) sameItems(one.items, other.items) else sameEntries(one, other);
+            if (@hasDecl(Value, "is_deep")) return equal(one.seen().*, other.seen().*);
             inline for (info.field_names) |name| if (!equal(@field(one, name), @field(other, name))) return false;
             return true;
         },
@@ -83,6 +84,7 @@ fn hashBehind(before_: u64, value: anytype) u64 {
                 for (value.items) |item| all = hashBehind(all, item);
                 return all;
             }
+            if (@hasDecl(Value, "is_deep")) return hashBehind(before_, value.seen().*);
             var all = before_;
             inline for (info.field_names) |name| all = hashBehind(all, @field(value, name));
             return all;

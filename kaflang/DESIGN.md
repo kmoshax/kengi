@@ -43,11 +43,11 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - A `pub fn` says what it returns. Files can then be checked at the same time, and a change inside a body never touches the others.
 - **Arguments** keep their order, and any may be named. Where two neighbours have the same type, the second must be named, or be something
   of that very name: `copy(from: a, to: b)`. Swapping them unnoticed is impossible. A library lifts this with `_` where order means nothing,
-  as in `max(_ a: T, _ b: T)`.
+  as in `max(_ a: T, _ b: T)`, and so may a struct or a case: `sum(_ left: Expr, _ right: Expr)`.
 
 ## Values and memory
 - Everything is a value: numbers, texts, lists and structs. `let b = a` gives two that never touch each other. The compiler copies only when
-  somebody could notice.
+  somebody could notice. So `let all = waiting` and then `waiting = []` hands the list over, as long as nobody works in between.
 - What a `kind` makes is the exception, because there is only one of each. A field that holds one is always `Printer?`, since it may be
   gone. One that is gone counts as missing, wherever it was kept.
 - Every value has one owner: a variable, a field or a list. It goes when its owner goes. What a block makes goes when the block ends, unless
@@ -142,6 +142,9 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 
 ## Types
 - `struct`, `enum` whose cases carry values, and `match`, which must answer every case: `1, 2 =>`, `'a'..='z' =>`, `card(number) =>`.
+- A type may lead back to itself: `struct Node { next: Node? }`, or `enum Expr { number(value: float), sum(left: Expr, right: Expr) }` with
+  each case on its own line. It is a value like any other, and needs no sign: the compiler puts the inner ones elsewhere in memory. What
+  nobody could ever make, because each one needs another, is refused.
 - `match` without a value asks one question after another: `match { full => stop, empty => fill, else => wait }`, each on its own line.
   It takes the place of `?` inside `?`.
 - `interface` is what several types can answer. `struct Circle: Shape` says so. `<T: Shape>` is decided while compiling, and `[Shape]` holds

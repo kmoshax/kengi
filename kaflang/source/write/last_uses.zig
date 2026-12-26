@@ -6,6 +6,7 @@ const calls_ = @import("calls.zig");
 const code = @import("../check/code.zig");
 const inside = @import("../check/inside.zig");
 const program = @import("../check/program.zig");
+const statements = @import("statements.zig");
 const values = @import("values.zig");
 const Error = @import("writer.zig").Error;
 const Expr = code.Expr;
@@ -20,6 +21,7 @@ pub fn findAll(w: *Writer) Error!void {
         const block = function.body orelse continue;
         w.place = .{ .function = function };
         var going: Going = .{ .w = w, .receivers = &receivers };
+        try going.showsAfterwards(function);
         try going.wholeFunction(block);
     }
     w.place = .{};
@@ -70,15 +72,6 @@ const Part = struct {
 
 const Parts = std.ArrayList(Part);
 
-fn partOf(place: *const Expr) ?Part {
-    return switch (place.is) {
-        .local => |local| .{ .local = local },
-        .field => |field| if (field.of.is == .local) .{ .local = field.of.is.local, .field = field.index } else partOf(field.of),
-        .item => |item| partOf(item.of),
-        else => null,
-    };
-}
-
 const Going = struct {
     w: *Writer,
     receivers: *Receivers,
@@ -90,6 +83,8 @@ const Going = struct {
     later: Parts = .empty,
     /// It belongs to the function around this one, which may be called again.
     outside: []const *Local = &.{},
+    /// What this function changes for somebody else, who looks at it afterwards. Meanwhile nobody does, unless others work.
+    shown_afterwards: std.ArrayList(*const Local) = .empty,
     /// Items of loops. What they are in is seen until the loop is done, so using them says nothing new.
     items: std.ArrayList(*const Local) = .empty,
     loop: Loop = .{},
@@ -99,6 +94,54 @@ const Going = struct {
     is_certain: bool = true,
 
     const Loop = struct { after: Parts = .empty, again: Parts = .empty };
+
+    fn showsAfterwards(self: *Going, function: *const program.Function) Error!void {
+        for (function.receives) |each| if (each.local.lent and !each.local.type.isThing()) try self.showAfterwards(each.local);
+        const of = function.self orelse return;
+        if (function.changes_self) try self.showAfterwards(of);
+    }
+
+    fn showAfterwards(self: *Going, local: *const Local) Error!void {
+        try self.shown_afterwards.append(self.w.arena, local);
+        try self.w.owned.put(self.w.arena, local, .surely);
+        try self.addUse(.{ .local = local }, &self.needed);
+    }
+
+    fn isShownAfterwards(self: *const Going, local: *const Local) bool {
+        return std.mem.indexOfScalar(*const Local, self.shown_afterwards.items, local) != null;
+    }
+
+    /// Whoever works here may look at everything that belongs to somebody else.
+    fn addWhatOthersSee(self: *Going, to: *Parts) Error!void {
+        for (self.shown_afterwards.items) |local| try self.addUse(.{ .local = local }, to);
+    }
+
+    fn partOf(self: *const Going, place_: *const Expr) ?Part {
+        return switch (place_.is) {
+            .local => |local| .{ .local = local },
+            .field => |field| if (self.ownerOfField(field.of)) |local| .{ .local = local, .field = field.index } else self.partOf(field.of),
+            .item => |item| self.partOf(item.of),
+            else => null,
+        };
+    }
+
+    /// The part that this place is, with nothing beside it.
+    fn wholePart(self: *const Going, place_: *const Expr) ?Part {
+        return switch (place_.is) {
+            .local => self.partOf(place_),
+            .field => |field| if (field.of.type.is == .structure and self.ownerOfField(field.of) != null) self.partOf(place_) else null,
+            else => null,
+        };
+    }
+
+    /// The variable that has this field, or the thing that is at work.
+    fn ownerOfField(self: *const Going, of: *const Expr) ?*const Local {
+        return switch (of.is) {
+            .local => |local| local,
+            .held => |thing| if (thing.is == .local and self.isShownAfterwards(thing.is.local)) thing.is.local else null,
+            else => null,
+        };
+    }
 
     fn wholeFunction(self: *Going, block: code.Block) Error!void {
         const gives_something = block.value != null and block.value.?.type.is != .nothing;
@@ -194,7 +237,11 @@ const Going = struct {
 
     fn condition(self: *Going, asked: code.Condition) Error!void {
         const local = asked.local orelse return self.value(asked.value, .seen);
-        try self.shown(asked.value, local);
+        if (statements.howToShow(local) == .shown) return self.shown(asked.value, local);
+
+        try self.receivers.give(local);
+        self.forget(local);
+        try self.value(asked.value, .kept);
     }
 
     /// `local` is only a name for it, unless it belongs to nobody else.
@@ -217,8 +264,8 @@ const Going = struct {
             try self.value(added, .{ .passed = null });
             return self.within(to[0]);
         }
-        for (to) |place_| if (place_.is == .local) self.forget(place_.is.local);
-        for (to) |place_| if (place_.is != .local) try self.addUses(place_, &self.needed);
+        for (to) |place_| if (self.wholePart(place_)) |part| try self.forgetPart(place_, part);
+        for (to) |place_| if (self.wholePart(place_) == null) try self.addUses(place_, &self.needed);
 
         const before = self.changed;
         self.changed = to[0];
@@ -259,17 +306,23 @@ const Going = struct {
         self.needed = try self.copyOf(next);
         switch (leave) {
             .@"break", .@"continue" => {},
+            .@"return", .fail => try self.addWhatOthersSee(&self.needed),
+        }
+        switch (leave) {
+            .@"break", .@"continue" => {},
             .@"return" => |given| if (given) |present| try self.value(present, .kept),
             .fail => |mistake| try self.value(mistake, .kept),
         }
     }
 
     fn sends(self: *Going, message: code.Message) Error!void {
+        try self.addWhatOthersSee(&self.needed);
         try self.allBehind(.{ .value = message.to }, message.values, .kept);
     }
 
     fn value(self: *Going, of: *const Expr, want: Want) Error!void {
-        if (partOf(of)) |part| return self.place(of, part, want);
+        if (self.partOf(of)) |part| return self.place(of, part, want);
+        if (!isQuiet(of)) try self.addWhatOthersSee(&self.needed);
         try self.hand(of, want);
         switch (of.is) {
             .before => try self.addUses(of, &self.needed),
@@ -328,6 +381,8 @@ const Going = struct {
             .missing => |missing| {
                 const after = try self.copyOf(self.needed);
                 try self.goThrough(missing.then, want);
+                // It is missing there, so there is nothing that anybody could take.
+                if (self.wholePart(missing.of)) |part| try self.forgetPart(missing.of, part);
                 try self.addAll(after);
                 try self.value(missing.of, want);
             },
@@ -408,7 +463,7 @@ const Going = struct {
         const is_last = !part.meetsAny(self.needed) and !part.meetsAny(self.seen) and !part.meetsAny(self.later);
         const is_mine = std.mem.indexOfScalar(*const Local, self.outside, part.local) == null;
         if (self.is_certain) {
-            const is_free = is_last and is_mine and !values.isPointer(self.w, part.local);
+            const is_free = is_last and is_mine and (self.isShownAfterwards(part.local) or !values.isPointer(self.w, part.local));
             if (is_free) try self.w.last_uses.put(self.w.arena, of, {});
             try self.goesTo(of, part.local, want, is_free);
         }
@@ -422,6 +477,8 @@ const Going = struct {
             .kept => null,
             .passed => |to| to,
         };
+        if (is_free and self.isShownAfterwards(local)) return if (to) |receiver| self.receivers.give(receiver);
+
         // What only shows a list cannot give its items away.
         const may_pass = is_free and (local.owned or !isInList(of));
         if (!may_pass) return if (to) |receiver| self.receivers.lend(receiver);
@@ -479,19 +536,37 @@ const Going = struct {
         }
     }
 
+    /// One field gets something else, and the others stay.
+    fn forgetPart(self: *Going, place_: *const Expr, part: Part) Error!void {
+        const field = part.field orelse return self.forget(part.local);
+        const whole: Part = .{ .local = part.local };
+        const is_whole_needed = whole.isIn(self.needed);
+
+        var i: usize = 0;
+        while (i < self.needed.items.len) {
+            const other = self.needed.items[i];
+            const is_covered = other.local == part.local and (is_whole_needed or other.field == field);
+            if (is_covered) _ = self.needed.swapRemove(i) else i += 1;
+        }
+        if (!is_whole_needed) return;
+        for (0..place_.is.field.of.type.is.structure.fields.len) |other| {
+            if (other != field) try self.addUse(.{ .local = part.local, .field = other }, &self.needed);
+        }
+    }
+
     fn addUses(self: *Going, of: *const Expr, to: *Parts) Error!void {
         var uses: Uses = .{ .going = self, .to = to };
         try uses.value(of);
     }
 
     fn addUse(self: *Going, part: Part, to: *Parts) Error!void {
-        const is_copy = !part.local.type.holdsMemory() and !part.local.lent;
+        const is_copy = !part.local.type.holdsMemory() and !part.local.lent and !self.isShownAfterwards(part.local);
         if (is_copy or part.isIn(to.*)) return;
         try to.append(self.w.arena, part);
 
         const whole = part.local.part_of orelse return;
         const is_item = std.mem.indexOfScalar(*const Local, self.items.items, part.local) != null;
-        const is_shown = borrowing.ownerOf(self.w, whole) != .receiver;
+        const is_shown = borrowing.ownerOf(self.w, whole) != .receiver and statements.howToShow(part.local) == .shown;
         if (is_shown and !is_item) try self.addUses(whole, to);
     }
 
@@ -510,10 +585,11 @@ const Uses = struct {
     to: *Parts,
 
     pub fn value(self: *Uses, of: *const Expr) Error!void {
-        if (partOf(of)) |part| {
+        if (self.going.partOf(of)) |part| {
             try self.going.addUse(part, self.to);
             return self.within(of);
         }
+        if (!isQuiet(of)) try self.going.addWhatOthersSee(self.to);
         switch (of.is) {
             .before => if (self.going.changed) |place| try self.value(place),
             .function => |function| for (function.uses) |local| try self.going.addUse(.{ .local = local }, self.to),
@@ -537,6 +613,18 @@ const Uses = struct {
     }
 };
 
+/// Nobody else works while this is worked out, and it looks at no other thing.
+fn isQuiet(of: *const Expr) bool {
+    return switch (of.is) {
+        .whole, .decimal, .text, .letter, .boolean, .null, .before, .constant, .named, .crash => true,
+        .local, .field, .case_field, .item, .some, .entry, .as => true,
+        .make, .case, .list, .fill, .repeated, .map, .range, .function => true,
+        .two, .not, .minus, .flip, .lend, .round, .sqrt, .abs, .convert, .is_case => true,
+        .choice, .missing, .there, .failed, .attempt, .match, .questions, .leave => true,
+        .join, .call, .call_value, .ask, .held, .inside_state, .in_state, .everyone, .remove, .wait, .together => false,
+    };
+}
+
 const Collected = struct {
     arena: std.mem.Allocator,
     found: std.ArrayList(*const Expr) = .empty,
@@ -555,10 +643,10 @@ pub fn givesItems(each: @FieldType(code.Statement, "each")) bool {
     return each.of.type.is == .list and each.locals.len == 1 and !each.lent;
 }
 
-/// What stands in brackets, or in a field of that.
+/// What stands in brackets or lies deep, or in a field of that.
 pub fn isInList(place: *const Expr) bool {
     return switch (place.is) {
-        .field => |field| isInList(field.of),
+        .field => |field| place.isDeep() or isInList(field.of),
         .item => true,
         else => false,
     };
