@@ -239,6 +239,24 @@ pub const Mark = extern struct { at: [3]f32, width: f32, away: [3]f32, color: [3
 /// Light arriving at one point. `side` holds how it changes with direction: x, y, z. The w parts hold the usual
 /// distance to a wall the same way. `ahead` and `back` are the exact distances to the level along x, y and z.
 /// Together they stop light from leaking through walls.
+/// An eye is used to the picture as a whole, and each part of it a little to the light that is there.
+pub const Adapted = extern struct {
+    /// How bright the picture is made, and the time that was decided.
+    exposure: f32,
+    time: f32,
+    /// How bright the picture is on average, in steps of twice as much.
+    average: f32,
+    unused: f32 = 0,
+    /// For each area of the picture and each brightness: how much of the area is about that bright, and that times how bright exactly.
+    areas: [area_rows * area_columns * area_steps][2]f32,
+    /// The same, each mixed with what is beside it.
+    around: [area_rows * area_columns * area_steps][2]f32,
+};
+
+pub const area_columns = 32;
+pub const area_rows = 18;
+pub const area_steps = 24;
+
 pub const Probe = extern struct {
     all: [4]f32,
     side: [3][4]f32,
@@ -416,8 +434,8 @@ pub const Frame = extern struct {
     updates: u32 = 0,
     /// Boxes that never move.
     level: u32 = 0,
-    /// How bright the picture is made, and the time that was decided.
-    adapted: At(f32) = .nowhere,
+    /// What the eye is used to.
+    adapted: At(Adapted) = .nowhere,
     /// Counts mistakes while somebody looks for them.
     broken: At(Broken) = .nowhere,
 

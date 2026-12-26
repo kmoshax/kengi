@@ -81,6 +81,8 @@ const Gather = drawing.Pipelines("gather", .{
 
 const Finish = drawing.Pipelines("finish", .{
     .glow = Computing{ .shader = "glow" },
+    .sort_light = Computing{ .shader = "sortLight" },
+    .mix_areas = Computing{ .shader = "mixAreas" },
     .adapt = Computing{ .shader = "adapt" },
     .finish = Computing{ .shader = "finish" },
 });
@@ -147,7 +149,7 @@ pub const Renderer = struct {
     shadows: Shadows,
     targets: Targets,
     /// How bright the picture is made, and since when.
-    adapted: vk.Buffer(f32),
+    adapted: vk.Buffer(shaders.Adapted),
 
     pieces: Pieces,
     /// Which of them are in the world, and have everything that it takes to draw them.
@@ -179,8 +181,8 @@ pub const Renderer = struct {
         var bindings: Bindings = try .init(&gpu);
         // It must come first, because the shaders look for it at picture 0.
         try addNoise(gpa, &gpu, &bindings);
-        const adapted: vk.Buffer(f32) = try .init(&gpu, 2, .gpu);
-        @memset(adapted.items, 0);
+        const adapted: vk.Buffer(shaders.Adapted) = try .init(&gpu, 1, .gpu);
+        @memset(std.mem.sliceAsBytes(adapted.items), 0);
 
         gpu.who = "turns";
         var turns: [drawing.turns]Turn = undefined;
@@ -747,6 +749,8 @@ pub const Renderer = struct {
             canvas.say(@intCast(level), .{ 0, 0 });
             vk.compute(commands, self.finish.get(.glow), groups(image.width, 8), groups(image.height, 8));
         }
+        vk.compute(commands, self.finish.get(.sort_light), groups(shaders.area_columns, 8), groups(shaders.area_rows, 8));
+        vk.compute(commands, self.finish.get(.mix_areas), groups(shaders.area_columns, 8), groups(shaders.area_rows, 8));
         vk.compute(commands, self.finish.get(.adapt), 1, 1);
         vk.compute(commands, self.finish.get(.finish), groups(self.targets.width, 8), groups(self.targets.height, 8));
         vk.finishWriting(commands, self.targets.screen);

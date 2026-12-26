@@ -5,6 +5,7 @@ const scene = @import("scene");
 const Camera = @import("bridge").Camera;
 const Model = @import("people").Model;
 const Film = @import("film.zig").Film;
+const Patience = @import("host").Patience;
 const Lettering = @import("lettering.zig").Lettering;
 const Album = @import("album.zig").Album;
 const Input = @import("input").Input;
@@ -206,6 +207,10 @@ pub const Options = struct {
         hands.pick = try std.fmt.parseInt(@TypeOf(hands.pick), texts.next() orelse "0", 10);
         while (texts.next()) |key| hands.press(std.meta.stringToEnum(Key, key) orelse return error.UnknownOption);
         self.stand = hands;
+    }
+
+    pub fn patience(self: *const Options) Patience {
+        return if (self.mode == .check) .of_checks else .of_players;
     }
 
     /// How far to the left a head is turned now that swings at an even speed.

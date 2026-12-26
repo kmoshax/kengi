@@ -119,7 +119,7 @@ float3 litSurface(FlatPoint input, float3 color, float4 relief, float2 right, fl
         float facing = saturate(dot(float3(flat_way, normal.z), way));
         near += lamp.color * (color * (1 - metal) + mirrors * 2) * facing * pow(saturate(1 - far), 2);
     }
-    return film(light * frame.adapted[0] * frame.lens.on_reliefs + near);
+    return film(light * frame.adapted.exposure * frame.lens.on_reliefs + near);
 }
 
 /// How much of a pixel is covered whose middle is so far outside of the edge.

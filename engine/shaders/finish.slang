@@ -38,12 +38,95 @@ float2 samplePlace(int number) {
     return float2((number + 0.5) / sample_count, frac(number * 0.61803399)) * 0.8 + 0.1;
 }
 
+// Each part of the picture is brought a little nearer to the average, so that one sees a dark room and what is outside of its window. What
+// belongs to an edge is kept, because an area knows its bright and its dark things apart (Jiawen Chen, Sylvain Paris and Fredo Durand,
+// "Real-time Edge-Aware Image Processing with the Bilateral Grid", 2007).
+
+/// Steps of twice as much light, from the darkest that is told apart.
+static const float darkest_step = -14;
+static const float steps_in_one = 1.2;
+
+uint areaIndex(int3 area) {
+    return area.x + area_columns * (area.y + area_rows * area.z);
+}
+
+float stepsOf(float3 light) {
+    return log2(max(brightness(light), exp2(darkest_step)));
+}
+
+/// Between which of the brightnesses that an area tells apart this one is.
+float levelOf(float steps) {
+    return clamp((steps - darkest_step) * steps_in_one, 0, area_steps - 1.001);
+}
+
+[shader("compute")] [numthreads(8, 8, 1)]
+void sortLight(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= area_columns || id.y >= area_rows) return;
+
+    float2 found[area_steps];
+    for (int i = 0; i < area_steps; i++) found[i] = 0;
+
+    static const int reads = 12;
+    for (int i = 0; i < reads * reads; i++) {
+        float2 inside = (float2(i % reads, i / reads) + 0.5) / reads;
+        float steps = stepsOf(textures[glow_read].SampleLevel(smooth, (id.xy + inside) / float2(area_columns, area_rows), 0).rgb);
+        float level = levelOf(steps);
+        int below = int(level);
+        found[below] += float2(1, steps) * (1 - frac(level));
+        found[below + 1] += float2(1, steps) * frac(level);
+    }
+    for (int i = 0; i < area_steps; i++) frame.adapted.areas[areaIndex(int3(id.xy, i))] = found[i];
+}
+
+[shader("compute")] [numthreads(8, 8, 1)]
+void mixAreas(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= area_columns || id.y >= area_rows) return;
+
+    static const int3 last = int3(area_columns, area_rows, area_steps) - 1;
+    for (int level = 0; level < area_steps; level++) {
+        float2 sum = 0;
+        for (int i = 0; i < 75; i++) {
+            int3 offset = int3(i % 5, i / 5 % 5, i / 25) - int3(2, 2, 1);
+            int3 area = int3(id.xy, level) + offset;
+            if (any(area < 0) || any(area > last)) continue;
+            sum += frame.adapted.areas[areaIndex(area)] * exp(-dot(offset, offset) * 0.4);
+        }
+        frame.adapted.around[areaIndex(int3(id.xy, level))] = sum;
+    }
+}
+
+/// How bright it is around here on average, among what is about as bright as this.
+float stepsAround(float2 uv, float steps) {
+    float3 place = clamp(float3(uv * float2(area_columns, area_rows) - 0.5, levelOf(steps)), 0, float3(area_columns, area_rows, area_steps) - 1.001);
+    int3 base = int3(place);
+    float3 inside = smoothstep(0, 1, place - base);
+
+    float2 sum = 0;
+    for (int i = 0; i < 8; i++) {
+        int3 offset = int3(i & 1, i >> 1 & 1, i >> 2);
+        float3 share = lerp(1 - inside, inside, offset);
+        sum += frame.adapted.around[areaIndex(base + offset)] * share.x * share.y * share.z;
+    }
+    return sum.x > 1e-3 ? sum.y / sum.x : steps;
+}
+
+/// What the eye makes of the light at a place. Dark parts are lifted more than bright ones are held back, but shade stays shade.
+float3 adaptedTo(float3 light, float2 uv) {
+    static const float lifted = 0.5;
+    static const float held_back = 0.35;
+    static const float most = 3;
+
+    float away = frame.adapted.average - stepsAround(uv, stepsOf(light));
+    float change = away > 0 ? min(away * lifted, most) : max(away * held_back, -most);
+    return light * frame.adapted.exposure * exp2(change);
+}
+
 /// Tells how much of the picture is only white or only black.
 void judge() {
     float burnt = 0;
     float black = 0;
     for (int i = 0; i < sample_count; i++) {
-        float shown = brightness(film(lightThrough(samplePlace(i)) * frame.adapted[0]));
+        float shown = brightness(film(adaptedTo(lightThrough(samplePlace(i)), samplePlace(i))));
         burnt += shown > 0.9 ? 1 : 0;
         black += shown < 0.001 ? 1 : 0;
     }
@@ -67,14 +150,15 @@ void adapt() {
         sum += log2(clamp(brightness(color), 0.002, 8));
     }
 
-    float average = exp2(sum / sample_count);
-    float wanted = usual_light * pow(usual / average, share);
-    float before = frame.adapted[0];
-    float seconds = clamp(frame.time - frame.adapted[1], 0, 0.1);
-    float speed = wanted < before ? 5 : 1.2;
+    float average = sum / sample_count;
+    float wanted = usual_light * pow(usual / exp2(average), share);
+    float before = frame.adapted.exposure;
+    float seconds = clamp(frame.time - frame.adapted.time, 0, 0.1);
     bool is_used_to_it = before <= 0 || frame.before.is_known == 0;
-    frame.adapted[0] = is_used_to_it ? wanted : before * pow(wanted / before, 1 - exp(-seconds * speed));
-    frame.adapted[1] = frame.time;
+    float part = is_used_to_it ? 1 : 1 - exp(-seconds * (wanted < before ? 5 : 1.2));
+    frame.adapted.exposure = is_used_to_it ? wanted : before * pow(wanted / before, part);
+    frame.adapted.average = lerp(frame.adapted.average, average, part);
+    frame.adapted.time = frame.time;
     if (frame.broken != nullptr) judge();
 }
 
@@ -157,7 +241,7 @@ void finish(uint3 id : SV_DispatchThreadID) {
 
     // Darker toward the corners, as through a lens.
     float2 from_middle = uv - 0.5;
-    color = film(color * frame.adapted[0] * frame.lens.exposure * saturate(1 - 0.6 * frame.lens.edges * dot(from_middle, from_middle)));
+    color = film(adaptedTo(color, uv) * frame.lens.exposure * saturate(1 - 0.6 * frame.lens.edges * dot(from_middle, from_middle)));
     color = lerp(brightness(color), color, frame.lens.color);
     color = forScreen(color);
 

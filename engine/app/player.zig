@@ -38,7 +38,7 @@ pub const Player = struct {
         self.* = .{
             .gpa = gpa,
             .clock = clock,
-            .host = try .init(gpa, clock.io, options.game),
+            .host = try .init(gpa, clock.io, options.game, options.patience()),
             .size = .{ @floatFromInt(options.width), @floatFromInt(options.height) },
             .through = options.through,
         };

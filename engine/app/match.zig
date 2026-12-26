@@ -30,7 +30,7 @@ pub const Match = struct {
     /// It must stay where it is until `end`.
     pub fn start(self: *Match, gpa: std.mem.Allocator, clock: net.Clock, options: Options) !void {
         self.* = .{
-            .host = try .init(gpa, clock.io, options.game),
+            .host = try .init(gpa, clock.io, options.game, options.patience()),
             .server = undefined,
             .clock = clock,
             .next = undefined,

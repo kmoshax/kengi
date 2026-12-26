@@ -31,6 +31,9 @@ const wet_pixels = 150;
 /// More points than this are not moved by faces in one picture, which are 5 MB.
 const most_soft_points = 160_000;
 
+/// Whoever has their eyes this near to the ones that see the picture is not drawn, in metres. One would look into their head.
+const head_to_head = 0.35;
+
 /// Everyone in the picture: the models on the GPU, and where each body is right now.
 pub const Crowd = struct {
     gpa: std.mem.Allocator,
@@ -116,7 +119,9 @@ pub const Crowd = struct {
             const body = self.company.bodyOf(look) orelse continue;
             const doll = &self.dolls[look.model];
 
-            const pixel = pixelAt(shot.frame, math.length(body.eyes() - eye));
+            const far = math.length(body.eyes() - eye);
+            if (!look.only_arms and far < head_to_head) continue;
+            const pixel = pixelAt(shot.frame, far);
             const shown: Shown = .{
                 .doll = doll,
                 .ball = if (look.only_arms) .{ .middle = eye, .radius = shaders.front_ends } else body.ball(),

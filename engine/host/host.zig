@@ -7,6 +7,17 @@ const Shared = bridge.Shared;
 const linux = std.os.linux;
 const Dir = std.Io.Dir;
 
+/// How many milliseconds the game may take for an answer. Making a large world takes a while, most of all while a compiler is running too.
+pub const Patience = struct {
+    tick: u32,
+    start: u32,
+
+    /// Longer than any sane tick, shorter than what a player can bear.
+    pub const of_players: Patience = .{ .tick = 2000, .start = 20_000 };
+    /// Nobody waits, and a busy computer must not look like a game that hangs.
+    pub const of_checks: Patience = .{ .tick = 60_000, .start = 180_000 };
+};
+
 pub const Host = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
@@ -28,13 +39,11 @@ pub const Host = struct {
     crashes: u32 = 0,
     reloads: u32 = 0,
 
-    /// Longer than any sane tick, shorter than a player's patience.
-    const patience_ms = 2000;
-    /// Making a large world takes a while, most of all while a compiler is running too.
-    const start_ms = 20_000;
+    patience: Patience,
+
     const proven = 120;
 
-    pub fn init(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Host {
+    pub fn init(gpa: std.mem.Allocator, io: std.Io, path: []const u8, patience: Patience) !Host {
         const memory_file = try bridge.create();
         const shared = memory_file.shared;
 
@@ -42,6 +51,7 @@ pub const Host = struct {
             .gpa = gpa,
             .io = io,
             .path = path,
+            .patience = patience,
             .file = memory_file.file,
             .shared = shared,
         };
@@ -128,7 +138,7 @@ pub const Host = struct {
             .inherit_files = &.{.{ .handle = self.file, .flags = .{ .nonblocking = false } }},
         });
         self.finished = 0;
-        return self.waitFor(&self.shared.ready, before, start_ms);
+        return self.waitFor(&self.shared.ready, before, self.patience.start);
     }
 
     fn stop(self: *Host) void {
@@ -182,7 +192,7 @@ pub const Host = struct {
         const old = @atomicLoad(u32, &shared.answered, .acquire);
         @atomicStore(u32, &shared.asked, old +% 1, .release);
         bridge.wake(&shared.asked);
-        return self.waitFor(&shared.answered, old, if (command == .start) start_ms else patience_ms);
+        return self.waitFor(&shared.answered, old, if (command == .start) self.patience.start else self.patience.tick);
     }
 
     /// After a crash: the same version again if it worked for a while, otherwise the last one that did.
