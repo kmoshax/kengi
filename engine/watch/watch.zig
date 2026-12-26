@@ -4,7 +4,7 @@ const std = @import("std");
 const math = @import("math");
 const V3 = math.V3;
 
-const max_faults = 32;
+const max_faults = 64;
 const max_lines = 64;
 const max_notes = 8;
 

@@ -40,12 +40,11 @@ pub fn lightOnReliefs(share: f64) void {
 
 /// Nothing when no picture is being made, when it is full, or when nobody could see it.
 pub fn add(flat: anytype, shape: gpu.FlatShape) ?*gpu.Flat {
-    const overlay = &(engine.canvas() orelse return null).shared.overlay;
+    const shared = (engine.canvas() orelse return null).shared;
     const is_seen = flat.lowStrength > 0.002 or flat.highStrength > 0.002;
-    if (!is_seen or overlay.flat_count == overlay.flats.len) return null;
+    if (!is_seen) return null;
 
-    const new = &overlay.flats[overlay.flat_count];
-    overlay.flat_count += 1;
+    const new = shared.takePlace(.flats, &shared.overlay.flats, &shared.overlay.flat_count) orelse return null;
     new.* = .{
         .at = near(flat.at),
         .along = .{ @floatCast(@cos(flat.turn)), @floatCast(@sin(flat.turn)) },
@@ -121,10 +120,9 @@ fn numberOf(name: core.Text) u32 {
 }
 
 pub fn putLamp(at: Place, reach: f64, color: @Vector(3, f64)) void {
-    const overlay = &(engine.canvas() orelse return).shared.overlay;
-    if (overlay.lamp_count == overlay.lamps.len) return;
-    overlay.lamps[overlay.lamp_count] = .{ .at = near(at), .reach = @floatCast(reach), .color = @as(@Vector(3, f32), @floatCast(color)) };
-    overlay.lamp_count += 1;
+    const shared = (engine.canvas() orelse return).shared;
+    const place = shared.takePlace(.lights, &shared.overlay.lamps, &shared.overlay.lamp_count) orelse return;
+    place.* = .{ .at = near(at), .reach = @floatCast(reach), .color = @as(@Vector(3, f32), @floatCast(color)) };
 }
 
 /// Those that lie in this picture already, by what they were made of.
@@ -154,7 +152,10 @@ fn shapeOf(strokes: anytype) ?u32 {
         .curve_count = overlay.curve_count,
     };
     shelf.add(pen.curves(), steps);
-    if (shelf.is_full) return null;
+    if (shelf.is_full) {
+        engine.shared.*.leaveOut(.outlines);
+        return null;
+    }
 
     const number = overlay.shape_count;
     known[number] = hash;

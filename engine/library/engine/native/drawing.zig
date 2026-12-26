@@ -26,6 +26,7 @@ pub fn canvas() ?Canvas {
 pub fn begin() void {
     const shared = work.shared;
     shared.box_count = 0;
+    shared.left_out = @splat(0);
     shared.clearPieces();
     shared.overlay.clear();
     shared.lens = .{};
@@ -76,22 +77,20 @@ pub fn smoke(at: Vec3, width: f64, color: Vec3, thickness: f64) void {
 
 fn puff(new: gpu.Puff) void {
     const shared = (canvas() orelse return).shared;
-    if (shared.puff_count == shared.puffs.len) return;
-    shared.puffs[shared.puff_count] = new;
-    shared.puff_count += 1;
+    const place = shared.takePlace(.puffs, &shared.puffs, &shared.puff_count) orelse return;
+    place.* = new;
 }
 
 pub fn light(at: Vec3, width: f64, reach: f64, color: Vec3) void {
     const shared = (canvas() orelse return).shared;
-    if (shared.flash_count == shared.flashes.len) return;
-    shared.flashes[shared.flash_count] = .{
+    const place = shared.takePlace(.flashes, &shared.flashes, &shared.flash_count) orelse return;
+    place.* = .{
         .position = near(at),
         .reach = @floatCast(reach),
         .color = near(color),
         .radius = 0.05,
         .width = @floatCast(width),
     };
-    shared.flash_count += 1;
 }
 
 fn near(place: Vec3) [3]f32 {

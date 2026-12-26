@@ -66,9 +66,8 @@ fn somebodyOf(face: i64) u32 {
 
 fn show(body: DrawBody) void {
     const people = &shared.*.pieces.people;
-    if (people.body_count == people.bodies.len) return;
-    people.bodies[people.body_count] = body;
-    people.body_count += 1;
+    const place = shared.*.takePlace(.people, &people.bodies, &people.body_count) orelse return;
+    place.* = body;
 }
 
 fn give(body: *DrawBody, held: anytype) void {

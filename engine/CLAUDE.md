@@ -68,6 +68,8 @@ see them, because the server and the client both ask the world of that tick (`wo
 - `check` looks at every body in every picture: feet that slide or sink, knees, hands in walls, sudden jumps, also of the view. For each kind of fault it says
   how often, how bad, when and where, and puts a photograph of the worst moment, with the bones drawn over it, into `.made/problems/`.
   What only the whole picture shows, such as one that is all white or black, is photographed through the eyes of the player.
+  A small fault may happen in one of a hundred looks, but one five times as large as what is fine is wrong even once. So is whatever
+  found no place in the picture, and a player who is corrected although nothing was lost.
   What a piece should look like is measured by the piece itself: see `pieces/people/examine.zig` and `watch/`. Things that physics moves
   are measured in `app/things.zig`: in walls, outside of the world, sudden jumps, and whether they ever lie still.
 - People that we made are looked at when their files change: `tools/hidden.zig` finds skin that lies deep under clothes, which would come

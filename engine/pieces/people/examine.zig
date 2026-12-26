@@ -17,12 +17,14 @@ const splat = math.splat;
 
 /// From the eyes of somebody to where nothing of their head can be any more.
 const widest_head = 0.25;
-/// How far the heel is behind the ankle.
-const heel = 0.04;
 /// A picture that took longer says nothing about how something moves.
 const longest_picture = 0.05;
 /// In metres per second, for every bone of somebody who falls.
 const fastest_fall = 15;
+/// How far stairs go up in one metre.
+const steepest_stairs = 1.5;
+/// How fast a single one carries somebody up or down who hardly moves, in metres per second.
+const fastest_step = 2.5;
 
 /// How fast a bone may move against the rest of the body, in metres per second. Feet are free of the body, so they count by themselves.
 const Mover = struct { bone: Bone, what: []const u8, fastest: f32, is_free: bool = false };
@@ -80,7 +82,11 @@ pub const Examination = struct {
 
         var strayed = body.feet - last.feet - @as(V3, examiner.look.velocity) * splat(dt);
         const is_carried_by_stairs = examiner.look.grounded;
-        if (is_carried_by_stairs) strayed[1] = 0;
+        if (is_carried_by_stairs) {
+            const along = math.length(V3{ examiner.look.velocity[0], 0, examiner.look.velocity[2] });
+            const by_stairs = (along * steepest_stairs + fastest_step) * dt;
+            strayed[1] = @max(0, @abs(body.feet[1] - last.feet[1]) - by_stairs);
+        }
         examiner.tell("a body does not move as fast as it says", math.length(strayed), 0.12, body.feet);
         for (movers, bones, last.bones) |mover, now, before| {
             const jumped = math.length(now - before) - mover.fastest * dt;
@@ -191,7 +197,7 @@ const Examiner = struct {
         var gap: f32 = std.math.inf(f32);
         var is_over_ground = true;
         // Some of them may be past the edge of a stair, but not all.
-        for ([_]f32{ heel, 0, -0.03, -0.06, -0.09, -steps.ball }) |along| {
+        for ([_]f32{ steps.heel, 0, -0.03, -0.06, -0.09, -steps.ball }) |along| {
             const point = ankle + rotation.turn(turn, .{ 0, -high, along });
             const ground = steps.groundUnder(world, body, point) orelse {
                 is_over_ground = false;

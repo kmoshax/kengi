@@ -100,11 +100,10 @@ fn climb(near: *const Near, position: V3, velocity: V3, size: V3, step_up: f32, 
     return high;
 }
 
-/// Whether the ground goes on rising right after a step.
+/// Whether the ground goes on rising right after a step. Whoever comes along a wall there goes on along it.
 fn isTooSteep(near: *const Near, position: V3, velocity: V3, size: V3, step_up: f32, dt: f32) bool {
-    const ahead = math.normalize(V3{ velocity[0], 0, velocity[2] }) * splat(step_depth);
-    const above = position + ahead + V3{ 0, step_up, 0 };
-    if (near.touches(above, size)) return false;
+    const ahead = math.normalize(V3{ velocity[0], 0, velocity[2] }) * splat(step_depth / dt);
+    const above = push(near, position + V3{ 0, step_up, 0 }, ahead, size, dt).position;
     const next: V3 = push(near, above, .{ 0, -step_up / dt, 0 }, size, dt).position;
     return next[1] - position[1] > step_depth;
 }

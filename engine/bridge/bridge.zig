@@ -87,6 +87,9 @@ pub const Overlay = extern struct {
     }
 };
 
+/// What there are only so many places for in one picture.
+pub const Crowd = enum { boxes, people, shapes, puffs, flashes, flats, outlines, lights };
+
 pub const Command = enum(u32) {
     /// Start a fresh world.
     start,
@@ -212,6 +215,8 @@ pub const Shared = extern struct {
     layout: u64,
     /// Entities that did not fit. Anything but zero means a limit in the game is too small.
     dropped: u32,
+    /// The same for what the game wanted to draw in this picture.
+    left_out: [std.enums.values(Crowd).len]u32,
     /// What the game says about each piece of the world, by its name in the list. Zeros where it says nothing.
     pieces: Shares,
     /// What can be heard.
@@ -228,6 +233,20 @@ pub const Shared = extern struct {
 
     pub fn pictureFiles(self: *const Shared) []const File {
         return self.pictures[0..@min(self.picture_count, max_pictures)];
+    }
+
+    /// The next free place of a list, which is then taken. Without one it is remembered that something is missing in the picture.
+    pub fn takePlace(self: *Shared, crowd: Crowd, list: anytype, count: *u32) ?*std.meta.Elem(@TypeOf(list)) {
+        if (count.* == list.len) {
+            self.leaveOut(crowd);
+            return null;
+        }
+        count.* += 1;
+        return &list[count.* - 1];
+    }
+
+    pub fn leaveOut(self: *Shared, crowd: Crowd) void {
+        self.left_out[@backingInt(crowd)] += 1;
     }
 
     /// Before the game says what is in the next picture.
@@ -291,8 +310,8 @@ pub const Shared = extern struct {
 
     /// `painter` is the thing that it belongs to.
     pub fn box(self: *Shared, painter: u32, center: V3, size: V3, turned: math.rotation.Angles, color: V3) void {
-        if (self.box_count == max_boxes) return;
-        self.boxes[self.box_count] = .{
+        const place = self.takePlace(.boxes, &self.boxes, &self.box_count) orelse return;
+        place.* = .{
             .center = center,
             .yaw = turned.yaw,
             .size = size,
@@ -301,7 +320,6 @@ pub const Shared = extern struct {
             .roll = turned.roll,
             .painter = painter,
         };
-        self.box_count += 1;
     }
 };
 

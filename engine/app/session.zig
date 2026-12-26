@@ -11,6 +11,7 @@ const water = @import("water");
 const Beginning = @import("start.zig").Beginning;
 const Blind = @import("blind.zig").Blind;
 const Camera = @import("bridge").Camera;
+const Crowd = @import("bridge").Crowd;
 const Shared = @import("bridge").Shared;
 const Card = @import("card.zig").Card;
 const Companion = @import("companion.zig").Companion;
@@ -74,6 +75,8 @@ pub const Session = struct {
 
     /// Where the first player looked from in the last picture, and how fast that moved, when it could be told.
     eye: ?struct { at: V3, speed: ?V3 = null } = null,
+    /// How much of what each player pressed the server could not use.
+    missed: [2]u32 = @splat(0),
     /// Metres each player walked.
     walked: [2]f32 = @splat(0),
     /// What the GPU needed for each look.
@@ -309,6 +312,7 @@ pub const Session = struct {
         try self.recorder.listenUntil(self.time());
 
         self.lookForJumps();
+        self.lookForWhatIsMissing(shared);
         try self.things.look(shared, &self.watch, dt);
         water.examine(&shared.pieces.water, shared.clock_ahead, &self.watch);
         try self.lookAtFaults(shared);
@@ -365,11 +369,29 @@ pub const Session = struct {
         var stand = if (number == 0) self.options.stand else null;
         if (stand) |*hands| hands.yaw += self.options.swing(self.time());
         const hands = if (stand) |hands| pressedAgain(hands, self.time()) else net.bots.stroll(number, self.time(), shared.asked_keys);
+        self.excuse(player, number);
         player.advance(hands, dt);
 
         const distance = math.length(@as(V3, shared.camera.position) - from);
         const was_placed_elsewhere = distance >= 1;
         if (!was_placed_elsewhere) self.walked[number] += distance;
+    }
+
+    /// A slow computer or a bad connection delivers too late what a player does. What follows from that is no mistake of ours.
+    fn excuse(self: *Session, player: *Player, number: usize) void {
+        const missed = self.match.server.players[player.client.slot].missed;
+        if (missed == self.missed[number]) return;
+        self.missed[number] = missed;
+        player.client.prediction_error.excuse(&player.host);
+    }
+
+    /// Whether everything that the game wanted to draw is in the picture.
+    fn lookForWhatIsMissing(self: *Session, shared: *const Shared) void {
+        inline for (comptime std.enums.values(Crowd)) |crowd| {
+            const count: f32 = @floatFromInt(shared.left_out[@backingInt(crowd)]);
+            const what = @tagName(crowd) ++ " find no place in the picture";
+            _ = self.watch.look(.{ .what = what, .amount = count, .limit = 0, .at = shared.camera.position, .who = 0, .seen = .in_the_picture });
+        }
     }
 
     /// Measures what a look costs while nobody else draws, and takes its picture.

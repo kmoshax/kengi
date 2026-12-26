@@ -12,10 +12,14 @@ const seconds = @import("time.zig").seconds;
 
 /// In metres each second. Whoever plays by itself presses every key of the game, also those that make it slow, and may be in a small room.
 const slowest_walk = 0.5;
-/// How far a player may be from where the server says, in metres and on average. Whoever touches others cannot know better.
-const largest_correction = 0.01;
+/// How often the server may put a player somewhere else, in percent. Whoever touches others or falls cannot know better.
+const most_corrections = 3;
 /// What looks wrong this seldom is reported, but the check still passes. In percent.
 const rare = 1;
+/// Unless it is so many times as bad as what is fine. Then once is enough.
+const unforgivable = 5;
+/// How long the GPU may take for one picture, in milliseconds, so that there are 60 in a second.
+const longest_picture = 1000.0 / 60.0;
 
 /// Ends with 1 when something is wrong.
 pub fn run(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files, began: i96) !u8 {
@@ -72,20 +76,19 @@ const Report = struct {
         const client = &player.client;
         const crashes = player.host.crashes;
         const snapshots_behind = (self.session.match.server.tick_count -| client.newest) / net.every;
-        // A slow computer or a bad connection delivers too late what a player does. Only without that is a correction our mistake.
         const missed = self.session.match.server.players[client.slot].missed;
-        const is_corrected = client.prediction_error.average() > largest_correction and missed == 0;
+        const corrected = client.prediction_error.share();
         const stands = number == 0 and self.session.options.stand != null;
         const walks = stands or walked > slowest_walk * self.session.options.seconds;
         try self.accuse(client.state != .playing, "player {d} is not in the match", .{number});
         try self.accuse(snapshots_behind >= 30, "player {d} hears nothing from the server", .{number});
         try self.accuse(!walks, "the eye of player {d} hardly moves, whatever its hands do", .{number});
         try self.accuse(crashes > 0, "the game of player {d} crashed", .{number});
-        try self.accuse(is_corrected, "player {d} is somewhere else than the server says", .{number});
+        try self.accuse(corrected > most_corrections, "player {d} is somewhere else than the server says", .{number});
 
         try self.out.print("player {d}: {t}, walked {d:.0} m, {d} snapshots behind, ", .{ number, client.state, walked, snapshots_behind });
-        try self.out.print("worst correction {d:.3} m, average {d:.4} m, {d} inputs missed, {d} crashes\n", .{
-            client.prediction_error.worst, client.prediction_error.average(), missed, crashes,
+        try self.out.print("corrected in {d:.1} % of all answers, by {d:.3} m at worst, {d} inputs missed, {d} crashes\n", .{
+            corrected, client.prediction_error.worst, missed, crashes,
         });
     }
 
@@ -112,6 +115,10 @@ const Report = struct {
             std.mem.sliceTo(&renderer.gpu.name, 0), renderer.targets.width, renderer.targets.height, renderer.drawn[0], renderer.drawn[1],
         });
         for (self.session.times[0..self.session.look_count], 1..) |*times, number| {
+            // A weak GPU draws fewer pixels until it is fast enough, which is not known yet in a short match.
+            const is_slow = renderer.gpu.strong and times.total > longest_picture;
+            try self.accuse(is_slow, "the GPU takes {d:.1} ms for a picture", .{times.total});
+
             try self.out.print("  GPU {d:.2} ms average", .{times.total});
             if (self.session.look_count > 1) try self.out.print(" from place {d}", .{number});
             try self.out.writeAll(", of it");
@@ -171,7 +178,8 @@ const Report = struct {
         for (self.session.watch.faults()) |fault| {
             if (fault.times == 0) continue;
             const share = @as(f32, @floatFromInt(fault.times)) * 100 / atLeastOne(fault.looks);
-            try self.accuse(share > rare, "{s}", .{fault.what});
+            const is_wrong = share > rare or fault.worst > fault.limit * unforgivable;
+            try self.accuse(is_wrong, "{s}", .{fault.what});
             try self.out.print("{s}: {d:.2} % of {d} looks, worst {d:.3} where {d:.3} is fine, after {d:.2} s, number {d} at {d:.1} {d:.1} {d:.1}\n", .{
                 fault.what, share, fault.looks, fault.worst, fault.limit, fault.second, fault.who, fault.at[0], fault.at[1], fault.at[2],
             });
