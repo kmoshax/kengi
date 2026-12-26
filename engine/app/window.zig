@@ -4,6 +4,7 @@ const net = @import("network");
 const Renderer = @import("renderer").Renderer;
 const c = @import("vulkan").c;
 const Speakers = @import("speakers.zig").Speakers;
+const Home = @import("home.zig").Home;
 const Hands = @import("hands.zig").Hands;
 const Hearing = @import("hearing.zig").Hearing;
 const Options = @import("options.zig").Options;
@@ -16,7 +17,8 @@ const startRenderer = @import("picture.zig").startRenderer;
 const seconds = @import("time.zig").seconds;
 
 /// `files` have not been read yet. Without a `match` it runs on another computer.
-pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files, match: ?*Match, began: i96) !void {
+pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files, match: ?*Match, home_folder: ?Home, began: i96) !void {
+    var home = home_folder;
     // The desktop knows the window by it.
     _ = c.SDL_SetAppMetadata(options.title(), null, options.title());
     if (!c.SDL_Init(c.SDL_INIT_VIDEO | c.SDL_INIT_GAMEPAD)) return error.NoWindow;
@@ -83,7 +85,13 @@ pub fn play(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files
         if (start.hasGame()) player.advance(if (plays) hands.input else .{}, dt);
         if (player.hasLost()) return error.NoConnection;
         if (plays) {
-            hands.follow(player.host.shared.mouse, player.host.shared.camera.view);
+            const shared = player.host.shared;
+            if (shared.wishes.leaves) return;
+            hands.speed = shared.wishes.mouse_speed;
+            hands.escape_is_taken = shared.asked_keys.has(.escape);
+            hands.follow(shared.mouse, shared.camera.view);
+            if (speakers) |*opened| opened.follow(shared.wishes.volume);
+            if (home) |*kept| kept.keep(&shared.settings) catch |reason| std.log.err("what was chosen cannot be kept: {t}", .{reason});
             hearing.show(player.host.shared.camera);
         }
 

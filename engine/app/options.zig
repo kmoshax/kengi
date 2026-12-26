@@ -9,6 +9,8 @@ const Film = @import("film.zig").Film;
 const Patience = @import("host").Patience;
 const Lettering = @import("lettering.zig").Lettering;
 const Moment = @import("moment.zig").Moment;
+const Home = @import("home.zig").Home;
+const Saved = @import("saved.zig").Saved;
 const Album = @import("album.zig").Album;
 const Input = @import("input").Input;
 const Key = @import("input").Key;
@@ -31,6 +33,8 @@ pub const help =
     \\  --port <n>     --bots <n>          the match
     \\  --gpu <name>   --size <w>x<h>      the picture, and --fast to not wait for the screen
     \\  --delay <ms>   --loss <percent>    pretend to have a bad connection (delay counts both ways)
+    \\  --home <folder>                    where the game keeps what somebody has chosen, and the matches that they saved
+    \\  --save <name>                      the match is saved under this name again and again, and goes on from there the next time
     \\  --clock <seconds>                  start at another time of the game's day
     \\  --seconds <n>  --picture <file>    for check, and --eye <x,y,z,yaw,pitch,view> to look from a fixed place.
     \\                                     The view is 1.2 from top to bottom, and less looks closer. Each further --eye
@@ -39,6 +43,7 @@ pub const help =
     \\  --turns <folder>                   for check, measure times while no other check with this folder draws
     \\  --stand <yaw,pitch,key...>         for check, the first player stands still, looks there and presses these keys once a
     \\                                     second, such as two,left_mouse
+    \\  --press <second:key,...>           for check, the first player presses these keys at these moments, such as 2:escape,2.5:down
     \\  --through <slot>                   for check, what this player sees. The bots have the last slots, such as 63 and 62
     \\  --beside <slot>                    for check, go along with this player and look at them from outside
     \\  --turning <speed>                  every --eye and whoever stands turns left and right, so many radians a second
@@ -56,7 +61,7 @@ pub const help =
 ;
 
 /// Options that are one word and one value, by the name of their field.
-const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "kept", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "turning", "clock", "fly", "picture", "heard", "problems", "pose", "turns", "opening", "change", "through", "beside", "again" };
+const simple = .{ "game", "shaders", "map", "characters", "shapes", "materials", "packed", "kept", "fonts", "pictures", "sounds", "port", "bots", "gpu", "delay", "loss", "seconds", "turning", "clock", "fly", "picture", "heard", "problems", "pose", "turns", "opening", "change", "through", "beside", "again", "home", "save" };
 
 pub const Options = struct {
     mode: Mode,
@@ -116,6 +121,8 @@ pub const Options = struct {
     eye_count: usize = 0,
     fly: f32 = 0,
     stand: ?Input = null,
+    all_presses: [max_presses]Press = undefined,
+    press_count: usize = 0,
     through: ?u32 = null,
     beside: ?u32 = null,
     pose: []const u8 = "",
@@ -126,8 +133,30 @@ pub const Options = struct {
     again: []const u8 = "",
     /// Read from that file.
     moment: ?Moment = null,
+    home: []const u8 = "",
+    /// What somebody has chosen, as it stands in its file there.
+    settings: []const u8 = "",
+    /// Only a name, until `readHome` has made it a file.
+    save: []const u8 = "",
+    /// Read from that file, when it was there.
+    saved: ?Saved = null,
+    /// Whoever sits here, for servers that they come to again.
+    who: u64 = 1,
 
     const max_eyes = 32;
+    const max_presses = 64;
+
+    pub const Press = struct {
+        second: f32,
+        key: Key,
+
+        /// Long enough that no picture and no tick can miss it.
+        const length = 0.1;
+
+        pub fn isDown(self: Press, time: f32) bool {
+            return time >= self.second and time < self.second + length;
+        }
+    };
 
     const Mode = enum { play, serve, join, check };
 
@@ -173,6 +202,7 @@ pub const Options = struct {
         if (std.mem.eql(u8, name, "size")) return self.setSize(value);
         if (std.mem.eql(u8, name, "eye")) return self.addEye(value);
         if (std.mem.eql(u8, name, "stand")) return self.setStand(value);
+        if (std.mem.eql(u8, name, "press")) return self.setPresses(value);
         if (std.mem.eql(u8, name, "film")) {
             self.film = try .parse(value);
             return;
@@ -214,6 +244,29 @@ pub const Options = struct {
         if (!has_camera and !self.blind) self.beside = about.who & 0xffff;
     }
 
+    /// Nothing without a folder.
+    pub fn readHome(self: *Options, arena: std.mem.Allocator, io: std.Io) !?Home {
+        if (self.home.len == 0) return null;
+        const home: Home = try .open(io, self.home);
+        self.settings = home.settings(arena);
+        self.who = try home.who(arena);
+        if (self.save.len > 0) self.save = try home.fileOf(arena, self.save);
+        return home;
+    }
+
+    /// The match goes on where it was when it was saved, in the same level.
+    pub fn readSaved(self: *Options, arena: std.mem.Allocator, io: std.Io) !void {
+        if (self.save.len == 0) return;
+        const saved = Saved.read(arena, io, self.save) catch |reason| {
+            if (reason == error.FileNotFound) return;
+            std.log.err("cannot go on with {s}: {t}", .{ self.save, reason });
+            return reason;
+        };
+        self.saved = saved;
+        self.map = saved.about.level.whole();
+        self.bots = 0;
+    }
+
     fn setSize(self: *Options, value: []const u8) !void {
         const width, const height = std.mem.cutScalar(u8, value, 'x') orelse return error.UnknownOption;
         self.width = try std.fmt.parseInt(u32, width, 10);
@@ -242,6 +295,23 @@ pub const Options = struct {
         hands.pitch = try std.fmt.parseFloat(f32, texts.next() orelse "0");
         while (texts.next()) |key| hands.keys.add(std.meta.stringToEnum(Key, key) orelse return error.UnknownOption);
         self.stand = hands;
+    }
+
+    fn setPresses(self: *Options, value: []const u8) !void {
+        var texts = std.mem.splitScalar(u8, value, ',');
+        while (texts.next()) |text| {
+            if (self.press_count == max_presses) return error.UnknownOption;
+            const second, const key = std.mem.cutScalar(u8, text, ':') orelse return error.UnknownOption;
+            self.all_presses[self.press_count] = .{
+                .second = try std.fmt.parseFloat(f32, second),
+                .key = std.meta.stringToEnum(Key, key) orelse return error.UnknownOption,
+            };
+            self.press_count += 1;
+        }
+    }
+
+    pub fn presses(self: *const Options) []const Press {
+        return self.all_presses[0..self.press_count];
     }
 
     pub fn patience(self: *const Options) Patience {

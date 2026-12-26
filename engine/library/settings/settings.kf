@@ -1,0 +1,27 @@
+//! What somebody has chosen for themselves, and finds again whenever they play.
+//!
+//!   settings Choices {
+//!       mouse = 1.0
+//!       jump: Key = .space
+//!   }
+//!
+//!   pub fn choices() -> Choices => Choices.all[0]
+import engine.*
+
+/// There is one of each, on this computer only, and it is kept in a file there. Every field needs a value, which counts until somebody
+/// chooses another one. The server knows nothing of it, so only what is seen and heard may ask for it, and never an `on update`.
+pub native kind settings {}
+
+/// How fast the mouse and the right stick turn, compared with what is usual. Said before every picture.
+pub native fn mouseSpeed(_ speed: float)
+
+/// How loud everything is that this game plays, from 0 to 1, where half of it sounds half as loud. Said before every picture. When nobody
+/// says it, it is 0.6.
+pub native fn volume(_ share: float)
+
+/// Whoever presses `key` has pressed `usual` for the match, and `usual` itself does nothing any more unless something else is said about it.
+/// Said before every picture.
+pub native fn press(_ key: Key, inPlaceOf: Key)
+
+/// The program ends after this picture.
+pub native fn leave()

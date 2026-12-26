@@ -1,5 +1,6 @@
 //! What a player does, as the game's code gets it.
 const std = @import("std");
+const core = @import("core");
 const input = @import("input");
 const work = @import("work.zig");
 const Entity = @import("world.zig").Entity;
@@ -41,7 +42,23 @@ pub fn down(key: anytype, keys: Keys) Keys {
     return all;
 }
 
-fn keyOf(key: anytype) input.Key {
+/// As it stands on it: `leftShift` is "Left Shift".
+pub fn wordOn(key: anytype) core.Text {
+    if (key == .zero) return .fixed("0");
+    const above_letters = @as(u32, @backingInt(key)) -% @backingInt(@TypeOf(key).one);
+    if (above_letters < 9) return .fixed("123456789"[above_letters..][0..1]);
+    return switch (key) {
+        inline else => |known| .fixed(comptime titleOf(@tagName(known))),
+    };
+}
+
+fn titleOf(comptime name: []const u8) []const u8 {
+    var text: []const u8 = &.{std.ascii.toUpper(name[0])};
+    for (name[1..]) |letter| text = text ++ if (std.ascii.isUpper(letter)) &[_]u8{ ' ', letter } else &[_]u8{letter};
+    return text;
+}
+
+pub fn keyOf(key: anytype) input.Key {
     return switch (key) {
         inline else => |known| comptime @field(input.Key, apart(@tagName(known))),
     };

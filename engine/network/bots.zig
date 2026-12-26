@@ -18,11 +18,16 @@ pub fn wander(who: u32, time: f32, keys: input.Keys) Input {
     };
     var pause: f32 = 1.7;
     for (std.enums.values(input.Key)) |key| {
-        if (!keys.has(key)) continue;
+        if (!keys.has(key) or opensMenus(key)) continue;
         if (@mod(own_time, pause) < 0.15) hands.keys.add(key);
         pause += 0.9;
     }
     return hands;
+}
+
+/// Whoever has a menu before them stands still, and a match is not tried by that.
+fn opensMenus(key: input.Key) bool {
+    return key == .escape or key == .pad_start;
 }
 
 /// The same for somebody who plays over a real connection, in wider circles. It never asks what they see, because that depends on how

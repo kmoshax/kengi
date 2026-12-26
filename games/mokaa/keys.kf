@@ -1,12 +1,30 @@
 import engine.*
 
-pub const jump: [Key] = [.space]
-pub const crouch: [Key] = [.leftCtrl, .c]
-pub const quietly: [Key] = [.leftShift]
-pub const fire: [Key] = [.leftMouse]
-pub const aimed: [Key] = [.rightMouse]
-pub const load: [Key] = [.r]
-pub const toss: [Key] = [.g]
-pub const strike: [Key] = [.v, .middleMouse]
-pub const use: [Key] = [.e]
-pub const table: [Key] = [.tab]
+/// What there are keys for, besides those that choose a gun. Everybody may choose another one for each.
+pub enum Deed(title: string, keys: [Key]) {
+    forward("Forward", [.w])
+    back("Back", [.s])
+    left("Left", [.a])
+    right("Right", [.d])
+    jump("Jump, climb faster", [.space])
+    crouch("Crouch", [.leftCtrl, .c])
+    quietly("Walk quietly", [.leftShift])
+    fire("Fire", [.leftMouse])
+    aimed("Aim", [.rightMouse])
+    load("Reload", [.r])
+    toss("Throw a grenade", [.g])
+    strike("Strike with the gun", [.v, .middleMouse])
+    use("Open and close", [.e])
+    table("Scores", [.tab])
+}
+
+pub const jump = Deed.jump.keys
+pub const crouch = Deed.crouch.keys
+pub const quietly = Deed.quietly.keys
+pub const fire = Deed.fire.keys
+pub const aimed = Deed.aimed.keys
+pub const load = Deed.load.keys
+pub const toss = Deed.toss.keys
+pub const strike = Deed.strike.keys
+pub const use = Deed.use.keys
+pub const table = Deed.table.keys

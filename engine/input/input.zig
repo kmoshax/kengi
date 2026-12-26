@@ -33,6 +33,11 @@ pub const Keys = extern struct {
         self.bits[number / 64] |= @as(u64, 1) << @truncate(number);
     }
 
+    pub fn remove(self: *Keys, key: Key) void {
+        const number: u8 = @backingInt(key);
+        self.bits[number / 64] &= ~(@as(u64, 1) << @truncate(number));
+    }
+
     pub fn has(self: Keys, key: Key) bool {
         const number: u8 = @backingInt(key);
         return self.bits[number / 64] >> @truncate(number) & 1 != 0;
@@ -126,4 +131,32 @@ pub const Key = enum(u8) {
     right_thumb,
     pad_start,
     pad_back,
+    /// Belongs to the engine, which lets go of the mouse and then ends, until a game asks for it.
+    escape,
+};
+
+/// Somebody wants to press `key` for what usually another one does.
+pub const Swap = extern struct { key: Key, in_place_of: Key };
+
+/// All of them, for one person.
+pub const Swaps = extern struct {
+    count: u32 = 0,
+    list: [64]Swap = undefined,
+
+    pub fn add(self: *Swaps, swap: Swap) void {
+        if (self.count == self.list.len) return;
+        self.list[self.count] = swap;
+        self.count += 1;
+    }
+
+    /// What the match hears when these are down. A key that is in any of the swaps no longer means itself.
+    pub fn meaningOf(self: *const Swaps, pressed: Keys) Keys {
+        var meant = pressed;
+        for (self.list[0..self.count]) |swap| {
+            meant.remove(swap.key);
+            meant.remove(swap.in_place_of);
+        }
+        for (self.list[0..self.count]) |swap| if (pressed.has(swap.key)) meant.add(swap.in_place_of);
+        return meant;
+    }
 };

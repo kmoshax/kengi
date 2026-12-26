@@ -5,6 +5,7 @@ const Host = @import("host").Host;
 const level = @import("level.zig");
 const Options = @import("options.zig").Options;
 const Past = @import("past.zig").Past;
+const Saver = @import("saved.zig").Saver;
 const sumOf = @import("past.zig").sumOf;
 
 /// Nanoseconds from one tick to the next.
@@ -32,6 +33,9 @@ pub const Match = struct {
     /// Whether a moment that is played again went the same way as then, once that is known.
     goes_as_then: ?bool = null,
 
+    /// For one that goes on another day.
+    saver: ?Saver = null,
+
     options: Options,
     /// Holds the map of the level that is played.
     level: std.heap.ArenaAllocator,
@@ -58,6 +62,8 @@ pub const Match = struct {
         options.makeWorse(&self.server.wire);
         self.server.addBots(options.bots);
         if (options.moment) |moment| try moment.begin(&self.server);
+        if (options.saved) |saved| try saved.begin(&self.server);
+        if (options.save.len > 0) self.saver = try .init(gpa, clock.io, options.save);
         const is_first_time = options.moment == null;
         if (options.mode == .check and is_first_time and options.problems.len > 0) self.past = try .create(gpa);
         self.next = clock.now();
@@ -67,6 +73,7 @@ pub const Match = struct {
         self.over.store(true, .release);
         if (self.thread) |thread| thread.join();
         if (self.past) |past| past.destroy();
+        if (self.saver) |*saver| saver.end(&self.server) catch |reason| complain(reason);
         self.server.deinit();
         self.host.deinit();
         self.level.deinit();
@@ -106,6 +113,7 @@ pub const Match = struct {
         self.host.refresh();
         self.server.tick();
         if (self.past) |past| past.remember(&self.server);
+        if (self.saver) |*saver| saver.follow(&self.server) catch |reason| complain(reason);
         const shared = self.host.shared;
         if (self.options.moment) |moment| {
             if (self.server.tick_count == moment.about.seen) self.goes_as_then = sumOf(shared) == moment.about.sum;
@@ -116,6 +124,10 @@ pub const Match = struct {
             self.server.beginAgain();
         };
         self.measure(net.realNow(self.clock.io) - began);
+    }
+
+    fn complain(reason: anyerror) void {
+        std.log.err("the match could not be saved: {t}", .{reason});
     }
 
     /// The same one again when there is no other.

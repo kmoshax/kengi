@@ -74,17 +74,28 @@ pub const Host = struct {
     }
 
     /// Starts the game once more, and it finds this world instead of its own.
-    pub fn goOnWith(self: *Host, world: World) !void {
+    pub fn goOnWith(self: *Host, given: World) !void {
         self.stop();
         const shared = self.shared;
-        @memcpy(shared.fields[0..world.fields.len], world.fields);
-        shared.field_count = @intCast(world.fields.len);
-        @memcpy(shared.kept[0..world.numbers.len], world.numbers);
-        @memcpy(shared.memory[0..world.memory.len], world.memory);
-        shared.memory_len = @intCast(world.memory.len);
-        @memcpy(shared.ledger.changes[0..world.changes.len], world.changes);
-        shared.ledger.change_count = @intCast(world.changes.len);
+        @memcpy(shared.fields[0..given.fields.len], given.fields);
+        shared.field_count = @intCast(given.fields.len);
+        @memcpy(shared.kept[0..given.numbers.len], given.numbers);
+        @memcpy(shared.memory[0..given.memory.len], given.memory);
+        shared.memory_len = @intCast(given.memory.len);
+        @memcpy(shared.ledger.changes[0..given.changes.len], given.changes);
+        shared.ledger.change_count = @intCast(given.changes.len);
         if (!try self.launch()) return error.GameDidNotStart;
+    }
+
+    /// As the last command left it.
+    pub fn world(self: *const Host) World {
+        const shared = self.shared;
+        return .{
+            .fields = shared.fields[0..shared.field_count],
+            .numbers = shared.kept[0..shared.kept_count],
+            .memory = shared.memory[0..shared.memory_len],
+            .changes = shared.ledger.changes[0..shared.ledger.change_count],
+        };
     }
 
     fn stamp(self: *Host) !i96 {

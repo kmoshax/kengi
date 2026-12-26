@@ -7,6 +7,7 @@ const scene = @import("scene");
 const Keys = @import("input").Keys;
 const Company = @import("people").Company;
 const Stance = @import("people").Stance;
+const worldIn = @import("saved.zig").worldIn;
 
 pub const File = scene.File(struct {
     about: About,
@@ -65,9 +66,7 @@ pub const Moment = struct {
         const file: File = try .read(arena, io, path);
         const abouts = file.list(.about);
         if (abouts.len != 1) return error.BrokenFile;
-        const fits = file.list(.fields).len <= bridge.rows.max_columns and file.list(.world).len <= bridge.rows.max_numbers and
-            file.list(.memory).len <= bridge.max_memory;
-        if (!fits) return error.BrokenFile;
+        _ = try worldIn(file);
         return .{ .file = file, .about = &abouts[0] };
     }
 
@@ -79,12 +78,7 @@ pub const Moment = struct {
     pub fn begin(self: Moment, server: *net.Server) !void {
         server.goOn(self.about.begins, &self.about.seats, self.script());
         server.host.shared.asked_keys = self.about.asked_keys;
-        try server.host.goOnWith(.{
-            .fields = self.file.list(.fields),
-            .numbers = self.file.list(.world),
-            .memory = self.file.list(.memory),
-            .changes = @ptrCast(self.file.list(.changes)),
-        });
+        try server.host.goOnWith(try worldIn(self.file));
     }
 
     /// Lets everybody go on as they stood then.

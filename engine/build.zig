@@ -91,6 +91,7 @@ const libraries_of_kaflang = [_][]const u8{ "math", "time", "file", "program", "
 const libraries = .{
     .engine = .{ .math, .input, .physics, .scene, .shaders, .bridge },
     .screen = .{ .shaders, .bridge, .outlines },
+    .settings = .{.input},
     .people = .{.math},
     .blocks = .{ .math, .crew, .shaders, .blocks },
     .hills = .{ .math, .shaders, .hills },

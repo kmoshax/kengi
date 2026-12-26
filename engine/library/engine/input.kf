@@ -54,6 +54,8 @@ native fn noKeys() -> Keys
 native fn isDown(_ key: Key, _ keys: Keys) -> bool
 native fn down(_ key: Key, _ keys: Keys) -> Keys
 
+native fn wordOn(_ key: Key) -> string
+
 pub enum Key {
     leftMouse, rightMouse, middleMouse
     space, tab, enter, backspace
@@ -68,4 +70,9 @@ pub enum Key {
     padUp, padDown, padLeft, padRight
     leftShoulder, rightShoulder, leftTrigger, rightTrigger
     leftThumb, rightThumb, padStart, padBack
+    /// As long as no game asks for it, it lets go of the mouse, and ends the program when it is pressed again.
+    escape
+
+    /// What is written on it, such as "Left Shift".
+    pub word: string => wordOn(self)
 }

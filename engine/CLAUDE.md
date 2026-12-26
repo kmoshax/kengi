@@ -60,6 +60,15 @@ is sent. Roofs are found by two more shadow maps, seen from where the rain comes
 is sent, glides and survives a crash like everything else, and what lies still costs no bytes. Whoever plays bumps into things where they
 see them, because the server and the client both ask the world of that tick (`worldAt` and `worldSeenAt` in `native/match.zig`).
 
+`library/settings` holds what everybody chooses for themselves: a game writes `settings Choices { mouse = 1.0 }`, and what changes in it is
+kept in `~/.local/share/kengi/<game>/`. In each picture the game says what follows from it: the speed of the mouse, the volume, and which
+key stands for which. A menu asks `takeHands()`, so that nothing it is told reaches the match. What a picture asks of the engine in this
+way stands in `bridge/wishes.zig`.
+
+`--save <name>` keeps a match, for `play` and `serve`: every 20 seconds and when the window closes. The next time it goes on from there. Whoever was
+in it finds their place again. At the end of each `check` the match is saved, and a second program has to play the next 120 ticks the
+same way, so what is forgotten while saving shows at once.
+
 ## Working on it
 - `engine/kengi play|serve|join|check|tour|build <game folder>` compiles what changed and runs it. While playing, saved code and shaders
   appear by themselves. A file with a mistake is used as it was before, so it holds up nobody else.
@@ -71,6 +80,8 @@ see them, because the server and the client both ask the world of that tick (`wo
 - `engine/kengi tour games/mokaa --maps local/mokaa --bots 8,12,16 --blind --release --seconds 8` plays every map of a folder with each of
   these numbers, and says in the end which matches were wrong and each kind of fault once, where it was worst. Without `--blind` it also
   looks at the pictures. Run it before every commit that changes how people move or what a map holds.
+- `--press 2:escape,2.5:down` presses keys at these seconds, such as those of a menu. `--home <folder>` lets a check begin with what was
+  chosen there.
 - Several `--eye` in one run give a picture and times for each, which is much quicker than several runs. `--stand` lets the first player
   stand still, look somewhere and press keys.
 - `check` looks at every body in every picture: feet that slide or sink, knees, hands in walls, sudden jumps, also of the view. For each kind of fault it says

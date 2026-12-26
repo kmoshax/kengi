@@ -1,0 +1,130 @@
+import engine.*
+import math.*
+import mokaa.*
+import screen.*
+import settings.*
+
+const rowHigh = 0.046
+const rowWide = 0.62
+/// Where the two columns begin, and how high their first row is.
+const columns = [-0.67, 0.05]
+const firstRow = 0.32
+
+/// Escape opens it over the match, which goes on. Rows are chosen with the mouse, the arrow keys, or the cross of a gamepad.
+struct Menu {
+    shown = Spring()
+    isOpen = false
+    /// The row that is chosen. First come those of the keys.
+    row = 0
+    /// Whether that row waits for the key that somebody wants for it.
+    isWaiting = false
+    /// Whether the mouse holds the scale of that row.
+    isHeld = false
+    pointer: vec2 = 0
+
+    fn draw(_ pane: Pane, _ dt: s) {
+        if wentDown(.escape) || wentDown(.padStart) {
+            if !isWaiting { isOpen = !isOpen }
+            isWaiting = false
+        } else if isOpen {
+            work()
+        }
+        if isOpen {
+            takeHands()
+            mouse(.free)
+        }
+
+        shown.follow(isOpen ? 1 : 0, half: 0.045s, dt: dt)
+        let part = clamp(shown.value, 0, 1)
+        if part < 0.01 { return }
+
+        lens(exposure: 1 - part * 0.4, blur: part * 0.7, color: 1 - part * 0.45)
+        pane.box(0, size: (halfWidth * 2, 1), soot, strength: part * 0.7)
+        let sheet = pane.moved(by: (0, (1 - part) * -0.012)).faded(to: part)
+        drawTitle(sheet, "Keys", at: columns[0])
+        drawTitle(sheet, "Settings", at: columns[1])
+        for i in 0..<Deed.all.count { drawKey(sheet, i) }
+        for i in 0..<Entry.all.count { drawEntry(sheet, i) }
+    }
+
+    fn work() {
+        if isWaiting {
+            if let key = Key.all.find(wentDown) {
+                send choices().give(key, to: Deed.all[row])
+                isWaiting = false
+            }
+            return
+        }
+
+        if hands.pointer != pointer && !isHeld { row = rowAt(hands.pointer / 2) ?? row }
+        pointer = hands.pointer
+        let step = (wentDown(.down) || wentDown(.padDown) ? 1 : 0) - (wentDown(.up) || wentDown(.padUp) ? 1 : 0)
+        row = clamp(row + step, 0, Deed.all.count + Entry.all.count - 1)
+
+        let isClicked = wentDown(.leftMouse) && rowAt(pointer / 2) == row
+        let isTaken = isClicked || wentDown(.enter) || wentDown(.padSouth)
+        isHeld = hands.holds([.leftMouse]) && (isHeld || isClicked)
+        if row < Deed.all.count {
+            isWaiting = isTaken
+            return
+        }
+
+        let entry = Entry.all[row - Deed.all.count]
+        if entry.isScale {
+            let side = (hands.holds([.right, .padRight]) ? 1 : 0) - (hands.holds([.left, .padLeft]) ? 1 : 0)
+            if side != 0 { entry.slide(to: entry.part() + side * 0.008) }
+            if isHeld { entry.slide(to: (pointer.x / 2 - columns[1] - scaleFrom) / scaleWide) }
+        } else if isTaken {
+            if entry == .end { leave() }
+            isOpen = false
+        }
+    }
+
+    fn drawKey(_ pane: Pane, _ number: int) {
+        let deed = Deed.all[number]
+        let isHere = row == number
+        let place = pane.moved(by: (columns[0], firstRow - number * rowHigh))
+        drawRow(place, deed.title, isHere && isWaiting ? "Press a key" : choices().keyOf(deed).word, isHere)
+    }
+
+    fn drawEntry(_ pane: Pane, _ number: int) {
+        let entry = Entry.all[number]
+        let isHere = row == Deed.all.count + number
+        let place = pane.moved(by: (columns[1], firstRow - (number + (entry.isScale ? 0 : 1)) * rowHigh))
+        drawRow(place, entry.title, entry.said(), isHere)
+        if entry.isScale { drawScale(place, entry.part(), isHere ? soot : chalk) }
+    }
+}
+
+fn rowAt(_ place: vec2) -> int? {
+    let number = floor((firstRow + rowHigh / 2 - place.y) / rowHigh)
+    if number < 0 { return null }
+    if isInColumn(place, 0) && number < Deed.all.count { return number }
+    if !isInColumn(place, 1) { return null }
+
+    // One row is left free between the scales and what follows.
+    let scales = Entry.all.filter(entry => entry.isScale).count
+    if number < scales { return Deed.all.count + number }
+    return number > scales && number <= Entry.all.count ? Deed.all.count + number - 1 : null
+}
+
+fn isInColumn(_ place: vec2, _ column: int) -> bool => place.x > columns[column] && place.x < columns[column] + rowWide
+
+fn drawTitle(_ pane: Pane, _ title: string, at: float) {
+    pane.text(title, at: (at, 0.4), size: 0.03, chalk, font: strong)
+    pane.box((at + rowWide / 2, 0.364), size: (rowWide, 0.0012), chalk, strength: 0.5)
+}
+
+fn drawRow(_ pane: Pane, _ title: string, _ value: string, _ isHere: bool) {
+    if isHere { pane.box((rowWide / 2, 0), size: (rowWide + 0.024, rowHigh * 0.92), chalk, strength: 0.9) }
+    let color = isHere ? soot : chalk
+    let font = isHere ? strong : plain
+    pane.text(title, at: 0, size: 0.018, color, font: font, strength: 0.95)
+    pane.text(value, at: (rowWide, 0), size: 0.018, color, font: font, side: .left, strength: 0.95)
+}
+
+fn drawScale(_ pane: Pane, _ part: float, _ color: vec3) {
+    pane.box((scaleFrom + scaleWide / 2, 0), size: (scaleWide, 0.0016), color, strength: 0.4)
+    pane.box((scaleFrom + scaleWide * part / 2, 0), size: (scaleWide * part, 0.003), color)
+    pane.box((scaleFrom + scaleWide * part, 0), size: (0.004, 0.02), color)
+}

@@ -1,6 +1,7 @@
 //! The things of the kind `overlay`. Each is there once, on this computer only.
 const std = @import("std");
 const engine = @import("engine");
+const Keys = @import("engine").Keys;
 
 /// They need no place: there is only one of each.
 pub const At = struct {
@@ -51,6 +52,22 @@ pub fn Any(comptime Kind: type) type {
     };
 }
 
+pub fn hands() engine.Input {
+    return engine.given(engine.shared.*.hands);
+}
+
+/// What was down in the picture before.
+var held: Keys = .{};
+
+pub fn wentDown(key: anytype) bool {
+    const is_down = engine.isDown(key, engine.shared.*.hands.keys);
+    return is_down and !held.has(engine.keyOf(key));
+}
+
+pub fn takeHands() void {
+    engine.shared.*.wishes.takes_hands = true;
+}
+
 /// In the order in which the game has written them down, so a later one lies over an earlier one.
 pub fn show() void {
     const kinds = @import("root").kinds;
@@ -59,4 +76,5 @@ pub fn show() void {
     inline for (kinds.overlay.things) |Known| {
         if (Known.table.on_view) |view| view(.{}, engine.shared.*.picture_dt);
     }
+    held = engine.shared.*.hands.keys;
 }

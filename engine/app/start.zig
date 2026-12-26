@@ -43,7 +43,7 @@ pub const Start = struct {
     const Step = enum { opening, reading, preparing, drawing, joining, done };
 
     /// Light needs so many pictures to find its way around the world.
-    const settling = 30;
+    pub const settling = 30;
 
     /// Nothing that it was given may move until `end`.
     pub fn begin(self: *Start) !void {

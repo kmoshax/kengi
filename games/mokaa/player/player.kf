@@ -382,7 +382,7 @@ pub entity Player(max: 64) {
         let below = up * (ramp(hidden, from: 0, to: 1) * 0.35m - lifted * 0.03m + seen.knock * 0.012m)
         let shock = shaken(eye)
         let through = sight().tilted(sin(clock / 1s * 47rad) * shock * 0.03rad).leaning(sin(clock / 1s * 39rad) * shock * 0.03rad)
-        Camera(eye, through, view: mix(1.2rad, to: inHand.gun.view, part)).show()
+        Camera(eye, through, view: mix(choices().view, to: inHand.gun.view, part)).show()
         if isInGlass { return }
 
         let place = eye + sight() * (sway.step() * loose + mix(make.atHip, to: make.atEye, part) - below + striking.away(make.isPistol))

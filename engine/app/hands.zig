@@ -19,6 +19,10 @@ pub const Hands = struct {
     /// What the game wants, and what it shows: how much of the world can be seen from top to bottom, in radians.
     mouse: input.Mouse = .held,
     view: f32 = usual_view,
+    /// Compared with what is usual.
+    speed: f32 = 1,
+    /// A game that has something to show for it wants to know when Escape is pressed.
+    escape_is_taken: bool = false,
     pad: Pad = .{},
 
     /// `dt` is the time since the last picture.
@@ -29,7 +33,7 @@ pub const Hands = struct {
         while (c.SDL_PollEvent(&event)) switch (event.type) {
             c.SDL_EVENT_QUIT => return .leave,
             c.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED => resized = true,
-            c.SDL_EVENT_KEY_DOWN => if (event.key.key == c.SDLK_ESCAPE) {
+            c.SDL_EVENT_KEY_DOWN => if (event.key.key == c.SDLK_ESCAPE and !self.escape_is_taken) {
                 // Once to let go of the mouse, twice to leave.
                 if (!self.is_playing) return .leave;
                 self.play(false);
@@ -66,7 +70,7 @@ pub const Hands = struct {
 
     /// The same step goes equally far over the picture, however near everything looks.
     fn turn(self: *Hands, left: f32, up: f32) void {
-        const part = @tan(self.view / 2) / @tan(usual_view / 2.0);
+        const part = self.speed * @tan(self.view / 2) / @tan(usual_view / 2.0);
         self.input.yaw += left * part;
         self.input.pitch = std.math.clamp(self.input.pitch + up * part, -input.steepest, input.steepest);
     }

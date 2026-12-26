@@ -68,8 +68,16 @@ fn matchOf(init: std.process.Init, build: Build, wanted: Wishes) ![]const []cons
         const turns = try disk.path("{s}/kengi-turns", .{init.environ_map.get("TMPDIR") orelse "/tmp"});
         try words.appendSlice(disk.arena, &.{ "--problems", problems, "--turns", turns });
     }
+    if (wanted.mode != .check) try words.appendSlice(disk.arena, &.{ "--home", try homeOf(init, try build.game.name()) });
     try words.appendSlice(disk.arena, wanted.options);
     return words.items;
+}
+
+/// Where a game keeps what belongs to whoever plays it.
+fn homeOf(init: std.process.Init, game: []const u8) ![]const u8 {
+    const arena = init.arena.allocator();
+    if (init.environ_map.get("XDG_DATA_HOME")) |folder| return std.fmt.allocPrint(arena, "{s}/kengi/{s}", .{ folder, game });
+    return std.fmt.allocPrint(arena, "{s}/.local/share/kengi/{s}", .{ init.environ_map.get("HOME") orelse "/tmp", game });
 }
 
 /// Where programs keep what they can make again.

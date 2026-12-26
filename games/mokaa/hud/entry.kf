@@ -1,0 +1,45 @@
+import engine.*
+import math.*
+import mokaa.*
+
+/// Where a scale begins in its row, and how long it is.
+const scaleFrom = 0.24
+const scaleWide = 0.26
+
+/// What the menu has besides the keys. Some are chosen along a scale.
+enum Entry(title: string, from: float, to: float) {
+    mouse("Mouse speed", from: 0.2, to: 3)
+    volume("Volume", from: 0, to: 1)
+    view("Field of view", from: 50, to: 90)
+    goOn("Back to the match", from: 0, to: 0)
+    end("Leave the match", from: 0, to: 0)
+
+    isScale: bool => from < to
+
+    /// How far along its scale it stands.
+    fn part() -> float => (value() - from) / (to - from)
+
+    fn value() -> float => match self {
+        mouse => choices().mouse
+        volume => choices().volume
+        view => choices().view / 1deg
+        else => 0
+    }
+
+    fn said() -> string => match self {
+        mouse => "{value()}"
+        volume => "{round(value() * 100)} %"
+        view => "{round(value())}°"
+        else => ""
+    }
+
+    fn slide(to: float) {
+        let wanted = mix(self.from, to: self.to, clamp(to, 0, 1))
+        match self {
+            mouse => { send choices().setMouse(to: round(wanted * 20) / 20) }
+            volume => { send choices().setVolume(to: round(wanted * 50) / 50) }
+            view => { send choices().setView(to: round(wanted) * 1deg) }
+            else => {}
+        }
+    }
+}

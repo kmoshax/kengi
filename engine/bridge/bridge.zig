@@ -16,8 +16,11 @@ pub const open = @import("memory.zig").open;
 pub const wait = @import("memory.zig").wait;
 pub const wake = @import("memory.zig").wake;
 pub const Ledger = @import("ledger.zig").Ledger;
+pub const Wishes = @import("wishes.zig").Wishes;
+pub const Settings = @import("wishes.zig").Settings;
 pub const Samples = @import("samples.zig").Samples;
 pub const Change = @import("ledger.zig").Change;
+pub const most_changes = @import("ledger.zig").most_changes;
 
 pub const max_players = 64;
 pub const max_boxes = 131_072;
@@ -174,6 +177,10 @@ pub const Shared = extern struct {
     /// Those that the game wanted to know about.
     asked_keys: input.Keys,
     mouse: input.Mouse,
+    /// What is pressed at this computer, for what lies over the picture.
+    hands: input.Input,
+    wishes: Wishes,
+    settings: Settings,
     camera: Camera,
     box_count: u32,
     thing_count: u32,

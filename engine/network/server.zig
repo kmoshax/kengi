@@ -98,17 +98,17 @@ pub const Server = struct {
         self.host.shared.clock = self.clock();
         self.script = script;
         for (&self.players, seats) |*player, seat| player.* = .{
-            .used = seat != .free,
-            .bot = seat == .bot,
-            .is_awaited = seat == .person,
-            .heard = self.wire.clock.now(),
+            .used = seat.kind != .free,
+            .bot = seat.kind == .bot,
+            .is_awaited = seat.kind == .person,
+            .who = seat.who,
         };
     }
 
     pub fn seatOf(self: *const Server, slot: usize) Seat {
         const player = &self.players[slot];
-        if (!player.used) return .free;
-        return if (player.bot) .bot else .person;
+        if (!player.used) return .{};
+        return .{ .kind = if (player.bot) .bot else .person, .who = player.who };
     }
 
     /// They take the last places, so that people get the first ones.
@@ -152,14 +152,29 @@ pub const Server = struct {
         for (&self.players, 0..) |*player, slot| {
             if (!player.used) continue;
             if (player.bot) {
-                shared.inputs[slot] = bots.wander(@intCast(slot), @floatCast(self.clock()), shared.asked_keys);
-            } else if (time - player.heard > patience) {
+                shared.inputs[slot] = self.wander(self.tick_count, slot);
+            } else if (!player.is_awaited and time - player.heard > patience) {
                 self.remove(slot);
             } else {
                 const pressed = player.nextInput();
                 shared.inputs[slot] = self.script.at(self.tick_count, slot) orelse pressed;
             }
         }
+    }
+
+    /// What everybody would do in a tick if people just went on with what they did last. Nobody looks into the past then.
+    pub fn inputsAt(self: *const Server, tick_count: u32) [bridge.max_players]Input {
+        var inputs: [bridge.max_players]Input = @splat(.{});
+        for (&self.players, &inputs, 0..) |*player, *input, slot| {
+            if (!player.used) continue;
+            input.* = if (player.bot) self.wander(tick_count, slot) else player.last;
+            input.seen = 0;
+        }
+        return inputs;
+    }
+
+    fn wander(self: *const Server, tick_count: u32, slot: usize) Input {
+        return bots.wander(@intCast(slot), @floatCast(net.clockAt(tick_count)), self.host.shared.asked_keys);
     }
 
     fn remove(self: *Server, slot: usize) void {
@@ -183,8 +198,9 @@ pub const Server = struct {
                 // As long as our answer, so nobody can use us to flood someone else.
                 if (data.len < net.hello_size) return error.BadPacket;
                 const version = try reader.take(u64);
+                const who = try reader.take(u64);
                 if (!try self.isHere(&reader)) return self.tellLevel(from);
-                try self.welcome(from, version);
+                try self.welcome(from, version, who);
             },
             .input => {
                 // Whoever is unknown was here before the match began again.
@@ -196,14 +212,15 @@ pub const Server = struct {
         }
     }
 
-    fn welcome(self: *Server, from: Address, version: u64) !void {
+    fn welcome(self: *Server, from: Address, version: u64, who: u64) !void {
         if (version != net.versionOf(self.host.shared)) return self.refuse(from, "a different version of the game");
-        const slot = self.placeOf(from) orelse self.awaitedPlace() orelse self.freePlace() orelse self.placeOfBot() orelse return self.refuse(from, "the server is full");
+        const slot = self.placeOf(from) orelse self.placeAwaiting(who) orelse self.freePlace() orelse self.placeOfBot() orelse
+            return self.refuse(from, "the server is full");
 
         const player = &self.players[slot];
         const is_new = !player.used;
         if (is_new or player.is_awaited) {
-            player.* = .{ .used = true, .address = from, .token = self.random.random().int(u32) };
+            player.* = .{ .used = true, .who = who, .address = from, .token = self.random.random().int(u32) };
             self.told[slot].begin();
         }
         if (is_new) self.callFor(slot, .join);
@@ -245,8 +262,8 @@ pub const Server = struct {
         return null;
     }
 
-    fn awaitedPlace(self: *const Server) ?usize {
-        for (self.players, 0..) |player, slot| if (player.is_awaited) return slot;
+    fn placeAwaiting(self: *const Server, who: u64) ?usize {
+        for (self.players, 0..) |player, slot| if (player.is_awaited and player.who == who) return slot;
         return null;
     }
 
@@ -363,6 +380,8 @@ const Player = struct {
     bot: bool = false,
     /// Somebody plays here, but has not come yet.
     is_awaited: bool = false,
+    /// The number by which a person is known when they come again.
+    who: u64 = 0,
     address: Address = undefined,
     token: u32 = 0,
     heard: i96 = 0,

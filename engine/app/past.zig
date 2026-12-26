@@ -33,7 +33,7 @@ const World = struct {
     tick: u32 = 0,
     layout: u64 = 0,
     change_count: u32 = 0,
-    seats: [bridge.max_players]net.Seat = @splat(.free),
+    seats: [bridge.max_players]net.Seat = @splat(.{}),
     size: usize = 0,
     numbers: [bridge.rows.max_numbers]i64 = undefined,
     memory_size: usize = 0,
@@ -162,13 +162,13 @@ pub const Past = struct {
         const length = @min(fault.what.len, about.what.len - 1);
         @memcpy(about.what[0..length], fault.what[0..length]);
         _ = try making.add(.about, about);
-        for (shared.fields[0..shared.field_count]) |field| _ = try making.add(.fields, field);
-        for (world.numbers[0..world.size]) |number| _ = try making.add(.world, number);
-        for (world.memory[0..world.memory_size]) |byte| _ = try making.add(.memory, byte);
-        for (shared.ledger.changes[0..world.change_count]) |change| _ = try making.add(.changes, @bitCast(change));
+        try making.addAll(.fields, shared.fields[0..shared.field_count]);
+        try making.addAll(.world, world.numbers[0..world.size]);
+        try making.addAll(.memory, world.memory[0..world.memory_size]);
+        try making.addAll(.changes, @ptrCast(shared.ledger.changes[0..world.change_count]));
         for (world.tick + 1..server.tick_count + 1) |tick| {
             for (self.presses[tick % press_count], 0..) |input, slot| {
-                if (server.seatOf(slot) == .person) _ = try making.add(.presses, .{ .tick = @intCast(tick), .slot = @intCast(slot), .input = input });
+                if (server.seatOf(slot).kind == .person) _ = try making.add(.presses, .{ .tick = @intCast(tick), .slot = @intCast(slot), .input = input });
             }
         }
 
@@ -178,7 +178,7 @@ pub const Past = struct {
         for (scene.members.membersOf(Stance)) |member| _ = try making.add(.members, member);
         for (world.bodies.items) |*body| {
             _ = try making.add(.owners, body.owner);
-            for (std.mem.asBytes(&body.stance)) |byte| _ = try making.add(.stances, byte);
+            try making.addAll(.stances, std.mem.asBytes(&body.stance));
         }
 
         var out: std.Io.Writer.Allocating = .init(self.gpa);

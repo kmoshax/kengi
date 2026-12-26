@@ -38,6 +38,7 @@ pub fn begin() void {
     shared.film = .natural;
     shared.weather = .{};
     shared.mouse = .held;
+    shared.wishes = .{};
 }
 
 pub fn seeFrom(eye: Vec3, look: anytype, view: f64) void {

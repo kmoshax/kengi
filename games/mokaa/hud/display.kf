@@ -12,8 +12,10 @@ overlay Display {
     opening = Opening()
     closing = Closing()
     hint = Hint()
+    menu = Menu()
 
     on view(dt) {
+        choices().tell()
         opening.draw(Pane(), own(), dt)
         if loaded < 1 {
             instrument.drawOpening(Pane().faded(to: opening.begun), opening.part.value)
@@ -29,7 +31,7 @@ overlay Display {
                 continue
             }
 
-            let below = Pane().faded(to: 1 - scores.shown.value)
+            let below = Pane().faded(to: 1 - max(scores.shown.value, menu.shown.value))
             if opening.isOver {
                 sight.draw(below, player, dt)
                 hint.draw(below, player, dt)
@@ -40,6 +42,7 @@ overlay Display {
             choice.draw(below, player, dt)
             drawNews(below)
             if opening.isOver { scores.draw(Pane(), player, dt) }
+            menu.draw(Pane(), dt)
             closing.draw(Pane(), player)
         }
     }

@@ -19,6 +19,7 @@ pub const Client = struct {
     host: *Host,
     wire: Wire,
     server: Address,
+    who: u64,
     state: enum { joining, playing, moved, refused, lost } = .joining,
     /// Where the match goes on, once it has moved.
     level: bridge.File = .{},
@@ -53,7 +54,8 @@ pub const Client = struct {
 
     const Early = struct { number: ?u32, change: bridge.Change };
 
-    pub fn init(gpa: std.mem.Allocator, host: *Host, clock: net.Clock) !Client {
+    /// `who` is always the same for one person, so that a server knows them when they come again.
+    pub fn init(gpa: std.mem.Allocator, host: *Host, clock: net.Clock, who: u64) !Client {
         host.shared.dt = net.step;
         host.call(.start);
         host.shared.knowledge.forget(host.shared.layout);
@@ -64,6 +66,7 @@ pub const Client = struct {
             .host = host,
             .wire = try .init(gpa, clock, 0),
             .server = undefined,
+            .who = who,
             .early = early,
             .assembly = try .init(gpa),
             .book = try .init(gpa),
@@ -89,6 +92,7 @@ pub const Client = struct {
             .host = self.host,
             .wire = self.wire,
             .server = self.server,
+            .who = self.who,
             .early = self.early,
             .assembly = .{ .bytes = self.assembly.bytes },
             .book = self.book,
@@ -130,6 +134,7 @@ pub const Client = struct {
         const padding: [net.hello_size]u8 = @splat(0);
         var writer: Writer = .start(.hello);
         writer.put(u64, net.versionOf(self.host.shared));
+        writer.put(u64, self.who);
         writer.put(u8, @intCast(level.len));
         writer.bytes(level);
         writer.bytes(padding[0..padding.len -| writer.len]);

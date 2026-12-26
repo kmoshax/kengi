@@ -29,14 +29,16 @@ fn run(init: std.process.Init, gpa: std.mem.Allocator) !u8 {
         return mistake;
     };
     options.readMoment(arena, init.io) catch return mistake;
+    const home = try options.readHome(arena, init.io);
+    options.readSaved(arena, init.io) catch return mistake;
     var files: Files = try .init(arena, gpa, init.io, &options);
     defer files.free();
 
     switch (options.mode) {
-        .join => try play(gpa, init.io, &options, &files, null, began),
+        .join => try play(gpa, init.io, &options, &files, null, home, began),
         .play => {
             var match: Match = undefined;
-            try play(gpa, init.io, &options, &files, &match, began);
+            try play(gpa, init.io, &options, &files, &match, home, began);
         },
         .serve => {
             files.readWorld() catch return mistake;
@@ -46,7 +48,7 @@ fn run(init: std.process.Init, gpa: std.mem.Allocator) !u8 {
             std.log.info("waiting for players on port {d}", .{match.server.wire.ownPort()});
             match.run();
         },
-        .check => return check.run(gpa, init.io, &options, &files, began),
+        .check => return check.run(gpa, init.io, &options, &files, home, began),
     }
     return 0;
 }

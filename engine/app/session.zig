@@ -81,6 +81,8 @@ pub const Session = struct {
 
     /// Where the first player looked from in the last picture, and how fast that moved, when it could be told.
     eye: ?struct { at: V3, speed: ?V3 = null } = null,
+    /// Pictures of the world so far. Whoever plays in a window sees the first `Start.settling` of them behind a curtain.
+    seen: u32 = 0,
     /// How much of what each player pressed the server could not use.
     missed: [2]u32 = @splat(0),
     /// Metres each player walked.
@@ -123,6 +125,14 @@ pub const Session = struct {
         return .{ .io = self.io, .played = &self.now };
     }
 
+    /// Another person at another computer, who has chosen nothing.
+    fn optionsOfSecond(self: *const Session) Options {
+        var options = self.options.*;
+        options.who = 2;
+        options.settings = "";
+        return options;
+    }
+
     fn startBlind(self: *Session, files: *Files) !void {
         const options = self.options;
         try files.read();
@@ -130,7 +140,7 @@ pub const Session = struct {
         errdefer self.match.end();
         try self.players[0].start(self.gpa, self.clock(), options.*, self.match.address());
         errdefer self.players[0].end();
-        try self.players[1].start(self.gpa, self.clock(), options.*, self.match.address());
+        try self.players[1].start(self.gpa, self.clock(), self.optionsOfSecond(), self.match.address());
         errdefer self.players[1].end();
         try self.recorder.hearing.start(self.gpa, self.clock(), self.players[0].host.shared, options.*);
         errdefer self.recorder.hearing.end();
@@ -162,7 +172,7 @@ pub const Session = struct {
         errdefer self.opening.end();
         try self.watchOpening(self.options.opening);
 
-        try self.players[1].start(self.gpa, self.clock(), options.*, self.match.address());
+        try self.players[1].start(self.gpa, self.clock(), self.optionsOfSecond(), self.match.address());
         renderer.watch = &self.watch;
     }
 
@@ -306,6 +316,7 @@ pub const Session = struct {
         try self.players[1].enter(self.options.*);
         self.players[1].join(self.match.address());
         self.eye = null;
+        self.seen = 0;
         self.things.forget();
         renderer.watch = &self.watch;
     }
@@ -402,6 +413,9 @@ pub const Session = struct {
 
     /// What a player sees must move smoothly, whatever the server says.
     fn lookForJumps(self: *Session) void {
+        if (self.players[0].sees()) self.seen += 1;
+        if (self.seen <= Start.settling) return;
+
         const at: V3 = self.players[0].host.shared.camera.position;
         const last = self.eye;
         self.eye = .{ .at = at };
@@ -435,7 +449,9 @@ pub const Session = struct {
         const asked = player.host.shared.asked_keys;
         var hands = (if (number == 0) self.options.stand else null) orelse return net.bots.stroll(number, self.time(), asked);
         hands.yaw += self.options.swing(self.time());
-        return pressedAgain(hands, self.time());
+        hands = pressedAgain(hands, self.time());
+        for (self.options.presses()) |press| if (press.isDown(self.time())) hands.keys.add(press.key);
+        return hands;
     }
 
     /// A slow computer or a bad connection delivers too late what a player does. What follows from that is no mistake of ours.

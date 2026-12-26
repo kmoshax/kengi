@@ -4,6 +4,7 @@ const net = @import("network");
 const draw = @import("renderer");
 const units = @import("sound").units;
 const Shared = @import("bridge").Shared;
+const Home = @import("home.zig").Home;
 const Files = @import("files.zig").Files;
 const fileOf = @import("evidence.zig").fileOf;
 const About = @import("moment.zig").About;
@@ -12,6 +13,8 @@ const Player = @import("player.zig").Player;
 const profile = @import("profile.zig");
 const Session = @import("session.zig").Session;
 const seconds = @import("time.zig").seconds;
+const twin = @import("twin.zig");
+const Match = @import("match.zig").Match;
 
 /// In metres each second. Whoever plays by itself presses every key of the game, also those that make it slow, and may be in a small room.
 const slowest_walk = 0.5;
@@ -25,7 +28,7 @@ const unforgivable = 5;
 const longest_picture = 1000.0 / 60.0;
 
 /// Ends with 1 when something is wrong.
-pub fn run(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files, began: i96) !u8 {
+pub fn run(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files, home: ?Home, began: i96) !u8 {
     var session: Session = undefined;
     try session.start(gpa, io, options, files, began);
     defer session.end();
@@ -34,19 +37,35 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files,
     };
     try session.play();
 
+    if (home) |folder| {
+        var kept = folder;
+        try kept.keep(&session.players[0].host.shared.settings);
+    }
     if (session.match.past) |past| try past.save(io, options.problems);
     if (session.renderer) |*renderer| {
         if (options.problems.len > 0) try session.evidence.save(io, options.problems, renderer.targets.width, renderer.targets.height);
     }
     session.recorder.examine(&session.watch);
+    const saved = if (canBeSaved(options)) try compareSaved(gpa, &session.match, options.problems) else null;
     if (options.heard.len > 0) try session.recorder.save(options.heard);
 
     var text: [16384]u8 = undefined;
     var blame: [2048]u8 = undefined;
-    var report: Report = .{ .out = .fixed(&text), .session = &session, .blame = .fixed(&blame) };
+    var report: Report = .{ .out = .fixed(&text), .session = &session, .blame = .fixed(&blame), .saved = saved };
     try report.write();
     std.debug.print("{s}", .{report.out.buffered()});
     return @intFromBool(report.blame.end > 0);
+}
+
+/// What is played again has begun in the middle, and a level that has changed is another one than the options say.
+fn canBeSaved(options: *const Options) bool {
+    return options.problems.len > 0 and options.moment == null and options.change == 0;
+}
+
+fn compareSaved(gpa: std.mem.Allocator, match: *Match, folder: []const u8) !?twin.Difference {
+    const path = try std.fmt.allocPrint(gpa, "{s}/saved.kengi", .{folder});
+    defer gpa.free(path);
+    return twin.compare(gpa, match, path);
 }
 
 const Report = struct {
@@ -54,6 +73,8 @@ const Report = struct {
     session: *Session,
     /// Why something is wrong, one reason after the other. Nothing when all is fine.
     blame: std.Io.Writer,
+    /// Where the match went another way after it was saved and read again.
+    saved: ?twin.Difference,
 
     fn write(self: *Report) !void {
         try self.session.beginning.write(&self.out);
@@ -68,6 +89,15 @@ const Report = struct {
             for (&self.session.players, 0..) |*player, i| try self.compareChanges(player.host.shared, i);
         }
         for (self.session.watch.notes()) |*note| try self.out.print("{s}: {s}\n", .{ note.about, note.read() });
+        if (canBeSaved(self.session.options) and self.saved == null) {
+            try self.out.print("saved and read again: a second program plays the next {d} ticks the same way\n", .{twin.ticks});
+        }
+        if (self.saved) |*difference| {
+            try self.accuse(true, "a match that was saved does not go on as it was", .{});
+            try self.out.writeAll("saved and read again: ");
+            try difference.write(&self.out);
+            try self.out.writeAll("\n");
+        }
         if (self.session.options.profile) try self.writeProfiles();
         try self.writeFaults();
         if (self.session.options.moment) |moment| try self.compareWith(moment.about);

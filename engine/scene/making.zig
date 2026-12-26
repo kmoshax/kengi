@@ -25,6 +25,10 @@ pub fn Making(comptime Format: type) type {
             return number;
         }
 
+        pub fn addAll(self: *Self, comptime section: Section, items: []const Item(section)) !void {
+            try self.sections.getPtr(section).appendSlice(self.gpa, std.mem.sliceAsBytes(items));
+        }
+
         pub fn count(self: *const Self, comptime section: Section) u32 {
             return @intCast(self.sections.getPtrConst(section).items.len / @sizeOf(Item(section)));
         }

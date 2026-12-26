@@ -1,0 +1,39 @@
+import engine.*
+import math.*
+import settings.*
+
+/// What everybody chooses for themselves.
+pub settings Choices {
+    pub mouse = 1.0
+    pub volume = 0.6
+    /// How much can be seen from top to bottom with the gun at the hip.
+    pub view: rad = 1.2rad
+    /// The key of each deed, where it is not the usual one.
+    keys: [Key?; 14] = null
+
+    pub fn keyOf(_ deed: Deed) -> Key => keys[Deed.all.index(of: deed) ?? 0] ?? deed.keys[0]
+
+    on setMouse(to: float) { mouse = to }
+    on setVolume(to: float) { volume = to }
+    on setView(to: rad) { view = to }
+
+    /// Whatever had this key before gets the one that is free now.
+    on give(_ key: Key, to: Deed) {
+        let free = keyOf(to)
+        for i in 0..<Deed.all.count {
+            let deed = Deed.all[i]
+            if deed == to { keys[i] = key } else if keyOf(deed) == key { keys[i] = free }
+        }
+    }
+
+    /// Before every picture.
+    pub fn tell() {
+        mouseSpeed(mouse)
+        settings.volume(volume)
+        for i in 0..<Deed.all.count {
+            if let key = keys[i] { press(key, inPlaceOf: Deed.all[i].keys[0]) }
+        }
+    }
+}
+
+pub fn choices() -> Choices => Choices.all[0]

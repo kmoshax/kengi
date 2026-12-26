@@ -17,9 +17,11 @@ pub const Any = things.Any;
 pub const clock = work.clock;
 pub const goToNextLevel = work.goToNextLevel;
 pub const Keys = keys.Keys;
+pub const Input = keys.Input;
 pub const noKeys = keys.noKeys;
 pub const isDown = keys.isDown;
 pub const down = keys.down;
+pub const wordOn = keys.wordOn;
 
 pub const nearTo = around.nearTo;
 pub const mayBeOnWay = around.mayBeOnWay;
@@ -49,6 +51,8 @@ pub const film = drawing.film;
 pub const drawShape = @import("native/shapes.zig").drawShape;
 
 /// For other libraries. One that puts something into the world has a `PartOfWorld`, which walls.zig describes.
+pub const keyOf = keys.keyOf;
+pub const given = keys.given;
 pub const canvas = drawing.canvas;
 pub const materialOf = @import("native/materials.zig").materialOf;
 pub const sheetOf = @import("native/materials.zig").sheetOf;

@@ -48,6 +48,7 @@ pub const Player = struct {
         options.describe(&shared.pieces);
         options.lettering.tell(shared);
         options.album.tell(shared);
+        shared.settings.take(options.settings);
         if (options.map.len > 0) shared.level = try .of(options.map);
         self.state = .open;
     }
@@ -57,7 +58,7 @@ pub const Player = struct {
         if (self.state == .left) {
             self.client.beginAgain();
         } else {
-            self.client = try .init(self.gpa, &self.host, self.clock);
+            self.client = try .init(self.gpa, &self.host, self.clock, options.who);
             options.makeWorse(&self.client.wire);
         }
         self.state = .inside;
@@ -96,11 +97,21 @@ pub const Player = struct {
     /// Everything between two pictures. `dt` is real time in seconds.
     pub fn advance(self: *Player, input: Input, dt: f32) void {
         self.host.refresh();
-        if (self.state == .joined) self.play(input, dt);
+        self.host.shared.hands = input;
+        if (self.state == .joined) self.play(self.meantFor(input), dt);
         self.host.shared.picture_dt = dt;
         self.host.shared.picture_size = self.size;
         self.host.shared.through = self.through orelse self.host.shared.me;
         self.host.call(.view);
+    }
+
+    /// What of it is for the match. Whoever is busy with something over the picture stands there and looks where they looked.
+    fn meantFor(self: *const Player, input: Input) Input {
+        const wishes = &self.host.shared.wishes;
+        if (wishes.takes_hands) return .{ .yaw = input.yaw, .pitch = input.pitch };
+        var meant = input;
+        meant.keys = wishes.swaps.meaningOf(input.keys);
+        return meant;
     }
 
     fn play(self: *Player, input: Input, dt: f32) void {
