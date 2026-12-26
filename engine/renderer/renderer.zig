@@ -501,6 +501,8 @@ pub const Renderer = struct {
             .at = broken.at,
             .who = 0,
         });
+        _ = watch.look(.{ .what = "most of the picture is only white", .amount = broken.burnt, .limit = 0.5, .at = self.movement.eye, .who = 0 });
+        _ = watch.look(.{ .what = "most of the picture is only black", .amount = broken.black, .limit = 0.7, .at = self.movement.eye, .who = 0 });
     }
 
     /// Everything the shaders need to know about this picture. Nothing while a piece of the world is missing, because light falls on all of

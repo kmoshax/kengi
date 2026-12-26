@@ -497,9 +497,17 @@ pub const Push = extern struct {
     view: u32 = 0,
 };
 
-/// Points of the picture whose light is not a number, and where one of them is in the world. And how often a lamp found no room in the
-/// list of a cell.
-pub const Broken = extern struct { count: u32 = 0, at: [3]f32 = @splat(0), lost_lamps: u32 = 0 };
+/// What went wrong in one picture.
+pub const Broken = extern struct {
+    /// Points whose light is not a number, and where one of them is in the world.
+    count: u32 = 0,
+    at: [3]f32 = @splat(0),
+    /// How often a lamp found no room in the list of a cell.
+    lost_lamps: u32 = 0,
+    /// Which parts of the picture are so bright or so dark that nothing can be told apart there.
+    burnt: f32 = 0,
+    black: f32 = 0,
+};
 
 /// Pictures the shaders read, by number.
 pub const Read = enum(u32) {

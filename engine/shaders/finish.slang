@@ -31,10 +31,30 @@ float3 enlarged(int which, float2 uv) {
     return color;
 }
 
-/// A camera opens and closes slowly, and only so far that shade stays darker than sunlight.
+static const int sample_count = 1024;
+
+/// Places spread evenly over the picture, by steps of the golden ratio. The middle matters most.
+float2 samplePlace(int number) {
+    return float2((number + 0.5) / sample_count, frac(number * 0.61803399)) * 0.8 + 0.1;
+}
+
+/// Tells how much of the picture is only white or only black.
+void judge() {
+    float burnt = 0;
+    float black = 0;
+    for (int i = 0; i < sample_count; i++) {
+        float shown = brightness(film(lightThrough(samplePlace(i)) * frame.adapted[0]));
+        burnt += shown > 0.9 ? 1 : 0;
+        black += shown < 0.001 ? 1 : 0;
+    }
+    frame.broken.burnt = burnt / sample_count;
+    frame.broken.black = black / sample_count;
+}
+
+/// An eye opens and closes slowly, and only so far that shade stays darker than sunlight. Whoever suddenly looks at something else has
+/// eyes that are used to it already.
 [shader("compute")] [numthreads(1, 1, 1)]
 void adapt() {
-    static const int sample_count = 1024;
     /// How bright an open landscape is by day, and how much light the film then gets.
     static const float usual = 0.4;
     static const float usual_light = 0.8;
@@ -43,9 +63,7 @@ void adapt() {
 
     float sum = 0;
     for (int i = 0; i < sample_count; i++) {
-        // Steps of the golden ratio spread evenly. The middle of the picture matters most.
-        float2 uv = float2((i + 0.5) / sample_count, frac(i * 0.61803399)) * 0.8 + 0.1;
-        float3 color = lightThrough(uv);
+        float3 color = lightThrough(samplePlace(i));
         sum += log2(clamp(brightness(color), 0.002, 8));
     }
 
@@ -53,9 +71,11 @@ void adapt() {
     float wanted = usual_light * pow(usual / average, share);
     float before = frame.adapted[0];
     float seconds = clamp(frame.time - frame.adapted[1], 0, 0.1);
-    float speed = wanted < before ? 2.5 : 1.2;
-    frame.adapted[0] = before <= 0 ? wanted : before * pow(wanted / before, 1 - exp(-seconds * speed));
+    float speed = wanted < before ? 5 : 1.2;
+    bool is_used_to_it = before <= 0 || frame.before.is_known == 0;
+    frame.adapted[0] = is_used_to_it ? wanted : before * pow(wanted / before, 1 - exp(-seconds * speed));
     frame.adapted[1] = frame.time;
+    if (frame.broken != nullptr) judge();
 }
 
 /// What shines spreads a little, as in an eye or a lens. Each picture is a quarter the size of the one before.
