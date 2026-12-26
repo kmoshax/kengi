@@ -1,6 +1,9 @@
 pub unit rad
 pub unit deg = 0.017453292519943295rad
 
+/// How often a line across a circle fits around it. Half a turn is `180deg`.
+pub const pi = 3.141592653589793
+
 pub native fn sin(_ angle: rad) -> float
 pub native fn cos(_ angle: rad) -> float
 pub native fn tan(_ angle: rad) -> float

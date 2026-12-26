@@ -10,7 +10,7 @@ pub const readLine = @import("native/reading.zig").readLine;
 pub const complain = core.complain;
 pub const Running = kept.Running;
 
-pub fn end(code: i64) void {
+pub fn end(code: i64) noreturn {
     if (code < 0 or code > 255) core.crash("a program ends with a number from 0 to 255");
     core.leave(@intCast(code));
 }

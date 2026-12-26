@@ -31,6 +31,7 @@ const Place = arguments.Place;
 const Scope = program.Scope;
 const Span = @import("../source.zig").Span;
 const Type = @import("types.zig").Type;
+const Way = @import("ways.zig").Way;
 
 const Call = @FieldType(tree.Expr.Is, "call");
 const Member = @FieldType(tree.Expr.Is, "member");
@@ -81,22 +82,18 @@ fn byMember(body: *Body, member: Member, given: Arguments, wanted: ?*const Type,
     const name = member.name.text;
     if (try values.outsideName(body, member.of)) |outside| switch (outside) {
         .type => |type_| return caseOf(body, type_, name, given, span),
+        .open => |declared| return caseByValues(body, declared, name, given, wanted, span),
         .module => |module| {
             const declared = try names.inModule(body.checker, body.scope, module, name, member.name.span);
             return onItem(body, declared, member.types, given, wanted, span);
         },
     };
 
-    const of = try values.beforeDot(body, member.of);
-    if (!member.maybe) return onNamedMember(body, of, member.name, given, wanted, span);
+    if (!member.maybe) return onNamedMember(body, try values.beforeDot(body, member.of), member.name, given, wanted, span);
 
-    if (of.type.is != .maybe) return body.fail(member.of.span, "{f} is never missing", .{of.type});
-    const local = try values.hidden(body, of.type.is.maybe, member.of.span);
-    local.part_of = of;
-    const watch = changes.watch(body);
-    const inside = try onNamedMember(body, try body.expr(local.type, .{ .local = local }), member.name, given, wanted, span);
-    try watch.end(body, of, &.{local});
-    return values.whenThere(body, of, local, inside);
+    var way: Way = .{};
+    const of = try way.follow(body, member);
+    return way.value(body, try onNamedMember(body, of, member.name, given, wanted, span));
 }
 
 fn onNamedMember(body: *Body, of: *const Expr, name: tree.Name, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
@@ -171,8 +168,8 @@ fn onItem(body: *Body, declared: Module.Declared, types: []const tree.Type.Of, g
             return onDeclared(body, function, scope, null, given, wanted, span);
         },
         .structure => |*structure| {
-            const is_shown = types.len == 0 and structure.generics.len > 0;
-            if (is_shown) return if (shownType(structure, wanted)) |type_| make(body, type_, given, span) else makeByValues(body, declared, given, span);
+            const is_open = types.len == 0 and structure.generics.len > 0;
+            if (is_open) return if (shownType(declared, wanted)) |type_| make(body, type_, given, span) else makeByValues(body, declared, given, span);
 
             const own = try names.givenTypes(body.checker, body.scope, types);
             const type_ = try declarations.typeOfItem(body.checker, body.scope, declared, own, span);
@@ -191,27 +188,53 @@ fn onItem(body: *Body, declared: Module.Declared, types: []const tree.Type.Of, g
 }
 
 /// `let ring: Ring<u8, 64> = Ring()`
-fn shownType(structure: *const tree.Struct, wanted: ?*const Type) ?*const Type {
+fn shownType(declared: Module.Declared, wanted: ?*const Type) ?*const Type {
     const type_ = (wanted orelse return null).present();
-    const is_it = type_.is == .structure and type_.is.structure.declared == structure;
+    const is_it = switch (type_.is) {
+        .structure => |structure| declared.item.is == .structure and structure.declared == &declared.item.is.structure,
+        .enumeration => |enumeration| declared.item.is == .enumeration and enumeration.declared == &declared.item.is.enumeration,
+        else => false,
+    };
     return if (is_it) type_ else null;
 }
 
 /// `Box(3)` is a `Box<int>`, because its values say so.
 fn makeByValues(body: *Body, declared: Module.Declared, given: Arguments, span: Span) Error!*const Expr {
-    const checker = body.checker;
     const structure = &declared.item.is.structure;
-    if (given.len == 0) return body.fail(span, "say which types it has, such as {s}<int>( )", .{structure.name.text});
+    if (given.len == 0) return body.fail(span, "say which types it has, such as {s}<int>()", .{structure.name.text});
 
-    const receives = try declarations.writtenFields(checker, structure.members);
-    const ordered = try arguments.order(body, try placesOf(body, receives), given, span);
-    const checked = try checker.arena.alloc(?*const Expr, receives.len);
+    const receives = try declarations.writtenFields(body.checker, structure.members);
+    const checked = try body.checker.arena.alloc(?*const Expr, receives.len);
+    const type_ = try typeByValues(body, declared, .{ .generics = structure.generics, .receives = receives }, given, checked, span);
+    return makeWith(body, type_, given, checked, span);
+}
+
+/// `Answer.is(3)` is an `Answer<int>`.
+pub fn caseByValues(body: *Body, declared: Module.Declared, name: []const u8, given: Arguments, wanted: ?*const Type, span: Span) Error!*const Expr {
+    if (shownType(declared, wanted)) |type_| return caseOf(body, type_, name, given, span);
+
+    const enumeration = &declared.item.is.enumeration;
+    const case = for (enumeration.cases) |*case| {
+        if (std.mem.eql(u8, case.name.text, name)) break case;
+    } else return body.fail(span, "{s} has no .{s}", .{ enumeration.name.text, name });
+    if (given.len == 0) return body.fail(span, "say which types it has, such as {s}<int>.{s}", .{ enumeration.name.text, name });
+
+    const checked = try body.checker.arena.alloc(?*const Expr, case.carries.len);
+    const type_ = try typeByValues(body, declared, .{ .generics = enumeration.generics, .receives = case.carries }, given, checked, span);
+    const made = type_.is.enumeration;
+    try declarations.readyEnum(body.checker, made);
+    const index = made.caseIndex(name).?;
+    const filled = try fieldsWith(body, made.cases[index].carries, given, checked, span);
+    return body.expr(type_, .{ .case = .{ .index = index, .carries = filled.values } });
+}
+
+/// Those that were looked at for this are left in `checked`.
+fn typeByValues(body: *Body, declared: Module.Declared, written: generics.Written, given: Arguments, checked: []?*const Expr, span: Span) Error!*const Type {
     @memset(checked, null);
-
     const scope: Scope = .{ .module = declared.module, .file = declared.file };
-    const own = try generics.givenByValues(body, scope, .{ .generics = structure.generics, .receives = receives }, ordered, checked, span);
-    const type_ = try declarations.typeOfItem(checker, body.scope, declared, own, span);
-    return makeWith(body, type_.?, given, checked, span);
+    const ordered = try arguments.order(body, try placesOf(body, written.receives), given, span);
+    const own = try generics.givenByValues(body, scope, written, ordered, checked, span);
+    return (try declarations.typeOfItem(body.checker, body.scope, declared, own, span)).?;
 }
 
 const Self = struct { value: *const Expr, span: Span };
@@ -447,6 +470,16 @@ fn onlyOne(body: *Body, given: Arguments, span: Span) Error!*const tree.Expr {
 }
 
 /// `u8(total)` and `string(letters)`
+fn failNoNumber(body: *Body, from: *const Type, wanted: Number, span: Span) Error {
+    const way = if (wanted.whole) "toInt" else "toFloat";
+    return switch (from.is) {
+        .text => body.fail(span, "a text may hold no number, so .{s}() behind it gives one that may be missing", .{way}),
+        .boolean => body.fail(span, "a bool is no number. Write ? 1 : 0 behind it", .{}),
+        .maybe => body.fail(span, "{f} may be missing. Write ?? and what it is then", .{from}),
+        else => body.fail(span, "{f} is no number", .{from}),
+    };
+}
+
 fn converted(body: *Body, is: Type.Is, given: Arguments, span: Span) Error!*const Expr {
     if (is == .number and is.number.wide > 1) return body.fail(span, "a vec{d} is written as its parts in brackets: ({s})", .{ is.number.wide, "x, y, z, w"[0 .. is.number.wide * 3 - 2] });
     const written = try onlyOne(body, given, span);
@@ -467,7 +500,7 @@ fn converted(body: *Body, is: Type.Is, given: Arguments, span: Span) Error!*cons
         },
         .number => |number| {
             if (from.is == .letter and number.whole) return body.expr(to, .{ .convert = value });
-            const source = from.number() orelse return body.fail(written.span, "{f} is no number", .{from});
+            const source = from.number() orelse return failNoNumber(body, from, number, written.span);
             if (source.wide > 1) return body.fail(written.span, "{f} is more than one number", .{from});
             if (number.whole and !source.whole) return body.fail(written.span, "say how: floor( ), ceil( ) or round( )", .{});
             return body.expr(try body.checker.types.number(number.with(source.unit)), .{ .convert = value });

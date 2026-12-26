@@ -226,7 +226,7 @@ fn givenOf(type_: *const Type) ?[]const Given {
 }
 
 /// What is written about something with types of its own.
-const Written = struct {
+pub const Written = struct {
     generics: []const tree.Generic,
     receives: []const tree.Field,
     gives: ?*const tree.Type = null,

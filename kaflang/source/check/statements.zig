@@ -17,6 +17,7 @@ const Expr = code.Expr;
 const Local = @import("program.zig").Local;
 const Span = @import("../source.zig").Span;
 const Type = @import("types.zig").Type;
+const Way = @import("ways.zig").Way;
 
 pub fn block(body: *Body, written: []const tree.Statement) Error!code.Block {
     const start = body.mark();
@@ -318,6 +319,7 @@ fn returned(body: *Body, value: ?*const tree.Expr, span: Span) Error!?*const Exp
         body.gives = if (found) |known| known.type else try body.plain(.nothing);
         return found;
     };
+    if (wanted.is == .never) return body.fail(span, "this function never comes back, so there is no return", .{});
     const gives_nothing = wanted.is == .nothing;
     const written = value orelse {
         if (!gives_nothing) return body.fail(span, "wanted {f} after return", .{wanted});
@@ -329,22 +331,10 @@ fn returned(body: *Body, value: ?*const tree.Expr, span: Span) Error!?*const Exp
 
 /// `user?.name = "Mona"` does nothing when there is no user.
 fn changeWhenThere(body: *Body, change: tree.Change, span: Span) Error!code.Statement {
-    const member = change.to[0].is.member;
-    const whole = try values.beforeDot(body, member.of);
-    if (whole.type.is != .maybe) return body.fail(change.to[0].span, "{f} is never missing", .{whole.type});
-    if (whole.is == .there) return body.fail(member.of.span, "only one ?. may stand in what changes. Begin with if let &name = ...", .{});
-
-    const local = try values.hidden(body, whole.type.is.maybe, member.of.span);
-    local.part_of = whole;
-    const watch = changes.watch(body);
-    const place = try values.valueMember(body, try body.expr(local.type, .{ .local = local }), member.name.text, member.name.span);
-    const inside = try changePlaces(body, try body.checker.arena.dupe(*const Expr, &.{place}), change, span);
-    try watch.end(body, whole, &.{local});
-    return .{ .choice = .{
-        .condition = .{ .local = local, .value = whole },
-        .then = .{ .statements = try body.checker.arena.dupe(code.Statement, &.{inside}) },
-        .otherwise = .{ .statements = &.{} },
-    } };
+    var way: Way = .{};
+    const place = try way.memberOf(body, change.to[0].is.member);
+    const changed = try changePlaces(body, try body.checker.arena.dupe(*const Expr, &.{place}), change, span);
+    return way.statement(body, changed);
 }
 
 fn makeChange(body: *Body, change: tree.Change, span: Span) Error!code.Statement {

@@ -16,7 +16,27 @@ pub fn fit(body: *Body, value: *const Expr, to: *const Type, span: Span) Error!*
     const other = declaredWith(value.type);
     const share_a_name = one != null and other != null and std.mem.eql(u8, to.name, value.type.name);
     if (share_a_name) return body.fail(span, "wanted the {f} from {s}, found the one from {s}", .{ to, one.?.name, other.?.name });
-    return body.fail(span, "wanted {f}, found {f}", .{ to, value.type });
+    return body.fail(span, "wanted {f}, found {f}{s}", .{ to, value.type, wayBetween(value.type, to) });
+}
+
+/// What to write, when there is a usual way from one to the other.
+fn wayBetween(from: *const Type, to: *const Type) []const u8 {
+    if (from.is == .maybe and from.is.maybe == to) return ". Say what it is when it is missing, as in (a ?? b), or ask first: if let there = a";
+    if (to.is == .text) return switch (from.is) {
+        .number, .letter, .boolean => ". \"{value}\" is a text",
+        .list => |of| if (of.is == .letter or isByte(of)) ". string(value) is a text" else "",
+        else => "",
+    };
+    if (from.is == .text and to.is == .list) {
+        if (to.is.list.is == .letter) return ". A text has .letters";
+        if (isByte(to.is.list)) return ". A text has .bytes";
+    }
+    const is_cut_off = from.is == .number and to.is == .number and to.is.number.whole and !from.is.number.whole and from.is.number.wide == to.is.number.wide;
+    return if (is_cut_off) ". Say how: floor( ), ceil( ) or round( )" else "";
+}
+
+fn isByte(type_: *const Type) bool {
+    return type_.is == .number and type_.is.number.whole and type_.is.number.bits == 8;
 }
 
 /// Where somebody gave the type its name.

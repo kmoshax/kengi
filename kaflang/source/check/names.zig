@@ -113,9 +113,21 @@ pub fn inModule(checker: *Checker, scope: Scope, module: *Module, name: []const 
 
 /// With `?` and `!`. Whether it is lent is for whoever receives it.
 pub fn typeOf(checker: *Checker, scope: Scope, written: *const tree.Type) Error!*const Type {
+    const found = try typeOfResult(checker, scope, written);
+    if (found.is == .never) return failNever(checker, scope, written.span);
+    return found;
+}
+
+fn failNever(checker: *Checker, scope: Scope, span: Span) Error {
+    return checker.fail(scope, span, "never stands only behind ->, for a function that does not come back", .{});
+}
+
+/// Of a function, which may also say that it never comes back.
+pub fn typeOfResult(checker: *Checker, scope: Scope, written: *const tree.Type) Error!*const Type {
     const types = &checker.types;
     var found = try plainType(checker, scope, written);
     if (found.holdsNothing() and !scope.isForNothing()) return checker.fail(scope, written.span, "void is what a function gives that gives nothing. Nobody can keep it", .{});
+    if (found.is == .never and (written.maybe or written.fails != .never)) return failNever(checker, scope, written.span);
     if (written.maybe) found = try types.maybe(found);
 
     return switch (written.fails) {
@@ -154,7 +166,7 @@ fn plainType(checker: *Checker, scope: Scope, written: *const tree.Type) Error!*
         .function => |function| {
             const receives = try checker.arena.alloc(*const Type, function.receives.len);
             for (function.receives, receives) |received, *to| to.* = try typeOf(checker, scope, received);
-            const gives = if (function.gives) |gives| try typeOf(checker, scope, gives) else try types.of(.nothing);
+            const gives = if (function.gives) |gives| try typeOfResult(checker, scope, gives) else try types.of(.nothing);
             return types.of(.{ .function = .{ .receives = receives, .gives = gives } });
         },
     };
@@ -163,6 +175,7 @@ fn plainType(checker: *Checker, scope: Scope, written: *const tree.Type) Error!*
 pub fn builtIn(name: []const u8) ?Type.Is {
     const known = std.StaticStringMap(Type.Is).initComptime(.{
         .{ "void", Type.Is.nothing },
+        .{ "never", Type.Is.never },
         .{ "bool", Type.Is.boolean },
         .{ "char", Type.Is.letter },
         .{ "string", Type.Is.text },

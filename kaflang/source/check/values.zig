@@ -30,6 +30,7 @@ const Local = program.Local;
 const Module = @import("modules.zig").Module;
 const Span = @import("../source.zig").Span;
 const Type = @import("types.zig").Type;
+const Way = @import("ways.zig").Way;
 const fit = @import("fit.zig").fit;
 const tryFit = @import("fit.zig").tryFit;
 
@@ -163,7 +164,7 @@ fn understood(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Erro
         .list => |items| literals.list(body, items, wanted, span),
         .repeated => |repeated| literals.repeated(body, repeated.value, repeated.count, wanted),
         .map => |pairs| literals.map(body, pairs, wanted, span),
-        .member => memberOf(body, written),
+        .member => memberOf(body, written, wanted),
         .call => |call| calls.call(body, call, wanted, span),
         .index => |index| indexed(body, index.of, index.values, span),
         .as => |as| asked(body, as.of, as.type, span),
@@ -278,7 +279,7 @@ fn valueOfItem(body: *Body, declared: Module.Declared, span: Span) Error!?*const
     }
 }
 
-fn memberOf(body: *Body, written: *const tree.Expr) Error!*const Expr {
+fn memberOf(body: *Body, written: *const tree.Expr, wanted: ?*const Type) Error!*const Expr {
     const member = written.is.member;
     const name = member.name.text;
 
@@ -288,16 +289,13 @@ fn memberOf(body: *Body, written: *const tree.Expr) Error!*const Expr {
             return try valueOfItem(body, declared, member.name.span) orelse body.fail(member.name.span, "{s} is no value", .{name});
         },
         .type => |type_| return calls.caseOf(body, type_, name, &.{}, written.span),
+        .open => |declared| return calls.caseByValues(body, declared, name, &.{}, wanted, written.span),
     };
 
-    const of = try beforeDot(body, member.of);
-    if (!member.maybe) return valueMember(body, of, name, member.name.span);
+    if (!member.maybe) return valueMember(body, try beforeDot(body, member.of), name, member.name.span);
 
-    if (of.type.is != .maybe) return body.fail(written.span, "{f} is never missing", .{of.type});
-    const local = try hidden(body, of.type.is.maybe, member.of.span);
-    local.part_of = of;
-    const inside = try valueMember(body, try body.expr(local.type, .{ .local = local }), name, member.name.span);
-    return whenThere(body, of, local, inside);
+    var way: Way = .{};
+    return way.value(body, try way.memberOf(body, member));
 }
 
 /// What stands before a dot. A tuple of numbers has nothing itself, so `(x, 0m, z).length` asks the vector that it becomes.
@@ -317,7 +315,8 @@ pub fn whenThere(body: *Body, of: *const Expr, local: *Local, inside: *const Exp
     return body.expr(type_, .{ .there = .{ .of = of, .local = local, .then = then } });
 }
 
-const Outside = union(enum) { module: *Module, type: *const Type };
+/// `open` is an enum with a `<T>`, and nobody said yet what that is.
+const Outside = union(enum) { module: *Module, type: *const Type, open: Module.Declared };
 
 /// When what stands before the dot is no value: a library, or a type.
 pub fn outsideName(body: *Body, written: *const tree.Expr) Error!?Outside {
@@ -360,6 +359,9 @@ fn typeInModule(body: *Body, member: @FieldType(tree.Expr.Is, "member"), span: S
 }
 
 fn typeOutside(body: *Body, declared: Module.Declared, types: []const tree.Type.Of, span: Span) Error!?Outside {
+    const is_open = types.len == 0 and declared.item.is == .enumeration and declared.item.is.enumeration.generics.len > 0;
+    if (is_open) return .{ .open = declared };
+
     const given = try names.givenTypes(body.checker, body.scope, types);
     const type_ = try declarations.typeOfItem(body.checker, body.scope, declared, given, span) orelse return null;
     return .{ .type = type_ };

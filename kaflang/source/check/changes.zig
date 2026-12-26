@@ -193,7 +193,7 @@ fn isOutside(body: *const Body, place: *const Expr) bool {
 /// Something has a name of its own while the place that it is in may change.
 pub const Watched = struct { place: *const Expr, locals: []const *Local, scope: Scope, from: usize, to: usize };
 
-const Watch = struct {
+pub const Watch = struct {
     from: usize,
 
     pub fn end(self: Watch, body: *Body, place: *const Expr, locals: []const *Local) Error!void {

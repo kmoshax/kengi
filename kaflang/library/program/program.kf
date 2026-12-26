@@ -11,7 +11,7 @@ pub native fn complain(_ line: string)
 
 /// Ends this program at once, and whatever it has started. 0 says that all is well. A `main` that ends by itself, or fails, says so without
 /// this.
-pub native fn end(_ code: int)
+pub native fn end(_ code: int) -> never
 
 /// Another program, and how it is started: `try wait Program("git", ["status"]).run()`.
 pub struct Program {

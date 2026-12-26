@@ -150,7 +150,7 @@ pub fn readSignature(checker: *Checker, function: *Function, written: *const tre
 fn readGives(checker: *Checker, function: *Function, written: ?*const tree.Type, body: ?tree.Body) Error!void {
     const shows_type = written == null and body != null and body.? == .value;
     if (!shows_type) {
-        const usual = if (written) |type_| try names.typeOf(checker, function.scope, type_) else try checker.types.of(.nothing);
+        const usual = if (written) |type_| try names.typeOfResult(checker, function.scope, type_) else try checker.types.of(.nothing);
         function.gives = if (function.through) |*through| try through.gives(&checker.types, usual) else usual;
         return;
     }
@@ -184,10 +184,11 @@ pub fn checkBody(checker: *Checker, function: *Function) Error!void {
     switch (written) {
         .block => |list| {
             const block = try statements.block(&body, list);
-            const gives_nothing = body.valueWanted().?.is == .nothing;
-            if (!gives_nothing and !block.leaves) {
-                return checker.fail(function.scope, nameOf(function).span, "{s} can end without a value", .{function.name});
-            }
+            if (!block.leaves) switch (body.valueWanted().?.is) {
+                .nothing => {},
+                .never => return checker.fail(function.scope, nameOf(function).span, "{s} can come to its end, and never says that it does not", .{function.name}),
+                else => return checker.fail(function.scope, nameOf(function).span, "{s} can end without a value", .{function.name}),
+            };
             function.body = block;
         },
         .value => |value| function.body = try valueBody(&body, value),

@@ -41,6 +41,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   function and `max` is 64. The same holds for fields and for what has a name inside a function. A field that holds a function can be
   called, so there it is the field that is meant, also when it is missing: that is a mistake, and never another function.
 - A `pub fn` says what it returns. Files can then be checked at the same time, and a change inside a body never touches the others.
+- `-> never` says that a function does not come back, such as `program.end(1)`. So it may stand where a value is missing:
+  `let count = text.toInt() ?? stop("no number")`.
 - **Arguments** keep their order, and any may be named. Where two neighbours have the same type, the second must be named, or be something
   of that very name: `copy(from: a, to: b)`. Swapping them unnoticed is impossible. A library lifts this with `_` where order means nothing,
   as in `max(_ a: T, _ b: T)`, and so may a struct or a case: `sum(_ left: Expr, _ right: Expr)`.
@@ -155,7 +157,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - `fn(int) -> bool` is a type, and so is `(vec3<m>, bool)`. `let name, age = split(line)` takes one apart,
   and so do `if let word, count = next()` and `for x, y in places`. Several places take several values,
   as in `a, b = b, a`. Its parts have no numbers, because `.0` tells nobody what it is.
-- What has a `<T>` finds it in what it is given: `Box(3)` is a `Box<int>`. Where nothing shows it, `Box<int>()` or `let box: Box<int> = Box()`
+- What has a `<T>` finds it in what it is given: `Box(3)` is a `Box<int>`, and `Answer.is(3)` an `Answer<int>`. Where nothing shows it, `Box<int>()` or `let box: Box<int> = Box()`
   says it.
 - **`state open { }`** holds fields, functions and handlers that exist only in that state. From elsewhere it is something that may be
   missing: `open?.visitors`. A state may carry values, `state closed(reason: string)`, and the first one is where it begins.

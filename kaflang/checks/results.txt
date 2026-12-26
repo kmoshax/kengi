@@ -2561,7 +2561,7 @@ fn main() -> void! {
     let two = Reader(name: "two")
     let clock = Clock()
     send clock.tick(30)
-    send one.nap(25ms)
+    send one.nap(150ms)
     send two.nap(10ms)
     send one.nap(1ms)
     print("all is sent")
@@ -2758,6 +2758,7 @@ fn say(number: int) -> string! => "{try half(number)}"
 -- copies of values with memory: 1
 
 == other programs
+import file
 import program.*
 import time.*
 
@@ -2770,9 +2771,15 @@ fn work() -> void! {
     print("{shell.code} {shell.isGood} {shell.printed.bytes} {shell.complained.trimmed()}")
     print("{(try wait Program("pwd", folder: "/").run()).printed.trimmed()} {environment["PATH"] == null}")
 
-    let start = now
-    let first, second = try wait (Program("sleep", ["0.3"]).run(), Program("sleep", ["0.3"]).run())
-    print("{first.isGood} {second.isGood} {now - start < 0.55s}")
+    // Each of them stays until the other one is there.
+    let place = try file.makeTemporaryFolder()
+    let pipe = try wait Program("mkfifo", ["pipe"], folder: place).run()
+    let first, second = try wait (
+        Program("cat", ["pipe"], folder: place, patience: 60s).run(),
+        Program("sh", ["-c", "echo both > pipe"], folder: place, patience: 60s).run(),
+    )
+    print("{pipe.isGood} {second.isGood} {first.printed.trimmed()}")
+    try file.removeFolder(place)
 
     var long: [u8] = []
     for i in 0..<100_000 { long += u32(i).bytes }
@@ -2794,14 +2801,14 @@ fn said(by: Program) -> string {
 }
 -- 3 false [104, 105, 10, 105, 110] no
 -- / false
--- true true true
+-- true true both
 -- true
 -- ready again
 -- null 143
 -- sleep took longer than 0.05s, so it was ended
 -- cannot start ls in /nowhere: there is no such folder
 -- cannot start nobody-has-this: there is no such program
--- copies of values with memory: 9
+-- copies of values with memory: 13
 
 == values go into JSON and come back
 import json
@@ -3403,7 +3410,7 @@ fn slow(_ n: int) -> int! {
 }
 
 fn quick(_ n: int) -> string {
-    wait sleep(0.01s)
+    wait sleep(0.1s)
     return "number {n}"
 }
 
@@ -3412,7 +3419,7 @@ fn main() -> void! {
     let all = (0..<32).map(i => i)
     print(wait all.mapTogether(n => wait quick(n), atMost: 8))
     let took = now - began
-    print("{took > 0.03s} {took < 0.25s}")
+    print("{took > 0.3s} {took < 2s}")
     print(try wait [1, 2, 3].mapTogether(n => try wait slow(n)))
     print(try wait [1, 2, 3].mapTogether(n => try wait slow(n)))
     print(wait all.mapTogether(n => try wait slow(n)) catch why => [why.message.letters.count])
@@ -4664,3 +4671,115 @@ fn main() {
 }
 -- ["a", "b"] ["c"] ["a", "b", "c"] [] 5
 -- copies of values with memory: 4
+
+== a long way through what may be missing
+struct Good {
+    count: int
+    names: [string] = []
+    fn sell(more: int) { count -= more }
+    fn first() -> string? => names.first
+}
+
+struct Shop {
+    best: Good? = null
+    main: Good = Good(1)
+    all: [Good] = []
+    next: Shop? = null
+    fn close() { all = [] }
+}
+
+fn main() {
+    var shop: Shop? = Shop(Good(5, names: ["a"]), all: [Good(7)])
+    shop?.next = Shop(next: Shop(Good(9)))
+    shop?.best?.count = 3
+    shop?.main?.count += 10
+    shop?.next?.next?.best?.count *= 2
+    shop?.next?.next?.next?.best?.count *= 2
+    shop?.next?.next?.best?.sell(1)
+    shop?.next?.next?.best?.names?.append("last")
+    shop?.best?.names?.removeLast()
+    print(shop)
+    print("{shop?.next?.next?.best?.names?.first?.letters?.count} {shop?.best?.first()?.letters?.count}")
+    let other = shop
+    shop?.next?.close()
+    shop?.next?.next = null
+    print("{shop?.next} {other?.next?.next?.best?.count}")
+}
+-- Shop(best: Good(count: 3, names: []), main: Good(count: 11, names: []), all: [Good(count: 7, names: [])], next: Shop(best: null, main: Good(count: 1, names: []), all: [], next: Shop(best: Good(count: 17, names: ["last"]), main: Good(count: 1, names: []), all: [], next: null)))
+-- 4 null
+-- Shop(best: null, main: Good(count: 1, names: []), all: [], next: null) 17
+-- copies of values with memory: 5
+
+== a case shows the types of its enum
+enum Answer<T> {
+    none
+    is(value: T)
+    both(_ one: T, _ other: T)
+}
+
+enum List<T> {
+    end
+    link(first: T, rest: List<T>)
+
+    count: int => match self {
+        end => 0
+        link(first, rest) => 1 + rest.count
+    }
+}
+
+fn half(count: int) -> Answer<int> => count % 2 == 0 ? Answer.is(count / 2) : Answer.none
+
+fn main() {
+    let three = Answer.is(3)
+    print("{three} {three == .is(3)} {Answer.both(1, 2.5)} {half(3)} {half(4)}")
+    var list = List.link("a", rest: .end)
+    list = .link("b", rest: list)
+    let more = List.link("c", rest: list)
+    let empty: List<string> = List.end
+    print("{more} {more.count} {empty} {Answer.is("a")}")
+}
+-- is(value: 3) true both(one: 1, other: 2.5) none is(value: 2)
+-- link(first: "c", rest: link(first: "b", rest: link(first: "a", rest: end))) 3 end is(value: "a")
+
+== what never comes back
+import program
+
+fn stop(why: string) -> never {
+    program.complain(why)
+    crash(why)
+}
+
+fn stops(why: string) -> never => stop(why)
+
+fn half(count: int) -> int {
+    if count % 2 == 1 { stop("odd") }
+    return count / 2
+}
+
+fn sure(count: int?) -> int => count ?? stop("nothing there")
+
+fn may(count: int) -> int! {
+    if count == 0 { fail Failure("no") }
+    return count
+}
+
+fn forever() -> never {
+    while true { stop("a") }
+}
+
+fn main() {
+    print(half(4))
+    print(sure(3))
+    let one = may(1) catch why { stops(why.message) }
+    let many = [1, 2].map(each => each > 5 ? stop("many") : each)
+    print("{one} {many}")
+    let two = match many.count {
+        2 => "two"
+        else => stop("not two")
+    }
+    print(two)
+}
+-- 2
+-- 3
+-- 1 [1, 2]
+-- two

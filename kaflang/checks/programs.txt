@@ -16,7 +16,7 @@ fn f() {
 
 == way back from float
 fn f(x: float) -> int => x
--- 1:26 wanted int, found float
+-- 1:26 wanted int, found float. Say how: floor( ), ceil( ) or round( )
 
 == rounded back
 fn f(x: float) -> int => floor(x) + round(x * 2)
@@ -223,7 +223,7 @@ fn f() {
 == maybe missing
 fn find(id: int) -> string? => id == 1 ? "one" : null
 fn f() -> string => find(2)
--- 2:21 wanted string, found string?
+-- 2:21 wanted string, found string?. Say what it is when it is missing, as in (a ?? b), or ask first: if let there = a
 
 == missing and handled
 fn find(id: int) -> string? => id == 1 ? "one" : null
@@ -550,7 +550,7 @@ fn f() { file.close() }
 fn f() -> int => "a"
 fn g() -> string => 3
 -- 1:18 wanted int, found string
--- 2:21 wanted string, found int
+-- 2:21 wanted string, found int. "{value}" is a text
 
 == condition is a number
 fn f(a: int) { if a { } }
@@ -1045,8 +1045,8 @@ fn main() {
 -- 11:22 vec3 has no order
 -- 12:19 wanted 3 numbers, found 2
 -- 13:20 the parts of a vec3 have no names here
--- 14:25 wanted int, found float
--- 15:35 wanted vec3<int>, found vec3
+-- 14:25 wanted int, found float. Say how: floor( ), ceil( ) or round( )
+-- 15:35 wanted vec3<int>, found vec3. Say how: floor( ), ceil( ) or round( )
 -- 16:11 a vec3 is written as its parts in brackets: (x, y, z)
 -- 17:23 nothing times itself is m
 -- 18:37 vec3 is more than one number
@@ -1689,7 +1689,7 @@ fn main() {
 -- 8:29 wanted int, found string
 -- 10:25 wanted [float], found [int]
 -- 11:27 wanted [string], found [int]
--- 12:33 wanted int, found float
+-- 12:33 wanted int, found float. Say how: floor( ), ceil( ) or round( )
 -- 13:22 wanted [int], found [string]
 -- 15:22 (int, string) has no length
 -- 16:18 say what is in this list, such as let a: [int] = []
@@ -1863,7 +1863,7 @@ fn main() {
 -- 16:11 there is nothing to keep in (void, int). Whoever only wants to do something with each takes a loop
 -- 17:15 void is what a function gives that gives nothing. Nobody can keep it
 -- 18:20 this gives nothing
--- 19:18 say which types it has, such as Box<int>( )
+-- 19:18 say which types it has, such as Box<int>()
 -- 20:18 nothing here says what T is. Say what is wanted, such as let a: ... =
 -- 14:37 this has no place where a change would stay
 
@@ -1904,7 +1904,6 @@ fn main() {
     (good, sure) = 3
     good, sure = 4
 }
--- 22:5 only one ?. may stand in what changes. Begin with if let &name = ...
 -- 23:15 [Good]? may be missing. Write ?.first
 -- 29:16 only one can be lent here
 -- 30:19 Good is never missing
@@ -1990,3 +1989,105 @@ enum List {
 -- 1:8 every Node would need another one inside, without an end. Say where that may be missing, with ? or in a list
 -- 4:8 every Person would need another one inside, without an end. Say where that may be missing, with ? or in a list
 -- 6:6 every Expr would need another one inside, without an end. Say where that may be missing, with ? or in a list
+
+== a case that shows nothing about the types of its enum
+enum Answer<T> {
+    none
+    is(value: T)
+}
+struct Box<T> { value: T }
+
+fn main() {
+    print(Answer.none)
+    print(Answer.is)
+    print(Answer.has(3))
+    print(Answer<int>.is("a"))
+    print(Box())
+}
+-- 8:11 say which types it has, such as Answer<int>.none
+-- 9:11 say which types it has, such as Answer<int>.is
+-- 10:11 Answer has no .has
+-- 11:26 wanted int, found string
+-- 12:11 say which types it has, such as Box<int>()
+
+== what is no number
+fn main() {
+    let text = "3"
+    print(int(text))
+    print(float("1.5"))
+    print(int(text == "3"))
+    print(float(text.toInt()))
+    print(int([1]))
+}
+-- 3:15 a text may hold no number, so .toInt() behind it gives one that may be missing
+-- 4:17 a text may hold no number, so .toFloat() behind it gives one that may be missing
+-- 5:15 a bool is no number. Write ? 1 : 0 behind it
+-- 6:17 int? may be missing. Write ?? and what it is then
+-- 7:15 [int] is no number
+
+== never stands only behind ->
+struct Held { one: never }
+
+enum Case {
+    a(one: never)
+}
+
+fn takes(one: never) {}
+
+fn fails() -> never! {
+    fail Failure("a")
+}
+
+fn main() {
+    let a = crash("a")
+    let b: never = print("a")
+    let c: [never] = []
+    let d: never? = null
+    let f: fn(int) -> never = n => print("{n}")
+}
+-- 1:20 never stands only behind ->, for a function that does not come back
+-- 4:12 never stands only behind ->, for a function that does not come back
+-- 7:15 never stands only behind ->, for a function that does not come back
+-- 9:15 never stands only behind ->, for a function that does not come back
+-- 15:12 never stands only behind ->, for a function that does not come back
+-- 16:13 never stands only behind ->, for a function that does not come back
+-- 17:12 never stands only behind ->, for a function that does not come back
+-- 18:36 wanted never, found void
+
+== what says never and comes back
+fn falls() -> never {
+    print("a")
+}
+
+fn gives() -> never => 3
+
+fn back(ready: bool) -> never {
+    if ready { return }
+    while true {}
+}
+-- 1:4 falls can come to its end, and never says that it does not
+-- 5:24 wanted never, found int
+-- 8:16 this function never comes back, so there is no return
+
+== the usual way from one type to another
+struct Held {
+    text: string
+    count: int
+    letters: [char]
+    bytes: [u8]
+}
+
+fn main(given: [string]) {
+    let first = given.first
+    let half = 2.5
+    let one = Held(3, count: half, letters: "abc", bytes: "abc")
+    let two = Held('a', count: first?.toInt(), letters: [], bytes: [])
+    let three = Held(first, count: "3", letters: [], bytes: [])
+    let four = Held(["a"], count: 3m, letters: [], bytes: [])
+    let five = Held("abc".letters, count: true, letters: [], bytes: [])
+}
+-- 11:20 wanted string, found int. "{value}" is a text
+-- 12:32 wanted int, found int?. Say what it is when it is missing, as in (a ?? b), or ask first: if let there = a
+-- 13:22 wanted string, found string?. Say what it is when it is missing, as in (a ?? b), or ask first: if let there = a
+-- 14:21 wanted string, found [string]
+-- 15:21 wanted string, found [char]. string(value) is a text
