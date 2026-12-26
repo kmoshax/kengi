@@ -70,6 +70,9 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
   somebody keeps to call it later, and constants never wait.
 - What takes long is written in Zig as `native on`: `try wait file.read(path)`. Whoever waits stays where it is, and everybody else goes on.
   All code in kaflang runs on one thread, one after another, so nothing needs a lock. Only what is slow runs beside it.
+- `import json` turns values into JSON and back: `let settings: Settings = try json.read(text)`. The type that is wanted says what has to stand
+  there, and a text that does not fit says where: `2:57: guns[2].weight: wanted a number, found "heavy"`. `Data` in `<T: Data>` is every
+  type that is made only of numbers and texts, without anybody saying so.
 - `import program.*` starts other programs: `try wait Program("git", ["status"]).run()`, and `wait (a.run(), b.run())` two at once. They
   are ended with the program that started them, together with what they have started, also by a crash or Ctrl-C, but not by `kill -9`.
 - One thing does one job at a time, even while it waits, so no two handlers ever meet in its fields. Whatever comes meanwhile stands in line.
@@ -140,7 +143,7 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 1. **Memory** is decided on paper. The first thing to measure is how often values are really copied.
 2. **Giving up after some time.** Whoever waits for something slow stays until it answers, so each library has to fail by itself.
 3. **How strong `kind` should be:** only what libraries need now, or it becomes a second language.
-4. **Reading the fields of a type while compiling,** which JSON and stores need. The compiler does it for them until then.
+4. **Reading the fields of a type while compiling,** which stores and other formats need. Until then a library does it in Zig, as `json` does.
 
 ## Order of work
 1. The core of the language, with a compiler in Zig.

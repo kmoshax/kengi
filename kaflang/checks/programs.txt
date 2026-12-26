@@ -1493,3 +1493,31 @@ count: int = 4
 pub name => "a"
 fn main() {}
 -- 1:1 only a const can stand outside, because nothing is shared by everybody
+
+== not everything is data
+import json
+
+struct Button {
+    name: string
+    look: Look
+}
+
+struct Look {
+    pressed: fn(int) -> int
+}
+
+fn main() {
+    print(json.write([1: "a"]))
+}
+
+fn a(button: Button) -> string => json.write([button])
+
+fn b() -> Button! => json.read("")
+
+fn c() {
+    let _what = json.read("") catch return
+}
+-- 13:11 [int: string] is no Data
+-- 16:35 [Button] is no Data, because its look.pressed is a fn(int) -> int
+-- 18:22 Button is no Data, because its look.pressed is a fn(int) -> int
+-- 21:17 nothing here says what T is. Say what is wanted, such as let a: ... =

@@ -50,6 +50,8 @@ pub const Struct = struct {
     progress: Progress = .untouched,
     fields: []const Field = &.{},
     follows: []const *Interface = &.{},
+    /// Somebody may make one from what is written elsewhere, and needs to know what its fields are usually.
+    is_data: bool = false,
 
     pub fn fieldIndex(self: *const Struct, name: []const u8) ?usize {
         return indexOf(self.fields, name);
@@ -78,6 +80,8 @@ pub const Enum = struct {
     has: []const Field = &.{},
     cases: []const Case = &.{},
     follows: []const *Interface = &.{},
+    /// The same as for a struct.
+    is_data: bool = false,
 
     pub const Case = struct {
         name: []const u8,

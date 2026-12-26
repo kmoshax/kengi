@@ -1,0 +1,13 @@
+/// Makes a value of what the text says: `let settings: Settings = try json.read(text)`.
+///
+/// A struct takes the fields it knows and leaves the others. A field that is not there has its usual value, or is `null`, and otherwise the
+/// text does not fit. A case of an enum is its name, `"left"`, or `{"round": {"radius": 2}}` when it carries something.
+pub native fn read<T: Data>(_ text: string) -> T!
+
+/// The same the other way round. Fields that are `null` are left out. With `indent` everything has a line of its own.
+pub native fn write<T: Data>(_ value: T, indent: int = 0) -> string
+
+/// Some JSON that nobody has looked into yet, for places where anything may stand: `let part: Part = try json.read(raw.text)`.
+pub native struct Raw: Data {
+    pub native text: string
+}

@@ -2754,3 +2754,128 @@ fn said(by: Program) -> string {
 -- sleep took longer than 0.05s, so it was ended
 -- cannot start ls in /nowhere: there is no such folder
 -- cannot start nobody-has-this: there is no such program
+
+== values go into JSON and come back
+import json
+
+enum Side { left, right }
+
+enum Shape {
+    round(radius: f32)
+    box(width: f32, height: f32 = 2)
+    nothing
+}
+
+struct Part {
+    name: string
+    side: Side = .left
+    size: vec3<f32>
+    weight: f32? = null
+    tags: [string] = ["a{1}"]
+    more: [string: int] = [:]
+    shape: Shape = .nothing
+    pair: (int, string) = (1, "x")
+    inside: [Part] = []
+}
+
+fn main() {
+    work() catch why { print(why.message) }
+}
+
+fn work() -> void! {
+    let inner = Part("b", side: .right, size: (0, 0, 1e30), tags: [])
+    let part = Part("x \"y\"\n", size: (1, 2.5, 3), more: ["a": 1], shape: .round(radius: 0.1), inside: [inner])
+    print(json.write(part))
+    print(json.write(["é": [true, false]], indent: 2))
+    let back: Part = try json.read(json.write(part, indent: 4))
+    print("{back == part}")
+
+    let short: Part = try json.read("\{\"other\": [\{}], \"name\": \"a\", \"size\": [1, 2, 3], \"shape\": \{\"box\": \{\"width\": 3.0}}}")
+    print("{short}")
+    let weights: [string: f32] = try json.read(" \{\"a\": 0.5, \"b\\u00e9\": 1e3} ")
+    print("{weights} {again([1, 2]) catch [0]} {again('x') catch ' '}")
+
+    let raw: [string: json.Raw] = try json.read("\{\"kind\": \"point\", \"at\" : [1, \{\"b\": 2}] , \"none\":null}")
+    let kind: string = try json.read((raw["kind"] ?? return).text)
+    print("{kind} {(raw["at"] ?? return).text} {json.write(raw)}")
+}
+
+fn again<T: Data>(_ value: T) -> T! => try json.read(json.write(value))
+-- {"name":"x \"y\"\n","side":"left","size":[1,2.5,3],"tags":["a1"],"more":{"a":1},"shape":{"round":{"radius":0.1}},"pair":[1,"x"],"inside":[{"name":"b","side":"right","size":[0,0,1e30],"tags":[],"more":{},"shape":"nothing","pair":[1,"x"],"inside":[]}]}
+-- {
+--   "é": [
+--     true,
+--     false
+--   ]
+-- }
+-- true
+-- Part(name: "a", side: left, size: (1, 2, 3), weight: null, tags: ["a1"], more: [:], shape: box(width: 3, height: 2), pair: (1, "x"), inside: [])
+-- ["a": 0.5, "bé": 1000] [1, 2] x
+-- point [1, {"b": 2}] {"kind":"point","at":[1, {"b": 2}],"none":null}
+
+== JSON that does not fit says where
+import json
+
+enum Shape {
+    round(radius: f32)
+    nothing
+}
+
+struct Part {
+    name: string
+    size: vec2<u8> = (1, 1)
+    shape: Shape = .nothing
+    initial: char = 'a'
+    inside: [Part] = []
+}
+
+fn main() {
+    say("")
+    say("[1, 2")
+    say("\{\"name\": 3}")
+    say("\{\n  \"inside\": [\{\"name\": \"b\"}, \{}]}")
+    say("\{\"size\": [1]}")
+    say("\{\"size\": [1, 2, 3]}")
+    say("\{\"size\": [1, 256]}")
+    say("\{\"size\": [1, 1.5]}")
+    say("\{\"shape\": \"square\"}")
+    say("\{\"shape\": \"round\"}")
+    say("\{\"shape\": \{\"nothing\": \{}}}")
+    say("\{\"shape\": \{\"round\": \{\"radius\": \"far\"}}}")
+    say("\{\"initial\": \"ab\"}")
+    say("\{\"name\": \"a\", \"name\": \"b\"}")
+    say("\{\"name\": \"a\"} 4")
+    say("\{\"name\" \"a\"}")
+
+    var deep = ""
+    for i in 0..<100_000 { deep += "\{\"inside\":[" }
+    let _part: Part = json.read(deep) catch why {
+        print("{why.message.endsWith("]: it is nested deeper than 100")}")
+        return
+    }
+}
+
+fn say(text: string) {
+    let part: Part = json.read(text) catch why {
+        print(why.message)
+        return
+    }
+    print("{part}")
+}
+-- 1:1: it ends too early
+-- 1:1: wanted an object, found a list
+-- 1:10: name: wanted a text, found 3
+-- 2:29: inside[1]: there is no name
+-- 1:12: size: wanted a list of 2, found 1
+-- 1:17: size: wanted a list of 2, found more
+-- 1:14: size[1]: 256 does not fit into u8
+-- 1:14: size[1]: wanted a whole number, found 1.5
+-- 1:11: shape: wanted round or nothing, found square
+-- 1:11: shape: round carries something, so it is an object
+-- 1:12: shape: nothing carries nothing, so it is only its name
+-- 1:32: shape.round.radius: wanted a number, found "far"
+-- 1:13: initial: wanted one letter, found "ab"
+-- 1:15: name: it is there twice
+-- 1:15: this is no JSON
+-- 1:9: name: this is no JSON
+-- true

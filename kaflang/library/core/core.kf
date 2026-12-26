@@ -13,6 +13,10 @@ pub enum Order {
     descending
 }
 
+/// Everything that can be written down and read again: numbers, texts, and what is made only of them. Nobody has to say it. A struct that is
+/// written in Zig can.
+pub interface Data {}
+
 pub const pi = 3.141592653589793
 
 /// Writes one line.

@@ -105,6 +105,23 @@ fn structure_(w: *Writer, structure: *const program_.Struct) Error!void {
     try types.write(w, structure.type);
     try w.print(" = struct {{\npub const kaf_name = \"{f}\";\n", .{std.zig.fmtString(structure.name)});
     try fields(w, structure.fields);
+    if (structure.is_data) try usual(w, structure.fields);
+    try w.print("}};\n", .{});
+}
+
+/// What the fields are when nothing is said about them, for libraries that make such a value from something else.
+fn usual(w: *Writer, list: []const program_.Field) Error!void {
+    try w.print("pub const kaf_usual = struct {{\n", .{});
+    for (list) |field| {
+        const value = field.default orelse continue;
+        try w.print("pub fn ", .{});
+        try w.field(field.name);
+        try w.print("() ", .{});
+        try types.write(w, field.type);
+        try w.print(" {{\nreturn ", .{});
+        try values.kept(w, value);
+        try w.print(";\n}}\n", .{});
+    }
     try w.print("}};\n", .{});
 }
 
@@ -133,6 +150,7 @@ fn enumeration_(w: *Writer, enumeration: *const program_.Enum) Error!void {
         } else if (case.carries.len > 0) {
             try w.print(": struct {{\n", .{});
             try fields(w, case.carries);
+            if (enumeration.is_data) try usual(w, case.carries);
             try w.print("}}", .{});
         }
         try w.print(",\n", .{});

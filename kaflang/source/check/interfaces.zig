@@ -1,6 +1,7 @@
 //! What several types can answer, and how each of them does.
 const std = @import("std");
 const tree = @import("../tree.zig");
+const data = @import("data.zig");
 const declarations = @import("declarations.zig");
 const functions = @import("functions.zig");
 const members = @import("members.zig");
@@ -66,6 +67,7 @@ pub fn anyMistake(checker: *Checker, scope: Scope, span: Span) Error!*const Type
 }
 
 pub fn follows(checker: *Checker, type_: *const Type, interface: *Interface) Error!bool {
+    if (data.isMeantBy(checker, interface)) return try data.obstacleIn(checker, type_) == null;
     const followed: []const *Interface = switch (type_.is) {
         .interface => |itself| return itself == interface,
         .structure => |structure| blk: {

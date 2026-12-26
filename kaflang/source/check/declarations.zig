@@ -2,6 +2,7 @@
 const std = @import("std");
 const tree = @import("../tree.zig");
 const constants = @import("constants.zig");
+const data = @import("data.zig");
 const functions = @import("functions.zig");
 const members = @import("members.zig");
 const interfaces = @import("interfaces.zig");
@@ -146,12 +147,18 @@ pub fn fillGiven(checker: *Checker, scope: Scope, inside: Scope, generics: []con
                 if (wants_number) return checker.fail(scope, span, "{s} is a number, not a type", .{each.name});
                 const promised = wanted orelse continue;
                 if (promised.is != .interface) return checker.fail(scope, span, "{f} is no interface", .{promised});
-                if (!try interfaces.follows(checker, type_, promised.is.interface)) {
-                    return checker.fail(scope, span, "{f} is no {f}", .{ type_, promised });
-                }
+                if (!try interfaces.follows(checker, type_, promised.is.interface)) return notFollowed(checker, scope, type_, promised, span);
             },
         }
     }
+}
+
+fn notFollowed(checker: *Checker, scope: Scope, type_: *const Type, promised: *const Type, span: Span) Error {
+    if (data.isMeantBy(checker, promised.is.interface)) {
+        const obstacle = (try data.obstacleIn(checker, type_)).?;
+        if (obstacle.where.len > 0) return checker.fail(scope, span, "{f} is no {f}, because its {s} is a {f}", .{ type_, promised, obstacle.where, obstacle.type });
+    }
+    return checker.fail(scope, span, "{f} is no {f}", .{ type_, promised });
 }
 
 pub fn readyStruct(checker: *Checker, structure: *program.Struct) Error!void {
