@@ -103,7 +103,8 @@ const Report = struct {
             seconds(self.session.match.slowest_tick) * 1000,
             kilobytes / self.session.time() / player_count,
         });
-        try self.out.print("{d} entities found no place, {d} crashes, {d} code changes\n", .{ host.shared.dropped, host.crashes, host.reloads });
+        try self.out.print("{d} entities found no place, {d} crashes, {d} code changes, ", .{ host.shared.dropped, host.crashes, host.reloads });
+        try self.out.print("match {x:0>16} of {d} ticks\n", .{ self.session.match.sum, self.session.match.tick_count });
     }
 
     fn writeDrawing(self: *Report, renderer: *const draw.Renderer) !void {

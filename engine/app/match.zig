@@ -22,6 +22,8 @@ pub const Match = struct {
     /// Real nanoseconds, without the first second, which includes starting up.
     slowest_tick: i96 = 0,
     all_ticks: i96 = 0,
+    /// Of the world after each tick. Two matches with the same sum were the same from the beginning to the end.
+    sum: u64 = 0,
 
     options: Options,
     /// Holds the map of the level that is played.
@@ -92,6 +94,8 @@ pub const Match = struct {
         self.next += step;
         self.host.refresh();
         self.server.tick();
+        const shared = self.host.shared;
+        self.sum = std.hash.Wyhash.hash(self.sum, shared.kept[0..shared.kept_len]);
         if (self.host.shared.leaves_level != 0) self.goToNextLevel() catch |reason| {
             std.log.err("cannot go to the next level: {t}", .{reason});
             self.server.beginAgain();

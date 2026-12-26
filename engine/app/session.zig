@@ -157,7 +157,8 @@ pub const Session = struct {
         renderer.watch = &self.watch;
     }
 
-    /// The match has no time of its own yet, but the pictures do, because people have to wait for them.
+    /// The match has no time of its own yet, but the pictures do, because people have to wait for them. Once somebody has joined it has,
+    /// and then both wait for what the GPU is not ready to draw. So the match is the same, however long that takes.
     fn watchOpening(self: *Session, path: []const u8) !void {
         const opening = &self.opening;
         const renderer = &self.renderer.?;
@@ -179,12 +180,13 @@ pub const Session = struct {
             const ready = (try renderer.wait()).?;
             const now = net.realNow(self.io);
             try opening.goOn();
-            if (opening.step == .joining) {
+            const has_match = opening.step == .joining or opening.step == .done;
+            const waits = has_match and !renderer.isComplete();
+            if (has_match and !waits) {
                 self.now += step_time;
                 self.match.catchUp();
             }
-            // How often the players send what they press must not depend on how busy the computer is.
-            const passed = if (opening.step == .joining) dt else seconds(now - last);
+            const passed = if (waits) 0 else if (has_match) dt else seconds(now - last);
             self.opened_in += passed;
             if (opening.hasGame()) {
                 player.advance(.{}, passed);
@@ -362,7 +364,7 @@ pub const Session = struct {
         const from: V3 = shared.camera.position;
         var stand = if (number == 0) self.options.stand else null;
         if (stand) |*hands| hands.yaw += self.options.swing(self.time());
-        const hands = if (stand) |hands| pressedAgain(hands, self.time()) else net.bots.circle(number, from, self.time(), shared.asked_keys);
+        const hands = if (stand) |hands| pressedAgain(hands, self.time()) else net.bots.stroll(number, self.time(), shared.asked_keys);
         player.advance(hands, dt);
 
         const distance = math.length(@as(V3, shared.camera.position) - from);

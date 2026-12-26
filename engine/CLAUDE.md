@@ -10,7 +10,7 @@ Every folder is a package. `build.zig` lists them all with the packages each may
 | `images` | reads and writes PNG, and packs pictures for the GPU |
 | `watch` | collects what looks wrong while a match goes on |
 | `hot` | the border around what LLVM compiles into fast parts. The files in it say what is hot. Everything else is compiled in seconds by Zig's own backend |
-| `scene` | `.kengi` files. `authoring/` writes them from levels made as TypeScript |
+| `scene` | `.kengi` files |
 | `physics` | moves boxes and sends rays through a world, and lets bodies fall, push each other and hang together (`Bodies`). It asks each part of the world two questions, `near` and `distance`, and knows none of them |
 | `paths` | finds every way on foot through a map by walking it, with its jumps, drops and ladders, and the shortest one between two places |
 | `pieces/map` | a map from a file, drawn as triangles, and what the file says to the game: what stops people, and what has a name |
@@ -57,8 +57,9 @@ see them, because the server and the client both ask the world of that tick (`wo
   appear by themselves. A file with a mistake is used as it was before, so it holds up nobody else.
 - Run `engine/kengi check games/mokaa games/waha games/course games/yard` after every change, with `--bots 20 --delay 100 --loss 2`.
   After a change to drawing look at the picture. `--eye x,y,z,yaw,pitch` takes it from a fixed place, `--clock 290` at night in `waha`.
-- The time of a `check` passes only from picture to picture. A busy computer makes it slower, but the same program always gives the same
-  match, so several may run at once. Only while one measures its times do the others wait, and only those that are `check` too.
+- The time of a `check` passes only from picture to picture. A busy computer makes it slower, but the same command always gives the same
+  match, with pictures and without, and the report ends the line of the server with a number that only the same match has. So several may
+  run at once. Only while one measures its times do the others wait, and only those that are `check` too.
 - `engine/kengi tour games/mokaa --maps local/mokaa --bots 8,12,16 --blind --release --seconds 8` plays every map of a folder with each of
   these numbers, and says in the end which matches were wrong and each kind of fault once, where it was worst. Without `--blind` it also
   looks at the pictures. Run it before every commit that changes how people move or what a map holds.
@@ -84,4 +85,4 @@ see them, because the server and the client both ask the world of that tick (`wo
   written in kaflang with the library `building`. It runs again when it has changed, and saves into `.made/`.
 - `engine/kengi run <game folder> <tool> [words]` builds and runs a program that a game has for itself in `tools/`, such as one that reads
   the files of another game. The folders of the game are libraries for it.
-- `tools/shaders.zig` turns every `layout.zig` into Slang while building, and `scene/authoring/layout.ts` reads the one in `shaders`.
+- `tools/shaders.zig` turns every `layout.zig` into Slang while building.
