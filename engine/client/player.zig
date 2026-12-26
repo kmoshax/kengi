@@ -5,6 +5,7 @@ const Camera = @import("bridge").Camera;
 const Client = @import("connection.zig").Client;
 const Host = @import("host").Host;
 const Input = @import("input").Input;
+const Keys = @import("input").Keys;
 const Ready = @import("renderer").Ready;
 const Renderer = @import("renderer").Renderer;
 const Options = @import("options.zig").Options;
@@ -20,6 +21,8 @@ pub const Player = struct {
     state: enum { nowhere, open, left, inside, joined } = .nowhere,
     /// Ticks of time that has passed and was not played yet, less than one.
     ahead: f32 = 0,
+    /// What went to something over the picture. None of it reaches the match until it is let go.
+    taken: Keys = .{},
     /// Steps of the mouse wheel that no tick has used yet.
     wheel: i8 = 0,
     /// Of the picture that is drawn, in pixels.
@@ -112,12 +115,13 @@ pub const Player = struct {
 
     /// What of it is for the match. Whoever is busy with something over the picture stands there and looks where they looked, and nobody plays
     /// before they see where.
-    fn meantFor(self: *const Player, input: Input) Input {
+    fn meantFor(self: *Player, input: Input) Input {
         if (self.host.shared.loaded < 1) return .{};
         const wishes = &self.host.shared.wishes;
+        self.taken = if (wishes.takes_hands) input.keys else self.taken.either(wishes.takes_keys).both(input.keys);
         if (wishes.takes_hands) return .{ .yaw = input.yaw, .pitch = input.pitch };
         var meant = input;
-        meant.keys = wishes.swaps.meaningOf(input.keys);
+        meant.keys = wishes.swaps.meaningOf(input.keys.without(self.taken));
         return meant;
     }
 
@@ -128,6 +132,7 @@ pub const Player = struct {
         while (self.ahead >= 1) : (self.ahead -= 1) {
             var hands = input;
             hands.wheel = self.wheel;
+            hands.said = self.host.shared.sayings.next();
             self.wheel = 0;
             self.client.tick(hands);
         }

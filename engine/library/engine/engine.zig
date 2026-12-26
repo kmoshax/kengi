@@ -22,6 +22,10 @@ pub const noKeys = keys.noKeys;
 pub const isDown = keys.isDown;
 pub const down = keys.down;
 pub const wordOn = keys.wordOn;
+pub const Words = keys.Words;
+pub const noWords = keys.noWords;
+pub const worded = keys.worded;
+pub const meant = keys.meant;
 
 pub const nearTo = around.nearTo;
 pub const mayBeOnWay = around.mayBeOnWay;

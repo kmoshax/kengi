@@ -12,6 +12,8 @@ overlay Display {
     opening = Opening()
     closing = Closing()
     hint = Hint()
+    speech = Speech()
+    kit = Kit()
     menu = Menu()
     title = Title()
 
@@ -35,7 +37,7 @@ overlay Display {
                 continue
             }
 
-            let below = Pane().faded(to: 1 - max(scores.shown.value, menu.shown.value))
+            let below = Pane().faded(to: 1 - max(scores.shown.value, max(menu.shown.value, kit.shown.value)))
             if opening.isOver {
                 sight.draw(below, player, dt)
                 hint.draw(below, player, dt)
@@ -45,8 +47,14 @@ overlay Display {
             passing.draw(below, player, dt)
             choice.draw(below, player, dt)
             drawNews(below)
+            speech.draw(below, player, dt)
             if opening.isOver { scores.draw(Pane(), player, dt) }
-            menu.draw(Pane(), dt, opensByKey: true)
+            if title.hasBegun && opening.isOver {
+                title.hasBegun = false
+                kit.open(player)
+            }
+            if !menu.isOpen { kit.draw(Pane(), player, dt) }
+            menu.draw(Pane(), dt, opensByKey: !kit.isOpen && !speech.isOpen)
             if menu.leaves { title.open() }
             closing.draw(Pane(), player)
         }

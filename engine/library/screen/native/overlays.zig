@@ -68,6 +68,14 @@ pub fn takeHands() void {
     engine.shared.*.wishes.takes_hands = true;
 }
 
+pub fn takeKey(key: anytype) void {
+    engine.shared.*.wishes.takes_keys.add(engine.keyOf(key));
+}
+
+pub fn say(what: anytype) void {
+    engine.shared.*.sayings.add(engine.worded(what));
+}
+
 /// In the order in which the game has written them down, so a later one lies over an earlier one.
 pub fn show() void {
     const kinds = @import("root").kinds;

@@ -1,0 +1,97 @@
+import engine.*
+import gun.*
+import math.*
+import mokaa.*
+import player.*
+import screen.*
+
+const sideAt = [-0.36, 0.36]
+const kitWide = 0.6
+const kitTop = 0.2
+const kitStep = 0.105
+
+/// Where somebody chooses their side and the gun of their next life. It is there after the match has begun, and whenever a key asks for it.
+struct Kit {
+    shown = Spring()
+    isOpen = false
+    side = 0
+    row = 0
+    pointer: vec2 = 0
+
+    fn open(_ player: Player) {
+        isOpen = true
+        side = player.team == .allies ? 0 : 1
+        row = min(player.pick, offered - 1)
+    }
+
+    fn draw(_ pane: Pane, _ player: Player, _ dt: s) {
+        let isCalled = Deed.kit.keys.find(wentDown) != null
+        if isOpen { work(isCalled) } else if isCalled { open(player) }
+        if isOpen {
+            takeHands()
+            mouse(.free)
+        }
+
+        shown.follow(isOpen ? 1 : 0, half: 0.045s, dt: dt)
+        let part = clamp(shown.value, 0, 1)
+        if part < 0.01 { return }
+
+        lens(exposure: 1 - part * 0.4, blur: part * 0.7, color: 1 - part * 0.45)
+        pane.box(0, size: (halfWidth * 2, 1), soot, strength: part * 0.7)
+        let sheet = pane.moved(by: (0, (1 - part) * -0.012)).faded(to: part)
+        for i in 0..<Team.all.count { drawSide(sheet.moved(by: (sideAt[i], 0)), Team.all[i], isHere: i == side) }
+    }
+
+    fn work(_ isCalled: bool) {
+        if isCalled || wentDown(.escape) || wentDown(.padEast) {
+            isOpen = false
+            return
+        }
+
+        let place = hands.pointer / 2
+        let isUnder = gunUnder(place) != null
+        if hands.pointer != pointer && isUnder {
+            side = place.x < 0 ? 0 : 1
+            row = gunUnder(place) ?? row
+        }
+        pointer = hands.pointer
+        if wentDown(.left) || wentDown(.padLeft) { side = 0 }
+        if wentDown(.right) || wentDown(.padRight) { side = 1 }
+        let step = (wentDown(.down) || wentDown(.padDown) ? 1 : 0) - (wentDown(.up) || wentDown(.padUp) ? 1 : 0)
+        row = (row + step + offered) % offered
+        for i in 0..<offered { if wentDown(numbers[i]) { row = i } }
+
+        if !(wentDown(.leftMouse) && isUnder) && !wentDown(.enter) && !wentDown(.padSouth) { return }
+
+        // The gun first, because whoever changes sides begins another life at once.
+        say(Order.gun(number: row))
+        say(Order.side(team: Team.all[side]))
+        isOpen = false
+    }
+
+    fn drawSide(_ pane: Pane, _ team: Team, isHere: bool) {
+        pane.text(team == .allies ? "Allies" : "Axis", at: (-kitWide / 2, 0.33), size: 0.046, chalk, font: strong, strength: isHere ? 1 : 0.5)
+        pane.text(countOf(team), at: (kitWide / 2, 0.33), size: 0.0175, chalk, font: plain, side: .left, strength: isHere ? 0.9 : 0.45)
+        pane.box((0, 0.285), size: (kitWide, 0.0012), chalk, strength: isHere ? 0.6 : 0.25)
+        for i in 0..<offered { drawOffer(pane.moved(by: (0, kitTop - i * kitStep)), team.guns[i], isHere: isHere && i == row, isNear: isHere) }
+    }
+
+    fn drawOffer(_ pane: Pane, _ gun: Gun, isHere: bool, isNear: bool) {
+        if isHere { pane.box(0, size: (kitWide + 0.024, kitStep * 0.92), chalk, strength: 0.9) }
+        let strength = isHere ? 1.0 : isNear ? 0.8 : 0.4
+        pane.picture(pictureOf(gun), at: (0.13, 0), size: makeOf(gun).muzzle / 1m * 0.26, strength: strength)
+        pane.text(titleOf(gun), at: (-kitWide / 2, 0), size: 0.0215, isHere ? soot : chalk, font: isHere ? strong : plain, strength: strength)
+    }
+}
+
+fn countOf(_ team: Team) -> string {
+    var count = 0
+    for player in Player.all { if player.team == team { count += 1 } }
+    return count == 1 ? "1 soldier" : "{count} soldiers"
+}
+
+fn gunUnder(_ place: vec2) -> int? {
+    let row = round((kitTop - place.y) / kitStep)
+    let isBeside = abs(abs(place.x) - sideAt[1]) < kitWide / 2
+    return isBeside && row >= 0 && row < offered ? row : null
+}

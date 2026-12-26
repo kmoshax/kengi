@@ -30,6 +30,8 @@ struct Title {
     isDecided = false
     /// Whether a match has ended without us.
     hasLost = false
+    /// Whether somebody has just gone from here into a match, and nobody has asked them yet for which side.
+    hasBegun = false
     page = Page.none
     row = 0
     pointer: vec2 = 0
@@ -191,6 +193,7 @@ struct Title {
     /// From here on it is dark, until the match is there.
     fn begin() {
         isOpen = false
+        hasBegun = true
         hasLost = false
     }
 

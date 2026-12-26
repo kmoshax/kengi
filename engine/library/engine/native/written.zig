@@ -80,6 +80,18 @@ fn widthOfAll(comptime Types: []const type) u32 {
     return width;
 }
 
+/// Another number for each type, and never 0.
+pub fn meaningOf(comptime T: type) u32 {
+    return comptime number: {
+        var hash: std.hash.Fnv1a_32 = .init();
+        for (partsOf(T, "")) |part| {
+            hash.update(part.name);
+            hash.update(part.type);
+        }
+        break :number hash.final() | 1;
+    };
+}
+
 /// What others get when this is sent. Whoever goes on with it is where they are.
 pub fn asSent(value: anytype) @TypeOf(value) {
     var numbers: [widthOf(@TypeOf(value))]i64 = undefined;

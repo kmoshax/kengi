@@ -7,19 +7,25 @@ pub enum Deed(title: string, keys: [Key]) {
     left("Left", [.a])
     right("Right", [.d])
     jump("Jump, climb faster", [.space])
-    crouch("Crouch", [.leftCtrl, .c])
+    crouch("Crouch", [.leftCtrl])
+    leanLeft("Lean left", [.z])
+    leanRight("Lean right", [.c])
     quietly("Walk quietly", [.leftShift])
     fire("Fire", [.leftMouse])
     aimed("Aim", [.rightMouse])
     load("Reload", [.r])
     toss("Throw a grenade", [.g])
-    strike("Strike with the gun", [.v, .middleMouse])
-    use("Open and close", [.e])
+    strike("Strike with the gun", [.f, .middleMouse])
+    use("Open, take", [.e])
+    talk("Call something", [.v])
+    kit("Side and gun", [.p, .u])
     table("Scores", [.tab])
 }
 
 pub const jump = Deed.jump.keys
 pub const crouch = Deed.crouch.keys
+pub const leanLeft = Deed.leanLeft.keys
+pub const leanRight = Deed.leanRight.keys
 pub const quietly = Deed.quietly.keys
 pub const fire = Deed.fire.keys
 pub const aimed = Deed.aimed.keys

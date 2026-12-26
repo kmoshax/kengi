@@ -1,0 +1,68 @@
+import engine.*
+import sound.*
+
+/// What somebody tells the match and no key can say.
+pub enum Order {
+    nothing
+    side(team: Team)
+    gun(number: int)
+    call(what: Call)
+}
+
+/// What a call is about.
+pub enum Topic(title: string) {
+    squad("Squad")
+    comrade("Comrade")
+    report("Report")
+    taunt("Taunt")
+}
+
+/// What soldiers call to each other. All are recordings of the original.
+pub enum Call(topic: Topic, title: string, file: string) {
+    moveIn(.squad, "Squad, move in!", "move-in")
+    fallBack(.squad, "Squad, fall back!", "fall-back")
+    rightFlank(.squad, "Squad, attack right flank!", "right-flank")
+    leftFlank(.squad, "Squad, attack left flank!", "left-flank")
+    hold(.squad, "Squad, hold this position!", "hold")
+    coveringFire(.squad, "Squad, covering fire!", "covering-fire")
+    regroup(.squad, "Squad, regroup!", "regroup")
+
+    coverMe(.comrade, "Cover me!", "cover-me")
+    coveringYou(.comrade, "I'll cover you!", "covering-you")
+    followMe(.comrade, "Follow me!", "follow-me")
+    takePoint(.comrade, "You take point.", "take-point")
+    needHelp(.comrade, "Taking fire! Need some help!", "need-help")
+    charge(.comrade, "Charge!", "charge")
+    attack(.comrade, "Attack!", "attack")
+
+    yes(.report, "Yes sir!", "yes")
+    no(.report, "No sir!", "no")
+    enemy(.report, "Enemy spotted.", "enemy")
+    sniper(.report, "Sniper!", "sniper")
+    grenade(.report, "Grenade! Take cover!", "grenade")
+    clear(.report, "Area clear.", "clear")
+    greatShot(.report, "Great shot!", "great-shot")
+    thanks(.report, "Thanks.", "thanks")
+
+    allYouGot(.taunt, "Is that all you've got?", "all-you-got")
+    run(.taunt, "Go on and run, you yellow-bellies!", "run")
+    cowards(.taunt, "They're a bunch of cowards!", "cowards")
+    targetPractice(.taunt, "Come back when you've had some target practice!", "target-practice")
+    comePrepared(.taunt, "Come prepared next time!", "come-prepared")
+    tryAgain(.taunt, "Try again!", "try-again")
+
+    /// Others are only meant for the own side, and enemies hear them all the same when they are near.
+    pub isForAll: bool => topic == .taunt
+}
+
+const alliesCalls = Call.all.map(call => callOf("allies", call))
+const axisCalls = Call.all.map(call => callOf("axis", call))
+
+fn callOf(_ side: string, _ call: Call) -> Sound => recorded("{side}-{call.file}", 82dB, orElse: [])
+
+fn hearCall(of: Team, at: vec3<m>, _ call: Call, _ age: s) {
+    if !isFresh(age) { return }
+
+    let calls = of == .allies ? alliesCalls : axisCalls
+    for i in 0..<calls.count { if Call.all[i] == call { play(calls[i], at, age) } }
+}

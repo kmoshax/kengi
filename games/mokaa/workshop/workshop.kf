@@ -2,6 +2,7 @@
 fn main() {
     buildStation()
     makeCrate()
+    makeMedkit()
     makeLongShell()
     makeShortShell()
     makeShotShell()

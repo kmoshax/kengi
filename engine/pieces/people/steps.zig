@@ -307,7 +307,7 @@ pub const Steps = struct {
     fn nextPlace(self: *const Steps, body: *const Body, side: Side, world: anytype, swing_left: f32) V3 {
         const pace = self.pace;
         const here = self.home(body, side);
-        if (!pace.walks()) return onGround(world, body, here);
+        if (!pace.walks()) return self.besideBody(body, world, here);
 
         const time_left = swing_left * pace.swingTime();
         const way = pace.velocity * splat(time_left + 0.42 * pace.groundTime());
@@ -320,9 +320,20 @@ pub const Steps = struct {
                 .wall => continue,
                 .hole => level,
             };
+            if (isBehind(world, level, body.feet, place)) continue;
             if (place[1] >= level - self.deepest(body)) return besideStairs(world, level, place, self.homeYaw(body, side));
         }
-        return onGround(world, body, here);
+        return self.besideBody(body, world, here);
+    }
+
+    /// Whoever stands at an edge brings the feet closer together, before one of them goes down beside it.
+    fn besideBody(self: *const Steps, body: *const Body, world: anytype, home_of_foot: V3) V3 {
+        for ([_]f32{ 1, 0.65, 0.3 }) |part| {
+            var place = body.feet + (home_of_foot - body.feet) * splat(part);
+            place[1] = groundUnder(world, body, place) orelse continue;
+            if (place[1] >= body.feet[1] - self.deepest(body)) return place;
+        }
+        return onGround(world, body, home_of_foot);
     }
 
     /// How far the hips can sink to help a foot to the ground, in metres.
@@ -421,8 +432,9 @@ pub const Steps = struct {
             self.standOnToes(body, side);
             const foot = self.feet.get(side);
             const aside = shortest(foot.yaw - body.yaw);
-            const place = body.toModel(self.ankle(body, side));
             const hip = body.places[body.model.node(side.leg().upper).?].p;
+            const ankle_at = body.toModel(self.ankle(body, side));
+            const place = if (foot.swing == null) ankle_at else besideHip(body, side, hip, ankle_at);
             limbs.bend(body, side.leg(), .{
                 .place = place,
                 .turn = mul(ry(aside), rx(foot.pitch + foot.slope)),
@@ -471,6 +483,20 @@ pub const Steps = struct {
     }
 };
 
+/// Whether something stands on the way there that nobody walks over.
+fn isBehind(world: anytype, level: f32, from: V3, place: V3) bool {
+    const highest_stair = 0.35;
+    for ([_]f32{ 0.25, 0.5, 0.75 }) |part| {
+        const is_free = switch (lookDown(world, level, from + (place - from) * splat(part))) {
+            .ground => |height| height < @max(level, place[1]) + highest_stair,
+            .wall => false,
+            .hole => true,
+        };
+        if (!is_free) return true;
+    }
+    return false;
+}
+
 /// Where a foot stands with all of it beside the next stair: the toes in front of a higher one, or the heel past the one it left.
 fn besideStairs(world: anytype, level: f32, place: V3, yaw: f32) V3 {
     const ahead = math.aim(yaw, 0);
@@ -489,6 +515,13 @@ fn besideStairs(world: anytype, level: f32, place: V3, yaw: f32) V3 {
         return .{ moved[0], groundNear(world, level, moved) orelse place[1], moved[2] };
     }
     return place;
+}
+
+/// A folded leg still has its calf and its thigh between the ankle and the hip, so the foot of whoever walks low swings around it.
+fn besideHip(body: *const Body, side: Side, hip: V3, ankle: V3) V3 {
+    const folded = limbs.length(body, side.leg()) * 0.24;
+    const way = ankle - hip;
+    return if (math.length(way) < folded) hip + math.normalize(way) * splat(folded) else ankle;
 }
 
 /// The knee turns with the leg: ahead while that hangs down, and down when the heel comes up behind.

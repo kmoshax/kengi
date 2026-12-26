@@ -1,0 +1,91 @@
+import engine.*
+import math.*
+import mokaa.*
+import player.*
+import screen.*
+
+/// A key opens the list of what can be called out. A number chooses what it is about, and another one the call.
+struct Speech {
+    shown = Spring()
+    isOpen = false
+    topic: Topic? = null
+
+    fn draw(_ pane: Pane, _ player: Player, _ dt: s) {
+        drawCalls(pane, player)
+        if wentDown(choices().keyOf(.talk)) {
+            isOpen = !isOpen
+            topic = null
+        } else if isOpen {
+            choose()
+        }
+        if !player.isAlive { isOpen = false }
+
+        shown.follow(isOpen ? 1 : 0, half: 0.035s, dt: dt)
+        let part = clamp(shown.value, 0, 1)
+        if part < 0.01 { return }
+
+        let sheet = pane.moved(by: (-halfWidth + 0.05 - (1 - part) * 0.02, 0.12)).faded(to: part)
+        if let open = topic {
+            drawList(sheet, open.title, callsAbout(open).map(call => call.title))
+        } else {
+            drawList(sheet, "Call", Topic.all.map(some => some.title))
+        }
+    }
+
+    /// The number keys mean this now, and no gun.
+    fn choose() {
+        for key in numbers { takeKey(key) }
+        if wentDown(.escape) || wentDown(.zero) {
+            isOpen = false
+            return
+        }
+
+        for i in 0..<numbers.count {
+            if !wentDown(numbers[i]) { continue }
+
+            if let open = topic {
+                let calls = callsAbout(open)
+                if i >= calls.count { return }
+                say(Order.call(what: calls[i]))
+                isOpen = false
+            } else if i < Topic.all.count {
+                topic = Topic.all[i]
+            }
+            return
+        }
+    }
+}
+
+fn callsAbout(_ topic: Topic) -> [Call] => Call.all.filter(call => call.topic == topic)
+
+fn drawList(_ pane: Pane, _ title: string, _ rows: [string]) {
+    let step = 0.032
+    pane.box((0.17, -step * rows.count / 2), size: (0.46, step * (rows.count + 2)), soot, strength: 0.6, soft: 0.05)
+    pane.text(title, at: 0, size: 0.022, chalk, font: strong)
+    for i in 0..<rows.count {
+        let row = pane.moved(by: (0, -(i + 1) * step - 0.006))
+        row.text("{i + 1}", at: (0.012, 0), size: 0.0175, chalk, font: strong, side: .left)
+        row.text(rows[i], at: (0.026, 0), size: 0.0175, chalk, font: plain)
+    }
+}
+
+/// What others have just called, above the lower left corner. The newest is at the bottom.
+fn drawCalls(_ pane: Pane, _ own: Player) {
+    for player in Player.all {
+        let call = player.called ?? continue
+        if call.age > 5s || !isMeantFor(own, from: player, call.what) { continue }
+
+        var later = 0.0
+        for other in Player.all {
+            let word = other.called ?? continue
+            if word.age < call.age && isMeantFor(own, from: other, word.what) { later += ramp(word.age, from: 0s, to: 0.16s) }
+        }
+        if later > 4 { continue }
+
+        let strength = ramp(call.age, from: 0s, to: 0.12s) * (1 - ramp(call.age, from: 4s, to: 5s))
+        let line = [Word(nameOf(player), isStrong: true), Word(call.what.title, strength: 0.95)]
+        drawWords(pane.faded(to: strength), line, at: (-halfWidth + 0.05, -0.3 + later * 0.03), size: small, from: .right)
+    }
+}
+
+fn isMeantFor(_ own: Player, from: Player, _ call: Call) -> bool => call.isForAll || from.team == own.team

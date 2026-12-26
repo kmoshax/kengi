@@ -27,6 +27,7 @@ pub fn drawPerson(person: anytype) void {
             inline else => |mood| @field(@FieldType(DrawBody, "mood"), @tagName(mood)),
         },
         .push = near(person.pushed),
+        .leans = @floatCast(person.leans),
     };
     if (person.holds) |held| give(&body, held);
     if (person.climbs) |ladder| climb(&body, ladder);

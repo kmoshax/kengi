@@ -27,6 +27,10 @@ pub native hands: Input
 pub native fn wentDown(_ key: Key) -> bool
 /// What is pressed goes no further than what lies over the picture, for as long as this is said before every picture.
 pub native fn takeHands()
+/// The same for one key alone.
+pub native fn takeKey(_ key: Key)
+/// Tells the match what no key can say, such as what was chosen in a menu. It arrives once, as `said` of an `Input`.
+pub native fn say<T>(_ what: T)
 
 /// What happens to the whole picture, but not to what lies over it. `exposure` is how much light there is: 0 is black, and much more than
 /// 1 is a flash. `blur` goes from 0 to 1. `color` is 0 for gray, and `edges` is how much darker the corners are. Said more than once, all of

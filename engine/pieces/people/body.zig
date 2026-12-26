@@ -142,7 +142,7 @@ pub const Body = struct {
         self.feet = look.feet;
         self.clock += dt;
         for (self.model.parts.nodes, 0..) |node, i| self.turns[i] = node.rotation;
-        self.gait.raiseArms(self, look);
+        self.gait.raiseArms(self, look, dt);
         for (self.model.parts.followers) |follower| self.follow(follower);
         self.sway.step(self, dt);
     }

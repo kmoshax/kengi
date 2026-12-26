@@ -3,6 +3,7 @@ const std = @import("std");
 const core = @import("core");
 const input = @import("input");
 const work = @import("work.zig");
+const written = @import("written.zig");
 const Entity = @import("world.zig").Entity;
 
 /// `Input` in input.kf.
@@ -12,6 +13,7 @@ pub const Input = handler: {
 };
 
 pub const Keys = input.Keys;
+pub const Words = input.Said;
 
 pub fn given(from: input.Input) Input {
     return .{
@@ -22,7 +24,33 @@ pub fn given(from: input.Input) Input {
         .wheel = from.wheel,
         .isBot = from.is_bot,
         .keys = from.keys,
+        .words = from.said,
     };
+}
+
+pub fn noWords() Words {
+    return .{};
+}
+
+/// `what` as numbers, so that it can go to the server with the keys.
+pub fn worded(what: anytype) Words {
+    const T = @TypeOf(what);
+    const width = comptime written.widthOf(T);
+    if (width > input.most_said) @compileError("a " ++ @typeName(T) ++ " is too much to say at once");
+    var words: Words = .{ .meaning = written.meaningOf(T), .count = width };
+    var out: written.Writer = .{ .left = words.numbers[0..width] };
+    out.write(what);
+    return words;
+}
+
+/// Whoever sends it may send anything.
+pub fn meant(words: Words, or_else: anytype) @TypeOf(or_else) {
+    const T = @TypeOf(or_else);
+    const meaning = comptime written.meaningOf(T);
+    const width = comptime written.widthOf(T);
+    if (words.meaning != meaning or words.count != width) return or_else;
+    var in: written.Reader = .{ .left = words.all() };
+    return in.read(T) catch or_else;
 }
 
 pub fn noKeys() Keys {

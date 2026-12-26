@@ -74,6 +74,14 @@ kept in `~/.local/share/kengi/<game>/`. In each picture the game says what follo
 key stands for which. A menu asks `takeHands()`, so that nothing it is told reaches the match. What a picture asks of the engine in this
 way stands in `bridge/wishes.zig`.
 
+`library/matches` lets a game have a menu before the match: it asks `hasMatch`, starts one on any level of this computer, joins one on
+another, or only watches. The program of the window goes on while matches come and go, and `play --title` begins with that menu. Maps
+that belong to the player lie in `~/.local/share/kengi/<game>/levels`. What the menu asks for stands in `bridge/matches.zig`.
+
+What is chosen over the picture and concerns the match goes to the server with `say(...)`: any value of the game, such as a case of an
+enum. The entity of that player gets it in its update with `input.said(orElse: ...)`. A menu that needs one key, and lets everything
+else through, takes that one with `takeKey`.
+
 `--save <name>` keeps a match, for `play` and `serve`: every 20 seconds and when the window closes. The next time it goes on from there. Whoever was
 in it finds their place again. At the end of each `check` the match is saved, and a second program has to play the next 120 ticks the
 same way, so what is forgotten while saving shows at once.
@@ -91,6 +99,8 @@ same way, so what is forgotten while saving shows at once.
   looks at the pictures. Run it before every commit that changes how people move or what a map holds.
 - `--press 2:escape,2.5:down` presses keys at these seconds, such as those of a menu. `--home <folder>` lets a check begin with what was
   chosen there.
+- `kengi --rehearse 8:enter,9:-0.7x0.2,10:/tmp/a.png,11:end` goes through a menu in the real program of the window: keys, places to point
+  at and pictures. With `SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy` nobody sees or hears it.
 - Several `--eye` in one run give a picture and times for each, which is much quicker than several runs. `--stand` lets the first player
   stand still, look somewhere and press keys.
 - `check` looks at every body in every picture: feet that slide or sink, knees, hands in walls, sudden jumps, also of the view. For each kind of fault it says

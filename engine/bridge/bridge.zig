@@ -18,6 +18,7 @@ pub const wake = @import("memory.zig").wake;
 pub const Ledger = @import("ledger.zig").Ledger;
 pub const Wishes = @import("wishes.zig").Wishes;
 pub const Settings = @import("wishes.zig").Settings;
+pub const Sayings = @import("wishes.zig").Sayings;
 pub const Matches = @import("matches.zig").Matches;
 pub const MatchWish = @import("matches.zig").Wish;
 pub const max_levels = @import("matches.zig").max_levels;
@@ -183,6 +184,7 @@ pub const Shared = extern struct {
     /// What is pressed at this computer, for what lies over the picture.
     hands: input.Input,
     wishes: Wishes,
+    sayings: Sayings,
     settings: Settings,
     matches: Matches,
     camera: Camera,

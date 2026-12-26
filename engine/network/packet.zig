@@ -3,6 +3,7 @@ const std = @import("std");
 const math = @import("math");
 const Input = @import("input").Input;
 const Key = @import("input").Key;
+const most_said = @import("input").most_said;
 
 /// The first bytes of every packet.
 const magic = 0x31474e4b;
@@ -111,6 +112,11 @@ pub fn putInput(writer: *Writer, input: Input) void {
 
     writer.put(u8, input.keys.count());
     for (std.enums.values(Key)) |key| if (input.keys.has(key)) writer.put(u8, @backingInt(key));
+
+    const said = input.said.all();
+    writer.put(u8, @intCast(said.len));
+    if (said.len > 0) writer.put(u32, input.said.meaning);
+    for (said) |number| writer.put(i64, number);
 }
 
 pub fn takeInput(reader: *Reader) !Input {
@@ -124,6 +130,11 @@ pub fn takeInput(reader: *Reader) !Input {
     input.seen = try reader.take(u32);
 
     for (0..try reader.take(u8)) |_| input.keys.add(std.enums.fromInt(Key, try reader.take(u8)) orelse return error.BadPacket);
+
+    input.said.count = try reader.take(u8);
+    if (input.said.count > most_said) return error.BadPacket;
+    if (input.said.count > 0) input.said.meaning = try reader.take(u32);
+    for (input.said.numbers[0..input.said.count]) |*number| number.* = try reader.take(i64);
     return input;
 }
 

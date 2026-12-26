@@ -8,9 +8,32 @@ pub const Wishes = extern struct {
     /// From 0 to 1, as loud as it seems.
     volume: f32 = 0.6,
     swaps: input.Swaps = .{},
-    /// What is pressed does not reach the match.
+    /// What is pressed does not reach the match, or only these keys do not.
     takes_hands: bool = false,
+    takes_keys: input.Keys = .{},
     ends_program: bool = false,
+};
+
+/// What the game wants to tell the match. Each tick takes one of them along.
+pub const Sayings = extern struct {
+    count: u32,
+    all: [8]input.Said,
+
+    /// Whoever says more at once is not heard.
+    pub fn add(self: *Sayings, said: input.Said) void {
+        if (self.count >= self.all.len) return;
+        self.all[self.count] = said;
+        self.count += 1;
+    }
+
+    pub fn next(self: *Sayings) input.Said {
+        const waiting = self.all[0..@min(self.count, self.all.len)];
+        if (waiting.len == 0) return .{};
+        const first = waiting[0];
+        @memmove(waiting[0 .. waiting.len - 1], waiting[1..]);
+        self.count = @intCast(waiting.len - 1);
+        return first;
+    }
 };
 
 /// All that was chosen, as text. The engine keeps it in a file.

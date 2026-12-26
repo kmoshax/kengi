@@ -27,6 +27,23 @@ struct Mind {
     trips = 0
     /// Since when it has not got on.
     stopped: s? = null
+    /// What it wants to call out.
+    call: Call? = null
+
+    /// What it tells the match besides its keys.
+    fn order(_ me: Player) -> Order {
+        let wanted = call ?? return .nothing
+        call = null
+        return isSaid(wanted, by: me) ? .nothing : .call(what: wanted)
+    }
+
+    /// Once is enough for everybody who hears it.
+    fn isSaid(_ wanted: Call, by: Player) -> bool {
+        for other in Player.all {
+            if other.team == by.team && other.called?.what == wanted && (other.called?.age ?? 99s) < 8s { return true }
+        }
+        return false
+    }
 
     fn play(_ me: Player, dt: s) -> Input {
         look(me)
@@ -49,7 +66,10 @@ struct Mind {
         for other in Player.all {
             if other.slot % 6 != turn || other.team == me.team || other.alive == null || !sees(me, other) { continue }
 
-            if clock - noticed > 1.5s { met = clock }
+            if clock - noticed > 1.5s {
+                met = clock
+                if chance(me.slot * 17 + trips + me.deaths) < 0.3 { call = other.inHand.gun.hasScope ? .sniper : .enemy }
+            }
             enemy = other
             remember(other.position)
             return
@@ -96,6 +116,7 @@ struct Mind {
         if far < strikeReach * 0.9 && (me.inHand.isLoading || !me.inHand.gun.isAutomatic) { input.press(strike) }
         if far > (me.inHand.gun.hasScope ? 5m : 10m) { input.press(aimed) }
         if far > 14m && chance(me.slot * 7 + trips) < 0.4 { input.press(crouch) }
+        if far > 10m && chance(me.slot * 5 + trips) < 0.25 { input.press(chance(floor(clock / 1.6s) * 64 + me.slot) < 0.5 ? leanLeft : leanRight) }
         return input
     }
 

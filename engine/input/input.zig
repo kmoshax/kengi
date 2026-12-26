@@ -17,7 +17,22 @@ pub const Input = extern struct {
     keys: Keys = .{},
     /// The server tick this player was looking at when pressing the keys. Zero means the current one.
     seen: u32 = 0,
+    said: Said = .{},
 };
+
+/// Something that no key can say, such as what was chosen in a menu. What it means is the game's own affair.
+pub const Said = extern struct {
+    /// Another one for each type of the game, and 0 when nothing is said.
+    meaning: u32 = 0,
+    count: u32 = 0,
+    numbers: [most_said]i64 = @splat(0),
+
+    pub fn all(self: *const Said) []const i64 {
+        return self.numbers[0..@min(self.count, most_said)];
+    }
+};
+
+pub const most_said = 8;
 
 pub const steepest = 1.5;
 
@@ -41,6 +56,18 @@ pub const Keys = extern struct {
     pub fn has(self: Keys, key: Key) bool {
         const number: u8 = @backingInt(key);
         return self.bits[number / 64] >> @truncate(number) & 1 != 0;
+    }
+
+    pub fn without(self: Keys, others: Keys) Keys {
+        return .{ .bits = .{ self.bits[0] & ~others.bits[0], self.bits[1] & ~others.bits[1] } };
+    }
+
+    pub fn both(self: Keys, others: Keys) Keys {
+        return .{ .bits = .{ self.bits[0] & others.bits[0], self.bits[1] & others.bits[1] } };
+    }
+
+    pub fn either(self: Keys, others: Keys) Keys {
+        return .{ .bits = .{ self.bits[0] | others.bits[0], self.bits[1] | others.bits[1] } };
     }
 
     pub fn count(self: Keys) u8 {

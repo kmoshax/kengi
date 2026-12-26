@@ -24,6 +24,11 @@ const leapHeight = 56 * unit
 /// Nobody lives through a fall this fast, from 30 m or off the end of the world.
 const deadly = 25m/s
 
+/// How far aside the eyes go of whoever looks past a corner, how much lower they are then, and how much room the head needs.
+const leanReach = 0.3m
+const leanDrop = 0.07m
+const headRoom = 0.13m
+
 /// How fast somebody climbs a ladder, and jumps off it.
 const ascent = 2.4m/s
 const pushOff = 2.5m/s
@@ -47,10 +52,17 @@ struct Walker {
     /// How far the body, and how far the eyes, still have to rise. Nobody is lifted by a stair at once.
     climb = walking.Climb()
     dip: m = 0
+    /// From -1, as far to the left as somebody can lean, to 1 on the right.
+    pub leaning = 0.0
 
     feet: vec3<m> => position - up * (height / 2 + climb.left)
-    pub eye: vec3<m> => position + up * (height * (eyes - 0.5) - climb.left - dip)
+    pub eye: vec3<m> => upright + look.right * (leaning * leanReach) - up * (abs(leaning) * leanDrop)
+    /// Where the eyes are of whoever does not lean.
+    upright: vec3<m> => position + up * (height * (eyes - 0.5) - climb.left - dip)
     size: vec3<m> => (wide, height, wide)
+    /// Whoever leans is hit where they are seen: over their feet, and turned aside with the head.
+    space: Box => leaning == 0 ? Box(center: position, size) : Box(center: position + (tilted.above - up) * (height / 2), size, facing: tilted)
+    tilted: Look => Look(yaw: look.yaw, roll: -leaning * leanReach / (height * eyes) * 1rad)
     isCrouching: bool => height < tall
     /// Along the ground.
     pub flat: vec3<m/s> => (velocity.x, 0, velocity.z)
@@ -66,7 +78,7 @@ struct Walker {
         isClimbing = false
         stand(input.holds(crouch) ? low : tall)
 
-        let speed = (isCrouching ? run * bent : input.holds(quietly) ? stroll : run) * pace
+        let speed = (isCrouching ? run * bent : input.holds(quietly) || leaning != 0 ? stroll : run) * pace
         let jumps = isGrounded && input.holds(jump)
         let moved = gain(isGrounded ? slowed(flat, dt) : flat, way: input.way.direction, speed * input.way.length, part: (isGrounded ? grip : drift) * dt)
         let apart = walking.keepApart(moved, Box(center: position, size), past)
@@ -77,6 +89,17 @@ struct Walker {
 
         climb.follow(rise: wasGrounded && isGrounded ? position.y - from : 0m, dt)
         dip *= exp(-dt / 0.07s)
+    }
+
+    /// To look past a corner, as far as there is room beside the head.
+    fn lean(_ input: Input, _ dt: s) {
+        let side = (input.holds(leanRight) ? 1 : 0) - (input.holds(leanLeft) ? 1 : 0)
+        leaning = approach(leaning, to: isGrounded && !isClimbing ? side : 0, by: dt / 0.2s)
+        if leaning == 0 { return }
+
+        let room = distanceToWall(upright, look.right * (leaning > 0 ? 1 : -1), reach: leanReach + headRoom) - headRoom
+        let most = clamp(room / leanReach, 0, 1)
+        leaning = clamp(leaning, -most, most)
     }
 
     ladder: Region? => regionAt("ladder", feet)

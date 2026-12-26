@@ -5,7 +5,7 @@ import weather.*
 /// How long one kind of weather stays before the next one comes.
 const lasts = 170s
 
-/// The weather of a round. Every level begins with its own.
+/// The weather of a round. It always begins fair, and what comes later is different in every level.
 entity Sky(max: 1) {
     skies = Skies()
     changes = 0
@@ -27,23 +27,25 @@ entity Sky(max: 1) {
 
 /// Mostly it is dry, because everybody should see far most of the time.
 fn kindOfWeather(_ number: int) -> Weather {
+    if number == 0 { return fair }
+
     let sun = placeOnMap("sun", 0)?.look ?? Look()
     let luck = chance(floor(sun.yaw / 0.01rad) * 31 + floor(sun.pitch / 0.01rad) * 7 + number * 5)
     return isWinter() ? inWinter(luck) : inSummer(luck)
 }
 
 fn inSummer(_ luck: float) -> Weather {
-    return luck < 0.45 ? fair
-        : luck < 0.62 ? gray
-        : luck < 0.76 ? drizzle
-        : luck < 0.91 ? rainy
+    return luck < 0.6 ? fair
+        : luck < 0.84 ? gray
+        : luck < 0.92 ? drizzle
+        : luck < 0.98 ? rainy
         : storm
 }
 
 fn inWinter(_ luck: float) -> Weather {
-    return luck < 0.3 ? fair
-        : luck < 0.5 ? gray
-        : luck < 0.85 ? snowy
+    return luck < 0.5 ? fair
+        : luck < 0.75 ? gray
+        : luck < 0.95 ? snowy
         : blizzard
 }
 

@@ -98,7 +98,7 @@ pub const Gait = struct {
             const amount = self.holding.getPtr(side);
             amount.* += (asNumber(isHolding(look, side)) - amount.*) * (1 - @exp(-dt * 10));
         }
-        self.held.follow(look, yaw);
+        self.held.follow(look, yaw, dt);
 
         const push = rotation.turn(facing, look.push) * splat(0.5);
         const pushed = push * splat(@min(1, most_pushed / @max(math.length(push), 1e-6)));
@@ -170,7 +170,7 @@ pub const Gait = struct {
         // Whoever points ahead with something in both hands brings the left shoulder forward.
         const aside = 0.5 * self.holdingWithBoth() * self.held.pointsAhead() * (1 - beside_ladder);
         const against = ry(-step.twist * 0.75 - aside * 0.5);
-        const pushed = mul(rz(-self.lean.aside.at), rx(self.lean.back.at));
+        const pushed = mul(rz(-self.lean.aside.at - look.leans / 2), rx(self.lean.back.at));
 
         body.turnBone(.spine, mul(mul(against, pushed), rx(-lean * bow.by_spine + back_pitch * 0.25 + step.breath * 0.008)));
         body.turnBone(.chest, mul(mul(against, pushed), rx(-lean * (1 - bow.by_spine) + back_pitch * 0.25 + step.breath * 0.012)));
@@ -214,10 +214,10 @@ pub const Gait = struct {
     }
 
     /// Nobody sees where these arms begin. So the hands come first, then the elbows, and the shoulders are wherever that ends.
-    pub fn raiseArms(self: *Gait, body: *Body, look: DrawBody) void {
+    pub fn raiseArms(self: *Gait, body: *Body, look: DrawBody, dt: f32) void {
         const turned = rx(look.pitch);
         for (std.enums.values(Side)) |side| self.holding.set(side, asNumber(isHolding(look, side)));
-        self.held.follow(look, look.yaw);
+        self.held.follow(look, look.yaw, dt);
         body.hips = @splat(0);
         body.arms_moved = .initFill(@splat(0));
         body.turnBone(.hips, turned);
@@ -290,6 +290,10 @@ pub const Gait = struct {
         const ahead = rotation.turn(self.held.along, .{ 0, 0, -1 });
         const too_far = beyond(body, armOf(side).limb, grasp.wrist(body), ahead);
         grasp.middle -= ahead * splat(too_far * (1 - self.climb.amount));
+        // The way to its next place may lead further away than the arm is long.
+        const missing = outOfReach(body, armOf(side).limb, grasp.wrist(body));
+        const on_its_way = math.length(self.held.late.get(side)) / body.model.scale;
+        grasp.middle -= missing * splat(@min(1, on_its_way / @max(1e-4, math.length(missing))));
         // Whoever stands over the end of a ladder only stretches a hand toward it.
         if (self.climb.amount > 0) grasp.middle -= outOfReach(body, armOf(side).limb, grasp.wrist(body));
         return grasp;
@@ -335,14 +339,26 @@ const Held = struct {
     along: rotation.Q = rotation.none,
     right_hand: Grip = .{},
     left_hand: Grip = .{},
+    /// How far each hand still is from where it should hold, because that changed at once.
+    late: std.EnumArray(Side, V3) = .initFill(@splat(0)),
 
     /// A hand that lets go keeps its place on it.
-    fn follow(self: *Held, look: DrawBody, yaw: f32) void {
+    fn follow(self: *Held, look: DrawBody, yaw: f32, dt: f32) void {
         if (!look.right_hand.is_closed and !look.left_hand.is_closed) return;
         self.begin = rotation.turn(ry(-yaw), @as(V3, look.held) - @as(V3, look.feet));
         self.along = rotation.ofAngles(.{ .yaw = look.held_yaw - yaw, .pitch = look.held_pitch, .roll = look.held_roll });
-        if (look.right_hand.is_closed) self.right_hand = look.right_hand;
-        if (look.left_hand.is_closed) self.left_hand = look.left_hand;
+        if (look.right_hand.is_closed) self.hold(.right, &self.right_hand, look.right_hand, dt);
+        if (look.left_hand.is_closed) self.hold(.left, &self.left_hand, look.left_hand, dt);
+    }
+
+    /// Whatever the game breaks off, the hand goes to its next place on a way that one can see.
+    fn hold(self: *Held, side: Side, grip: *Grip, wanted: Grip, dt: f32) void {
+        const quickest = 6;
+        const late = self.late.getPtr(side);
+        const moved = @as(V3, grip.place) - @as(V3, wanted.place);
+        if (grip.is_closed and math.length(moved) > quickest * dt + 0.02) late.* += moved;
+        late.* *= splat(@exp(-dt * 16));
+        grip.* = wanted;
     }
 
     /// From 0 to 1.
@@ -372,7 +388,7 @@ const Held = struct {
         const turned = self.along;
         var grasp: Grasp = .init(
             side,
-            self.placeOn(body, grip.place),
+            self.placeOn(body, @as(V3, grip.place) + self.late.get(side)),
             rotation.turn(turned, along),
             grip.thick * 0.5 * metre,
             rotation.turn(turned, facing),

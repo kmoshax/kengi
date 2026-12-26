@@ -1,0 +1,29 @@
+//! A tin of bandages, white with a red cross on its lid and its front. Nobody bumps into a shape, so none of it is solid.
+import building.*
+import engine.*
+
+const tin = Material(color: rgb(0xb9b5a6), surface: .metal)
+const rim = Material(color: rgb(0x86826f), surface: .metal)
+const cross = Material(color: rgb(0x8d1f1b), surface: .metal)
+const latch = Material(color: rgb(0x94918a), surface: .steel)
+
+fn makeMedkit() {
+    let kit = newLevel()
+    let wide = 100mm
+    let high = 37mm
+    let deep = 70mm
+    kit.block(from: (-wide, -high, -deep), to: (wide, high, deep), tin, solid: false)
+    // The edge of the lid.
+    kit.block(from: (-wide - 1.5mm, 12mm, -deep - 1.5mm), to: (wide + 1.5mm, 17mm, deep + 1.5mm), rim, solid: false)
+
+    for size in [(34mm, 11mm), (11mm, 34mm)] {
+        let across, along = size
+        kit.block(from: (-across, high, -along), to: (across, high + 0.8mm, along), cross, solid: false)
+    }
+    for size in [(15mm, 5mm), (5mm, 15mm)] {
+        let across, above = size
+        kit.block(from: (-across, -14mm - above, deep), to: (across, -14mm + above, deep + 0.8mm), cross, solid: false)
+    }
+    for x in [-62mm, 62mm] { kit.block(from: (x - 7mm, 4mm, deep), to: (x + 7mm, 24mm, deep + 3.5mm), latch, solid: false) }
+    kit.save("shapes/medkit")
+}

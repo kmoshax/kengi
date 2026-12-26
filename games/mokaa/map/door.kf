@@ -99,7 +99,10 @@ pub entity Door(max: 96) {
         let look = lookAt(at)
         let middle = middleAt(at)
         for player in Player.all {
-            if !player.isAlive { continue }
+            if !player.isAlive {
+                if goal == 0 && isNear(player) { return true }
+                continue
+            }
 
             let away = player.position - middle
             let isBeside = abs(away.y) > (size.y + player.height) / 2
@@ -111,11 +114,12 @@ pub entity Door(max: 96) {
 
     /// Those who have fallen count as well: it would press them against the wall.
     fn isAnybodyNear() -> bool {
-        for player in Player.all {
-            if (player.position - frame).length < size.x + 0.8m { return true }
-        }
+        for player in Player.all { if isNear(player) { return true } }
         return false
     }
+
+    /// Whoever has fallen lies up to their own length away from where they stood.
+    fn isNear(_ player: Player) -> bool => (player.position - frame).length < size.x + (player.isAlive ? 0.8m : 1.8m)
 
     on view {
         looseOnMap("door", slot)?.draw(at: position, facing)

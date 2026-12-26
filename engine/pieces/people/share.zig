@@ -106,6 +106,8 @@ pub const DrawBody = extern struct {
     left_hand: Grip = .{},
     /// Something that pushes the upper body right now, and which way. A blow is about as long as 1.
     push: [3]f32 = @splat(0),
+    /// How far the upper body leans to the right to look past something, in radians.
+    leans: f32 = 0,
     ladder: Ladder = .{},
     /// Hands and feet are on the ladder, and not on what it holds.
     climbs: bool = false,

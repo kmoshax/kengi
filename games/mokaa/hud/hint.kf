@@ -1,19 +1,30 @@
 import engine.*
+import gun.*
 import mokaa.*
 import math.*
 import player.*
 import screen.*
 
+enum Handle { open, close, take(gun: Gun) }
+
+fn wordsFor(_ handle: Handle) -> string => match handle {
+    open => "Open"
+    close => "Close"
+    take(gun) => "Take the {titleOf(gun)}"
+}
+
 /// Says what a key does with the thing that somebody looks at.
 struct Hint {
     shown = Spring()
-    /// Whether the last door that they looked at was shut. The words fade slower than a look goes on.
-    wasShut = true
+    /// What it did last. The words fade slower than a look goes on.
+    last = Handle.open
 
     fn draw(_ pane: Pane, _ player: Player, _ dt: s) {
         let door = !player.isAlive || player.isClimbing ? null : player.doorAhead()
-        wasShut = door?.isShut ?? wasShut
-        shown.follow(door == null ? 0 : 1, half: 0.05s, dt: dt)
+        let gun = !player.isAlive || door != null ? null : player.gunAtFeet()?.gun
+        if let leaf = door { last = leaf.isShut ? .open : .close }
+        if let held = gun { last = .take(gun: held.gun) }
+        shown.follow(door == null && gun == null ? 0 : 1, half: 0.05s, dt: dt)
         let part = clamp(shown.value, 0, 1)
         if part < 0.01 { return }
 
@@ -24,6 +35,6 @@ struct Hint {
         sheet.box(middle, size: (wide + 0.002, 0.032), soot, strength: 0.4, soft: 0.004)
         sheet.box(middle, size: (wide, 0.03), chalk, strength: 0.92)
         sheet.text(word, at: middle, size: 0.02, soot, font: strong, side: .middle)
-        sheet.text(wasShut ? "Open" : "Close", at: (-0.004, 0), size: 0.022, chalk, font: plain)
+        sheet.text(wordsFor(last), at: (-0.004, 0), size: 0.022, chalk, font: plain)
     }
 }

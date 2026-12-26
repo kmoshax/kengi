@@ -23,6 +23,8 @@ pub enum Team(name: string, coat: vec3) {
         axis => [.kar98, .mp40, .mp44, .kar98sniper, .shotgun, .p38]
     }
 
+    pub other: Team => self == .allies ? .axis : .allies
+
     uniform: people.Model => match self {
         allies => characters.allies
         axis => characters.axis
@@ -53,7 +55,7 @@ pub entity Player(max: 64) {
             above += push
             aside += push * (chance(shot.what.seed) - 0.5) * 0.9
         }
-        return Look(yaw: look.yaw + aside, pitch: look.pitch + above)
+        return Look(yaw: look.yaw + aside, pitch: look.pitch + above, roll: -leaning * 0.11rad)
     }
     kick: float => pushOf(shots.last?.age ?? 1s)
 
@@ -99,6 +101,10 @@ pub entity Player(max: 64) {
     uses = false
     /// Whether they look at the table of scores.
     pub reads = false
+    /// What they have called last.
+    pub called: Moment<Call>? = null
+    /// When they last took something from the ground: a gun, or else bandages.
+    found: Moment<bool>? = null
     /// Nobody can hurt them before they have seen where they are, unless they shoot first.
     shelter = Timer()
     /// Until then the picture still comes down from high above.
@@ -108,7 +114,7 @@ pub entity Player(max: 64) {
     pub isAlive: bool => alive != null
     /// From 0 to 1.
     pub life: float => max(0, alive?.health ?? 0) * 0.01
-    bounds => alive == null ? null : Box(center: position, size)
+    bounds => alive == null ? null : body.space
 
     on join {
         team = slot % 2 == 0 ? .allies : .axis
@@ -123,6 +129,13 @@ pub entity Player(max: 64) {
 
         on update(input, dt) {
             let isStill = resultOfRound() != null || !input.isBot && !landing.isOver
+            let before = team
+            obey(input.isBot ? mind.order(self) : input.said(orElse: .nothing))
+            if team != before {
+                body = arrive()
+                state = .alive
+                return
+            }
             act(isStill ? atEase(input) : input.isBot ? mind.play(self, dt) : input, dt)
         }
 
@@ -132,11 +145,12 @@ pub entity Player(max: 64) {
         fn act(_ input: Input, _ dt: s) {
             pick = input.choose(from: pick, of: team.guns.count)
             reads = input.holds(table)
-            if input.holds(use) && !uses { send doorAhead()?.used(by: position) }
+            if input.holds(use) && !uses { useAhead() }
             uses = input.holds(use)
             changeHands(wantsSide: pick == team.guns.count - 1)
             sway.follow(from: look, to: input.look, speed: isClimbing ? velocity.length : isGrounded ? flat.length : 0m/s, dt)
             walk(input, dt, past: self, pace: inHand.gun.pace * mix(1.0, to: 0.55, raised) * wading(feet))
+            lean(input, dt)
             if velocity.y < -deadly { die(Fall()) }
             makeRoomForGun(dt)
             lifted = approach(lifted, to: inHand.isLoading ? 1 : 0, by: dt / 0.25s)
@@ -153,6 +167,10 @@ pub entity Player(max: 64) {
             let speed = flat.length / run
             let bullet = hasSide ? side.use(isPulled, wantsLoad, speed, dt) : main.use(isPulled, wantsLoad, speed, dt)
             if let miss = bullet { shoot(miss * mix(1.0, to: inHand.gun.steadied, raised)) }
+        }
+
+        fn useAhead() {
+            if let door = doorAhead() { send door.used(by: position) } else { send gunAtFeet()?.taken(by: self) }
         }
 
         /// Over a crate or a wall that is lower than the eyes it goes at the cheek. Where that is not enough, it points up.
@@ -185,6 +203,19 @@ pub entity Player(max: 64) {
             if hasSide { side.takeOut() } else { main.takeOut() }
         }
 
+        on healed(by: int) {
+            health = min(100, health + by)
+            found = now(false)
+        }
+
+        on takes(_ gun: Held) {
+            main = gun
+            main.takeOut()
+            hasSide = false
+            if pick == team.guns.count - 1 { pick = 0 }
+            found = now(true)
+        }
+
         on hurt(damage: int, along: vec3, from: Player?, means: Means) {
             if !shelter.isOver || resultOfRound() != null { return }
 
@@ -203,6 +234,8 @@ pub entity Player(max: 64) {
         fn die(_ how: Fall) {
             fall = now(how)
             seat = bestPlaceToWatch()
+            drop(inHand, from: stock(onBody()) + aim.forward * (make.muzzle / 2), held: aim, toward: flat * 0.25s + look.right * 0.35m)
+            drop(null, from: position, held: Look(yaw: look.yaw), toward: flat * 0.25s - look.right * 0.35m)
             deaths += 1
             home = bestPlaceToStart()
             state = .dead
@@ -213,14 +246,40 @@ pub entity Player(max: 64) {
         rest = after(waiting)
 
         on update(input) {
+            obey(input.said(orElse: .nothing))
             reads = input.holds(table)
             pick = input.choose(from: pick, of: team.guns.count)
             if isTaken(home) { home = bestPlaceToStart() }
             if !rest.isOver { return }
 
+            if input.isBot && isNeededBeyond() { join(team.other) }
             body = arrive()
             state = .alive
         }
+    }
+
+    fn obey(_ order: Order) {
+        match order {
+            nothing => {}
+            side(wanted) => { if wanted != team { join(wanted) } }
+            gun(number) => { pick = clamp(number, 0, team.guns.count - 1) }
+            call(what) => { if (called?.age ?? 9s) > 1.5s { called = now(what) } }
+        }
+    }
+
+    /// Nobody takes with them what they have won against those whom they join.
+    fn join(_ side: Team) {
+        team = side
+        kills = 0
+        deaths = 0
+        home = bestPlaceToStart()
+    }
+
+    /// Whether the others are fewer, so that somebody should go to them.
+    fn isNeededBeyond() -> bool {
+        var more = 0
+        for player in Player.all { more += player.team == team ? 1 : -1 }
+        return more > 2
     }
 
     fn arrive() -> Walker {
@@ -295,6 +354,18 @@ pub entity Player(max: 64) {
     /// The one that they look at and that a hand can reach.
     pub fn doorAhead() -> Door? => ray(eye, look.forward, reach: 1.8m, past: self)?.entity as? Door
 
+    /// The nearest one that lies there.
+    pub fn gunAtFeet() -> Drop? {
+        var nearest: Drop? = null
+        for drop in Drop.all {
+            if drop.gun == null || !drop.isNear(self) { continue }
+
+            let isNearer = (drop.place - feet).length < ((nearest?.place ?? position + up * 9m) - feet).length
+            if isNearer { nearest = drop }
+        }
+        return nearest
+    }
+
     /// Gives whether it hit somebody.
     fn sendBullet(_ way: vec3, isFirst: bool, _ wasFelt: bool) -> bool {
         let hit = ray(eye, way, reach: 200m, past: self)
@@ -362,8 +433,8 @@ pub entity Player(max: 64) {
                 Camera(eye, look).show()
                 if people.count > 0 { drawPerson() }
             } else {
-                lookOut()
-            }
+            lookOut()
+        }
         } else if people.count > 0 {
             drawPerson()
         } else if alive != null {
@@ -380,6 +451,8 @@ pub entity Player(max: 64) {
         striking.hear(at: eye + look.forward * 0.5m)
         if let end = met { hearBlow(end.what, end.age, isMine: isLocal) }
         if alive == null { hearFall(feet, fall?.age ?? 9s) }
+        if let call = called { hearCall(of: team, at: eye, call.what, call.age) }
+        if let find = found { if isFresh(find.age) { play(find.what ? picked : healed, at: position, find.age) } }
         let hurt = blow?.age ?? return
         if isLocal && isFresh(hurt) { tell(struck, hurt) }
         hearCry(of: team, at: eye, hurt, isDead: alive == null)
@@ -393,7 +466,7 @@ pub entity Player(max: 64) {
         let gun = sight()
         let turn = make.works.shown(seen.done ?? 1)
         let part = shows
-        return Look(yaw: gun.yaw + turn.yaw * part, pitch: gun.pitch + rise + turn.pitch * part, roll: turn.roll * part - seen.knock * 0.09rad)
+        return Look(yaw: gun.yaw + turn.yaw * part, pitch: gun.pitch + rise + turn.pitch * part, roll: gun.roll + turn.roll * part - seen.knock * 0.09rad)
     }
 
     fn lookOut() {
@@ -479,6 +552,7 @@ pub entity Player(max: 64) {
             limp: isDead,
             mood: mood(),
             pushed: push,
+            leans: leaning * 0.7rad,
             holds: isDead ? null : holdsAt(begin),
             climbs: isDead ? null : body.rails(),
         ).draw()

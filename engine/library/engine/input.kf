@@ -1,4 +1,3 @@
-
 /// What somebody does with the keyboard, the mouse and a gamepad. What each key means is the game's own affair.
 pub struct Input {
     /// Turned by the mouse while it is `held`, and by the right stick.
@@ -13,6 +12,7 @@ pub struct Input {
     /// Nobody sits there. The engine presses keys without a plan, and the game may do something better instead.
     pub isBot = false
     keys = noKeys()
+    words = noWords()
 
     /// To the right and forward with W, A, S and D or the left stick. It is as long as 1 at most.
     pub move: vec2 => atMostOne(leftStick + (between(.a, .d), between(.s, .w)))
@@ -36,6 +36,9 @@ pub struct Input {
         return (from - wheel % of + of) % of
     }
 
+    /// What was told to the match with `say`, or this when that was nothing. It arrives once.
+    pub fn said<T>(orElse: T) -> T => meant(words, orElse)
+
     /// For whoever plays without a person at the keys.
     pub fn press(_ wanted: [Key]) {
         for key in wanted { keys = down(key, keys) }
@@ -48,6 +51,10 @@ fn atMostOne(_ wanted: vec2) -> vec2 => wanted.length > 1 ? wanted.direction : w
 
 /// The keys above the letters, from the left.
 pub const numbers: [Key] = [.one, .two, .three, .four, .five, .six, .seven, .eight, .nine, .zero]
+
+native struct Words {}
+native fn noWords() -> Words
+native fn meant<T>(_ words: Words, _ orElse: T) -> T
 
 native struct Keys {}
 native fn noKeys() -> Keys

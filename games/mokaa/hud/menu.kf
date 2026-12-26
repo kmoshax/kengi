@@ -3,7 +3,7 @@ import math.*
 import mokaa.*
 import screen.*
 
-const rowHigh = 0.046
+const rowHigh = 0.042
 const rowWide = 0.62
 /// Where the two columns begin, and how high their first row is.
 const columns = [-0.67, 0.05]

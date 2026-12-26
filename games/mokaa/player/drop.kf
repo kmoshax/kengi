@@ -1,0 +1,85 @@
+import engine.*
+import gun.*
+import math.*
+import shapes
+import sound.*
+
+/// How long it lies there, and from how far somebody takes it.
+const lies = 25s
+const near = 1.1m
+/// How much life is in a box of bandages.
+const healing = 25
+
+const falls = 9.81m/s/s
+/// Half as thick as a gun that lies on its side, and as the box.
+const gunRises = 25mm
+const boxRises = 37mm
+
+/// What the dead leave behind: the gun that they held, and a box of bandages. From the moment when it falls it is known where it will lie.
+pub entity Drop(max: 96) {
+    /// Nothing for a box of bandages.
+    pub gun: Held? = null
+    from: vec3<m>
+    held: Look
+    place: vec3<m>
+    lying: Look
+    began: s
+    end = after(lies)
+
+    on update {
+        if end.isOver { remove() }
+        if gun != null { return }
+
+        for player in Player.all {
+            if !player.isAlive || player.life >= 1 || !isNear(player) { continue }
+
+            send player.healed(by: healing)
+            remove()
+            return
+        }
+    }
+
+    /// Whoever takes a gun leaves their own there.
+    on taken(by: Player) {
+        let there = gun ?? return
+        if !by.isAlive || !isNear(by) { return }
+
+        send by.takes(there)
+        gun = by.main
+        end = after(lies)
+    }
+
+    pub fn isNear(_ player: Player) -> bool => (player.feet - place).length < near
+
+    /// How much of the way down is behind it, from 0 to 1.
+    fallen: float => clamp((clock - began) / sqrt(max(0.1m, from.y - place.y) * 2 / falls), 0, 1)
+
+    on view {
+        let part = fallen
+        let flat = mix(from, to: place, part)
+        let position: vec3<m> = (flat.x, mix(from.y, to: place.y, part * part), flat.z)
+        let turn = lying.yaw - held.yaw
+        let facing = Look(yaw: held.yaw + angle((cos(turn), sin(turn))) * part, pitch: mix(held.pitch, to: lying.pitch, part), roll: mix(held.roll, to: lying.roll, part))
+
+        let left = gun?.gun ?? {
+            shapes.medkit.draw(at: position, facing)
+            return
+        }
+        let make = makeOf(left)
+        make.draw(at: position - facing.forward * (make.muzzle / 2), facing, workingOf(make, loading: null, age: 9s, isEmpty: false, reach: 0, pouch: null))
+    }
+}
+
+/// Lets it fall there, a little further on the way that they went. Where there is no ground, nothing is left.
+fn drop(_ gun: Held?, from: vec3<m>, held: Look, toward: vec3<m>) {
+    let way = toward.direction
+    let far = max(0m, min(toward.length, distanceToWall(from, way, reach: toward.length + 0.5m) - 0.5m))
+    let floor = firstWall(from + way * far, -up, 30m) ?? return
+    let ahead = Look(yaw: held.yaw + (gun == null ? 35deg : 20deg))
+    let slope = angle((max(0.3, floor.out.y), -floor.out.dot(ahead.forward)))
+    let lying = Look(yaw: ahead.yaw, pitch: slope, roll: gun == null ? 0rad : 90deg)
+    Drop(gun, from, held, place: floor.place + floor.out * (gun == null ? boxRises : gunRises), lying, began: clock)
+}
+
+const healed = recorded("medkit", 72dB, orElse: [hiss(from: 700Hz, to: 4000Hz, rises: 60ms, fades: 110ms)])
+const picked = recorded("gun-pickup", 74dB, orElse: [hiss(from: 700Hz, to: 4000Hz, rises: 60ms, fades: 110ms)])

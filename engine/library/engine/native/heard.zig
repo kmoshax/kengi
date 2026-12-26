@@ -66,6 +66,7 @@ fn hearAll(value: anytype, heard: []Heard, clock: f64) void {
 }
 
 fn momentsIn(comptime T: type) usize {
+    @setEvalBranchQuota(100_000);
     if (isNamed(T, "Moment")) return 1;
     return switch (@typeInfo(T)) {
         .optional => |info| momentsIn(info.child),
