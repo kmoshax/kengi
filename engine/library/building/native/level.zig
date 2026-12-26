@@ -72,8 +72,8 @@ pub const Level = struct {
         });
     }
 
-    pub fn addShape(self: Level, sides: core.List(core.List(V3)), material: anytype, stuff: anytype, solid: bool) void {
-        self.draft.shape(sides, .of(material), if (solid) stuffOf(stuff) else null);
+    pub fn addShape(self: Level, sides: core.List(core.List(V3)), material: anytype, stuff: anytype, is_solid: bool) void {
+        self.draft.shape(sides, .of(material), if (is_solid) stuffOf(stuff) else null);
     }
 
     pub fn turned(self: Level, begin: V3, along: V3, profile: core.List(V2), material: anytype, sides: i64) void {
@@ -303,6 +303,16 @@ const Draft = struct {
         return entry.value_ptr.*;
     }
 };
+
+fn copyIn(frame: things.Frame, kind: u32) scene.Copy {
+    return .{
+        .position = small(frame.at),
+        .right = small(frame.right),
+        .up = small(frame.above),
+        .back = small(-frame.ahead),
+        .kind = kind,
+    };
+}
 
 /// Lays a picture over walls and floors so that it repeats every metre of the world.
 fn onWorld(place: V3, out: V3) V2 {

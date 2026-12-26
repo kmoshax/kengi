@@ -13,12 +13,29 @@ pub native struct Level {
     pub native fn save(_ name: string)
 
     /// Somewhere that the game finds again by this name, and which way to look there.
-    pub native fn mark(_ name: string, _ place: vec3<m>, yaw: rad = 0)
-    /// `light` is what falls on a wall one metre away. It reaches no farther than `reach`.
-    pub native fn lamp(_ place: vec3<m>, reach: m, light: vec3 = (6, 4.32, 2.52))
+    pub native fn mark(_ name: string, _ place: vec3<m>, yaw: rad = 0, pitch: rad = 0)
+
+    /// `light` is what falls on a wall one metre away. It reaches no farther than `reach`, and only so `wide` to the side of the way
+    /// ahead, which is everywhere when nothing else is said.
+    pub native fn lamp(
+        _ place: vec3<m>,
+        reach: m,
+        light: vec3 = (6, 4.32, 2.52),
+        ahead: vec3 = (0, -1, 0),
+        wide: rad = 180deg,
+    )
+
+    /// A box that is full of water up to its top. The game says what water of this name looks like.
+    pub native fn water(_ name: string, low: vec3<m>, high: vec3<m>)
+
+    /// A box in which the game makes something else possible, such as climbing. Whoever is ahead there looks to its `yaw`.
+    pub native fn region(_ name: string, _ middle: vec3<m>, size: vec3<m>, yaw: rad)
 
     /// A thing stands here too. It is in the file once, however often it is put somewhere.
     pub native fn put(_ thing: Thing, _ at: Frame)
+
+    /// Something that the game has itself and knows by this name, such as a plant, stands here.
+    pub native fn putKnown(_ name: string, _ at: Frame)
 
     /// A thing that the game moves, and finds by this name. Its frame is at the middle of its ground and stands upright.
     pub native fn loosen(_ name: string, _ thing: Thing, _ at: Frame, size: vec3<m>, hinge: vec3<m>, _ stuff: Stuff)
@@ -29,6 +46,13 @@ pub native struct Level {
     }
 
     native fn addShape(_ sides: [[vec3<m>]], _ material: Material, _ stuff: Stuff, _ solid: bool)
+
+    /// Triangles that were made somewhere else, only for the eye. Three of `indices` after each other are one of them, and go against the
+    /// clock for whoever sees it.
+    pub native fn mesh(_ corners: [Corner], _ indices: [int], _ material: Material)
+
+    /// Everything behind all of these planes stops whoever walks. It reaches from `low` to `high`. Nobody sees it.
+    pub native fn solid(_ planes: [Plane], low: vec3<m>, high: vec3<m>, _ stuff: Stuff, stopsRays: bool = true)
 
     /// Something round, as if made on a lathe. `profile` says how far along it is and how thick there, from one end to the other, and may
     /// come back inside of it. It is only there for the eye.
@@ -139,6 +163,20 @@ pub native struct Level {
             piece(wall, [begin, end, (end.x, high), (begin.x, high)])
         }
     }
+}
+
+pub struct Corner {
+    pub place: vec3<m>
+    /// How light falls there.
+    pub out: vec3
+    /// Where it is on the picture of the material. Without it the picture lies over the world and repeats.
+    pub on: vec2? = null
+}
+
+/// `out` leads away from what is behind it, and it is so `far` from the middle of the world.
+pub struct Plane {
+    pub out: vec3
+    pub far: m
 }
 
 pub enum Axis { x, z }
