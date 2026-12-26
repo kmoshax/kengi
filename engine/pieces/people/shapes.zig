@@ -10,15 +10,25 @@ const Share = struct { Expression, f32 };
 /// Nothing for a shape that is made of no others.
 fn sharesOf(expression: Expression) []const Share {
     return switch (expression) {
+        inline else => |known| comptime listOf(known),
+    };
+}
+
+/// Only while compiling, because the lists would be gone when it returns.
+fn listOf(comptime expression: Expression) []const Share {
+    return switch (expression) {
         .blink => &(both("eyeBlink", 1)),
         .blinkLeft => &.{.{ .eyeBlinkLeft, 1 }},
         .blinkRight => &.{.{ .eyeBlinkRight, 1 }},
 
         .happy => &(both("mouthSmile", 0.7) ++ both("cheekSquint", 0.55) ++ both("eyeSquint", 0.3)),
-        .angry => &(both("browDown", 1) ++ both("eyeSquint", 0.45) ++ both("noseSneer", 0.3) ++ both("mouthPress", 0.4)),
+        .angry => &(both("browDown", 1) ++ both("eyeSquint", 0.7) ++ both("noseSneer", 0.75) ++ both("mouthUpperUp", 0.3) ++
+            both("mouthFrown", 0.35) ++ both("mouthStretch", 0.3) ++ both("cheekSquint", 0.35)),
         .sad => &(both("browInnerUp", 0.9) ++ both("mouthFrown", 0.65) ++ both("eyeSquint", 0.15) ++ .{.{ .mouthShrugLower, 0.25 }}),
         .relaxed => &(both("mouthSmile", 0.3) ++ both("eyeBlink", 0.12) ++ both("cheekSquint", 0.15)),
         .surprised => &(both("browInnerUp", 0.8) ++ both("browOuterUp", 0.7) ++ both("eyeWide", 0.8) ++ .{.{ .jawOpen, 0.3 }}),
+        .pained => &(both("browDown", 0.9) ++ both("eyeSquint", 0.9) ++ both("eyeBlink", 0.45) ++ both("cheekSquint", 0.8) ++
+            both("noseSneer", 0.7) ++ both("mouthStretch", 0.7) ++ both("mouthUpperUp", 0.4) ++ both("mouthLowerDown", 0.3)),
 
         .aa => &(.{.{ .jawOpen, 0.5 }} ++ both("mouthLowerDown", 0.35) ++ both("mouthUpperUp", 0.2)),
         .ih => &(.{.{ .jawOpen, 0.16 }} ++ both("mouthStretch", 0.3) ++ both("mouthLowerDown", 0.35) ++ both("mouthUpperUp", 0.25)),

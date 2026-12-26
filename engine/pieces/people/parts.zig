@@ -186,6 +186,8 @@ pub const Expression = enum(u8) {
     sad,
     relaxed,
     surprised,
+    /// Teeth together and eyes nearly closed. No file has it: shapes.zig makes it.
+    pained,
     aa,
     ih,
     ou,

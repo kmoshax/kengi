@@ -34,7 +34,7 @@ pub const Face = struct {
             wanted.set(.blink, 1);
             turnEyes(body, .{ 0, 0 }, &wanted);
         } else {
-            if (std.enums.fromInt(Expression, look.mood)) |mood| wanted.set(mood, 1);
+            wanted.set(look.mood, 1);
             for (Expression.mouths, look.mouth) |mouth, amount| wanted.set(mouth, @max(wanted.get(mouth), amount));
 
             const gaze = &body.gaze;
@@ -96,12 +96,15 @@ pub const Face = struct {
     fn approach(self: *Face, faces: []const parts.Face, wanted: Wanted, dt: f32) void {
         const soon = 1 - @exp(-dt * 25);
         const slowly = 1 - @exp(-dt * 2.5);
+        const fading = 1 - @exp(-dt * 5);
         for (faces, self.weights[0..faces.len]) |face, *weight| {
             const goal = if (face.expression) |expression| wanted.get(expression) else 0;
             weight.* += (goal - weight.*) * switch (face.expression orelse .neutral) {
                 .blink => 1,
                 .lookUp, .lookDown, .lookLeft, .lookRight => 1,
                 .narrow => slowly,
+                // A mood comes at once and stays on the face for a moment.
+                .happy, .angry, .sad, .relaxed, .surprised, .pained => if (goal > weight.*) soon else fading,
                 else => soon,
             };
         }

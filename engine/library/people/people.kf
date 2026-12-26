@@ -11,6 +11,17 @@ pub struct Model {
     pub number: int
 }
 
+/// What a face shows. It comes at once and fades slowly.
+pub enum Mood {
+    calm
+    happy
+    angry
+    sad
+    relaxed
+    surprised
+    pained
+}
+
 pub struct Person {
     pub model: Model
     pub feet: vec3<m>
@@ -23,6 +34,7 @@ pub struct Person {
     pub eyes: m? = null
     /// Nothing holds it up any more: it falls, and lies wherever that ends.
     pub limp = false
+    pub mood: Mood = .calm
     /// What pushes the upper body right now, and which way. A blow is about as long as 1.
     pub pushed: vec3 = 0
     pub holds: Held? = null

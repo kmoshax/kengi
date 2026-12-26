@@ -456,6 +456,7 @@ pub entity Player(max: 64) {
             face: slot / 2,
             eyes: height * eyes,
             limp: isDead,
+            mood: mood(),
             pushed: push,
             holds: isDead ? null : holdsAt(begin),
             climbs: isDead ? null : body.rails(),
@@ -464,6 +465,15 @@ pub entity Player(max: 64) {
 
         if slung > 0 { drawSlung(from: begin) } else { drawGun(at: begin) }
         drawInHand(eye, sight())
+    }
+
+    fn mood() -> people.Mood {
+        if let result = resultOfRound() {
+            let winner = result.what ?? return .calm
+            return winner == team ? .happy : .sad
+        }
+        if (blow?.age ?? 9s) < 0.8s { return .pained }
+        return (shots.last?.age ?? 9s) < 1.2s || striking.isBusy ? .angry : .calm
     }
 
     /// Before one's own eyes the arms are drawn as long as they have to be, but here they hang on a body.

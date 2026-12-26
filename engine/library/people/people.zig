@@ -22,6 +22,10 @@ pub fn drawPerson(person: anytype) void {
         .grounded = person.grounded,
         .eyes = @floatCast(person.eyes orelse 0),
         .limp = person.limp,
+        .mood = switch (person.mood) {
+            .calm => .neutral,
+            inline else => |mood| @field(@FieldType(DrawBody, "mood"), @tagName(mood)),
+        },
         .push = near(person.pushed),
     };
     if (person.holds) |held| give(&body, held);

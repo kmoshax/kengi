@@ -23,7 +23,7 @@ pub fn lineUp(shared: *Shared, eye: bridge.Camera, pose: []const u8) void {
         body.feet = @as(V3, eye.position) + forward * splat(near) + right * splat(aside) - V3{ 0, 1.45, 0 };
         body.key = keyOf(pose, i);
         body.model = @intCast(i);
-        if (mood) |expression| body.mood = @backingInt(expression);
+        if (mood) |expression| body.mood = expression;
         if (std.mem.eql(u8, pose, "hold") or std.mem.eql(u8, pose, "bend")) holdStick(shared, body);
     }
 }

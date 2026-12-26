@@ -1,3 +1,5 @@
+const Expression = @import("parts.zig").Expression;
+
 /// The most that are drawn in one picture.
 pub const max_bodies = 128;
 
@@ -89,8 +91,8 @@ pub const DrawBody = extern struct {
     model: u32,
     /// Which of those who can wear this body.
     somebody: u32 = 0,
-    /// An expression by number.
-    mood: u32 = 255,
+    /// What the face shows besides what it does by itself.
+    mood: Expression = .neutral,
     /// How much of `aa`, `ih`, `ou`, `ee` and `oh` the mouth shows while it talks. Whoever knows what is said decides that.
     mouth: [5]f32 = @splat(0),
     /// How high the eyes are above the feet, in metres. Back and knees bend for it. With 0 they stand upright.
