@@ -140,6 +140,7 @@ pub const Match = struct {
         try level.enter(&self.host, path, world);
 
         self.options.map = path;
+        self.options.world = world;
         self.level.deinit();
         self.level = arena;
         self.server.beginAgain();

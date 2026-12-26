@@ -57,9 +57,9 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, options: *Options, files: *Files,
     return @intFromBool(report.blame.end > 0);
 }
 
-/// What is played again has begun in the middle, and a level that has changed is another one than the options say.
+/// What is played again has begun in the middle.
 fn canBeSaved(options: *const Options) bool {
-    return options.problems.len > 0 and options.moment == null and options.change == 0;
+    return options.problems.len > 0 and options.moment == null;
 }
 
 fn compareSaved(gpa: std.mem.Allocator, match: *Match, folder: []const u8) !?twin.Difference {

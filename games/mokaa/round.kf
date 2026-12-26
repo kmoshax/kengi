@@ -5,7 +5,10 @@ import player.*
 const enough = 50
 const longest = 600s
 /// How long everybody sees who has won, before the next level comes.
-pub const applause = 9s
+pub const applause = 11s
+/// How long the eyes are closed before that is seen from outside, and until when the best of the winners is seen from close by.
+pub const blink = 0.45s
+pub const honour = 4.4s
 
 /// One match in one level.
 entity Round(max: 1) {

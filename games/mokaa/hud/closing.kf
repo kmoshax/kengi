@@ -4,11 +4,10 @@ import mokaa.*
 import player.*
 import screen.*
 
-/// How long the eyes are closed before the level is seen from above.
-const blink = 0.45s
-
-/// A round is over: the level once more from high above, and the table over it, until it gets dark for the next one.
+/// A round is over: the best of the winners from close by, then the level once more from high above, and the table over it, until it gets
+/// dark for the next one.
 struct Closing {
+    hero: Hero? = null
     flight: Flight? = null
     /// Where the player was at the end. Whoever comes to life again afterwards does not move the view.
     eye: vec3<m> = 0m
@@ -22,19 +21,71 @@ struct Closing {
         }
 
         let age = result?.age ?? 0s
-        let dark = ramp(age, from: applause - 1s, to: applause - 0.1s)
-        let light = age < blink ? 1 - smooth(age / blink) : ramp(age, from: blink, to: blink * 2.5)
-        if age > blink { rise(player, away: ramp(age, from: blink, to: applause)) }
-        lens(exposure: light * (1 - 0.55 * ramp(age, from: 1.2s, to: 2s)), blur: dark, color: 0.75)
-        pane.box(0, size: (halfWidth * 2, 1), rgb(0x050505), strength: dark)
-    }
-
-    fn rise(_ player: Player, away: float) {
         if flight == null {
+            hero = heroOf(result?.what)
             eye = player.eye
             look = player.look
             flight = flightTo(eye, look)
         }
-        if let way = flight { way.show(eye, look, 0.3 * (1 - away)) }
+
+        let from = hero == null ? blink : honour
+        if age > from {
+            flight?.show(eye, look, 0.3 * (1 - ramp(age, from: from, to: applause)))
+        } else if age > blink {
+            hero?.show(pane, age)
+        }
+
+        let dark = ramp(age, from: applause - 1s, to: applause - 0.1s)
+        let light = lids(age, at: blink) * lids(age, at: from) * (1 - 0.55 * ramp(age, from: from + 0.3s, to: from + 1.1s))
+        lens(exposure: light * (age > from ? 1 : 1.2), blur: dark, color: age > from ? 0.75 : 1)
+        pane.box(0, size: (halfWidth * 2, 1), rgb(0x050505), strength: dark)
     }
+}
+
+/// How far the eyes are open around the moment at which they are closed.
+fn lids(_ age: s, at: s) -> float => smooth(abs(age - at) / blink)
+
+/// Whoever did most for their team.
+struct Hero {
+    who: Player?
+    /// From where there is room to look at them, beside the way that they look themself.
+    side: rad
+
+    fn show(_ pane: Pane, _ age: s) {
+        let player = who ?? return
+        let part = ramp(age, from: blink, to: honour)
+        let from = player.look.yaw + side * (1 - part * 0.35)
+        let place = player.eye + Look(yaw: from).forward * (1.45m - part * 0.2m) - up * 0.06m
+        Camera(place, Look(yaw: from + 180deg - 0.17rad), view: 0.62rad).show()
+
+        let sheet = pane.moved(by: (0.14, -0.2)).faded(to: ramp(age, from: blink * 2, to: blink * 3))
+        let kills = player.kills == 1 ? "1 kill" : "{player.kills} kills"
+        sheet.box((0.2, -0.04), size: (0.62, 0.2), soot, strength: 0.35, soft: 0.12)
+        sheet.text(player.team == .allies ? "Best of the Allies" : "Best of the Axis", at: (0, 0.052), size: 0.018, chalk, font: plain, strength: 0.85)
+        sheet.text(nameOf(player), at: 0, size: 0.052, chalk, font: strong)
+        sheet.box((0.21, -0.046), size: (0.42, 0.0012), chalk, strength: 0.5)
+        sheet.text(kills, at: (0, -0.076), size: 0.02, chalk, font: strong, strength: 0.95)
+    }
+}
+
+/// Nobody when both teams are equal, or when none of the winners stands where they can be seen.
+fn heroOf(_ winner: Team?) -> Hero? {
+    var best: Hero? = null
+    var rank = Player.all.count
+    for player in Player.all {
+        if player.team != winner || !player.isAlive || rankOf(player) >= rank { continue }
+        if let side = sideWithRoom(player) {
+            best = Hero(who: player, side: side)
+            rank = rankOf(player)
+        }
+    }
+    return best
+}
+
+fn sideWithRoom(_ player: Player) -> rad? {
+    for side in [22deg, -22deg, 45deg, -45deg, 70deg, -70deg] {
+        let toward = Look(yaw: player.look.yaw + side).forward
+        if distanceToWall(player.eye, toward, reach: 1.9m) > 1.8m { return side }
+    }
+    return null
 }

@@ -107,11 +107,13 @@ pub const Body = struct {
         self.yaw = if (look.only_arms) look.yaw else self.gait.climb.facing(look.yaw);
         if (look.only_arms) return self.raiseArms(look, pile, dt);
         const has_a_pose = self.motion.has_places;
-        if (!look.limp) self.rise(pile);
+        // Somebody comes to life again, maybe not far from where they lay.
+        const rises = self.limp != null and !look.limp;
+        if (rises) self.rise(pile);
         if (look.limp and self.limp == null and has_a_pose) self.limp = .begin(pile, self, world);
 
         const feet: V3 = look.feet;
-        if (!has_a_pose or math.length(feet - self.feet) > longest_step) self.arrive(look);
+        if (!has_a_pose or rises or math.length(feet - self.feet) > longest_step) self.arrive(look);
         self.feet = feet;
         self.clock += dt;
 

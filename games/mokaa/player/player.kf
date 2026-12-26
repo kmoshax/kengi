@@ -356,7 +356,14 @@ pub entity Player(max: 64) {
         if let end = met { drawBlow(end.what, end.age) }
         if isLocal {
             drawDaylight()
-            if alive == null { watchBody() } else { lookOut() }
+            if alive == null {
+                watchBody()
+            } else if (resultOfRound()?.age ?? 0s) > blink {
+                Camera(eye, look).show()
+                if people.count > 0 { drawPerson() }
+            } else {
+            lookOut()
+        }
         } else if people.count > 0 {
             drawPerson()
         } else if alive != null {

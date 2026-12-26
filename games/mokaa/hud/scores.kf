@@ -14,7 +14,7 @@ struct Scores {
 
     fn draw(_ pane: Pane, _ player: Player, _ dt: s) {
         let result = resultOfRound()
-        let isWanted = player.reads || (result?.age ?? 0s) > 1.4s
+        let isWanted = player.reads || (result?.age ?? 0s) > honour + 0.3s
         shown.follow(isWanted ? 1 : 0, half: 0.045s, dt: dt)
         let part = clamp(shown.value, 0, 1)
         if part < 0.01 { return }
