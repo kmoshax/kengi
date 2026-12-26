@@ -120,12 +120,23 @@ pub fn build(b: *std.Build) void {
     if (code) |path| {
         const settings: Maker = .{ .b = b, .target = target, .mode = game_mode };
         const game = buildGame(settings, name, path, kaflang);
-        b.step("game", "Compile the game").dependOn(&b.addInstallArtifact(game, .{}).step);
+        b.step("game", "Compile the game").dependOn(&putInPlace(b, game).step);
         buildWorkshop(settings, name, path, kaflang);
     }
     if (b.option([]const u8, "own", "The folder with what was written in Slang for a game")) |own| buildShaders(b, own);
     buildTool(b);
     buildHidden(b);
+}
+
+/// A running engine looks whether there is a new program, so it has to get there every time that something changed.
+fn putInPlace(b: *std.Build, program: *std.Build.Step.Compile) *std.Build.Step.Run {
+    const root = b.createModule(.{ .root_source_file = b.path("tools/put.zig"), .target = b.graph.host, .optimize = .safe });
+    const put = b.addRunArtifact(b.addExecutable(.{ .name = "put", .root_module = root }));
+    put.has_side_effects = true;
+    put.addArtifactArg(program);
+    put.addDirectoryArg(.{ .relative = .{ .base = .install_bin } });
+    put.addArg(program.name);
+    return put;
 }
 
 /// What `engine/kengi` runs.

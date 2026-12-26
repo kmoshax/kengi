@@ -22,6 +22,8 @@ const longest_step = 1.0 / 30.0;
 const max_things = 1024;
 /// Somebody who was put somewhere else is not that fast.
 const fastest = 15;
+/// How far in front of a wall every part begins to fall.
+const clearance = 0.05;
 
 /// Everybody who falls or lies, in one world, so that they fall over each other.
 pub const Pile = struct {
@@ -113,7 +115,8 @@ pub const Limp = struct {
             own.rotation = mul(mul(rotation.ry(body.yaw), body.places[node].q), back(limp.grips[i]));
             const begins = fromPart(part, bone_rests.p * splat(model.scale));
             const joint = limp.beginOf(pile, parts, i, body.toWorld(body.places[node].p));
-            own.rotation = besideWalls(world, joint, own.rotation, begins);
+            var memory: [part_count]V3 = undefined;
+            own.rotation = besideWalls(world, joint, own.rotation, endsOf(&parts, i, begins, &memory));
             own.position = joint - rotation.turn(own.rotation, begins);
             own.velocity = body.motion.speeds[i];
             if (i == 0) limp.hips = begins;
@@ -124,26 +127,54 @@ pub const Limp = struct {
     /// Where a part begins now: at the joint with what carries it.
     fn beginOf(self: *const Limp, pile: *const Pile, parts: [part_count]solid.Part, i: usize, hips: V3) V3 {
         const carried = parts[i].carried orelse return hips;
-        const joint = switch (carried.hold) {
-            inline else => |kind| kind.at,
-        };
         const carrier = pile.bodies.get(self.ids[carried.by]);
-        return @as(V3, carrier.position) + rotation.turn(carrier.rotation, fromPart(parts[carried.by], joint));
+        return @as(V3, carrier.position) + rotation.turn(carrier.rotation, fromPart(parts[carried.by], placeOf(carried.hold)));
     }
 
-    /// Whoever lives may reach through a thin wall. A part that begins to fall there would never come back, so it is turned until it lies
-    /// along the wall. In a corner there is more than one.
-    fn besideWalls(world: anytype, joint: V3, turned: Q, begins: V3) Q {
+    /// Where a joint is, in the resting pose.
+    fn placeOf(hold: physics.Hold) V3 {
+        return switch (hold) {
+            inline else => |kind| kind.at,
+        };
+    }
+
+    /// Its far end and every joint that something hangs on, seen from where it begins.
+    fn endsOf(parts: *const [part_count]solid.Part, which: usize, begins: V3, memory: *[part_count]V3) []const V3 {
+        memory[0] = -begins * splat(2);
+        var count: usize = 1;
+        for (parts) |part| {
+            const carried = part.carried orelse continue;
+            if (carried.by != which) continue;
+            memory[count] = fromPart(parts[which], placeOf(carried.hold)) - begins;
+            count += 1;
+        }
+        return memory[0..count];
+    }
+
+    /// Whoever lives may reach through a thin wall. A part that begins to fall there would never come back, so it is turned around its
+    /// joint until it ends in front of the wall, and so does whatever hangs on it. In a corner there is more than one wall.
+    fn besideWalls(world: anytype, joint: V3, turned: Q, ends: []const V3) Q {
         const most_walls = 3;
-        const long = math.length(begins) * 2;
         var free = turned;
         for (0..most_walls) |_| {
-            const way = -math.normalize(rotation.turn(free, begins));
-            const wall = physics.hit(world, joint, way, long) orelse break;
-            const along = alongWall(way, wall.out);
-            free = mul(rotation.between(way, math.normalize(along + wall.out * splat(0.1))), free);
+            for (ends) |far| free = mul(inFrontOfWall(world, joint, rotation.turn(free, far)), free);
         }
         return free;
+    }
+
+    /// How to turn what reaches from a joint to an end that is behind a wall, or too close to it.
+    fn inFrontOfWall(world: anytype, joint: V3, reach: V3) Q {
+        const long = math.length(reach);
+        if (long < 0.01) return rotation.none;
+
+        const way = reach / splat(long);
+        const wall = physics.hit(world, joint, way, long + clearance) orelse return rotation.none;
+        const joint_to_wall = -math.dot(way, wall.out) * wall.distance;
+        const end_to_wall = joint_to_wall + math.dot(reach, wall.out);
+        if (end_to_wall >= clearance) return rotation.none;
+
+        const into = std.math.clamp((joint_to_wall - clearance) / long, -1, 1);
+        return rotation.between(way, alongWall(way, wall.out) * splat(@sqrt(1 - into * into)) - wall.out * splat(into));
     }
 
     /// What points straight at the wall hangs down in front of it, and what points straight at the ground lies to any side.
