@@ -1,5 +1,6 @@
 // Formats files with kaf, and shows what it says is wrong with them. Colours and brackets need no code.
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -50,10 +51,16 @@ async function check(document: vscode.TextDocument) {
   const round = (rounds.get(path) ?? 0) + 1;
   rounds.set(path, round);
 
-  const libraries = settings(document).get<string[]>("libraries", []);
-  const words = libraries.flatMap(library => ["--library", resolve(folderOf(document), library)]);
+  const words = librariesOf(document).flatMap(library => ["--library", library]);
   const output = await kaf(document, ["check", ...words, path]);
   if (rounds.get(path) === round) show(path, output);
+}
+
+/** Those from the settings, and what was made for the program in this folder. */
+function librariesOf(document: vscode.TextDocument): string[] {
+  const known = settings(document).get<string[]>("libraries", []);
+  const made = join(dirname(document.fileName), ".made/library");
+  return [...known.map(library => resolve(folderOf(document), library)), ...(existsSync(made) ? [made] : [])];
 }
 
 /** A folder is one module, unless each of its files is a program. */
