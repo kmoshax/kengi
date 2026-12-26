@@ -47,22 +47,37 @@ pub const Checker = struct {
         return .{ .arena = arena, .mistakes = mistakes, .core = core, .types = .{ .arena = arena } };
     }
 
-    /// Everything in the module, and whatever that uses.
+    /// Everything in the module and in the folders that it needs, and whatever that uses.
     pub fn check(self: *Checker, module: *Module) error{OutOfMemory}!void {
         try goOn(self.needFailure());
-        for (module.files) |file| {
+        const modules = try self.withFolders(module);
+        for (modules) |each| for (each.files) |file| {
             for (file.tree.items) |*item| {
-                try goOn(declarations.checkItem(self, .{ .item = item, .file = file, .module = module }));
+                try goOn(declarations.checkItem(self, .{ .item = item, .file = file, .module = each }));
                 try self.checkWaiting();
             }
-        }
+        };
         if (self.program.main == null) {
-            try goOn(self.findMain(module));
+            try goOn(self.findMain(modules));
             try self.checkWaiting();
         }
         try self.checkMentioned();
         try changes.checkAll(self);
         try states.checkAll(self);
+    }
+
+    /// The module, and all folders of the same program that it needs.
+    fn withFolders(self: *Checker, module: *Module) error{OutOfMemory}![]const *Module {
+        var all: std.ArrayList(*Module) = .empty;
+        try all.append(self.arena, module);
+        var index: usize = 0;
+        while (index < all.items.len) : (index += 1) {
+            for (all.items[index].files) |file| for (file.imported.items) |imported| {
+                const is_new = imported.root == module.root and std.mem.indexOfScalar(*Module, all.items, imported) == null;
+                if (is_new) try all.append(self.arena, imported);
+            };
+        }
+        return all.items;
     }
 
     /// Types that are only named somewhere still have to be complete, because native code may look inside.
@@ -83,11 +98,12 @@ pub const Checker = struct {
     }
 
     /// A library may know how such programs begin.
-    fn findMain(self: *Checker, module: *Module) Error!void {
+    fn findMain(self: *Checker, modules: []const *Module) Error!void {
         var found: ?*Module = null;
-        for (module.files) |file| for (file.tree.imports, file.imported.items) |import, imported| {
+        for (modules) |module| for (module.files) |file| for (file.tree.imports, file.imported.items) |import, imported| {
             const declared = names.publicName(imported, "main") orelse continue;
-            if (imported == found or declared.item.is != .function) continue;
+            const is_known = imported == found or imported.root == module.root;
+            if (is_known or declared.item.is != .function) continue;
 
             const scope: program.Scope = .{ .module = imported, .file = declared.file };
             if (found) |other| {

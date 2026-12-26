@@ -1,0 +1,6 @@
+import stage.*
+import wrong
+
+pub guest Seller {}
+
+fn price() -> int => wrong.a() + unknown.price

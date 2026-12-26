@@ -35,10 +35,28 @@ pub fn typeOf(checker: *Checker, declared: Module.Declared) Error!*const Type {
     });
     thing.type = try checker.types.of(.{ .thing = thing });
     try checker.types_made.put(checker.arena, key, thing.type);
+    try needOwnName(checker, thing);
     try checker.program.things.append(checker.arena, thing);
     try thing.kind.things.append(checker.arena, thing);
     try checker.unchecked_things.append(checker.arena, thing);
     return thing.type;
+}
+
+/// A library that keeps the things itself knows them by their names, also when the program has changed.
+fn needOwnName(checker: *Checker, thing: *const Thing) Error!void {
+    if (!thing.kind.declared.native) return;
+    for (thing.kind.things.items) |other| {
+        if (!std.mem.eql(u8, other.name, thing.name)) continue;
+        const source = other.scope.file.source;
+        const line, _ = source.lineAndColumn(other.declared.name.span.from);
+        return checker.fail(thing.scope, thing.declared.name.span, "there is already a {s} {s}, in {s}:{d}, and {s} knows them by their names", .{
+            thing.kind.declared.name.text,
+            thing.name,
+            source.path,
+            line,
+            thing.kind.scope.module.name,
+        });
+    }
 }
 
 /// Everything that it does, also what nobody asks for.

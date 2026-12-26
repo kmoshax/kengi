@@ -25,7 +25,7 @@ pub const Command = struct {
     pub const Name = enum { run, build, check, format, write, self };
 
     /// A file or a folder, or text that is in no file.
-    const Written = union(enum) { path: []const u8, source: *const Source };
+    pub const Written = union(enum) { path: []const u8, source: *const Source };
 
     /// Where the Zig file and the finished program go, and what they are called.
     const Place = struct { folder: []const u8, name: []const u8 };
@@ -66,7 +66,7 @@ pub const Command = struct {
     /// Only the Zig file, for whoever makes the program of it.
     pub fn write(self: Command, path: []const u8, to: []const u8) !u8 {
         const program = try self.understand(.{ .path = path }) orelse return 1;
-        if (!try self.hasMain(program)) return 1;
+        if (!try self.canBeMade(program)) return 1;
 
         const text = try zig.write(self.arena, program, .elsewhere);
         const before = current().readFileAlloc(self.io, to, self.arena, .unlimited) catch "";
@@ -78,12 +78,12 @@ pub const Command = struct {
     }
 
     /// Everything that a program prints, or what is wrong with it, also with its memory.
-    pub fn printedBy(self: Command, source: *const Source, name: []const u8) ![]const u8 {
+    pub fn printedBy(self: Command, written: Written, name: []const u8) ![]const u8 {
         var said: std.Io.Writer.Allocating = .init(self.arena);
         var quiet = self;
         quiet.out = &said.writer;
         const place: Place = .{ .folder = try self.pathOf(&.{ self.home, ".made" }), .name = name };
-        const finished = try quiet.make(.{ .source = source }, place, .debug, .watched) orelse return said.written();
+        const finished = try quiet.make(written, place, .debug, .watched) orelse return said.written();
 
         const result = try std.process.run(self.arena, self.io, .{ .argv = &.{finished} });
         return std.mem.concat(self.arena, u8, &.{ result.stdout, result.stderr });
@@ -96,11 +96,11 @@ pub const Command = struct {
         const libraries = try std.mem.concat(self.arena, []const u8, &.{ &.{library}, self.libraries });
         var modules: Modules = .{ .arena = self.arena, .io = self.io, .mistakes = &mistakes, .libraries = libraries };
         const core_folder = try self.pathOf(&.{ library, "core" });
-        const core = try modules.load("core", core_folder);
+        const core = try modules.library("core", core_folder);
         const main = switch (written) {
             // Read once more, its types would be others than those that texts and lists have.
-            .path => |path| if (try self.isSame(path, core_folder)) core else try modules.load("main", path),
-            .source => |source| try modules.of("main", &.{source}),
+            .path => |path| if (try self.isSame(path, core_folder)) core else try modules.program(path),
+            .source => |source| try modules.text(source),
         };
 
         const checker = try self.arena.create(Checker);
@@ -117,15 +117,22 @@ pub const Command = struct {
         return std.mem.eql(u8, real, try current().realPathFileAlloc(self.io, other, self.arena));
     }
 
-    fn hasMain(self: Command, program: *const Program) !bool {
-        if (program.main == null) try self.out.print("there is no fn main( ) to begin with\n", .{});
-        return program.main != null;
+    fn canBeMade(self: Command, program: *const Program) !bool {
+        if (program.main == null) {
+            try self.out.print("there is no fn main( ) to begin with\n", .{});
+            return false;
+        }
+        for (try zig.libraries(self.arena, program)) |module| if (module.root.is_program) {
+            try self.out.print("{s} has something native, and only a library can have that. Whoever makes the program finds it with --library\n", .{module.path});
+            return false;
+        };
+        return true;
     }
 
     /// Gives the finished program.
     fn make(self: Command, written: Written, place: Place, speed: Speed, purpose: zig.Purpose) !?[]const u8 {
         const program = try self.understand(written) orelse return null;
-        if (!try self.hasMain(program)) return null;
+        if (!try self.canBeMade(program)) return null;
 
         const text = try zig.write(self.arena, program, purpose);
         try current().createDirPath(self.io, place.folder);

@@ -21,6 +21,10 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 ## Names and files
 - A folder is one module. Its files see each other. `import file` gives `file.read`, and `import file.*` gives the names themselves, for
   a library used in every line. Your own names win, and a clash between two libraries must be written out.
+- A folder in a program is a module too: `import gun` is the folder `gun`, or the library when there is no such folder, and
+  `import gun.sight` the folder `sight` in that. It means the same in every file of the program. Folders may need each other in a circle,
+  and `import shop` in the program `shop` is what lies in none of them. Only what is imported is read, so pictures, sounds and other
+  programs may have folders in there. What is native belongs into a library.
 - What has no mark stays inside its module. `pub` lets others use it. A `pub` field can be read by others but changed only by its own
   module, and `pub var` lets them change it too.
 - A name means one thing: nothing may hide another name. There are no global variables, only `const`. `now: Moment => ...` may stand outside

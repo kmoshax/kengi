@@ -7,9 +7,11 @@ const Source = @import("../source.zig").Source;
 const sources = @import("../sources.zig");
 
 pub const Module = struct {
+    /// `gun.parts` is the folder `parts` in the folder `gun`.
     name: []const u8,
     /// The folder, or the file when it is only one.
     path: []const u8 = "",
+    root: *Root,
     files: []const *File = &.{},
     names: std.StringHashMapUnmanaged(Declared) = .empty,
     /// `actor`, which a kind adds to the language.
@@ -27,6 +29,25 @@ pub const Module = struct {
     };
 
     pub const Declared = struct { item: *const tree.Item, file: *const File, module: *Module };
+
+    /// Where a program begins.
+    pub fn isMain(self: *const Module) bool {
+        return self.root.is_program and self.root.first == self;
+    }
+
+    /// For those who read about it.
+    pub fn what(self: *const Module) []const u8 {
+        return if (self.root.is_program) "folder" else "library";
+    }
+};
+
+/// A program or a library, together with the folders inside. Each of them is a module of its own.
+pub const Root = struct {
+    /// Empty when it is in no file.
+    folder: []const u8,
+    is_program: bool,
+    /// The one that it begins with, which is made before all others.
+    first: ?*Module = null,
 };
 
 pub const Modules = struct {
@@ -35,20 +56,40 @@ pub const Modules = struct {
     mistakes: *Mistakes,
     /// Where `import files` looks for a folder of that name.
     libraries: []const []const u8,
+    /// By their path.
     known: std.StringHashMapUnmanaged(*Module) = .empty,
 
     /// `path` is a folder, or a file that is a module by itself.
-    pub fn load(self: *Modules, name: []const u8, path: []const u8) anyerror!*Module {
-        const module = try self.of(name, try sources.inFolder(self.arena, self.io, path, .only_this_folder));
-        module.path = path;
-        return module;
+    pub fn program(self: *Modules, path: []const u8) anyerror!*Module {
+        const is_file = std.mem.endsWith(u8, path, ".kf");
+        const folder = if (is_file) std.fs.path.dirname(path) orelse "." else path;
+        const name = if (is_file) std.fs.path.stem(path) else std.fs.path.basename(try std.Io.Dir.cwd().realPathFileAlloc(self.io, path, self.arena));
+        const root = try self.newRoot(folder, true);
+        return self.make(root, name, path, try sources.inFolder(self.arena, self.io, path, .only_this_folder));
     }
 
-    pub fn of(self: *Modules, name: []const u8, written: []const *const Source) anyerror!*Module {
+    /// A program that is in no file.
+    pub fn text(self: *Modules, source: *const Source) anyerror!*Module {
+        return self.make(try self.newRoot("", true), "program", "", &.{source});
+    }
+
+    pub fn library(self: *Modules, name: []const u8, path: []const u8) anyerror!*Module {
+        const written = try sources.inFolder(self.arena, self.io, path, .only_this_folder);
+        return self.make(try self.newRoot(path, false), name, path, written);
+    }
+
+    fn newRoot(self: *Modules, folder: []const u8, is_program: bool) !*Root {
+        const root = try self.arena.create(Root);
+        root.* = .{ .folder = folder, .is_program = is_program };
+        return root;
+    }
+
+    fn make(self: *Modules, root: *Root, name: []const u8, path: []const u8, written: []const *const Source) anyerror!*Module {
         const module = try self.arena.create(Module);
-        module.* = .{ .name = name };
+        module.* = .{ .name = name, .path = path, .root = root };
+        if (root.first == null) root.first = module;
         // Two modules may import each other, so it is known before its files are read.
-        try self.known.put(self.arena, name, module);
+        if (path.len > 0) try self.known.put(self.arena, path, module);
 
         const files = try self.arena.alloc(*Module.File, written.len);
         for (written, files) |source, *file| {
@@ -59,7 +100,7 @@ pub const Modules = struct {
 
         for (files) |file| {
             for (file.tree.items) |*item| try self.declare(module, file, item);
-            for (file.tree.imports) |import| try self.addImport(file, import);
+            for (file.tree.imports) |import| try self.addImport(module, file, import);
         }
         return module;
     }
@@ -92,24 +133,58 @@ pub const Modules = struct {
         return name;
     }
 
-    fn addImport(self: *Modules, file: *Module.File, import: tree.Import) !void {
+    fn addImport(self: *Modules, to: *const Module, file: *Module.File, import: tree.Import) !void {
         const name = import.module;
-        const module = self.known.get(name.text) orelse try self.loadLibrary(name.text) orelse {
-            return self.mistakes.add(file.source, name.span, "there is no library called {s}", .{name.text});
-        };
+        const module = try self.find(to, name.text) orelse
+            return self.mistakes.add(file.source, name.span, "there is no folder with kaflang in it called {s}, and no library", .{name.text});
+        if (module == to) return self.mistakes.add(file.source, name.span, "this is {s} already, and its files see each other", .{name.text});
+
         try file.imported.append(self.arena, module);
         if (import.all) return file.open.append(self.arena, module);
 
-        const short = import.short orelse name;
-        try file.short.put(self.arena, short.text, module);
+        const last = if (std.mem.lastIndexOfScalar(u8, name.text, '.')) |dot| name.text[dot + 1 ..] else name.text;
+        const short = import.short orelse tree.Name{ .text = last, .span = name.span };
+        const entry = try file.short.getOrPut(self.arena, short.text);
+        if (entry.found_existing) {
+            return self.mistakes.add(file.source, short.span, "there is already a {s} here. Write import {s} as something else", .{ short.text, name.text });
+        }
+        entry.value_ptr.* = module;
     }
 
-    fn loadLibrary(self: *Modules, name: []const u8) !?*Module {
-        for (self.libraries) |library| {
-            const path = try std.fs.path.join(self.arena, &.{ library, name });
-            std.Io.Dir.cwd().access(self.io, path, .{}) catch continue;
-            return try self.load(name, path);
-        }
-        return null;
+    /// `gun.parts` means the same everywhere in a program: a folder in it, or else a library. A program is called like its folder.
+    fn find(self: *Modules, from: *const Module, name: []const u8) !?*Module {
+        const path = try self.arena.dupe(u8, name);
+        std.mem.replaceScalar(u8, path, '.', std.fs.path.sep);
+
+        const root = from.root;
+        if (root.folder.len > 0) if (try self.inFolder(root.folder, path, try self.nameIn(root, name), root)) |own| return own;
+        for (self.libraries) |folder| if (try self.inFolder(folder, path, name, null)) |module| return module;
+
+        const means_the_program = root.is_program and std.mem.eql(u8, name, root.first.?.name);
+        return if (means_the_program) root.first else null;
+    }
+
+    /// A folder in a library is called the same by whoever is outside.
+    fn nameIn(self: *Modules, root: *const Root, name: []const u8) ![]const u8 {
+        return if (root.is_program) name else std.mem.concat(self.arena, u8, &.{ root.first.?.name, ".", name });
+    }
+
+    /// Without a root it is a library, or a folder in one. A folder counts only when there is kaflang in it, because pictures and sounds
+    /// have folders too.
+    fn inFolder(self: *Modules, folder: []const u8, path: []const u8, name: []const u8, known_root: ?*Root) !?*Module {
+        const whole = try std.fs.path.join(self.arena, &.{ folder, path });
+        if (self.known.get(whole)) |module| return module;
+
+        const written = sources.inFolder(self.arena, self.io, whole, .only_this_folder) catch |why| switch (why) {
+            error.FileNotFound, error.NotDir => return null,
+            else => return why,
+        };
+        if (written.len == 0) return null;
+        if (known_root) |root| return try self.make(root, name, whole, written);
+
+        const first = std.mem.sliceTo(path, std.fs.path.sep);
+        if (first.len == path.len) return try self.make(try self.newRoot(whole, false), name, whole, written);
+        const around = try self.inFolder(folder, first, first, null) orelse return null;
+        return try self.make(around.root, name, whole, written);
     }
 };

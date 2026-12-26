@@ -536,7 +536,7 @@ fn f() { let a = file.File() }
 
 == no such library
 import nothing
--- 1:8 there is no library called nothing
+-- 1:8 there is no folder with kaflang in it called nothing, and no library
 
 == not public
 import file

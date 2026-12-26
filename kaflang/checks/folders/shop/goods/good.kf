@@ -1,0 +1,10 @@
+import people
+
+pub struct Good {
+    pub name: string
+    pub price: int
+    /// Only this folder sees it.
+    margin = 1
+
+    pub fn earned() -> int => margin * people.sellers
+}

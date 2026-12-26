@@ -31,10 +31,12 @@ pub const Checks = struct {
         try self.checkSaid("refusals.txt", saidWhileReading);
         try self.checkSaid("programs.txt", saidWhileChecking);
         try self.checkResults();
+        try self.checkFolders();
         try self.checkLibraries();
         try self.checkExamples();
         try self.checkColours();
         for (libraries ++ .{"examples"}) |path| try self.checkLook(path);
+        try self.checkLook(folder ++ "folders");
         try self.out.print("{d} are as they should be, {d} are not\n", .{ self.good, self.wrong });
     }
 
@@ -50,8 +52,8 @@ pub const Checks = struct {
     fn checkLibrary(self: *Checks, path: []const u8, name: []const u8) !void {
         var mistakes: Mistakes = .{ .arena = self.arena };
         var modules: Modules = .{ .arena = self.arena, .io = self.io, .mistakes = &mistakes, .libraries = &libraries };
-        const core = try modules.load("core", "library/core");
-        const module = modules.known.get(name) orelse try modules.load(name, try std.fs.path.join(self.arena, &.{ path, name }));
+        const core = try modules.library("core", "library/core");
+        const module = if (std.mem.eql(u8, name, "core")) core else try modules.library(name, try std.fs.path.join(self.arena, &.{ path, name }));
 
         var checker: Checker = .init(self.arena, &mistakes, core);
         try checker.check(module);
@@ -172,9 +174,30 @@ pub const Checks = struct {
     fn resultOf(self: *const Checks, text: []const u8, number: usize) anyerror![]const u8 {
         const source = try self.arena.create(Source);
         source.* = .{ .path = "program.kf", .text = text };
+        return self.printedBy(.{ .source = source }, try std.fmt.allocPrint(self.arena, "check-{d}", .{number}));
+    }
+
+    /// Programs of several folders. What they print, or what is said about them, stands beside them.
+    fn checkFolders(self: *Checks) !void {
+        var around = try std.Io.Dir.cwd().openDir(self.io, folder ++ "folders", .{ .iterate = true });
+        defer around.close(self.io);
+        var each = around.iterate();
+        while (try each.next(self.io)) |entry| {
+            const path = try std.fs.path.join(self.arena, &.{ folder ++ "folders", entry.name });
+            const expected = try std.mem.concat(self.arena, u8, &.{ path, "/expected.txt" });
+            const got = try std.mem.concat(self.arena, u8, &.{ try self.printedBy(.{ .path = path }, try self.arena.dupe(u8, entry.name)), "\n" });
+
+            if (self.write) {
+                try std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = expected, .data = got });
+            } else try self.compare(path, try std.Io.Dir.cwd().readFileAlloc(self.io, expected, self.arena, .unlimited), got);
+        }
+    }
+
+    /// Each line with a mark before it.
+    fn printedBy(self: *const Checks, written: Command.Written, name: []const u8) ![]const u8 {
         var command = self.command;
         command.libraries = libraries[1..];
-        const printed = try command.printedBy(source, try std.fmt.allocPrint(self.arena, "check-{d}", .{number}));
+        const printed = try command.printedBy(written, name);
 
         var marked: std.Io.Writer.Allocating = .init(self.arena);
         var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, printed, "\n"), '\n');
@@ -247,8 +270,8 @@ fn saidWhileReading(self: *Checks, source: *const Source, mistakes: *Mistakes) !
 
 fn saidWhileChecking(self: *Checks, source: *const Source, mistakes: *Mistakes) !void {
     var modules: Modules = .{ .arena = self.arena, .io = self.io, .mistakes = mistakes, .libraries = &libraries };
-    const core = try modules.load("core", "library/core");
-    const module = try modules.of("main", &.{source});
+    const core = try modules.library("core", "library/core");
+    const module = try modules.text(source);
     if (mistakes.list.items.len > 0) return;
 
     var checker: Checker = .init(self.arena, mistakes, core);

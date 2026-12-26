@@ -1,0 +1,9 @@
+-- checks/folders/lost/lost.kf:2:8: this is lost already, and its files see each other
+--     import lost
+--            ^^^^
+-- checks/folders/lost/lost.kf:3:8: there is no folder with kaflang in it called pictures, and no library
+--     import pictures
+--            ^^^^^^^^
+-- checks/folders/lost/lost.kf:4:17: there is already a goods here. Write import stage as something else
+--     import stage as goods
+--                     ^^^^^

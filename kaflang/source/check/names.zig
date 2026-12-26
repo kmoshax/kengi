@@ -43,10 +43,17 @@ pub fn publicName(module: *Module, name: []const u8) ?Module.Declared {
 pub fn findDotted(checker: *Checker, scope: Scope, text: []const u8, span: Span) Error!?Found {
     const dot = std.mem.indexOfScalar(u8, text, '.') orelse return find(checker, scope, text, span);
     const module = scope.file.short.get(text[0..dot]) orelse
-        return checker.fail(scope, span, "there is no library called {s} here", .{text[0..dot]});
-    const declared = publicName(module, text[dot + 1 ..]) orelse
-        return checker.fail(scope, span, "{s} has nothing called {s}{f}", .{ module.name, text[dot + 1 ..], close.inModule(text[dot + 1 ..], module) });
-    return .{ .declared = declared };
+        return checker.fail(scope, span, "{s} is not imported here", .{text[0..dot]});
+    return .{ .declared = try inModule(checker, scope, module, text[dot + 1 ..], span) };
+}
+
+/// `read` in `file.read`
+pub fn inModule(checker: *Checker, scope: Scope, module: *Module, name: []const u8, span: Span) Error!Module.Declared {
+    if (publicName(module, name)) |declared| return declared;
+    if (module.names.contains(name)) {
+        return checker.fail(scope, span, "{s} belongs to {s} alone. Only what is pub can be used outside", .{ name, module.name });
+    }
+    return checker.fail(scope, span, "{s} has nothing called {s}{f}", .{ module.name, name, close.inModule(name, module) });
 }
 
 /// With `?` and `!`. Whether it is lent is for whoever receives it.

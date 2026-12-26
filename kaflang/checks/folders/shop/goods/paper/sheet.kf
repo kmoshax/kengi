@@ -1,0 +1,3 @@
+import goods
+
+pub fn sheet(of: string) -> goods.Good => goods.Good("{of} paper", price: 1)

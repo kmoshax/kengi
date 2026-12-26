@@ -249,8 +249,7 @@ fn memberOf(body: *Body, written: *const tree.Expr) Error!*const Expr {
 
     if (try outsideName(body, member.of)) |outside| switch (outside) {
         .module => |module| {
-            const declared = names.publicName(module, name) orelse
-                return body.fail(member.name.span, "{s} has nothing called {s}{f}", .{ module.name, name, close.inModule(name, module) });
+            const declared = try names.inModule(body.checker, body.scope, module, name, member.name.span);
             return try valueOfItem(body, declared, member.name.span) orelse body.fail(member.name.span, "{s} is no value", .{name});
         },
         .type => |type_| return calls.caseOf(body, type_, name, &.{}, written.span),
@@ -322,7 +321,8 @@ pub fn ofValue(body: *Body, of: *const Expr, found: members.Found, name: []const
         },
         .thing_field => |index| {
             const thing = of.type.is.thing;
-            try needPublic(body, thing.scope.module, thing.fields.fields[index].public, name, span);
+            const is_public = thing.fields.fields[index].public or members.isOffered(of.type, name);
+            try needPublic(body, thing.scope.module, is_public, name, span);
             return things.fieldOf(body, of, index);
         },
         .state => |index| {
@@ -332,7 +332,7 @@ pub fn ofValue(body: *Body, of: *const Expr, found: members.Found, name: []const
         .state_field => |place| return things.fieldOfState(body, of, place.state, place.index, span),
         .setting => |index| return of.type.is.thing.settings[index],
         .offer => |index| return offers.value(body, of, index, span),
-        .through => |way| return ofValue(body, try ofValue(body, of, way.step.*, name, span), way.then.*, name, span),
+        .through => |way| return ofValue(body, try whatIsUsed(body, of, way.step.*, name, span), way.then.*, name, span),
         .clash => |both| return body.fail(span, "both {s} and {s} have a {s}. Say which one is meant", .{ both[0], both[1], name }),
         .handler => return body.fail(span, "{s} is reached from outside, with send or wait", .{name}),
         .remove => return body.fail(span, "remove is a function, so it has brackets", .{}),
@@ -346,12 +346,29 @@ pub fn ofValue(body: *Body, of: *const Expr, found: members.Found, name: []const
         },
         .member => |member| {
             if (member.declared == .function) return body.fail(span, "{s} is a function, so it has brackets", .{name});
-            try needPublic(body, member.scope.module, member.public, name, span);
+            try needPublic(body, member.scope.module, member.public or members.isOffered(of.type, name), name, span);
             const function = try functions.functionOf(body.checker, member.declared, member.scope, of.type);
             try changes.needCall(body, function, span);
             return body.expr(function.gives, .{ .call = .{ .function = function, .self = of, .values = &.{} } });
         },
     }
+}
+
+/// `body` in `using body = Body()`, on the way to `position`.
+pub fn whatIsUsed(body: *Body, of: *const Expr, step: members.Found, name: []const u8, span: Span) Error!*const Expr {
+    const fields, const owner = switch (of.type.is) {
+        .thing => |thing| .{ thing.fields.fields, thing.scope.module },
+        .structure => |structure| .{ structure.fields, structure.scope.module },
+        else => unreachable,
+    };
+    const index = switch (step) {
+        .thing_field, .field => |index| index,
+        else => return ofValue(body, of, step, name, span),
+    };
+    const field = fields[index];
+    const is_public = field.public or owner == body.scope.module or members.isOffered(of.type, name);
+    if (!is_public) return body.fail(span, "{s} comes from {s}, which belongs to {s} alone. Only pub using {s} shows it to others", .{ name, field.name, owner.name, field.name });
+    return ofValue(body, of, step, name, span);
 }
 
 pub fn needPublic(body: *Body, owner: *const Module, public: bool, name: []const u8, span: Span) Error!void {

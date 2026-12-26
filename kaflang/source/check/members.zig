@@ -79,6 +79,11 @@ pub fn find(checker: *Checker, type_: *const Type, name: []const u8) Error!?Foun
     }
 }
 
+/// Everybody may ask any thing of a kind for what the kind offers, however this one answers it.
+pub fn isOffered(type_: *const Type, name: []const u8) bool {
+    return type_.is == .thing and type_.is.thing.kind.offerIndex(name) != null;
+}
+
 fn partCalled(name: []const u8, number: Number) ?usize {
     if (number.wide == 1 or name.len != 1) return null;
     const index = std.mem.indexOfScalar(u8, "xyzw", name[0]) orelse return null;

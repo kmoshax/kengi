@@ -14,15 +14,27 @@ pub fn inFolder(arena: std.mem.Allocator, io: std.Io, path: []const u8, depth: D
 
     var folder = try std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true });
     defer folder.close(io);
-    var walk = try folder.walk(arena);
-    while (try walk.next(io)) |entry| {
-        const is_wanted = depth == .folders_inside_too or std.fs.path.dirname(entry.path) == null;
-        const is_source = entry.kind == .file and std.mem.endsWith(u8, entry.basename, ".kf");
-        if (is_wanted and is_source) try sources.append(arena, try load(arena, io, try std.fs.path.join(arena, &.{ path, entry.path })));
+    switch (depth) {
+        .only_this_folder => {
+            var each = folder.iterate();
+            while (try each.next(io)) |entry| if (isSource(entry.kind, entry.name)) {
+                try sources.append(arena, try load(arena, io, try std.fs.path.join(arena, &.{ path, entry.name })));
+            };
+        },
+        .folders_inside_too => {
+            var walk = try folder.walk(arena);
+            while (try walk.next(io)) |entry| if (isSource(entry.kind, entry.basename)) {
+                try sources.append(arena, try load(arena, io, try std.fs.path.join(arena, &.{ path, entry.path })));
+            };
+        },
     }
 
     std.mem.sort(*const Source, sources.items, {}, isBefore);
     return sources.items;
+}
+
+fn isSource(kind: std.Io.File.Kind, name: []const u8) bool {
+    return kind == .file and std.mem.endsWith(u8, name, ".kf");
 }
 
 fn isBefore(_: void, one: *const Source, other: *const Source) bool {

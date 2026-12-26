@@ -1,0 +1,26 @@
+import goods
+import goods.paper.*
+import people.*
+import stage.*
+
+/// Everybody in here knows it, also the folders.
+pub struct Shop {
+    pub name: string
+    pub var sold: [goods.Good] = []
+
+    pub fn sell(good: goods.Good) { sold.append(good) }
+}
+
+fn main() {
+    var shop = Shop("corner")
+    shop.sell(goods.Good("tea", price: 3))
+    shop.sell(sheet(of: "red"))
+    print("{total(shop)} {goods.cheapest(shop.sold)?.name ?? "nothing"} {pictures}")
+
+    let _buyer = Buyer(goods.Good("tea", price: 3).earned())
+    let seller = Seller()
+    print("{Guest.all.count} {Seller.all.count} {(Guest.all.first as? Buyer)?.coins ?? 0} {seller.title}")
+}
+
+/// `pictures` is also a folder, but one without kaflang.
+const pictures = 2

@@ -1,0 +1,18 @@
+import goods
+import people.*
+import stage.*
+
+pub guest Seller {}
+
+fn main() {
+    let good = goods.Good("tea")
+    print("{good.secret}")
+}
+
+fn d() -> string => "{goods.box().wide} {goods.box().name}"
+
+fn a() -> int => goods.hidden()
+
+fn b() -> int => goods
+
+fn c() => goods()

@@ -1,0 +1,6 @@
+import goods
+import lost
+import pictures
+import stage as goods
+
+fn main() {}

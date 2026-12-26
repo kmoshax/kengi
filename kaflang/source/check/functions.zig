@@ -56,7 +56,7 @@ pub fn functionOf(checker: *Checker, declared: Function.Declared, scope: Scope, 
     }
     try finish(checker, function);
 
-    const is_main = owner == null and std.mem.eql(u8, name.text, "main") and std.mem.eql(u8, scope.module.name, "main");
+    const is_main = owner == null and std.mem.eql(u8, name.text, "main") and scope.module.isMain();
     if (is_main) try takeMain(checker, function, name.span);
     return function;
 }

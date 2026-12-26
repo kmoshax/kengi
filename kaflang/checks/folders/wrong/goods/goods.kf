@@ -1,0 +1,17 @@
+pub struct Box {
+    using good: Good
+    pub using size: Size
+}
+
+pub struct Size {
+    pub wide: int
+}
+
+pub fn box() -> Box => Box(Good("tea"), size: Size(2))
+
+pub struct Good {
+    pub name: string
+    secret = 1
+}
+
+fn hidden() -> int => missing

@@ -1,0 +1,19 @@
+import goods.*
+import shop.*
+import stage.*
+
+pub const sellers = 2
+
+pub guest Buyer(coins: int) {
+    on enter {}
+}
+
+pub guest Seller {
+    title: string => "seller"
+}
+
+pub fn total(_ shop: Shop) -> int {
+    var sum = 0
+    for good in shop.sold { sum += good.price + good.earned() }
+    return sum
+}

@@ -66,7 +66,7 @@ fn byName(body: *Body, written: @FieldType(tree.Expr.Is, "name"), given: Argumen
     return switch (found) {
         .declared => |declared| onItem(body, declared, written.types, given, wanted, span),
         .given => |each| if (each.is == .type) make(body, each.is.type, given, span) else body.fail(name_span, "{s} is a number", .{name}),
-        .module => body.fail(name_span, "{s} is a library", .{name}),
+        .module => |module| body.fail(name_span, "{s} is a {s}", .{ name, module.what() }),
     };
 }
 
@@ -75,8 +75,7 @@ fn byMember(body: *Body, member: Member, given: Arguments, wanted: ?*const Type,
     if (try values.outsideName(body, member.of)) |outside| switch (outside) {
         .type => |type_| return caseOf(body, type_, name, given, span),
         .module => |module| {
-            const declared = names.publicName(module, name) orelse
-                return body.fail(member.name.span, "{s} has nothing called {s}{f}", .{ module.name, name, close.inModule(name, module) });
+            const declared = try names.inModule(body.checker, body.scope, module, name, member.name.span);
             return onItem(body, declared, member.types, given, wanted, span);
         },
     };
@@ -103,7 +102,7 @@ fn onNamedMember(body: *Body, of: *const Expr, name: tree.Name, given: Arguments
 fn onMember(body: *Body, of: *const Expr, found: members.Found, name: []const u8, given: Arguments, wanted: ?*const Type, name_span: Span, span: Span) Error!*const Expr {
     switch (found) {
         .member => |member| if (member.declared == .function) {
-            try values.needPublic(body, member.scope.module, member.public, name, name_span);
+            try values.needPublic(body, member.scope.module, member.public or members.isOffered(of.type, name), name, name_span);
             return onValue(body, member, of, name_span, given, wanted, span);
         },
         .promise => |index| {
@@ -124,7 +123,7 @@ fn onMember(body: *Body, of: *const Expr, found: members.Found, name: []const u8
             return body.expr(try body.plain(.nothing), .{ .remove = of });
         },
         .through => |way| {
-            const inside = try values.ofValue(body, of, way.step.*, name, name_span);
+            const inside = try values.whatIsUsed(body, of, way.step.*, name, name_span);
             return onMember(body, inside, way.then.*, name, given, wanted, name_span, span);
         },
         .handler => if (body.waited != null) return handlers.answered(body, of, .{ .text = name, .span = name_span }, given, span),
