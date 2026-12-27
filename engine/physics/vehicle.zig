@@ -583,7 +583,6 @@ const Trip = struct {
         const before = movers[own].velocity;
         for (contacts) |*contact| contact.start(movers);
         for (contacts) |*contact| contact.solve(movers, &self.pace, .correct);
-        self.jolts += movers[own].velocity - before;
 
         movers[own].move(self.pace.seconds);
         for (movers[first_other..][0..other_count]) |*mover| mover.move(self.pace.seconds);
@@ -593,6 +592,7 @@ const Trip = struct {
             self.hardest = contact.push;
             self.jolt.at = movers[own].position + movers[own].turned.apply(contact.at_a);
         }
+        self.jolts += movers[own].velocity - before;
     }
 
     fn end(self: *Trip, others: []Heavy) void {

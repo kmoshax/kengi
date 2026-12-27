@@ -1,7 +1,10 @@
 //! Something that moves and can be pushed, as whoever bumps into it sees it: loose things, vehicles.
 const math = @import("math");
 const physics = @import("physics.zig");
+const Hull = @import("hull.zig").Hull;
+const Matrix = @import("matrix.zig").Matrix;
 const Mover = @import("mover.zig").Mover;
+const touch = @import("touch.zig");
 const V3 = math.V3;
 
 pub const Heavy = extern struct {
@@ -11,6 +14,10 @@ pub const Heavy = extern struct {
     life: u32,
     /// Tells it apart from all others in the world.
     key: u32,
+    /// Where it belongs to knows by this what else there is to say about it.
+    kind: u32 = 0,
+    /// Somebody decides where it goes.
+    is_led: bool = false,
     position: [3]f32,
     rotation: [4]f32,
     velocity: [3]f32,
@@ -39,6 +46,22 @@ pub const Heavy = extern struct {
         box.key = self.key;
         box.is_fixed = self.mass == 0;
         return box;
+    }
+
+    /// Whether anything of them is in the same place.
+    pub fn overlaps(self: *const Heavy, other: *const Heavy) bool {
+        const turned: Matrix = .fromRotation(self.rotation);
+        const other_turned: Matrix = .fromRotation(other.rotation);
+        var hull: Hull = undefined;
+        var other_hull: Hull = undefined;
+        for (self.allBoxes()) |piece| {
+            hull.setBox(@as(V3, self.position) + turned.apply(piece.middle), turned, piece.half);
+            for (other.allBoxes()) |other_piece| {
+                other_hull.setBox(@as(V3, other.position) + other_turned.apply(other_piece.middle), other_turned, other_piece.half);
+                if (touch.find(.{ .hull = &hull, .radius = 0 }, .{ .hull = &other_hull, .radius = 0 }, 0).count > 0) return true;
+            }
+        }
+        return false;
     }
 
     pub fn mover(self: *const Heavy) Mover {

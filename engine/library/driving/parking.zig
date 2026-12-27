@@ -149,7 +149,7 @@ pub fn strike(parking: *Parking, number: usize, heavy: physics.Heavy) void {
     const place = for (&parking.struck) |*struck| {
         if (struck.number == number or struck.number == 0) break struck;
     } else return;
-    if (place.number == 0 and math.length(@as(V3, heavy.faster)) < wakes) return;
+    if (place.number == 0 and (math.length(@as(V3, heavy.faster)) < wakes or isTaken(parking, @intCast(number)))) return;
 
     if (place.number == 0) place.* = .{ .number = @intCast(number), .faster = @splat(0), .spun = @splat(0) };
     place.faster += @as(V3, heavy.faster);

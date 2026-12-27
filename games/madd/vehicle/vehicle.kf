@@ -66,11 +66,12 @@ pub entity Vehicle(max: 64) {
         return wheel.isGone || wheel.number != chassis.number ? chassis : wheel
     }
 
-    /// The same for whoever sits before this screen. They drive it now, or have just left it, and others hear of that later.
+    /// The same for whoever sits before this screen. They drive it now, have just left it or have pushed it, and
+    /// others hear of that later.
     pub fn seen() -> Chassis {
         for player in Player.all {
             if !player.isLocal { continue }
-            if let wheel = player.wheel { if wheel.number == chassis.number { return wheel } }
+            if let wheel = player.wheel { return wheel.number == chassis.number ? wheel : wheel.sees(now()) }
         }
         return now()
     }

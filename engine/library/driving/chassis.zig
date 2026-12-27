@@ -119,13 +119,16 @@ pub fn store(own: *Chassis, state: *const State) void {
     }
 }
 
-pub fn heavyOf(own: *const Chassis, index: usize, life: u16) physics.Heavy {
-    return heavyAt(own.make, own.number, .{
+/// `is_led` while somebody drives it.
+pub fn heavyOf(own: *const Chassis, index: usize, life: u16, is_led: bool) physics.Heavy {
+    var heavy = heavyAt(own.make, own.number, .{
         .position = @floatCast(own.position),
         .rotation = rotation.ofAngles(engine.anglesOf(own.facing)),
         .velocity = @floatCast(own.velocity),
         .spin = @floatCast(own.spin),
     }, index, life);
+    heavy.is_led = is_led;
+    return heavy;
 }
 
 const Moving = struct { position: V3, rotation: rotation.Q, velocity: V3, spin: V3 };
@@ -134,6 +137,7 @@ pub fn heavyAt(own: Make, number: i64, moving: Moving, index: usize, life: u16) 
     const kind = knownMake(own);
     return .{
         .part = 0,
+        .kind = own.number + 1,
         .index = @intCast(index),
         .life = life,
         .key = keyOf(number),
@@ -148,10 +152,21 @@ pub fn heavyAt(own: Make, number: i64, moving: Moving, index: usize, life: u16) 
     };
 }
 
-/// No entity has one of these, and there is one for each of its boxes.
-fn keyOf(number: i64) u32 {
-    return 1 << 31 | @as(u32, @intCast(number)) * physics.Heavy.most_boxes;
+/// Nothing for what is no vehicle.
+pub fn makeOf(heavy: *const physics.Heavy) ?*const physics.Make {
+    return if (heavy.kind == 0) null else &makes[heavy.kind - 1];
 }
+
+/// No entity has one of these, and there is one for each of its boxes.
+pub fn keyOf(number: i64) u32 {
+    return no_entity | @as(u32, @intCast(number)) * physics.Heavy.most_boxes;
+}
+
+pub fn numberOf(heavy: *const physics.Heavy) i64 {
+    return (heavy.key & ~no_entity) / physics.Heavy.most_boxes;
+}
+
+const no_entity: u32 = 1 << 31;
 
 pub fn velocityAt(own: *const Chassis, place: V3) V3 {
     return @as(V3, @floatCast(own.velocity)) + math.cross(@floatCast(own.spin), place - @as(V3, @floatCast(own.position)));

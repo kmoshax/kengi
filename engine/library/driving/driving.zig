@@ -6,6 +6,8 @@ const physics = @import("physics");
 const chassis = @import("chassis.zig");
 const Chassis = chassis.Chassis;
 const parking = @import("parking.zig");
+const pushes = @import("pushes.zig");
+const step = @import("step.zig").step;
 const Vehicles = @import("vehicles.zig").Vehicles;
 const rotation = math.rotation;
 const vehicle = physics.vehicle;
@@ -14,25 +16,6 @@ const splat = math.splat;
 
 /// The game calculates with twice as many digits.
 const Place = @Vector(3, f64);
-
-/// In quick.zig, beside the libraries.
-extern fn kengi_drive(
-    near: *const physics.Near,
-    make: *const physics.Make,
-    state: *vehicle.State,
-    wish: *const vehicle.Wish,
-    others: [*]physics.Heavy,
-    other_count: usize,
-    seconds: f32,
-    jolt: *vehicle.Jolt,
-) void;
-
-/// Whoever is bumped into is seen a moment ago, and has not moved yet there. So long it is expected where the bump sends it.
-const unseen_for = 0.3;
-/// Who has hardly felt anything still stands in the way.
-const felt = 0.3;
-/// What has less than this part of the mass flies away and is not felt twice.
-const light = 0.12;
 
 /// Slower than this for so many seconds is standing still.
 const nearly_still = 0.03;
@@ -60,7 +43,6 @@ pub const placesToPark = parking.placesToPark;
 pub const firstNumbered = parking.firstNumbered;
 pub const without = parking.without;
 
-var near: physics.Near = .{};
 var heavies: physics.Heavies = .{};
 
 const Fluids = struct {
@@ -85,80 +67,39 @@ pub fn driven(before: Chassis, wish: anytype, dt: f64) struct { Chassis, f64, Pl
     var state = chassis.stateOf(&before);
     const wet = vehicle.swim(own, &state, Fluids, @floatCast(1 - before.soaked), seconds);
     next.soaked = soakedAfter(before.soaked, wet, dt);
-    findOthers(&next, own, &state, seconds);
+    findOthers(&next, own, &state, wish.isLeft, seconds);
 
-    var jolt: vehicle.Jolt = .{};
-    kengi_drive(&near, own, &state, &wanted, &heavies.list, heavies.count, seconds, &jolt);
+    const jolt = step(own, &state, wanted, heavies.all(), seconds);
     engine.jolt(heavies.all());
 
     next.works = if (wanted.is_left or wanted.is_dead) 0 else @abs(wish.pedal);
-    remember(&next, own.mass, dt);
     chassis.store(&next, &state);
+    pushes.remember(&next, own.mass, &heavies, seconds);
     const is_wanted = wish.pedal != 0 and !wanted.is_dead;
     rest(&next, &before, !is_wanted and wet == 0, dt);
     return .{ next, jolt.speed, @as(V3, jolt.at) };
 }
 
-/// What stands around it, and what it may push.
-fn findOthers(own: *Chassis, kind: *const physics.Make, state: *const vehicle.State, seconds: f32) void {
+/// What it may push.
+fn findOthers(own: *Chassis, kind: *const physics.Make, state: *const vehicle.State, is_left: bool, seconds: f32) void {
     const bounds = vehicle.boundsOf(kind, state.position, state.velocity, seconds);
-    near.find(engine.withoutEntities(), bounds.low, bounds.high);
-
-    Vehicles.asking = own.number;
+    const around = splat(if (pushes.hasAny(own)) pushes.searched else 0);
+    Vehicles.asking = .{ .number = own.number, .is_left = is_left };
     defer Vehicles.asking = null;
     heavies.count = 0;
-    engine.heaviesBetween(bounds.low, bounds.high, &heavies);
-
-    var kept: usize = 0;
-    for (heavies.all()) |heavy| {
-        const place = &heavies.list[kept];
-        place.* = heavy;
-        if (bumpedInto(own, heavy.key)) |bumped| {
-            if (bumped.isNothing) continue;
-            place.position = @as(V3, heavy.position) + @as(V3, @floatCast(bumped.moved));
-            place.velocity = @as(V3, heavy.velocity) + @as(V3, @floatCast(bumped.speed));
-        }
-        kept += 1;
-    }
-    heavies.count = kept;
-}
-
-const Bumped = @typeInfo(@FieldType(Chassis, "bumped")).array.child;
-
-fn bumpedInto(own: *Chassis, key: u32) ?*Bumped {
-    for (&own.bumped) |*bumped| if (bumped.who == @as(i64, key) + 1 and bumped.until > engine.clock()) return bumped;
-    return null;
-}
-
-/// In the place of whatever was bumped into the longest ago.
-fn newBumped(own: *Chassis, key: u32) *Bumped {
-    var oldest = &own.bumped[0];
-    for (&own.bumped) |*bumped| {
-        if (bumped.until < oldest.until) oldest = bumped;
-    }
-    oldest.* = .{ .who = @as(i64, key) + 1, .until = 0, .isNothing = false, .speed = @splat(0), .moved = @splat(0) };
-    return oldest;
-}
-
-fn remember(own: *Chassis, mass: f32, dt: f64) void {
-    for (heavies.all()) |heavy| {
-        const has_felt = math.length(@as(V3, heavy.faster)) > felt;
-        const known = bumpedInto(own, heavy.key);
-        const bumped = known orelse if (has_felt) newBumped(own, heavy.key) else continue;
-        if (has_felt) bumped.until = engine.clock() + unseen_for;
-        bumped.isNothing = heavy.mass < mass * light;
-        bumped.speed += @as(V3, heavy.faster);
-        bumped.moved += bumped.speed * @as(Place, @splat(dt));
-    }
+    engine.heaviesBetween(bounds.low - around, bounds.high + around, &heavies);
+    pushes.expect(own, &heavies);
 }
 
 pub fn passing(before: Chassis, entity: anytype) Chassis {
     var next = before;
-    const key = @as(u32, entity.at.thing) << 16 | entity.at.slot;
-    const bumped = bumpedInto(&next, key) orelse newBumped(&next, key);
-    bumped.until = engine.clock() + unseen_for;
-    bumped.isNothing = true;
+    pushes.forget(&next, @as(u32, entity.at.thing) << 16 | entity.at.slot);
     return next;
+}
+
+/// How `other` looks to whoever drives `own` at this moment.
+pub fn expected(own: Chassis, other: Chassis) Chassis {
+    return pushes.shown(&own, other);
 }
 
 /// What stands still costs nothing, and only looks now and then whether something was taken from below it.
@@ -200,7 +141,7 @@ pub fn pushed(own: Chassis, by: Place, at: Place) struct { Place, Place } {
 pub fn speedAt(own: Chassis, body: anytype, within: f64) ?Place {
     const place: V3 = @floatCast(body.center);
     const reach = @as(V3, @floatCast(body.size)) * splat(0.5) + splat(@floatCast(within));
-    const heavy = chassis.heavyOf(&own, 0, 0);
+    const heavy = chassis.heavyOf(&own, 0, 0, true);
     var found: physics.Near = .{};
     var boxes: [physics.Heavy.most_boxes]physics.TurnedBox = undefined;
     for (heavy.allBoxes(), boxes[0..heavy.box_count]) |piece, *box| box.* = heavy.turnedBox(piece);

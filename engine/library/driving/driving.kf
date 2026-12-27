@@ -94,9 +94,13 @@ pub struct Parking {
     /// The one that had this number in the beginning, whoever has it now.
     pub fn first(_ number: int) -> Parked? => firstNumbered(number)
 
-    /// A bit for each that is not there any more, with that of number 1 first. `and` has just been taken before this screen, and the
-    /// server has not said so yet.
-    pub fn gone(and: int?) -> [int; 64] => and == null ? taken : without(self, and ?? 1)
+    /// A bit for each that is not there any more, with that of number 1 first. What is in `and` has just been taken before this
+    /// screen, and the server has not said so yet.
+    pub fn gone(and: [int]) -> [int; 64] {
+        var rest = self
+        for number in and { rest.taken = without(rest, number) }
+        return rest.taken
+    }
 
     /// Nothing when somebody has already taken it.
     pub fn take(_ number: int) -> Chassis? {
@@ -161,7 +165,7 @@ pub struct Chassis {
     /// Somebody else has it now. It is only there to be seen.
     pub var isGone = false
     turnings: [Turning; 6] = [Turning(); 6]
-    bumped: [Bumped; 6] = [Bumped(); 6]
+    pushes: [Pushed; 4] = [Pushed(); 4]
     shift: s = 0
     /// How long it has not moved.
     rests: s = 0
@@ -201,8 +205,15 @@ pub struct Chassis {
         rests = 0
     }
 
-    /// For a third of a second it goes through what the game is about to take out of its way.
+    /// It goes through what the game is about to take out of its way.
     pub fn pass(_ entity: Entity) { self = passing(self, entity) }
+
+    /// How another one looks to whoever drives this one. What they have just bumped into goes off at once, although everybody else sees it
+    /// go a moment later.
+    pub fn sees(_ other: Chassis) -> Chassis => expected(self, other)
+
+    /// The numbers of all that look so.
+    pub fn pushed() -> [int] => (0..<pushes.count).map(place => pushes[place].number).filter(number => number != 0)
 
     /// How fast that part of it goes which touches somebody, or nothing when it is farther away than `within`.
     pub fn touching(_ body: Box, within: m = 0.1m) -> vec3<m/s>? => speedAt(self, body, within)
@@ -260,15 +271,19 @@ struct Turning {
     angle: rad = 0
 }
 
-/// Something that it has just bumped into. Whoever drives sees a moment later what became of that.
-struct Bumped {
+/// Something that it has just bumped into, where that is now. Whoever drives sees it a moment ago.
+struct Pushed {
     who = 0
-    until: s = 0
+    /// Of a vehicle, or 0.
+    number = 0
+    /// When it was touched last.
+    felt: s = 0
     /// So light that nobody feels it again.
     isNothing = false
-    /// How much faster it goes by that, and how far it has come.
-    speed: vec3<m/s> = 0
-    moved: vec3<m> = 0
+    position: vec3<m> = 0
+    facing = Look()
+    velocity: vec3<m/s> = 0
+    spin: vec3<rad/s> = 0
 }
 
 /// Where somebody stands who was in the way of a vehicle: beside it, or on it.
@@ -276,6 +291,7 @@ pub native fn madeWay(_ at: vec3<m>, size: vec3<m>) -> vec3<m>
 
 native fn driven(_ chassis: Chassis, _ wish: Wish, _ dt: s) -> (Chassis, m/s, vec3<m>)
 native fn pushed(_ chassis: Chassis, _ by: vec3<kg*m/s>, _ at: vec3<m>) -> (vec3<m/s>, vec3<rad/s>)
+native fn expected(_ own: Chassis, _ other: Chassis) -> Chassis
 native fn passing(_ chassis: Chassis, _ entity: Entity) -> Chassis
 native fn speedAt(_ chassis: Chassis, _ body: Box, _ within: m) -> vec3<m/s>?
 native fn revsOf(_ chassis: Chassis) -> float

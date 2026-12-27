@@ -52,10 +52,17 @@ pub entity Fleet(max: 1) {
 
     on view {
         let mine = Player.all.find(player => player.isLocal)
-        drawStill(count: parking.places, gone: parking.gone(and: mine?.wheel?.number), place => drawParked(place + 1))
+        let wheel = mine?.wheel
+        let taken: [int] = wheel == null ? [] : [wheel?.number ?? 0] + (wheel?.pushed() ?? [])
+        drawStill(count: parking.places, gone: parking.gone(and: taken), place => drawParked(place + 1))
 
-        // Whoever has just taken one drives it before the server has said so.
-        if let wheel = mine?.wheel { if vehicleNumbered(wheel.number) == null { drawVehicle(kindOf(wheel.make), wheel, panesUntil: smallForm) } }
+        // Whoever has just taken one, or bumped into it, sees it go before the server has said so.
+        for number in taken { if vehicleNumbered(number) == null { drawTaken(number, wheel ?? return) } }
+    }
+
+    fn drawTaken(_ number: int, _ wheel: Chassis) {
+        let own = number == wheel.number ? wheel : wheel.sees((parking.first(number) ?? return).chassis())
+        drawVehicle(kindOf(own.make), own, panesUntil: smallForm)
     }
 
     fn drawParked(_ number: int) {
