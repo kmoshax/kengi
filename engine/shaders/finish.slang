@@ -33,7 +33,6 @@ float3 enlarged(int which, float2 uv) {
     return color;
 }
 
-/// They are read one after the other, which takes a weak card longer than all the rest of this.
 static const int sample_count = is_strong ? 1024 : 192;
 
 /// Places spread evenly over the picture, by steps of the golden ratio. The middle matters most.
@@ -62,9 +61,15 @@ float levelOf(float steps) {
     return clamp((steps - darkest_step) * steps_in_one, 0, area_steps - 1.001);
 }
 
+/// A weak card looks at every fourth area in each picture. What is around a place changes slowly.
+bool hasTurn(uint2 area) {
+    if (is_strong || frame.before.is_known == 0) return true;
+    return (area.x + 2 * area.y + frame.tick) % 4 == 0;
+}
+
 [shader("compute")] [numthreads(8, 8, 1)]
 void sortLight(uint3 id : SV_DispatchThreadID) {
-    if (id.x >= area_columns || id.y >= area_rows) return;
+    if (id.x >= area_columns || id.y >= area_rows || !hasTurn(id.xy)) return;
 
     float2 found[area_steps];
     for (int i = 0; i < area_steps; i++) found[i] = 0;
@@ -83,7 +88,7 @@ void sortLight(uint3 id : SV_DispatchThreadID) {
 
 [shader("compute")] [numthreads(8, 8, 1)]
 void mixAreas(uint3 id : SV_DispatchThreadID) {
-    if (id.x >= area_columns || id.y >= area_rows) return;
+    if (id.x >= area_columns || id.y >= area_rows || !hasTurn(id.xy)) return;
 
     static const int3 last = int3(area_columns, area_rows, area_steps) - 1;
     for (int level = 0; level < area_steps; level++) {
@@ -127,20 +132,6 @@ float takenIn(float3 light, float2 uv) {
     return frame.adapted.exposure * exp2(change);
 }
 
-/// Tells how much of the picture is only white or only black.
-void judge() {
-    float burnt = 0;
-    float black = 0;
-    for (int i = 0; i < sample_count; i++) {
-        float3 light = lightThrough(samplePlace(i));
-        float shown = brightness(film(light * takenIn(light, samplePlace(i))));
-        burnt += shown > 0.9 ? 1 : 0;
-        black += shown < 0.001 ? 1 : 0;
-    }
-    frame.broken.burnt = burnt / sample_count;
-    frame.broken.black = black / sample_count;
-}
-
 /// Who meets a white field with the usual light gets a gray one, so photographers give snow about one step more. Rooms are not full of it,
 /// and darker than the snow outside.
 float forSnow(float average) {
@@ -149,23 +140,37 @@ float forSnow(float average) {
     return exp2(more_steps * frame.weather.white * saturate(average / max(snow_light, 1e-4)));
 }
 
+/// What was seen at some places of the picture: how bright they are, in steps of twice as much, and how many are shown only white or only
+/// black.
+struct Looked {
+    float steps;
+    float burnt;
+    float black;
+};
+
+static const uint looking_together = 64;
+groupshared Looked looked[looking_together];
+
+Looked lookAt(float2 place) {
+    float3 light = lightThrough(place);
+    Looked one = { log2(clamp(brightness(light), 0.002, 8)), 0, 0 };
+    if (frame.broken == nullptr || frame.adapted.exposure <= 0) return one;
+
+    float shown = brightness(film(light * takenIn(light, place)));
+    one.burnt = shown > 0.9 ? 1 : 0;
+    one.black = shown < 0.001 ? 1 : 0;
+    return one;
+}
+
 /// An eye opens and closes slowly, and only so far that shade stays darker than sunlight. Whoever suddenly looks at something else has
 /// eyes that are used to it already.
-[shader("compute")] [numthreads(1, 1, 1)]
-void adapt() {
+void adaptTo(float average) {
     /// How bright an open landscape is by day, and how much light the film then gets.
     static const float usual = 0.4;
     static const float usual_light = 0.8;
     /// Of the difference to that, 1 would take away all.
     static const float share = 0.6;
 
-    float sum = 0;
-    for (int i = 0; i < sample_count; i++) {
-        float3 color = lightThrough(samplePlace(i));
-        sum += log2(clamp(brightness(color), 0.002, 8));
-    }
-
-    float average = sum / sample_count;
     float wanted = usual_light * pow(usual / exp2(average), share) * forSnow(exp2(average));
     float before = frame.adapted.exposure;
     float seconds = clamp(frame.time - frame.adapted.time, 0, 0.1);
@@ -174,7 +179,32 @@ void adapt() {
     frame.adapted.exposure = is_used_to_it ? wanted : before * pow(wanted / before, part);
     frame.adapted.average = lerp(frame.adapted.average, average, part);
     frame.adapted.time = frame.time;
-    if (frame.broken != nullptr) judge();
+}
+
+/// Many threads look at a few places each. If one looked at all of them, the whole GPU would wait for it.
+[shader("compute")] [numthreads(looking_together, 1, 1)]
+void adapt(uint thread : SV_GroupIndex) {
+    Looked own = {};
+    for (int i = thread; i < sample_count; i += looking_together) {
+        Looked one = lookAt(samplePlace(i));
+        own.steps += one.steps;
+        own.burnt += one.burnt;
+        own.black += one.black;
+    }
+    looked[thread] = own;
+    GroupMemoryBarrierWithGroupSync();
+    if (thread != 0) return;
+
+    Looked all = {};
+    for (uint i = 0; i < looking_together; i++) {
+        all.steps += looked[i].steps / sample_count;
+        all.burnt += looked[i].burnt / sample_count;
+        all.black += looked[i].black / sample_count;
+    }
+    adaptTo(all.steps);
+    if (frame.broken == nullptr) return;
+    frame.broken.burnt = all.burnt;
+    frame.broken.black = all.black;
 }
 
 /// What shines spreads a little, as in an eye or a lens. Each picture is a quarter the size of the one before.
@@ -211,6 +241,9 @@ void glow(uint3 id : SV_DispatchThreadID) {
 
 /// Gives edges back the sharpness that they lost while many pictures were put together, without going past their surroundings.
 float3 sharpened(int2 pixel, int2 size) {
+    // `enlarge` does it when the picture is made larger.
+    if (size.y < int(frame.picture.y)) return fromMild(textures[gathered_read + gathered_now].Load(int3(pixel, 0)).rgb);
+
     static const float strength = 0.35;
     static const int2 ways[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
     int from = gathered_read + gathered_now;
@@ -276,7 +309,7 @@ void finishPixel(int2 pixel, float2 size, float3 color, Around around) {
 
     // One step of noise, so slow gradients do not show bands.
     color += (hash(float3(pixel, frac(frame.time) * 61)) - 0.5) / 255;
-    images[screen][pixel] = float4(color, 1);
+    images[finished_written][pixel] = float4(color, 1);
 }
 
 /// Of a strong card each thread finishes one pixel, of a weak one four that lie together.
@@ -285,7 +318,7 @@ void finish(uint3 id : SV_DispatchThreadID) {
     static const int beside = is_strong ? 1 : 2;
 
     uint width, height;
-    images[screen].GetDimensions(width, height);
+    images[finished_written].GetDimensions(width, height);
     int2 first = int2(id.xy) * beside;
     if (first.x >= width || first.y >= height) return;
 
@@ -301,4 +334,34 @@ void finish(uint3 id : SV_DispatchThreadID) {
     Around around = { glowAt(uv) };
     around.taken_in = takenIn(lerp(middle, around.glow, glow_share), uv);
     for (int i = 0; i < beside * beside; i++) finishPixel(min(first + int2(i & 1, i >> 1), size - 1), size, color[i], around);
+}
+
+/// Makes the finished picture as large as the screen, and gives edges back what they lose by that, without going past their surroundings.
+[shader("compute")] [numthreads(8, 8, 1)]
+void enlarge(uint3 id : SV_DispatchThreadID) {
+    static const float strength = 0.3;
+
+    uint2 size;
+    images[screen].GetDimensions(size.x, size.y);
+    if (any(id.xy >= size)) return;
+
+    uint2 from;
+    textures[finished_read].GetDimensions(from.x, from.y);
+    SharpReads reads = SharpReads((id.xy + 0.5) / float2(size), float2(from));
+
+    float3 color = 0;
+    float3 low = 1;
+    float3 high = 0;
+    float3 beside = 0;
+    float total = 0;
+    for (int i = 0; i < 5; i++) {
+        float3 one = textures[finished_read].SampleLevel(smooth, reads.at[i].xy, 0).rgb;
+        color += one * reads.at[i].z;
+        total += reads.at[i].z;
+        low = min(low, one);
+        high = max(high, one);
+        beside += i == 0 ? 0 : one / 4;
+    }
+    color /= total;
+    images[screen][id.xy] = float4(clamp(color + (color - beside) * strength, low, high), 1);
 }

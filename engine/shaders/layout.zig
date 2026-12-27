@@ -608,15 +608,16 @@ pub const Read = enum(u32) {
     /// All pictures so far in one. They take turns: one is read while the other is written.
     gathered_read,
     other_gathered_read,
+    finished_read,
     /// What falls before everything else, which is new in each picture. Its colours are multiplied already by how much they hide.
     falling_read,
 };
 
 /// Pictures the shaders write.
-pub const Written = enum(u32) { screen, hdr_written, air_written, glow_written, glow_wide_written, glow_widest_written, behind_written, sky_written, gathered_written, other_gathered_written };
+pub const Written = enum(u32) { screen, hdr_written, air_written, glow_written, glow_wide_written, glow_widest_written, behind_written, sky_written, gathered_written, other_gathered_written, finished_written };
 
 /// Places for each of the two. Every one is filled, because a shader may only declare places that hold something.
-pub const picture_places = 16;
+pub const picture_places = 17;
 
 /// The most pieces that the world can be made of.
 pub const piece_places = 8;

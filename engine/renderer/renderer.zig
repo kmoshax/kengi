@@ -27,6 +27,7 @@ const Shadows = @import("shadows.zig").Shadows;
 const Shelf = @import("scans").Shelf;
 const Targets = targets.Targets;
 pub const Times = @import("clock.zig").Times;
+pub const Measured = @import("clock.zig").Measured;
 const Turn = @import("turn.zig").Turn;
 const Weather = @import("weather.zig").Weather;
 const Bindings = drawing.Bindings;
@@ -83,6 +84,7 @@ const Finish = drawing.Pipelines("finish", .{
     .mix_areas = Computing{ .shader = "mixAreas" },
     .adapt = Computing{ .shader = "adapt" },
     .finish = Computing{ .shader = "finish" },
+    .enlarge = Computing{ .shader = "enlarge" },
 });
 
 /// How many there are in this picture of what the game draws itself.
@@ -193,7 +195,7 @@ pub const Renderer = struct {
         gpu.who = "air";
         const air: Air = try .init(&gpu);
         gpu.who = "targets";
-        const images: Targets = try .init(&gpu, settings.width, settings.height, false, false);
+        const images: Targets = try .init(&gpu, .{ .width = settings.width, .height = settings.height }, false, false);
         images.bind(&bindings, shadows.image, air.sky);
         gpu.who = "probes";
         const light: Light = try .init(&gpu);
@@ -370,11 +372,12 @@ pub const Renderer = struct {
     fn fitTargets(self: *Renderer, width: u32, height: u32, looks_behind: bool, falls: bool) !void {
         const old = &self.targets;
         const has_weather = falls or old.falling != null;
-        if (width == old.width and height == old.height and looks_behind == (old.behind != null) and has_weather == (old.falling != null)) return;
+        const canvas = self.resolution.canvas;
+        if (width == old.width and height == old.height and canvas == old.share and looks_behind == (old.behind != null) and has_weather == (old.falling != null)) return;
         const gpu = &self.gpu;
         gpu.who = "targets";
         defer gpu.who = "core";
-        const new: Targets = try .init(gpu, width, height, looks_behind, has_weather);
+        const new: Targets = try .init(gpu, .{ .width = width, .height = height, .share = canvas }, looks_behind, has_weather);
         old.free(gpu);
         self.targets = new;
         self.movement.forget();
@@ -390,7 +393,10 @@ pub const Renderer = struct {
 
         var image: u32 = 0;
         if (self.window) |*window| {
-            if (window.old) try window.make(gpu);
+            if (window.old) {
+                try window.make(gpu);
+                if (window.speed()) |speed| self.resolution.aimAt(speed);
+            }
             const is_hidden = window.chain == null;
             if (is_hidden) return null;
             image = try window.next(gpu, turn.acquired) orelse return null;
@@ -525,7 +531,7 @@ pub const Renderer = struct {
         const level = boxes[0..@min(shared.level_count, boxes.len)];
 
         const shape = @as(f32, @floatFromInt(self.targets.width)) / @as(f32, @floatFromInt(self.targets.height));
-        self.drawn = self.resolution.of(self.targets.width, self.targets.height);
+        self.drawn = self.resolution.of(self.targets.inner);
         const is_seen = camera.view > 0;
         var frame = view.look(if (is_seen) camera else .{}, shape, Movement.offsetOf(self.count, self.drawn), shared, time);
         frame.turn = Movement.turnOf(self.count);
@@ -763,7 +769,7 @@ pub const Renderer = struct {
     /// Adds this picture to all before it.
     fn gatherPicture(self: *Renderer, commands: c.VkCommandBuffer, frame: *const shaders.Frame) void {
         const wide = self.groupWidth();
-        vk.compute(commands, self.gather.get(.gather), groups(self.targets.width, wide), groups(self.targets.height, wide));
+        vk.compute(commands, self.gather.get(.gather), groups(self.targets.inner[0], wide), groups(self.targets.inner[1], wide));
         vk.finishWriting(commands, self.targets.gathered[frame.tick % 2]);
     }
 
@@ -778,7 +784,11 @@ pub const Renderer = struct {
         vk.compute(commands, self.finish.get(.mix_areas), groups(shaders.area_columns, 8), groups(shaders.area_rows, 8));
         vk.compute(commands, self.finish.get(.adapt), 1, 1);
         const wide = self.groupWidth();
-        vk.compute(commands, self.finish.get(.finish), groups(self.targets.width, wide), groups(self.targets.height, wide));
+        vk.compute(commands, self.finish.get(.finish), groups(self.targets.inner[0], wide), groups(self.targets.inner[1], wide));
+        if (self.targets.finished) |finished| {
+            vk.finishWriting(commands, finished);
+            vk.compute(commands, self.finish.get(.enlarge), groups(self.targets.width, 8), groups(self.targets.height, 8));
+        }
         vk.finishWriting(commands, self.targets.screen);
         showCpu(commands);
     }

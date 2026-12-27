@@ -159,7 +159,8 @@ const Report = struct {
         try self.out.print("drawing: {s}, {d}x{d} drawn at {d}x{d}\n", .{
             std.mem.sliceTo(&renderer.gpu.name, 0), renderer.targets.width, renderer.targets.height, renderer.drawn[0], renderer.drawn[1],
         });
-        for (self.session.times[0..self.session.look_count], 1..) |*times, number| {
+        for (self.session.times[0..self.session.look_count], 1..) |*measured, number| {
+            const times = &measured.average;
             // A weak GPU draws fewer pixels until it is fast enough, which is not known yet in a short match.
             const is_slow = renderer.gpu.strong and times.total > longest_picture;
             try self.accuse(is_slow, "the GPU takes {d:.1} ms for a picture", .{times.total});
@@ -169,6 +170,10 @@ const Report = struct {
             try self.out.writeAll(", of it");
             for (std.enums.values(draw.Part)) |part| try self.out.print("  {t} {d:.2}", .{ part, times.parts.get(part) });
             try self.out.print(". CPU {d:.2} ms, shown {d:.1} ms after the hands were read\n", .{ times.cpu, times.age });
+
+            try self.out.print("  GPU {d:.2} ms in the quickest quarter, of it", .{measured.quickest.total});
+            for (std.enums.values(draw.Part)) |part| try self.out.print("  {t} {d:.2}", .{ part, measured.quickest.parts.get(part) });
+            try self.out.writeAll("\n");
         }
     }
 

@@ -106,7 +106,7 @@ pub const Session = struct {
     /// Metres each player walked.
     walked: [2]f32 = @splat(0),
     /// What the GPU needed for each look.
-    times: [Looks.most]draw.Times = undefined,
+    times: [Looks.most]draw.Measured = undefined,
     look_count: usize = 0,
     /// When the present look began.
     look_began: f32 = 0,
@@ -540,13 +540,13 @@ pub const Session = struct {
     }
 
     fn measure(self: *Session, look: Look) !void {
-        var all: draw.Times = .{};
         for (0..left_by_others) |_| try self.playOn(look);
-        for (0..measured) |_| {
+        var times: [measured]draw.Times = undefined;
+        for (&times) |*one| {
             try self.playOn(look);
-            all.add(self.renderer.?.times);
+            one.* = self.renderer.?.times;
         }
-        self.times[self.look_count] = all.dividedBy(measured);
+        self.times[self.look_count] = .of(&times);
     }
 
     fn photograph(self: *Session, look: Look) !void {

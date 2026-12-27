@@ -39,17 +39,29 @@ float3 spreadDirection(uint i, uint count, float2 turned) {
     return float3(cos(angle) * radius, height, sin(angle) * radius);
 }
 
-/// The light on open land comes from the sky and from the ground, and nothing is in its way.
-[shader("compute")] [numthreads(1, 1, 1)]
-void lookAtSky() {
+static const uint looking_together = 64;
+groupshared Probe looked[looking_together];
+
+/// The light on open land comes from the sky and from the ground, and nothing is in its way. Many threads look in a few directions each.
+[shader("compute")] [numthreads(looking_together, 1, 1)]
+void lookAtSky(uint thread : SV_GroupIndex) {
     static const uint direction_count = 256;
 
-    Probe probe = {};
-    for (uint i = 0; i < direction_count; i++) {
+    Probe own = {};
+    for (uint i = thread; i < direction_count; i += looking_together) {
         float3 direction = spreadDirection(i, direction_count, 0);
         float4 light = float4(min(sky(direction), 4), 0) / direction_count;
-        probe.all += light;
-        for (int axis = 0; axis < 3; axis++) probe.side[axis] += light * direction[axis] * 3;
+        own.all += light;
+        for (int axis = 0; axis < 3; axis++) own.side[axis] += light * direction[axis] * 3;
+    }
+    looked[thread] = own;
+    GroupMemoryBarrierWithGroupSync();
+    if (thread != 0) return;
+
+    Probe probe = {};
+    for (uint i = 0; i < looking_together; i++) {
+        probe.all += looked[i].all;
+        for (int axis = 0; axis < 3; axis++) probe.side[axis] += looked[i].side[axis];
     }
     *frame.open = probe;
 }
@@ -60,13 +72,18 @@ int3 cellOf(uint which, int3 count) {
 }
 
 /// Which of the probes around the eye it is the turn of. Each of `updates` has some of them for itself, and takes the one that was measured
-/// the fewest times, or longest ago.
+/// the fewest times, or longest ago. When few are measured in each picture, each has more than one thread can look through in time. Then it
+/// goes on where it ended in the last picture.
 int3 nearCell(uint turn, uint updates) {
+    static const uint most_choices = 48;
     uint count = frame.near_count.x * frame.near_count.y * frame.near_count.z;
+    uint own_count = (count - turn + updates - 1) / updates;
+    uint choices = min(own_count, most_choices);
+    uint first = own_count > most_choices ? frame.tick * most_choices % own_count : 0;
     int3 chosen = 0;
     uint least = 0xffffffff;
-    for (uint i = turn; i < count; i += updates) {
-        int3 cell = frame.near + cellOf(i, frame.near_count);
+    for (uint i = 0; i < choices; i++) {
+        int3 cell = frame.near + cellOf(turn + (first + i) % own_count * updates, frame.near_count);
         uint measured = isOf(frame.probes[probeIndex(cell)].tag, cell) ? frame.probes[probeIndex(cell)].measured : 0;
         if (measured >= least) continue;
 

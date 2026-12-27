@@ -62,6 +62,12 @@ pub const Window = struct {
         self.chain = null;
     }
 
+    /// How many pictures a second the screen shows that the window is on, if the system knows.
+    pub fn speed(self: *const Window) ?f32 {
+        const mode = c.SDL_GetCurrentDisplayMode(c.SDL_GetDisplayForWindow(self.sdl)) orelse return null;
+        return if (mode.*.refresh_rate > 0) mode.*.refresh_rate else null;
+    }
+
     /// Some systems say how large the images must be, others take any size.
     fn measure(self: *Window, limits: c.VkSurfaceCapabilitiesKHR) void {
         const takes_any = limits.currentExtent.width == std.math.maxInt(u32);

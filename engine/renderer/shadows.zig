@@ -12,13 +12,11 @@ const splat = math.splat;
 
 const map_count = shaders.all_maps;
 const sun_count = shaders.shadow_maps;
-/// So many are made anew for every picture, or in turns when there is no time for both.
+/// So many are made anew for every picture, unless there is no time.
 const always = 2;
 /// The finest map of the roofs is made anew after so many pictures, and the far one after so many of those.
 const roof_pause = 4;
 const far_roof_pause = 8;
-/// Then the far maps of the sun come only after so many pictures.
-const far_pause = 3;
 const depth = shaders.shadow_depth;
 
 pub const Shadows = struct {
@@ -76,14 +74,20 @@ pub const Shadows = struct {
         return if (roof == 0) turn % roof_pause == 0 else turn == roof_pause / 2;
     }
 
-    /// Of the far maps only one is made at a time, and each half as often as the one before it.
+    /// Of the far maps only one is made at a time, and each half as often as the one before it. When there is no time, no picture makes more
+    /// than one map: the finest every second time, the next one every fourth, and in between a far one.
     fn hasTurn(number: usize, count: u64, share: f32) bool {
-        const all_have_time = share == 1;
-        if (number < always) return all_have_time or number == count % always;
-        if (!all_have_time and count % far_pause != 0) return false;
+        const has_time = share == 1;
+        if (has_time) return number < always or number == farTurn(count);
+        return number == switch (count % 4) {
+            0, 2 => 0,
+            1 => 1,
+            else => farTurn(count / 4),
+        };
+    }
 
-        const turn = if (all_have_time) count else count / far_pause;
-        return number == @min(always + @ctz(turn), map_count - 1);
+    fn farTurn(count: u64) usize {
+        return @min(always + @ctz(count), sun_count - 1);
     }
 
     /// What is seen lies ahead. The far maps stay around the eye, because it may turn before they are made again.

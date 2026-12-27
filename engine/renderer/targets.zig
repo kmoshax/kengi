@@ -11,10 +11,30 @@ const read = c.VK_IMAGE_USAGE_SAMPLED_BIT;
 const computed = c.VK_IMAGE_USAGE_STORAGE_BIT;
 const copied = c.VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 
-/// The images that one picture goes through. They are as large as the picture.
-pub const Targets = struct {
+/// How large the images are that one picture goes through.
+pub const Size = struct {
     width: u32,
     height: u32,
+    /// All but the last one may be smaller than the screen, for a GPU that cannot keep up. So much of it, from 0 to 1.
+    share: f32 = 1,
+
+    pub fn inner(self: Size) [2]u32 {
+        return .{ part(self.width, self.share), part(self.height, self.share) };
+    }
+
+    fn part(full: u32, share: f32) u32 {
+        return @max(16, @as(u32, @intFromFloat(@as(f32, @floatFromInt(full)) * share)));
+    }
+};
+
+/// The images that one picture goes through.
+pub const Targets = struct {
+    /// Of the screen.
+    width: u32,
+    height: u32,
+    share: f32,
+    /// Of all that comes before it.
+    inner: [2]u32,
 
     /// As in `drawing.solid_formats`. The last one holds all light in the end.
     solid: [solid_count]vk.Image,
@@ -29,13 +49,15 @@ pub const Targets = struct {
     glow: [3]vk.Image,
     /// All pictures so far in one, and the same without the newest one. They change places after each picture.
     gathered: [2]vk.Image,
-    /// The finished colours.
+    /// The finished colours, if they have to be made larger for the screen.
+    finished: ?vk.Image,
     screen: vk.Image,
 
     const solid_count = drawing.solid_formats.len;
 
-    pub fn init(gpu: *vk.Gpu, width: u32, height: u32, looks_behind: bool, has_weather: bool) !Targets {
-        const full: vk.Image.Settings = .{ .width = width, .height = height, .format = drawing.hdr_format, .usage = 0 };
+    pub fn init(gpu: *vk.Gpu, size: Size, looks_behind: bool, has_weather: bool) !Targets {
+        const inner = size.inner();
+        const full: vk.Image.Settings = .{ .width = inner[0], .height = inner[1], .format = drawing.hdr_format, .usage = 0 };
         var solid: [solid_count]vk.Image = undefined;
         for (&solid, drawing.solid_formats, 0..) |*image, format, place| {
             const is_light = place == solid_count - 1;
@@ -43,8 +65,10 @@ pub const Targets = struct {
             image.* = try .init(gpu, with(full, .{ .format = format, .usage = usage }));
         }
         return .{
-            .width = width,
-            .height = height,
+            .width = size.width,
+            .height = size.height,
+            .share = size.share,
+            .inner = inner,
             .solid = solid,
             .depth = try .init(gpu, with(full, .{ .usage = drawn_depth | read, .format = depth_format })),
             .behind = if (looks_behind) try .init(gpu, with(full, .{ .usage = computed | read })) else null,
@@ -55,7 +79,8 @@ pub const Targets = struct {
                 try .init(gpu, smaller(full, 16)),
                 try .init(gpu, smaller(full, 64)),
             },
-            .screen = try .init(gpu, with(full, .{ .usage = computed | copied | drawn, .format = drawing.screen_format, .drawn_format = drawing.screen_drawn_format })),
+            .finished = if (size.share < 1) try .init(gpu, with(full, .{ .usage = computed | read, .format = drawing.screen_format })) else null,
+            .screen = try .init(gpu, with(full, .{ .width = size.width, .height = size.height, .usage = computed | copied | drawn, .format = drawing.screen_format, .drawn_format = drawing.screen_drawn_format })),
             .gathered = .{ try .init(gpu, with(full, .{ .usage = computed | read })), try .init(gpu, with(full, .{ .usage = computed | read })) },
         };
     }
@@ -92,6 +117,7 @@ pub const Targets = struct {
         for (self.always() ++ self.gathered) |image| image.free(gpu);
         if (self.behind) |behind| behind.free(gpu);
         if (self.falling) |falling| falling.free(gpu);
+        if (self.finished) |finished| finished.free(gpu);
     }
 
     /// Before anything can be drawn to them. Only what was gathered goes from one picture to the next.
@@ -100,6 +126,7 @@ pub const Targets = struct {
         if (!keeps_gathered) for (self.gathered) |image| vk.discard(commands, image);
         if (self.behind) |behind| vk.discard(commands, behind);
         if (self.falling) |falling| vk.discard(commands, falling);
+        if (self.finished) |finished| vk.discard(commands, finished);
     }
 
     /// Tells the shaders which number stands for which image.
@@ -123,6 +150,7 @@ pub const Targets = struct {
             .gathered_read = self.gathered[0],
             .other_gathered_read = self.gathered[1],
             .falling_read = self.falling orelse self.hdr(),
+            .finished_read = self.finished orelse self.hdr(),
         }), .init(.{
             .screen = self.screen,
             .hdr_written = self.hdr(),
@@ -134,6 +162,7 @@ pub const Targets = struct {
             .sky_written = sky,
             .gathered_written = self.gathered[0],
             .other_gathered_written = self.gathered[1],
+            .finished_written = self.finished orelse self.screen,
         }));
     }
 };

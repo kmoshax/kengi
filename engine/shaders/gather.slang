@@ -2,6 +2,7 @@
 // pixels: edges get calm, and thin things whole (Brian Karis, "High Quality Temporal Supersampling", 2014).
 import moving;
 import picture;
+import spline;
 
 /// Brightness, and two differences between colours. What is alike in a picture lies close together in these.
 float3 toShades(float3 color) {
@@ -108,36 +109,15 @@ struct Known {
     float3 mean;
 };
 
-/// Four pixels in each direction, with more weight on those in the middle, which keeps edges sharp (Edwin Catmull and Raphael Rom, 1974).
-/// The corners matter little, so five reads are enough (Jorge Jimenez, "Filmic SMAA", 2016).
 Known remembered(float2 uv, float2 size) {
-    float2 place = uv * size;
-    float2 middle = floor(place - 0.5) + 0.5;
-    float2 inside = place - middle;
-    float2 first = inside * (-0.5 + inside * (1 - 0.5 * inside));
-    float2 second = 1 + inside * inside * (-2.5 + 1.5 * inside);
-    float2 third = inside * (0.5 + inside * (2 - 1.5 * inside));
-    float2 last = inside * inside * (-0.5 + 0.5 * inside);
-    float2 both = second + third;
-
-    float2 low = (middle - 1) / size;
-    float2 center = (middle + third / both) / size;
-    float2 high = (middle + 2) / size;
-    float3 reads[5] = {
-        float3(center.x, center.y, both.x * both.y),
-        float3(center.x, low.y, both.x * first.y),
-        float3(low.x, center.y, first.x * both.y),
-        float3(high.x, center.y, last.x * both.y),
-        float3(center.x, high.y, both.x * last.y),
-    };
-
+    SharpReads reads = SharpReads(uv, size);
     Known known = {};
     float total = 0;
     for (int i = 0; i < 5; i++) {
-        float3 color = toShades(textures[gathered_read + gathered_before].SampleLevel(smooth, reads[i].xy, 0).rgb);
-        known.color += color * reads[i].z;
+        float3 color = toShades(textures[gathered_read + gathered_before].SampleLevel(smooth, reads.at[i].xy, 0).rgb);
+        known.color += color * reads.at[i].z;
         known.mean += color / 5;
-        total += reads[i].z;
+        total += reads.at[i].z;
     }
     known.color /= total;
     return known;

@@ -32,6 +32,28 @@ pub const Times = struct {
     }
 };
 
+/// The times of many pictures of the same place.
+pub const Measured = struct {
+    average: Times,
+    /// The average of the quickest quarter. Other programs on the same computer hold up some pictures, but hardly those.
+    quickest: Times,
+
+    pub fn of(times: []Times) Measured {
+        std.mem.sortUnstable(Times, times, {}, isQuicker);
+        return .{ .average = averageOf(times), .quickest = averageOf(times[0..@max(1, times.len / 4)]) };
+    }
+
+    fn isQuicker(_: void, one: Times, other: Times) bool {
+        return one.total < other.total;
+    }
+
+    fn averageOf(times: []const Times) Times {
+        var all: Times = .{};
+        for (times) |one| all.add(one);
+        return all.dividedBy(@floatFromInt(times.len));
+    }
+};
+
 /// Measures one picture on the GPU: when it began, and when each part was done.
 pub const Clock = struct {
     pool: c.VkQueryPool = null,
