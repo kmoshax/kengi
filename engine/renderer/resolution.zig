@@ -20,12 +20,15 @@ pub const Resolution = struct {
 
     /// A little less than there is at 60 pictures a second.
     const usual_ms = 14;
+    /// Nobody waits for pictures that come this fast. To have even more of them, the world is only drawn a little coarser.
+    const quick_ms = 8.5;
+    const sharp_enough = 0.77;
     const smallest = 0.5;
     const canvases = [_]f32{ 1, 0.8, 0.65, 0.5 };
     const pictures_between_canvases = 60;
     const least_share = 0.1;
 
-    /// Follows a screen that shows so many pictures a second. A faster one is worth a coarser world, but not a smaller picture.
+    /// Follows a screen that shows so many pictures a second. A faster one is worth a slightly coarser world, but not a smaller picture.
     pub fn aimAt(self: *Resolution, pictures_a_second: f32) void {
         const share_of_time = usual_ms * 60.0 / 1000.0;
         self.wanted_ms = std.math.clamp(share_of_time * 1000 / pictures_a_second, 5, usual_ms);
@@ -36,27 +39,32 @@ pub const Resolution = struct {
         self.smooth_ms = if (self.smooth_ms == 0) gpu_ms else self.smooth_ms * 0.9 + gpu_ms * 0.1;
         if (self.steady or count < 20 or count % 10 != 0) return;
 
-        if (self.smooth_ms > self.wanted_ms * 1.1) self.doLess(count);
-        if (self.smooth_ms < self.wanted_ms * 0.85) self.doMore(count);
+        const quick = @max(self.wanted_ms, quick_ms);
+        const most_ms = if (self.scale > sharp_enough) self.wanted_ms else quick;
+        const least_ms = if (self.scale < sharp_enough) quick else self.wanted_ms;
+        if (self.smooth_ms > most_ms * 1.1) self.doLess(most_ms, count);
+        if (self.smooth_ms < least_ms * 0.85) self.doMore(least_ms, count);
     }
 
-    fn doLess(self: *Resolution, count: u64) void {
+    fn doLess(self: *Resolution, wanted_ms: f32, count: u64) void {
         if (self.scale > smallest) {
-            self.scale = @max(smallest, @max(self.wished(), self.scale - 0.08));
+            const least: f32 = if (self.scale > sharp_enough) sharp_enough else smallest;
+            self.scale = @max(least, self.wished(wanted_ms), self.scale - 0.08);
         } else if (self.share > least_share) {
             self.share = @max(least_share, self.share - 0.2);
         } else if (self.smooth_ms > usual_ms) self.change(count, 1);
     }
 
-    fn doMore(self: *Resolution, count: u64) void {
+    fn doMore(self: *Resolution, wanted_ms: f32, count: u64) void {
         // The next larger one has to fit without making anything else smaller at once.
-        const has_much_room = self.smooth_ms < self.wanted_ms * 0.6;
+        const has_much_room = self.smooth_ms < wanted_ms * 0.6;
         if (self.canvas < 1) {
             if (has_much_room) self.change(count, -1);
         } else if (self.share < 1) {
             self.share = @min(1, self.share + 0.05);
         } else {
-            self.scale = @min(1, @min(self.wished(), self.scale + 0.02));
+            const most: f32 = if (self.scale < sharp_enough) sharp_enough else 1;
+            self.scale = @min(most, self.wished(wanted_ms), self.scale + 0.02);
         }
     }
 
@@ -69,8 +77,9 @@ pub const Resolution = struct {
         self.changed_at = count;
     }
 
-    fn wished(self: *const Resolution) f32 {
-        return self.scale * @sqrt(self.wanted_ms / @max(self.smooth_ms, 0.1));
+    /// So large it could be drawn in that time.
+    fn wished(self: *const Resolution, wanted_ms: f32) f32 {
+        return self.scale * @sqrt(wanted_ms / @max(self.smooth_ms, 0.1));
     }
 
     pub fn of(self: Resolution, picture: [2]u32) [2]u32 {

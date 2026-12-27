@@ -89,6 +89,10 @@ pub const Gpu = struct {
         vk.instance.DestroyInstance(self.instance, null);
     }
 
+    pub fn nameOf(self: *const Gpu) []const u8 {
+        return std.mem.sliceTo(&self.name, 0);
+    }
+
     pub fn waitUntilIdle(self: *const Gpu) void {
         _ = vk.device.DeviceWaitIdle(self.device);
     }

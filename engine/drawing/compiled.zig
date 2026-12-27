@@ -18,7 +18,7 @@ pub const Compiled = struct {
     /// `constants` are put into the shaders in `code`.
     pub fn open(kept: Kept, gpu: *const vk.Gpu, code: []const u8, constants: anytype) !Compiled {
         var key: Key = .of(0);
-        key.add(@as(Bytes, std.mem.sliceTo(&gpu.name, 0)));
+        key.add(@as(Bytes, gpu.nameOf()));
         key.add(code);
         key.add(constants);
 

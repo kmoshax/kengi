@@ -81,6 +81,8 @@ struct Now {
     float3 color;
     /// How much that is worth: 1 when a pixel lies right there.
     float share;
+    /// A softer guess from all pixels around, for places of which nothing else is known.
+    float3 guess;
 };
 
 /// `at` is a place among the pixels of this picture.
@@ -88,16 +90,25 @@ Now colorAmong(Around around, float2 at, float larger) {
     // A Gaussian that is nearly 0 more than one pixel away.
     static const float falls = 3;
     static const float usual = 3.14159 / falls;
+    /// The guess counts in pixels of this picture, so it has no steps however few there are.
+    static const float guess_falls = 1.6;
 
     Now now = {};
     float total = 0;
+    float guess_total = 0;
     for (int i = 0; i < around_count; i++) {
-        float2 away = (around.middle + places_around[i] + 0.5 - at) * larger;
+        float2 away = around.middle + places_around[i] + 0.5 - at;
+        float guess_weight = exp(-guess_falls * dot(away, away));
+        now.guess += around.colors[i] * guess_weight;
+        guess_total += guess_weight;
+
+        away *= larger;
         float weight = exp(-falls * dot(away, away));
         now.color += around.colors[i] * weight;
         total += weight;
     }
     now.color /= max(total, 1e-6);
+    now.guess /= guess_total;
     now.share = saturate(total / usual);
     return now;
 }
@@ -146,13 +157,17 @@ void gatherPixel(int2 pixel, float2 size, Around around, float2 way, bool moves)
     static const float most_still = 24;
     static const float most_seen_moving = 10;
     static const float most_moving = 3;
+    /// So much the guess counts where nothing is known, and a pixel of this picture is much larger than one of the screen.
+    static const float guess_counts = 0.4;
+    /// From so many pictures on nobody has to guess.
+    static const float enough = 2;
 
     float2 uv = (pixel + 0.5) / size;
     float2 drawn = float2(frame.drawn);
     Now now = colorAmong(around, (uv + frame.offset * 0.5) * drawn, size.y / drawn.y);
     float2 before = uv + way;
 
-    float3 color = now.color;
+    float3 all_before = 0;
     float count = 0;
     bool is_known = frame.before.is_known != 0 && all(before > 0) && all(before < 1);
     if (is_known) {
@@ -166,8 +181,12 @@ void gatherPixel(int2 pixel, float2 size, Around around, float2 way, bool moves)
         float calm = is_still ? calmness(around, known) : 0;
         float most = is_still ? most_still : moves || gathered < 0 ? most_moving : most_seen_moving;
         count = min(abs(gathered), most) / lerp(too_far, 1, calm);
-        color = lerp(lerp(near, known.color, calm), now.color, now.share / (count + now.share));
+        all_before = lerp(near, known.color, calm);
     }
+
+    float guess_share = guess_counts * saturate(size.y / drawn.y * 2 - 2) * saturate(1 - count / enough);
+    float3 color = all_before * count + now.guess * guess_share + now.color * now.share;
+    color /= max(count + guess_share + now.share, 1e-6);
 
     count += max(now.share, 1e-3);
     images[gathered_written + gathered_now][pixel] = float4(max(fromShades(color), 0), moves ? -count : count);

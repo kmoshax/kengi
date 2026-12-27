@@ -76,7 +76,13 @@ pub fn play(
     var title: Title = .{ .window = window, .name = options.title() };
     var beginning: client.Beginning = .{ .began = began };
     var last = began;
-    defer std.debug.print("{d} pictures in {d:.0} s\n", .{ renderer.count, seconds(last - began) });
+    defer std.debug.print("{d} pictures in {d:.0} s, the last one in {d:.1} ms with {d:.0} % of the pixels in a row on {s}\n", .{
+        renderer.count,
+        seconds(last - began),
+        renderer.times.total,
+        renderer.shareOfRow() * 100,
+        renderer.gpu.nameOf(),
+    });
 
     while (true) {
         const ready = try renderer.wait();
@@ -147,11 +153,12 @@ const Title = struct {
         if (time - self.since <= std.time.ns_per_s) return;
 
         var text: [320]u8 = undefined;
-        const line = try std.fmt.bufPrintSentinel(&text, "{s}   {d:.0} fps   GPU {d:.2} ms   {s}", .{
+        const line = try std.fmt.bufPrintSentinel(&text, "{s}   {d:.0} fps   GPU {d:.2} ms   {d:.0} %   {s}", .{
             self.name,
             @as(f32, @floatFromInt(self.pictures)) / seconds(time - self.since),
             renderer.times.total,
-            std.mem.sliceTo(&renderer.gpu.name, 0),
+            renderer.shareOfRow() * 100,
+            renderer.gpu.nameOf(),
         }, 0);
         _ = c.SDL_SetWindowTitle(self.window, line.ptr);
         self.since = time;

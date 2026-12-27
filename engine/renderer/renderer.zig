@@ -384,6 +384,11 @@ pub const Renderer = struct {
         self.targets.bind(&self.bindings, self.shadows.image, self.air.sky);
     }
 
+    /// How many pixels of the world there are for each pixel of a row on the screen.
+    pub fn shareOfRow(self: *const Renderer) f32 {
+        return @as(f32, @floatFromInt(self.drawn[0])) / @as(f32, @floatFromInt(@max(1, self.targets.width)));
+    }
+
     /// Waits until another picture can be made. Read hands and move things after this, so that the picture shows them as they are
     /// now. Nothing while the window is hidden.
     pub fn wait(self: *Renderer) !?Ready {

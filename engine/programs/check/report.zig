@@ -157,7 +157,7 @@ const Report = struct {
 
     fn writeDrawing(self: *Report, renderer: *const draw.Renderer) !void {
         try self.out.print("drawing: {s}, {d}x{d} drawn at {d}x{d}\n", .{
-            std.mem.sliceTo(&renderer.gpu.name, 0), renderer.targets.width, renderer.targets.height, renderer.drawn[0], renderer.drawn[1],
+            renderer.gpu.nameOf(), renderer.targets.width, renderer.targets.height, renderer.drawn[0], renderer.drawn[1],
         });
         for (self.session.times[0..self.session.look_count], 1..) |*measured, number| {
             const times = &measured.average;

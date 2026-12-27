@@ -208,7 +208,7 @@ pub const Session = struct {
         errdefer renderer.deinit();
         // Measurements on a strong GPU are compared with each other. A weak one is checked the way it will be played on.
         renderer.resolution.steady = renderer.gpu.strong;
-        self.card = try .open(self.io, self.trial.turns, std.mem.sliceTo(&renderer.gpu.name, 0));
+        self.card = try .open(self.io, self.trial.turns, renderer.gpu.nameOf());
         errdefer self.card.?.close();
 
         try self.startMatch();
