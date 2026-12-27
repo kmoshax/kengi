@@ -592,7 +592,7 @@ pub const Renderer = struct {
 
         self.shadows.describe(&frame, self.count, self.resolution.share);
         gpu.who = "things";
-        try self.things.describe(gpu, room, &frame);
+        try self.things.describe(gpu, &turn.things, &frame);
         frame.lasting_lamps = lamps.count;
         _ = try lamps.add(shared.flashes[0..@min(shared.flash_count, bridge.max_flashes)]);
         frame.lamps = lamps.list.address;

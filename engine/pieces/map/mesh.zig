@@ -2,7 +2,9 @@ const std = @import("std");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
 const Cut = @import("map_cutting").Cut;
+const Bunch = @import("map_cutting").Bunch;
 const Range = @import("map_cutting").Range;
+const Tile = @import("map_cutting").Tile;
 const Way = @import("map_cutting").Way;
 const layout = @import("map").layout;
 const Grid = @import("drawing").Grid;
@@ -20,6 +22,8 @@ pub const Mesh = struct {
     /// Its triangles in groups, and which of them are drawn in each way. They belong to whoever has cut them.
     things: []const shaders.Thing,
     ranges: std.EnumArray(Way, Range),
+    tiles: []const Tile,
+    bunches: []const Bunch,
     /// Where light is measured.
     grid: Grid,
 
@@ -42,6 +46,8 @@ pub const Mesh = struct {
             .gpa = gpa,
             .things = cut.things,
             .ranges = cut.ranges,
+            .tiles = cut.tiles,
+            .bunches = cut.bunches,
             .grid = .between(root.low, root.high, level),
             .vertices = try .with(gpu, cut.vertices),
             .copies = try .with(gpu, cut.copies),

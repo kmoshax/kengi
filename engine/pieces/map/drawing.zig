@@ -10,6 +10,7 @@ const max_scans = @import("bridge").max_scans;
 const Mesh = @import("mesh.zig").Mesh;
 const Cut = @import("map_cutting").Cut;
 const Way = @import("map_cutting").Way;
+const choosing = @import("choosing.zig");
 const Computing = drawing.Computing;
 const Drawing = drawing.Drawing;
 const Range = drawing.Things.Range;
@@ -41,7 +42,8 @@ pub const Piece = struct {
     pipelines: Pipelines = .{},
     /// Nothing before the first picture.
     mesh: ?Mesh = null,
-    things: Range = .{},
+    /// What this picture may show of it, for each way of drawing.
+    things: choosing.Chosen = .initFill(.{}),
     /// Where its lamps are among all others.
     first_lamp: u32 = 0,
     lamps_have_looked: bool = false,
@@ -70,9 +72,10 @@ pub const Piece = struct {
         const mesh = &self.mesh.?;
 
         const strong = shot.gpu.strong;
-        shot.measure(.still(mesh.grid, shot.frame.eye, if (strong) 192 else 48, strong));
+        const is_large = mesh.tiles.len > 0;
+        shot.measure(if (is_large) .around(shot.frame.eye, 0, strong) else .still(mesh.grid, shot.frame.eye, if (strong) 192 else 48, strong));
         shot.frame.traced = @min(shot.frame.traced, most_boxes);
-        self.things = try shot.things.add(mesh.things);
+        self.things = try choosing.choose(mesh, shot);
         self.first_lamp = try shot.lamps.add(mesh.lamps);
 
         const here = shot.room.take(layout.Map, 1) orelse return error.NoRoom;
@@ -128,7 +131,6 @@ pub const Piece = struct {
 
     /// Whatever of it is drawn in one way.
     fn partOf(self: *const Piece, way: Way) Range {
-        const range = self.mesh.?.ranges.get(way);
-        return .{ .first = self.things.first + range.first, .count = range.count };
+        return self.things.get(way);
     }
 };

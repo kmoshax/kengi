@@ -94,6 +94,7 @@ pub const Group = extern struct {
 /// Puts shapes that are close to each other side by side, and writes the groups around them. Gives how many groups there are, which
 /// is never more than twice as many as shapes.
 pub fn arrange(list: []Solid, groups: []Group) usize {
+    if (list.len == 0) return 0;
     var arranging: Arranging = .{ .list = list, .groups = groups, .count = 1 };
     arranging.divide(0, 0, list.len);
     return arranging.count;

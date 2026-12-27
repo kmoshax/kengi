@@ -16,8 +16,8 @@ struct MeshPoint {
     float3 world : WORLD;
     float3 normal : NORMAL;
     float2 uv : UV;
-    /// How bright its material is there.
-    float dye : DYE;
+    /// What the colour of its material is multiplied with there.
+    float3 dye : DYE;
     nointerpolation uint material : MATERIAL;
 };
 
@@ -39,7 +39,7 @@ MeshPoint meshVertex(uint vertex : SV_VertexID, uint number : SV_VulkanInstanceI
     output.place = mul(frame.view, float4(output.world, 1));
     output.normal = turned(copy, corner.normal);
     output.uv = corner.uv;
-    output.dye = (corner.color & 255) / 255.0;
+    output.dye = copy.dye * float3(corner.color & 255, corner.color >> 8 & 255, corner.color >> 16 & 255) / 255.0;
     output.material = materialOfThing(number);
     return output;
 }

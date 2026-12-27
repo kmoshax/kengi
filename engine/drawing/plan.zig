@@ -45,4 +45,24 @@ pub const Plan = struct {
             .border = 0,
         };
     }
+
+    /// For open land, where they stand around the eye wherever it goes. `version` changes when the land does.
+    pub fn around(eye: V3, version: u32, strong: bool) Plan {
+        const grid: Grid = .{
+            .level = @as(u64, 3) << 32 | version,
+            .spacing = if (strong) 3.5 else 5,
+            .count = if (strong) .{ 36, 14, 36 } else .{ 20, 10, 20 },
+        };
+        const window = grid.cellAt(eye) - @divTrunc(@as(Cells, grid.count), @as(Cells, @splat(2)));
+        const usual: u32 = if (strong) 1024 else 64;
+        return .{
+            .grid = grid,
+            .window = window,
+            .near = window,
+            .near_count = grid.count,
+            .at_first = if (strong) 3072 else usual,
+            .first_rounds = 4,
+            .usual = usual,
+        };
+    }
 };

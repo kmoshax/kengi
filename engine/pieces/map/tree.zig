@@ -32,13 +32,17 @@ pub const Tree = struct {
     }
 };
 
-/// Rays see the roughest form of a copy.
+/// Rays see the roughest form of a copy, and of a large map only what is seen from far away.
 fn readTriangles(arena: std.mem.Allocator, map: scene.Map, ways: []const Way, kinds: Kinds) ![]Triangle {
     const vertices = map.list(.vertices);
     var triangles: std.ArrayList(Triangle) = .empty;
 
-    for (scene.ownParts(map)) |part| {
-        if (ways[part.material] != .whole) continue;
+    const cells = map.list(.cells);
+    for (scene.ownParts(map), 0..) |part, number| {
+        const is_detail = for (cells) |cell| {
+            if (number -% cell.near.first < cell.near.count) break true;
+        } else false;
+        if (is_detail or ways[part.material] != .whole) continue;
         const indices = map.list(.indices)[part.first..][0..part.count];
         for (0..indices.len / 3) |i| {
             var corners: [3]V3 = undefined;
@@ -46,7 +50,7 @@ fn readTriangles(arena: std.mem.Allocator, map: scene.Map, ways: []const Way, ki
             try triangles.append(arena, triangleOf(corners, part.material));
         }
     }
-    for (map.list(.copies)) |copy| for (kinds.all[copy.kind]) |portion| {
+    if (cells.len == 0) for (map.list(.copies)) |copy| for (kinds.all[copy.kind]) |portion| {
         if (!portion.is_last or ways[portion.material] != .whole) continue;
         const indices = kinds.indices[portion.first..][0..portion.count];
         for (0..indices.len / 3) |i| {

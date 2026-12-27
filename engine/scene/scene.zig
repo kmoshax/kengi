@@ -18,6 +18,10 @@ pub const Map = File(struct {
     parts: Part,
     kinds: Kind,
     copies: Copy,
+    /// Nothing when all of them look as they were made. Else one for the map itself, and then one for each copy.
+    dyes: Dye,
+    /// Only a map that is too large to be drawn as a whole has them.
+    cells: Cell,
     /// Its kind is a surface that is made from numbers, or `gpu.first_scan` and the number of one of the scans below.
     material: gpu.Material,
     scans: Scan,
@@ -41,7 +45,23 @@ pub const Kind = extern struct { name: [12]u8, first: u32, count: u32 };
 /// other, longer than 1 for a copy that is larger.
 pub const Copy = extern struct { position: [3]f32, right: [3]f32, up: [3]f32, back: [3]f32, kind: u32 };
 /// So many copies can be drawn from the file.
-pub const max_copies = (1 << 16) - 1;
+pub const max_copies = (1 << 22) - 1;
+
+/// What the colours of all corners are multiplied with. More than 1 makes them brighter.
+pub const Dye = extern struct { color: [3]f32 };
+
+/// A piece of a large map. From near its own parts and copies are seen, and from far away other parts that show the same with less.
+/// Parts that belong to no cell are always seen.
+pub const Cell = extern struct {
+    low: [3]f32,
+    high: [3]f32,
+    near: Span,
+    far: Span,
+    copies: Span,
+};
+
+/// Items of another section that follow each other.
+pub const Span = extern struct { first: u32, count: u32 };
 
 /// The parts of a map that are not of a kind.
 pub fn ownParts(map: Map) []const Part {
@@ -178,6 +198,13 @@ pub fn readMap(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Map {
         if (kinds[copy.kind].count > 0) drawn += 1;
     }
     if (drawn > max_copies) return error.TooManyCopies;
+
+    const dyes = map.list(.dyes).len;
+    if (dyes > 0 and dyes != map.list(.copies).len + 1) return error.BrokenFile;
+    for (map.list(.cells)) |cell| {
+        for ([_]Span{ cell.near, cell.far }) |span| if (!within(span.first, span.count, own)) return error.BrokenFile;
+        if (!within(cell.copies.first, cell.copies.count, map.list(.copies).len)) return error.BrokenFile;
+    }
 
     const face_count = map.list(.faces).len;
     for (map.list(.solids)) |solid| {

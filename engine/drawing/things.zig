@@ -1,7 +1,6 @@
 const std = @import("std");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
-const Room = @import("room.zig").Room;
 const Draw = shaders.Draw;
 const Thing = shaders.Thing;
 
@@ -40,19 +39,21 @@ pub const Things = struct {
         return .{ .first = first, .count = self.count() - first };
     }
 
-    /// Tells the shaders about all of them.
-    pub fn describe(self: *Things, gpu: *vk.Gpu, room: *Room, frame: *shaders.Frame) !void {
-        const here = room.take(Thing, self.list.items.len) orelse return error.NoRoom;
-        @memcpy(here.items, self.list.items);
+    /// Tells the shaders about all of them. `told` is where the GPU reads them in this picture, and grows with them.
+    pub fn describe(self: *Things, gpu: *vk.Gpu, told: *vk.Buffer(Thing), frame: *shaders.Frame) !void {
+        try enlarge(Thing, gpu, told, self.list.items.len);
+        @memcpy(told.items[0..self.list.items.len], self.list.items);
+        try enlarge(Draw, gpu, &self.draws, self.list.items.len * shaders.views);
 
-        const needed = self.list.items.len * shaders.views;
-        if (self.draws.items.len < needed) {
-            const larger: vk.Buffer(Draw) = try .init(gpu, try std.math.ceilPowerOfTwo(usize, needed), .gpu);
-            self.draws.free(gpu);
-            self.draws = larger;
-        }
-        frame.things = here.address;
+        frame.things = told.address;
         frame.thing_count = self.count();
         frame.draws = self.draws.address;
+    }
+
+    fn enlarge(comptime Item: type, gpu: *vk.Gpu, buffer: *vk.Buffer(Item), needed: usize) !void {
+        if (buffer.items.len >= needed) return;
+        const larger: vk.Buffer(Item) = try .init(gpu, try std.math.ceilPowerOfTwo(usize, needed), .gpu);
+        buffer.free(gpu);
+        buffer.* = larger;
     }
 };

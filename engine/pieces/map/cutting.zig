@@ -4,7 +4,9 @@ const hot = @import("hot");
 const scene = @import("scene");
 const shaders = @import("shaders");
 const layout = @import("map").layout;
+pub const Bunch = @import("clusters.zig").Bunch;
 const Clusters = @import("clusters.zig").Clusters;
+pub const Tile = @import("clusters.zig").Tile;
 pub const Kinds = @import("kinds.zig").Kinds;
 pub const thin = @import("kinds.zig").thin;
 const Tree = @import("tree.zig").Tree;
@@ -16,9 +18,12 @@ pub const Way = enum { whole, with_holes, clear };
 pub const Range = struct { first: u32 = 0, count: u32 = 0 };
 
 pub const Cut = struct {
-    /// The triangles in groups, and which of them are drawn in each way.
+    /// The triangles in groups, and which of them are drawn in each way wherever somebody is.
     things: []const shaders.Thing,
     ranges: std.EnumArray(Way, Range),
+    /// The rest of a large map.
+    tiles: []const Tile,
+    bunches: []const Bunch,
     vertices: []const shaders.Vertex,
     copies: []const layout.Copy,
     indices: []const u32,
@@ -35,21 +40,27 @@ fn cutNow(arena: std.mem.Allocator, file: scene.Map, ways: []const Way, kinds: K
     return .{
         .things = clusters.things,
         .ranges = clusters.ranges,
+        .tiles = clusters.tiles,
+        .bunches = clusters.bunches,
         .vertices = kinds.vertices,
-        .copies = try copiesOf(arena, file.list(.copies), kinds),
+        .copies = try copiesOf(arena, file),
         .indices = clusters.indices,
         .nodes = tree.nodes,
         .triangles = tree.triangles,
     };
 }
 
-/// The map itself, then all that `Clusters` gives a number.
-fn copiesOf(arena: std.mem.Allocator, placed: []const scene.Copy, kinds: Kinds) ![]const layout.Copy {
+/// The map itself, then all copies, by the numbers that `Clusters` gives them.
+fn copiesOf(arena: std.mem.Allocator, map: scene.Map) ![]const layout.Copy {
+    const dyes = map.list(.dyes);
     var copies: std.ArrayList(layout.Copy) = .empty;
-    try copies.append(arena, .{ .position = .{ 0, 0, 0 }, .right = .{ 1, 0, 0 }, .up = .{ 0, 1, 0 }, .back = .{ 0, 0, 1 } });
-    for (placed) |copy| {
-        if (kinds.all[copy.kind].len == 0) continue;
-        try copies.append(arena, .{ .position = copy.position, .right = copy.right, .up = copy.up, .back = copy.back });
+    try copies.append(arena, .{ .position = .{ 0, 0, 0 }, .right = .{ 1, 0, 0 }, .up = .{ 0, 1, 0 }, .back = .{ 0, 0, 1 }, .dye = dyeOf(dyes, 0) });
+    for (map.list(.copies), 1..) |copy, number| {
+        try copies.append(arena, .{ .position = copy.position, .right = copy.right, .up = copy.up, .back = copy.back, .dye = dyeOf(dyes, number) });
     }
     return copies.items;
+}
+
+fn dyeOf(dyes: []const scene.Dye, number: usize) [3]f32 {
+    return if (dyes.len == 0) .{ 1, 1, 1 } else dyes[number].color;
 }

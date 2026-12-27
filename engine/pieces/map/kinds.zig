@@ -21,8 +21,10 @@ pub const Kinds = struct {
     /// Those of the map, and after them the ones that only its far levels have.
     vertices: []const Vertex,
 
+    pub const levels = offs.len;
+
     /// The triangles of one material in one level. It is seen where a pixel shows at least `finest` metres and less than `coarsest`.
-    pub const Portion = struct { material: u32, first: u32, count: u32, ball: Ball, finest: f32, coarsest: f32, is_last: bool };
+    pub const Portion = struct { material: u32, first: u32, count: u32, ball: Ball, finest: f32, coarsest: f32, level: u8, is_last: bool };
 
     /// Works on all of them at the same time. The result lives in `arena`.
     pub fn read(arena: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, map: scene.Map) !Kinds {
@@ -149,6 +151,7 @@ const Reader = struct {
                     .ball = ball,
                     .finest = off / smallest_seen,
                     .coarsest = if (is_last) @max(off / smallest_seen, 2 * ball.radius) else offs[level + 1] / smallest_seen,
+                    .level = @intCast(level),
                     .is_last = is_last,
                 });
             }

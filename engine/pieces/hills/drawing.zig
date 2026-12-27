@@ -1,6 +1,5 @@
 //! How hills are drawn, and what they do to the light. drawing.zig in `drawing` says what the renderer asks.
 const std = @import("std");
-const math = @import("math");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
 const drawing = @import("drawing");
@@ -8,7 +7,6 @@ const layout = @import("hills").layout;
 const Shared = @import("bridge").Shared;
 const Land = @import("land.zig").Land;
 const Drawing = drawing.Drawing;
-const V3 = math.V3;
 
 const Pipelines = drawing.Pipelines("hills", .{
     .shadow = Drawing{ .vertex = "hillShadowVertex", .shadow = true },
@@ -47,7 +45,7 @@ pub const Piece = struct {
         self.things = try land.addTo(shot.things, shot.frame.eye);
         shot.frame.heights = land.heights.address;
         shot.frame.heights_side = share.side;
-        shot.measure(planAround(shot.frame.eye, share.version, shot.gpu.strong));
+        shot.measure(.around(shot.frame.eye, share.version, shot.gpu.strong));
 
         const here = shot.room.take(layout.Hills, 1) orelse return error.NoRoom;
         here.items[0] = land.describe();
@@ -67,23 +65,3 @@ pub const Piece = struct {
         canvas.draw(self.things);
     }
 };
-
-/// Probes stand around the eye, wherever it goes.
-fn planAround(eye: V3, version: u32, strong: bool) drawing.Plan {
-    const grid: drawing.Grid = .{
-        .level = @as(u64, 3) << 32 | version,
-        .spacing = if (strong) 3.5 else 5,
-        .count = if (strong) .{ 36, 14, 36 } else .{ 20, 10, 20 },
-    };
-    const window = grid.cellAt(eye) - @as(@Vector(3, i32), grid.count) / @as(@Vector(3, i32), @splat(2));
-    const usual: u32 = if (strong) 1024 else 64;
-    return .{
-        .grid = grid,
-        .window = window,
-        .near = window,
-        .near_count = grid.count,
-        .at_first = if (strong) 3072 else usual,
-        .first_rounds = 4,
-        .usual = usual,
-    };
-}
