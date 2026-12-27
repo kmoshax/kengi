@@ -1,6 +1,3 @@
-import engine.*
-import original.*
-
 /// What moves while somebody shoots and loads. Rounds are only seen while they go in.
 pub enum Piece { body, bolt, pump, magazine, rounds }
 

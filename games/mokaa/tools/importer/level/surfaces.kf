@@ -1,9 +1,6 @@
 import building.*
-import engine.*
 import greenery.*
-import math.*
 import original.*
-import rules.*
 
 fn addPatch(_ source: Source, _ ours: &Converted, _ patch: Patch, _ at: vec3<u>) {
     let points = source.original.pointsOf(patch)

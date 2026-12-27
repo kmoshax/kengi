@@ -1,8 +1,6 @@
 import building.*
 import engine.*
-import math.*
 import original.*
-import rules.*
 
 /// The level itself, and what stands apart from it, like a barrel. Those parts are stored around zero.
 fn addModels(_ source: Source, _ ours: &Converted) {

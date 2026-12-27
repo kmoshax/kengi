@@ -1,6 +1,5 @@
 import engine.*
 import file
-import math.*
 
 /// Small pictures are made larger, so that the edges of panes and frames become as sharp as a pixel of a larger one.
 const sharpSide = 512

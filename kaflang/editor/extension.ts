@@ -8,6 +8,9 @@ import * as vscode from "vscode";
 
 const language = "kaflang";
 
+/** What was made for a program lies there, seen from its folder. */
+const madeLibrary = ".made/library";
+
 /** What was said about a module or a program. Mistakes can be in other files than the one that was saved. */
 const said = new Map<string, vscode.DiagnosticCollection>();
 
@@ -47,29 +50,66 @@ async function format(document: vscode.TextDocument): Promise<vscode.TextEdit[]>
 async function check(document: vscode.TextDocument) {
   if (document.languageId !== language || document.uri.scheme !== "file") return;
 
-  const path = await programOf(document.fileName);
+  const { path, around } = await programOf(document);
   const round = (rounds.get(path) ?? 0) + 1;
   rounds.set(path, round);
 
-  const words = librariesOf(document).flatMap(library => ["--library", library]);
+  const words = librariesOf(document, path, around).flatMap(library => ["--library", library]);
   const output = await kaf(document, ["check", ...words, path]);
   if (rounds.get(path) === round) show(path, output);
 }
 
-/** Those from the settings, and what was made for the program in this folder. */
-function librariesOf(document: vscode.TextDocument): string[] {
-  const known = settings(document).get<string[]>("libraries", []);
-  const made = join(dirname(document.fileName), ".made/library");
-  return [...known.map(library => resolve(folderOf(document), library)), ...(existsSync(made) ? [made] : [])];
+interface Program {
+  path: string;
+  /** The program that this one lies in and works for, such as one that makes its files. It may use the folders of that one. */
+  around?: string;
 }
 
-/** A folder is one module, unless each of its files is a program. */
-async function programOf(file: string): Promise<string> {
-  const folder = dirname(file);
+/** Those from the settings, what was made for the program, and the program around it. */
+function librariesOf(document: vscode.TextDocument, path: string, around?: string): string[] {
+  const known = settings(document).get<string[]>("libraries", []);
+  const made = join(around ?? path, madeLibrary);
+  return [...known.map(library => resolve(folderOf(document), library)), ...(existsSync(made) ? [made] : []), ...(around ? [around] : [])];
+}
+
+/** The whole program that a file belongs to, because a folder alone does not know the others beside it. */
+async function programOf(document: vscode.TextDocument): Promise<Program> {
+  const file = document.fileName;
+  const folders = foldersAround(document);
+
+  let path = folders[0];
+  for (const folder of folders) {
+    const texts = await textsIn(folder);
+    if (texts.length === 0 && !existsSync(join(folder, madeLibrary))) break;
+
+    path = folder;
+    const beginnings = texts.filter(text => /^(pub )?fn main\(/m.test(text)).length;
+    if (beginnings > 1) return { path: file };
+    if (beginnings === 1) return { path, around: await programAbove(path, folders) };
+    if (existsSync(join(folder, madeLibrary))) break;
+  }
+  return { path };
+}
+
+async function programAbove(path: string, folders: string[]): Promise<string | undefined> {
+  for (const folder of folders.slice(folders.indexOf(path) + 1)) {
+    if (existsSync(join(folder, madeLibrary)) || (await textsIn(folder)).length > 0) return folder;
+  }
+}
+
+/** From the one that a file lies in up to the one that is open. */
+function foldersAround(document: vscode.TextDocument): string[] {
+  const last = folderOf(document);
+  const folders = [dirname(document.fileName)];
+  while (folders[folders.length - 1] !== last && dirname(folders[folders.length - 1]) !== folders[folders.length - 1]) {
+    folders.push(dirname(folders[folders.length - 1]));
+  }
+  return folders;
+}
+
+async function textsIn(folder: string): Promise<string[]> {
   const files = (await readdir(folder)).filter(name => name.endsWith(".kf"));
-  const texts = await Promise.all(files.map(name => readFile(join(folder, name), "utf8")));
-  const programs = texts.filter(text => /^(pub )?fn main\(/m.test(text));
-  return programs.length > 1 ? file : folder;
+  return Promise.all(files.map(name => readFile(join(folder, name), "utf8")));
 }
 
 function show(path: string, output: string) {

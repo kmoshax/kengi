@@ -1,5 +1,4 @@
 import engine.*
-import math.*
 import original.*
 
 /// How high the earth is so far behind the foot of a leafy wall. In between it goes straight.

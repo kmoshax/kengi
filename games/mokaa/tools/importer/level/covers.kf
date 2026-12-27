@@ -1,6 +1,5 @@
 import building.*
 import engine.*
-import math.*
 import rules.*
 
 /// Panes are a little behind their frames.

@@ -1,7 +1,6 @@
 //! One level of the original becomes one of ours. Only its shapes, solid parts, lamps and the places where people start are taken. For
 //! everything else there is something of our own, and `rules` says what.
 import building.*
-import engine.*
 import greenery.*
 import original.*
 import rules.*

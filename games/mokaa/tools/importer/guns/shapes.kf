@@ -1,6 +1,5 @@
 //! The guns of the original, as things that the game can hold. Blender makes their edges round, because a real thing has no edge without a
 //! small round that catches light.
-import math.*
 import original.*
 import pictures.*
 
