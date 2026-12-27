@@ -8,6 +8,7 @@ local/
 local.json
 games/*/characters
 games/*/materials
+games/*/maps/*.kengi
 games/*/shapes/*.kengi
 games/*/pictures/gun-*.png
 games/*/sounds

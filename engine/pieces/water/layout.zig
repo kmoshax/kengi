@@ -65,9 +65,14 @@ pub const patch_quads = 16;
 /// How far a patch is away at least, counted in its own size.
 pub const patch_distance = 2;
 
+/// What the tide leaves out for now: everything nearer to `middle` than `within`. From there on it lifts the sea by `steep` for each metre,
+/// as far as it lifts it at all. When that is 0 nothing is left out.
+pub const Spared = extern struct { middle: [2]f32 = .{ 0, 0 }, within: f32 = 0, steep: f32 = 0 };
+
 /// One water: the sea, or what fills a pool and ends at its sides.
 pub const Body = extern struct {
     color: [3]f32,
+    /// Without the tide.
     level: f32,
     /// The share of each colour that is lost on every metre.
     thickness: [3]f32,
@@ -78,8 +83,9 @@ pub const Body = extern struct {
     /// How much of the height of the waves is here.
     share: f32,
     is_sea: u32,
-    /// How much higher the tide has lifted it than it stood when its coast was measured.
+    /// How far the tide lifts it where nothing is spared.
     risen: f32,
+    spared: Spared,
 };
 
 /// All water in one picture.

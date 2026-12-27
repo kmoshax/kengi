@@ -64,7 +64,7 @@ float2 restingPoint(Patch patch, Body body, uint vertex, out float quad) {
     quad = patch.side / patch_quads;
 
     float2 place = patch.corner + line * quad;
-    float far = length(float3(place.x, body.level, place.y) - frame.eye) / patch.side;
+    float far = length(float3(place.x, levelAt(body, place), place.y) - frame.eye) / patch.side;
     float merged = saturate((far - (2 * patch_distance - 0.45)) / 0.4);
     float2 odd = frac(line * 0.5) * 2;
     place -= odd * merged * quad;
@@ -80,7 +80,7 @@ bool isBeach(Body body, float depth) {
 /// On a beach the surface lies on the sand, as far as waves have made it wet. Where none gets, it stays hidden in the ground.
 float3 onGround(Body body, float3 world) {
     static const float above_ground = 0.008;
-    float highest = body.level + sea.breaker_height;
+    float highest = levelAt(body, world.xz) + sea.breaker_height;
     float ground = groundAt(world.xz).height;
     return float3(world.x, max(world.y, min(ground + above_ground, highest)), world.z);
 }
@@ -114,7 +114,7 @@ WaterPoint waterVertex(uint vertex : SV_VulkanVertexID, uint which : SV_VulkanIn
     moved.xz *= awayFromSides(body, output.rest);
     output.open = float2(moved.y, moved.w * whiteCaps());
     float lifted = breakerHeight(breakerOf(sea, body, coast.point)) + wakeAt(sea, output.rest, coast.point.depth).height;
-    output.world = float3(output.rest.x, body.level + lifted, output.rest.y) + moved.xyz;
+    output.world = float3(output.rest.x, levelAt(body, output.rest) + lifted, output.rest.y) + moved.xyz;
     bool is_beach = isBeach(body, coast.point.depth);
     if (is_beach) output.world = onGround(body, output.world);
 
@@ -213,7 +213,7 @@ float4 seenFromAbove(Body body, WaterPoint input, float3 to_eye, float far) {
     float3 sand_normal = float3(0, 1, 0);
     if (isBeach(body, coast.depth)) {
         Ground ground = groundAt(input.world.xz);
-        float over_level = ground.height - body.level + unevenSand(input.world.xz, pixel_size);
+        float over_level = ground.height - levelAt(body, input.world.xz) + unevenSand(input.world.xz, pixel_size);
         film = breakerHeight(breaker) + input.open.x - over_level;
         beach = beachAt(sea, coast, over_level - input.open.x);
         sand_normal = groundNormal(ground.slope);
@@ -302,7 +302,7 @@ float4 seenFromBelow(Body body, WaterPoint input, float3 to_eye, float far) {
 [shader("fragment")]
 Clear waterPixel(WaterPoint input) {
     Body body = sea.bodies[input.body];
-    if (isDry(float3(input.world.x, body.level - 0.01, input.world.z))) discard;
+    if (isDry(float3(input.world.x, levelAt(body, input.world.xz) - 0.01, input.world.z))) discard;
 
     float3 to_eye = frame.eye - input.world;
     float far = length(to_eye);

@@ -49,11 +49,13 @@ pub const Game = struct {
         return files;
     }
 
-    /// Of those that its workshop has made, if it makes any.
+    /// Of those that lie ready in the game's folder, or else of those that its workshop has made.
     pub fn firstMap(self: Game) !?[]const u8 {
-        const maps = try self.disk.path("{s}/maps", .{self.made});
-        const known = try self.disk.list(maps, ".kengi");
-        return if (known.len > 0) try self.disk.path("{s}/{s}", .{ maps, known[0] }) else null;
+        for ([_][]const u8{ try self.part("maps"), try self.disk.path("{s}/maps", .{self.made}) }) |maps| {
+            const known = try self.disk.list(maps, ".kengi");
+            if (known.len > 0) return try self.disk.path("{s}/{s}", .{ maps, known[0] });
+        }
+        return null;
     }
 
     /// Adds the options for all that somebody who plays can see and hear.

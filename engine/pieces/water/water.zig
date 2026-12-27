@@ -88,6 +88,7 @@ pub const Share = extern struct {
     look: Look,
     tide_count: u32,
     tides: [most_tides]Tide,
+    spared: layout.Spared,
     pool_count: u32,
     pools: [most_pools]Pool,
     wave_height: f32,
@@ -140,7 +141,7 @@ pub const Share = extern struct {
         return self.tides[0..self.tide_count];
     }
 
-    /// How much higher the sea stands than its level at some moment.
+    /// How much higher the tide lifts the sea than its level at some moment, where nothing is spared.
     pub fn risen(self: *const Share, clock: f64) f32 {
         const tides = self.allTides();
         if (tides.len == 0) return 0;
@@ -156,15 +157,23 @@ pub const Share = extern struct {
         return last.rise;
     }
 
-    /// Where the surface of the water with this look would be without waves.
-    pub fn levelOf(self: *const Share, look: *const Look, clock: f64) f32 {
-        return if (look == &self.look) look.level + self.risen(clock) else look.level;
+    /// The same at one place. coast.slang does this too.
+    fn risenAt(self: *const Share, place: V2, clock: f64) f32 {
+        const spared = self.spared;
+        const everywhere = self.risen(clock);
+        if (spared.steep == 0) return everywhere;
+        return @min(@max((math.length(place - @as(V2, spared.middle)) - spared.within) * spared.steep, 0), everywhere);
+    }
+
+    /// Where the surface of the water with this look would be without waves, over or under a place.
+    pub fn levelOf(self: *const Share, look: *const Look, place: V3, clock: f64) f32 {
+        return if (look == &self.look) look.level + self.risenAt(.{ place[0], place[2] }, clock) else look.level;
     }
 
     /// The coast as the tide has made it.
     fn coastAt(self: *const Share, place: V2, clock: f64) Coast.Here {
         var here = self.coast.at(place);
-        here.point.depth += self.risen(clock);
+        here.point.depth += self.risenAt(place, clock);
         return here;
     }
 
@@ -222,7 +231,7 @@ pub const Share = extern struct {
 
         const slope = open.slope + breaker.slope;
         return .{
-            .height = self.levelOf(&self.look, clock) + open.height + breaker.height,
+            .height = self.levelOf(&self.look, place, clock) + open.height + breaker.height,
             .away = math.normalize(V3{ -slope[0], 1, -slope[1] }),
             .flow = open.flow + breaker.flow,
         };

@@ -55,11 +55,22 @@ CoastHere coastAt(Sea sea, float2 place) {
     return { point, onward / sea.coast_spacing };
 }
 
+/// How far the tide has lifted the water at a place. water.zig does the same.
+float risenAt(Body body, float2 place) {
+    if (body.spared.steep == 0) return body.risen;
+    return min(max((length(place - body.spared.middle) - body.spared.within) * body.spared.steep, 0), body.risen);
+}
+
+/// Where its surface would be without waves.
+float levelAt(Body body, float2 place) {
+    return body.level + risenAt(body, place);
+}
+
 /// A pool is equally deep everywhere and has no shore.
 CoastHere coastOf(Sea sea, Body body, float2 place) {
     if (body.is_sea != 0) {
         CoastHere here = coastAt(sea, place);
-        here.point.depth += body.risen;
+        here.point.depth += risenAt(body, place);
         return here;
     }
     return { { body.depth, 0, body.share, 0 }, float2(0) };

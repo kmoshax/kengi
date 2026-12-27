@@ -151,7 +151,7 @@ pub const Piece = struct {
         const list = room.take(layout.Body, share.pool_count + firstPool(share)) orelse return error.NoRoom;
         if (share.has_sea) list.items[0] = .{
             .color = share.look.color,
-            .level = share.levelOf(&share.look, clock),
+            .level = share.look.level,
             .thickness = thicknessOf(share.look),
             .depth = 0,
             .low = @splat(-endless),
@@ -159,6 +159,7 @@ pub const Piece = struct {
             .share = 1,
             .is_sea = 1,
             .risen = share.risen(clock),
+            .spared = share.spared,
         };
         for (list.items[firstPool(share)..], share.allPools()) |*body, *pool| body.* = .{
             .color = pool.look.color,
@@ -170,13 +171,14 @@ pub const Piece = struct {
             .share = share.shareOf(pool.look),
             .is_sea = 0,
             .risen = 0,
+            .spared = .{},
         };
         return list.address;
     }
 
     /// One mirror has to do for the whole picture, so it is the one of the water that is nearest.
     fn levelNear(share: *const Share, clock: f64, eye: V3) f32 {
-        var level = share.levelOf(&share.look, clock);
+        var level = share.levelOf(&share.look, eye, clock);
         var nearest: f32 = if (share.has_sea) @abs(eye[1] - level) else std.math.inf(f32);
         for (share.allPools()) |*pool| {
             const far = math.length(eye - @min(@max(eye, @as(V3, pool.low)), @as(V3, pool.high)));
@@ -194,14 +196,16 @@ pub const Piece = struct {
             .view = .{ .frame = shot.frame },
             .margin = 2,
             .body = 0,
-            .level = share.levelOf(&share.look, clock),
+            .share = share,
+            .look = &share.look,
+            .clock = clock,
             .low = @splat(-endless),
             .high = @splat(endless),
         };
         if (share.has_sea) patches.addAll();
         for (share.allPools(), firstPool(share)..) |*pool, number| {
             patches.body = @intCast(number);
-            patches.level = pool.look.level;
+            patches.look = &pool.look;
             patches.low = .{ pool.low[0], pool.low[2] };
             patches.high = .{ pool.high[0], pool.high[2] };
             patches.addAll();
@@ -248,7 +252,7 @@ const Calm = struct {
 fn fillWithMurk(shot: *const drawing.Shot, share: *const Share, clock: f64) void {
     const eye: V3 = shot.frame.eye;
     const look = share.lookAt(eye) orelse return;
-    const lowest: V3 = .{ eye[0], @min(eye[1], share.levelOf(look, clock) - 0.01), eye[2] };
+    const lowest: V3 = .{ eye[0], @min(eye[1], share.levelOf(look, eye, clock) - 0.01), eye[2] };
     if (shot.shared.isDry(lowest)) return;
 
     const surface = share.surface(eye, clock);

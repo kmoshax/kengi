@@ -4,6 +4,8 @@ const std = @import("std");
 const math = @import("math");
 const drawing = @import("drawing");
 const layout = @import("water").layout;
+const Look = @import("water").Look;
+const Share = @import("water").Share;
 const Patch = layout.Patch;
 const V3 = math.V3;
 
@@ -17,7 +19,9 @@ pub const Patches = struct {
     count: usize = 0,
     view: drawing.View,
     body: u32,
-    level: f32,
+    share: *const Share,
+    look: *const Look,
+    clock: f64,
     /// Where the water ends along x and z.
     low: [2]f32,
     high: [2]f32,
@@ -32,10 +36,12 @@ pub const Patches = struct {
         for (patch.corner, self.low, self.high) |from, low, high| if (from >= high or from + patch.side <= low) return;
 
         const half = patch.side * 0.5;
-        const middle: V3 = .{ patch.corner[0] + half, self.level, patch.corner[1] + half };
-        if (self.view.sees(middle, half * std.math.sqrt2 + self.margin) == null) return;
+        var middle: V3 = .{ patch.corner[0] + half, 0, patch.corner[1] + half };
+        middle[1] = self.share.levelOf(self.look, middle, self.clock);
+        const radius = half * std.math.sqrt2;
+        if (self.view.sees(middle, radius * (1 + self.share.spared.steep) + self.margin) == null) return;
 
-        const is_far = self.distanceTo(patch) >= layout.patch_distance * patch.side;
+        const is_far = self.distanceTo(patch, middle[1]) >= layout.patch_distance * patch.side;
         if (!is_far and patch.side > smallest) return self.addQuarters(patch);
         if (self.count == self.out.len) return;
         self.out[self.count] = patch;
@@ -49,8 +55,8 @@ pub const Patches = struct {
         };
     }
 
-    fn distanceTo(self: *const Patches, patch: Patch) f32 {
-        const low: V3 = .{ patch.corner[0], self.level, patch.corner[1] };
+    fn distanceTo(self: *const Patches, patch: Patch, level: f32) f32 {
+        const low: V3 = .{ patch.corner[0], level, patch.corner[1] };
         const high = low + V3{ patch.side, 0, patch.side };
         const eye: V3 = self.view.frame.eye;
         return math.length(eye - @min(@max(eye, low), high));

@@ -12,6 +12,10 @@ pub native struct Water {
     pub native fn risen(_ place: vec3<m>) -> m
     /// How far it is from a place in the air to the surface, for whoever goes this way. Nothing when there is no water before `reach`.
     pub native fn distance(from: vec3<m>, along: vec3, reach: m) -> m?
+    /// The tide leaves out whatever is nearer to a place than `within`. From there on the sea gets higher by `steep` metres for each metre,
+    /// until it is as high as the tide says. `within` may be less than 0, then the place itself is not dry any more. A game says this again
+    /// in every tick and in every picture for which it has changed.
+    pub native fn spare(around: vec3<m>, within: m, steep: float)
     /// Something `wide` hits the surface with this `speed`: a stone, a foot, a blast. Foam and rings show it.
     ///
     /// This is said as `play` is for a sound: in `on view`, in every picture of the first quarter of a second, and `age` is how long ago it
@@ -26,7 +30,7 @@ pub native struct Water {
 /// not reach. It has to give the same for the same place, because every computer asks for itself.
 pub native fn water(level: m, waves: m, color: vec3, sight: m, ground: fn(m, m) -> m, tides: [Tide] = []) -> Water
 
-/// The sea stands so much higher than its level at this time of the match. From one of them to the next it rises or falls steadily.
+/// The sea stands so much higher than its level at this time of the match, wherever `Water.spare` does not leave something out. From one of them to the next it rises or falls steadily.
 pub struct Tide {
     pub at: s
     pub rise: m

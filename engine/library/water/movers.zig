@@ -73,7 +73,7 @@ fn move(share: *piece.Share, mover: *Mover, life: u16, center: V3, size: V3, clo
 
     const bottom = center[1] - size[1] / 2;
     const look = share.lookAt(center);
-    mover.is_wet = look != null and bottom < share.levelOf(look.?, clock) + look.?.height * 1.5 and isWet(share, center, bottom, clock);
+    mover.is_wet = look != null and bottom < share.levelOf(look.?, center, clock) + look.?.height * 1.5 and isWet(share, center, bottom, clock);
     if (!mover.is_wet) return;
 
     const wide = @sqrt(size[0] * size[2]) / 2;

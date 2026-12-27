@@ -88,7 +88,7 @@ fn share() *piece.Share {
 pub fn isDry(place: V3, clock: f64) bool {
     if (!share().is_there) return true;
     const look = share().lookAt(place) orelse return true;
-    return engine.shared.*.isDry(.{ place[0], @min(place[1], share().levelOf(look, clock) - 0.01), place[2] });
+    return engine.shared.*.isDry(.{ place[0], @min(place[1], share().levelOf(look, place, clock) - 0.01), place[2] });
 }
 
 /// What the engine's library asks.
@@ -107,7 +107,10 @@ pub const PartOfWorld = struct {
             return;
         }
         if (!share().isMade(wanted)) share().make(wanted);
-        if (is_new) share().pushes.clear();
+        if (is_new) {
+            share().pushes.clear();
+            share().spared = .{};
+        }
         movers.movers = @splat(.{});
         splashes.forget();
     }
@@ -166,13 +169,17 @@ pub const Water = struct {
     /// Along a way that goes down, to the waves of the one water that has this look.
     fn distanceTo(look: *const piece.Look, eye: V3, way: V3) ?f32 {
         const under: V3 = .{ 0, 0.01, 0 };
-        var level = share().levelOf(look, engine.clock());
+        var level = share().levelOf(look, eye, engine.clock());
         for (0..3) |_| {
             const place = eye + way * math.splat((level - eye[1]) / way[1]) - under;
             if (share().lookAt(place) != look or isDry(place, engine.clock())) return null;
             level = share().surface(place, engine.clock()).height;
         }
         return if (eye[1] > level) (level - eye[1]) / way[1] else null;
+    }
+
+    pub fn spare(_: Self, around: Place, within: f64, steep: f64) void {
+        share().spared = .{ .middle = .{ @floatCast(around[0]), @floatCast(around[2]) }, .within = @floatCast(within), .steep = @floatCast(steep) };
     }
 
     pub fn splash(_: Self, place: Place, age: f64, wide: f64, speed: f64) void {
