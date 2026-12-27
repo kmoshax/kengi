@@ -1,0 +1,208 @@
+//! Things that people drive: any number of wheels on springs, an engine with gears, and tyres that slip when too much is asked of them.
+//!
+//! A game says with a few numbers what kinds there are, and an entity holds one of them for as long as it stands around by itself:
+//!
+//!   const cart = make(Plan(
+//!       mass: 700kg, middle: (0, 0.5, 0)m, blocks: [Block(at: (0, 0.7, 0)m, size: (1.4, 0.8, 3)m)],
+//!       wheels: axle(at: 1.1m, wide: 1.3m, radius: 0.3m, steers: 1) + axle(at: -1.1m, wide: 1.3m, radius: 0.3m, drives: true),
+//!       power: 30kW, top: 25m/s,
+//!   ))
+//!
+//! Whoever takes the wheel puts the `Chassis` into their own entity and gives it back when they leave. So their computer drives it at
+//! once, and nobody has to wait for the server. Two of them with the same number are the same vehicle and never meet.
+import engine.*
+import math.*
+import physics.*
+
+pub unit W
+pub unit kW = 1000W
+
+/// How a kind is built. All places are so far to the right, up and ahead from the middle of the ground that it stands on.
+pub struct Plan {
+    pub mass: kg
+    /// Where the middle of its weight is.
+    pub middle: vec3<m>
+    /// What bumps into others, at most four. The first is what lets it float for a while.
+    pub blocks: [Block]
+    /// At most six. In front of the middle they come with an `at` ahead.
+    pub wheels: [Wheel]
+    pub power: W
+    pub top: m/s
+    pub gears = 5
+    /// How much of its weight the tyres can hold: 1 on a good road.
+    pub grip = 1.0
+    pub brake: m/s/s = 8.5m/s/s
+    /// How far the wheels turn when it is slow.
+    pub turns: rad = 0.6rad
+    /// How long it takes to swing once on its springs, and how much of that is damped, from 0 to 1.
+    pub swing: s = 0.6s
+    pub damps = 0.4
+    /// How much the two wheels of an axle hold each other level.
+    pub bars = 0.4
+    /// From 0, where it leans in turns as much as its height wants, to 1, where it never tips over.
+    pub steady = 0.4
+    /// It has its wheels in one line, leans into turns, and stands on a stand when nobody rides it.
+    pub isBalanced = false
+}
+
+pub struct Block {
+    pub at: vec3<m>
+    pub size: vec3<m>
+}
+
+pub struct Wheel {
+    /// Its axle, when the vehicle stands on level ground.
+    pub at: vec3<m>
+    pub radius: m
+    /// How much of the steering it does. Less than 0 for one behind that turns the other way.
+    pub steers = 0.0
+    pub drives = false
+    /// By the handbrake.
+    pub isHeld = false
+    pub grip = 1.0
+    /// How far its spring gives way, up and down.
+    pub travel: m = 0.12m
+}
+
+/// Two wheels beside each other, so far ahead of the middle.
+pub fn axle(at: m, wide: m, radius: m, steers: float = 0, drives: bool = false, isHeld: bool = false, grip: float = 1, travel: m = 0.12m) -> [Wheel] {
+    return [-1, 1].map(side => Wheel(at: (side * wide / 2, radius, at), radius, steers, drives, isHeld, grip, travel))
+}
+
+/// One kind of vehicle.
+pub native struct Make {}
+
+/// It belongs into a `const`.
+pub native fn make(_ plan: Plan) -> Make
+
+/// One vehicle: where it is and how it moves. It is solid for everybody, and pushes what has a `Body`.
+pub struct Chassis {
+    pub make: Make
+    /// Whoever has the same number is the same vehicle, wherever it is kept.
+    pub number: int
+    /// Of the middle of its weight.
+    pub var position: vec3<m> = 0
+    pub var facing = Look()
+    pub var velocity: vec3<m/s> = 0
+    pub var spin: vec3<rad/s> = 0
+    /// How far the front wheels are turned to the right.
+    pub steer: rad = 0
+    /// Counted from 1, and -1 is backward.
+    pub gear = 1
+    /// How much of the engine is asked for, from 0 to 1.
+    pub works = 0.0
+    /// How full of water it is, from 0 to 1. With half of that its engine never runs again.
+    pub soaked = 0.0
+    /// Somebody else has it now. It is only there to be seen.
+    pub var isGone = false
+    turnings: [Turning; 6] = [Turning(); 6]
+    passed: [Passed; 6] = [Passed(); 6]
+    shift: s = 0
+    /// How long it has not moved.
+    rests: s = 0
+
+    /// The middle of the ground that it stands on, which is where its shape begins.
+    pub origin: vec3<m> => self * 0
+    pub isDrowned: bool => soaked >= 0.5
+    /// Ahead, and less than 0 when it goes backward.
+    pub speed: m/s => velocity.dot(facing.forward)
+    /// From 0 to 1, as fast as its engine turns now.
+    pub revs: float => revsOf(self)
+
+    /// Where a place of its plan is now.
+    pub fn *(_ at: vec3<m>) -> vec3<m> => position + facing * (at - middleOf(make))
+
+    /// Puts it on the ground there.
+    pub fn stand(at: vec3<m>, _ look: Look) {
+        facing = Look(yaw: look.yaw)
+        position = at + facing * middleOf(make)
+        velocity = 0
+        spin = 0
+        rests = 0
+    }
+
+    /// One tick. Gives what it bumped into meanwhile.
+    pub fn drive(_ wish: Wish, _ dt: s) -> Jolt {
+        let next, change, place = driven(self, wish, dt)
+        self = next
+        return Jolt(change, place)
+    }
+
+    /// Something hits it at that place. A ball of 2kg at 10m/s gives `way * 20kg*m/s`.
+    pub fn push(_ by: vec3<kg*m/s>, at: vec3<m>) {
+        let faster, spun = pushed(self, by, at)
+        velocity += faster
+        spin += spun
+        rests = 0
+    }
+
+    /// For a third of a second it goes through what the game is about to take out of its way.
+    pub fn pass(_ entity: Entity) { self = passing(self, entity) }
+
+    /// How fast that part of it goes which touches somebody, or nothing when it is farther away than `within`.
+    pub fn touching(_ body: Box, within: m = 0.1m) -> vec3<m/s>? => speedAt(self, body, within)
+
+    /// All of its wheels as they are now.
+    pub fn wheels() -> [Rolling] => (0..<wheelsOf(make)).map(number => wheel(number))
+
+    fn wheel(_ number: int) -> Rolling {
+        let place, yaw, pitch, roll, skids, touches = wheelNow(self, number)
+        return Rolling(place, facing: Look(yaw, pitch, roll), radius: radiusOf(make, number), skids, touches)
+    }
+}
+
+/// What whoever drives wants.
+pub struct Wish {
+    /// Ahead or back, from -1 to 1. Against the way that it goes, this brakes.
+    pub pedal = 0.0
+    /// To the right.
+    pub steer = 0.0
+    pub handbrake = false
+    /// Nobody sits at the wheel.
+    pub isLeft = false
+    /// Its engine does nothing any more.
+    pub isDead = false
+}
+
+/// How much bumping into others changed its speed, and where that was hardest.
+pub struct Jolt {
+    pub change: m/s
+    pub place: vec3<m>
+}
+
+/// A wheel as it is now.
+pub struct Rolling {
+    /// Its axle.
+    pub place: vec3<m>
+    /// A shape drawn like this turns, steers, and goes up and down.
+    pub facing: Look
+    pub radius: m
+    /// How fast the tyre slips over the ground.
+    pub skids: m/s
+    pub touches: bool
+}
+
+struct Turning {
+    lift: m = 0
+    speed: rad/s = 0
+    angle: rad = 0
+}
+
+/// Something that it does not bump into for a while.
+struct Passed {
+    who = 0
+    until: s = 0
+}
+
+/// Where somebody stands who was in the way of a vehicle: beside it, or on it.
+pub native fn madeWay(_ at: vec3<m>, size: vec3<m>) -> vec3<m>
+
+native fn driven(_ chassis: Chassis, _ wish: Wish, _ dt: s) -> (Chassis, m/s, vec3<m>)
+native fn pushed(_ chassis: Chassis, _ by: vec3<kg*m/s>, _ at: vec3<m>) -> (vec3<m/s>, vec3<rad/s>)
+native fn passing(_ chassis: Chassis, _ entity: Entity) -> Chassis
+native fn speedAt(_ chassis: Chassis, _ body: Box, _ within: m) -> vec3<m/s>?
+native fn revsOf(_ chassis: Chassis) -> float
+native fn wheelNow(_ chassis: Chassis, _ number: int) -> (vec3<m>, rad, rad, rad, m/s, bool)
+native fn middleOf(_ make: Make) -> vec3<m>
+native fn wheelsOf(_ make: Make) -> int
+native fn radiusOf(_ make: Make, _ number: int) -> m

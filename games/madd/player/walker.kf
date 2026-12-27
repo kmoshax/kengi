@@ -28,7 +28,7 @@ pub struct Rope {
 
 /// Runs, jumps, swims, hangs on a rope and glides on a cloth.
 pub struct Walker {
-    using legsAndBody = walking.Walker(size: (0.6, 1.8, 0.6)m, eyes: 1.66m)
+    pub using legsAndBody = walking.Walker(size: (0.6, 1.8, 0.6)m, eyes: 1.66m)
     pub rope: Rope? = null
     /// When it can be thrown again.
     pub ropeRests = Timer()

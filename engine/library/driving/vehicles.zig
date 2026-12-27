@@ -1,0 +1,171 @@
+//! Finds the entities that hold a `Chassis`, for whoever may bump into one.
+const std = @import("std");
+const engine = @import("engine");
+const math = @import("math");
+const physics = @import("physics");
+const chassis = @import("chassis.zig");
+const Chassis = chassis.Chassis;
+const TurnedBox = physics.TurnedBox;
+const V3 = math.V3;
+const splat = math.splat;
+
+/// One name of an entity, and the field in it that is a `Chassis`, or may be one.
+const Sort = struct { Known: type, field: []const u8, first: usize };
+
+const sorts: []const Sort = found: {
+    var found: []const Sort = &.{};
+    var first = 0;
+    for (engine.entities) |Known| {
+        const info = @typeInfo(Known.Data).@"struct";
+        for (info.field_names, info.field_types) |name, Field| {
+            if (Field != Chassis and Field != ?Chassis) continue;
+            found = found ++ .{Sort{ .Known = Known, .field = name, .first = first }};
+            first += Known.max;
+        }
+    }
+    break :found found;
+};
+
+const most: usize = total: {
+    var sum = 0;
+    for (sorts) |sort| sum += sort.Known.max;
+    break :total sum;
+};
+
+/// All of them, as a part of the world.
+pub const Vehicles = struct {
+    world: *engine.World,
+
+    /// Whoever drives does not bump into themself.
+    pub var asking: ?i64 = null;
+
+    /// What was found last. It stays until somebody asks again.
+    var boxes: [most * physics.Heavy.most_boxes]TurnedBox = undefined;
+
+    const everywhere: V3 = @splat(std.math.inf(f32));
+
+    pub fn now() Vehicles {
+        return .{ .world = engine.current.others };
+    }
+
+    /// Calls `do(context, chassis, index, life)` for each that may reach into there.
+    fn each(self: Vehicles, low: V3, high: V3, context: anytype, comptime do: anytype) void {
+        inline for (sorts) |sort| {
+            const pool = self.world.pool(sort.Known);
+            for (&pool.places, 0..) |*place, slot| {
+                if (!place.isThere()) continue;
+                const own = chassisIn(&@field(place.data, sort.field)) orelse continue;
+                if (own.isGone or own.number == asking or std.meta.eql(engine.current.who, pool.at(slot))) continue;
+
+                const position: V3 = @floatCast(own.position);
+                const nearest = @min(@max(position, low), high);
+                if (math.length(position - nearest) <= chassis.knownMake(own.make).reach) do(context, own, sort.first + slot, place.life);
+            }
+        }
+    }
+
+    fn chassisIn(field: anytype) ?*Chassis {
+        if (@TypeOf(field) == *Chassis) return field;
+        return if (field.*) |*own| own else null;
+    }
+
+    pub fn findHeavies(self: Vehicles, low: V3, high: V3, found: *physics.Heavies) void {
+        self.each(low, high, found, struct {
+            fn add(all: *physics.Heavies, own: *const Chassis, index: usize, life: u16) void {
+                all.add(chassis.heavyOf(own, index, life));
+            }
+        }.add);
+    }
+
+    /// Somebody has bumped into one of them.
+    pub fn jolt(heavy: physics.Heavy) void {
+        inline for (sorts) |sort| {
+            if (heavy.index >= sort.first and heavy.index < sort.first + sort.Known.max) {
+                const place = &engine.now.*.pool(sort.Known).places[heavy.index - sort.first];
+                if (!place.isThere() or place.life != heavy.life) return;
+                const own = chassisIn(&@field(place.data, sort.field)) orelse return;
+                own.velocity += @as(V3, heavy.faster);
+                own.spin += @as(V3, heavy.spun);
+                if (math.length(@as(V3, heavy.faster)) > 0.05) own.rests = 0;
+            }
+        }
+    }
+
+    fn boxesBetween(self: Vehicles, low: V3, high: V3) physics.TurnedBoxes {
+        var list: std.ArrayList(TurnedBox) = .initBuffer(&boxes);
+        self.each(low, high, &list, struct {
+            fn add(all: *std.ArrayList(TurnedBox), own: *const Chassis, _: usize, _: u16) void {
+                const heavy = chassis.heavyOf(own, 0, 0);
+                for (heavy.allBoxes()) |piece| all.appendAssumeCapacity(heavy.turnedBox(piece));
+            }
+        }.add);
+        return .{ .list = list.items };
+    }
+
+    pub fn near(self: Vehicles, low: V3, high: V3, found: *physics.Near) void {
+        self.boxesBetween(low, high).near(low, high, found);
+    }
+
+    pub fn distance(self: Vehicles, from: V3, direction: V3, reach: f32) ?f32 {
+        const end = from + direction * splat(reach);
+        return self.boxesBetween(@min(from, end), @max(from, end)).distance(from, direction, reach);
+    }
+
+    /// How fast that moves on which somebody stands with those feet.
+    pub fn speedBelow(self: Vehicles, feet: V3) ?V3 {
+        const Standing = struct {
+            feet: V3,
+            speed: ?V3 = null,
+
+            fn look(standing: *@This(), own: *const Chassis, _: usize, _: u16) void {
+                const size: V3 = .{ 0.3, 0.25, 0.3 };
+                const heavy = chassis.heavyOf(own, 0, 0);
+                for (heavy.allBoxes()) |piece| {
+                    const box = heavy.turnedBox(piece);
+                    const alone: physics.TurnedBoxes = .{ .list = (&box)[0..1] };
+                    var found: physics.Near = .{};
+                    alone.near(standing.feet - size, standing.feet + size, &found);
+                    if (found.touches(standing.feet, size)) standing.speed = chassis.velocityAt(own, standing.feet);
+                }
+            }
+        };
+        var standing: Standing = .{ .feet = feet };
+        self.each(feet, feet, &standing, Standing.look);
+        return standing.speed;
+    }
+
+    /// The shortest way out of all that somebody of this size stands in there. Nothing when they stand in none, or a wall is in that way.
+    pub fn madeWay(self: Vehicles, at: V3, size: V3) ?@Vector(3, f64) {
+        const half = size * splat(0.5);
+        var place = at;
+        for (self.boxesBetween(at - half, at + half).list) |*box| place += wayOut(box, place, half) orelse continue;
+        const is_same = @reduce(.And, place == at);
+        if (is_same or !physics.hasRoom(engine.withoutEntities(), place, size)) return null;
+        return place;
+    }
+
+    /// Through the side that is nearest, but never down.
+    fn wayOut(box: *const TurnedBox, at: V3, half: V3) ?V3 {
+        const a_little = 0.01;
+        var shortest = std.math.inf(f32);
+        var way: V3 = @splat(0);
+        for (box.planes) |plane| {
+            const normal: V3 = plane.normal;
+            const inside = plane.far + math.dot(@abs(normal), half) - math.dot(normal, at);
+            if (inside <= a_little) return null;
+            if (normal[1] < -0.3 or inside >= shortest) continue;
+            shortest = inside;
+            way = normal * splat(inside);
+        }
+        return way;
+    }
+
+    /// For the engine.
+    pub fn copyTo(self: Vehicles, room: []TurnedBox) usize {
+        const all = self.boxesBetween(-everywhere, everywhere).list;
+        const count = @min(all.len, room.len);
+        @memcpy(room[0..count], all[0..count]);
+        for (room[0..count]) |*box| box.has_visitor = true;
+        return count;
+    }
+};

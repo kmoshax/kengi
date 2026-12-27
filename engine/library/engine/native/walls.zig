@@ -9,6 +9,9 @@
 //!   now()                  what of it stops others, as `physics` wants to ask it
 //!   is_entities            what is there are entities
 //!   walked(Walk) V3        somebody has moved among all this. Gives how fast that goes on which was in their way
+//!   carries(feet) ?V3      how fast that goes on which somebody stands with those feet
+//!   heavies(low, high, *Heavies)  what of it may be bumped into between these corners, and pushed by that
+//!   jolted(Heavy)          somebody has bumped into one of those, so it goes `faster` now
 //!   changed(low, high)     something was put there or taken away between these corners
 //!   step(seconds)          every entity has had its update
 //!   fluid(place)           what anything swims in there, if there is something
@@ -67,6 +70,48 @@ fn worldOf(comptime parts: []const type) World(parts) {
     world[0] = work.shared.pieces.map.walls();
     inline for (parts, 1..) |Part, index| world[index] = Part.now();
     return world;
+}
+
+/// All that moves in there and can be pushed.
+pub fn heaviesBetween(low: V3, high: V3, found: *physics.Heavies) void {
+    inline for (added, 0..) |Part, number| if (@hasDecl(Part, "heavies")) {
+        const first = found.count;
+        Part.heavies(low, high, found);
+        for (found.all()[first..]) |*heavy| heavy.part = number;
+    };
+}
+
+/// For each of those that somebody has bumped into. Only whoever decides may say so.
+pub fn jolt(heavies: []const physics.Heavy) void {
+    if (work.isGuess()) return;
+    for (heavies) |heavy| {
+        inline for (added, 0..) |Part, number| if (@hasDecl(Part, "jolted")) {
+            if (heavy.part == number) Part.jolted(heavy);
+        };
+    }
+}
+
+pub fn speedBelow(feet: V3) V3 {
+    inline for (added) |Part| if (@hasDecl(Part, "carries")) {
+        if (Part.carries(feet)) |speed| return speed;
+    };
+    return @splat(0);
+}
+
+/// All that stops others and is moved by somebody else than this one.
+pub fn movedByOthers(comptime Own: type) World(movedBesides(Own)) {
+    return worldOf(movedBesides(Own));
+}
+
+fn movedBesides(comptime Own: type) []const type {
+    comptime {
+        var found: []const type = &.{};
+        for (solid) |Part| {
+            const is_entities = @hasDecl(Part, "is_entities") and Part.is_entities;
+            if (is_entities and Part != Own) found = found ++ .{Part};
+        }
+        return found;
+    }
 }
 
 /// Everything but entities.

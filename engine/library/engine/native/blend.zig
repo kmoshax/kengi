@@ -55,7 +55,7 @@ pub fn between(before: anytype, after: @TypeOf(before), part: f64, clock: f64) @
 pub fn shifted(value: anytype, right: @TypeOf(value), wrong: @TypeOf(value), part: f64) @TypeOf(value) {
     const T = @TypeOf(value);
     if (comptime isNamed(T, "Timer") or isNamed(T, "Moment")) return value;
-    if (T == Look) return value;
+    if (T == Look) return lookShifted(value, right, wrong, part);
 
     switch (@typeInfo(T)) {
         .array => {
@@ -70,6 +70,7 @@ pub fn shifted(value: anytype, right: @TypeOf(value), wrong: @TypeOf(value), par
             const is_near = @reduce(.Add, way * way) < longest_glide * longest_glide;
             return if (is_near) value + way * @as(T, @splat(@floatCast(part))) else value;
         },
+        .optional => return shifted(value orelse return null, right orelse return value, wrong orelse return value, part),
         .@"struct" => |info| {
             if (@hasDecl(T, "is_thing")) return value;
             var result = value;
@@ -95,6 +96,16 @@ fn lookBetween(before: Look, after: Look, part: f64) Look {
 
     const way = rotation.mix(rotation.ofAngles(anglesOf(before)), rotation.ofAngles(anglesOf(after)), @floatCast(part));
     const angles = rotation.toAngles(way);
+    return .{ .yaw = angles.yaw, .pitch = angles.pitch, .roll = angles.roll };
+}
+
+/// Where somebody looks is their own affair and never wrong. Only what tumbles is turned.
+fn lookShifted(value: Look, right: Look, wrong: Look, part: f64) Look {
+    const is_upright = right.roll == 0 and wrong.roll == 0;
+    if (is_upright) return value;
+
+    const turn = rotation.mul(rotation.ofAngles(anglesOf(wrong)), rotation.back(rotation.ofAngles(anglesOf(right))));
+    const angles = rotation.toAngles(rotation.mul(rotation.mix(rotation.none, turn, @floatCast(part)), rotation.ofAngles(anglesOf(value))));
     return .{ .yaw = angles.yaw, .pitch = angles.pitch, .roll = angles.roll };
 }
 

@@ -158,6 +158,16 @@ pub fn Bodies(comptime limits: Limits) type {
             body.spin = mover.spin;
         }
 
+        /// So much faster it goes and spins from now on.
+        pub fn jolt(self: *Self, id: BodyId, faster: V3, spun: V3) void {
+            const body = &self.list[@backingInt(id)];
+            const is_felt = math.length(faster) + math.length(spun) > 0.01;
+            if (!is_felt) return;
+            self.wake(id);
+            body.velocity = @as(V3, body.velocity) + faster;
+            body.spin = @as(V3, body.spin) + spun;
+        }
+
         /// Wakes a body, and everything that sleeps and leans on it.
         pub fn wake(self: *Self, id: BodyId) void {
             const body = @backingInt(id);

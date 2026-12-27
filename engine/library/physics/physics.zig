@@ -51,9 +51,7 @@ pub fn turnedBy(push: @Vector(3, f64), at: @Vector(3, f64), size: @Vector(3, f64
 }
 
 pub fn speedBelow(feet: @Vector(3, f64)) @Vector(3, f64) {
-    const place: V3 = @floatCast(feet);
-    const thing = PartOfWorld.now().below(place) orelse return @splat(0);
-    return thing.velocityAt(place);
+    return engine.speedBelow(@floatCast(feet));
 }
 
 /// Whatever the libraries of this game have put into the world to swim in.
@@ -124,6 +122,21 @@ pub const PartOfWorld = struct {
         bodies.hit(id, @as(V3, body.position) + at, direction, @min(wanted * body.mass, most_push));
     }
 
+    pub fn carries(feet: V3) ?V3 {
+        const thing = now().below(feet) orelse return null;
+        return thing.velocityAt(feet);
+    }
+
+    pub fn heavies(low: V3, high: V3, found: *physics.Heavies) void {
+        now().findHeavies(low, high, found);
+    }
+
+    pub fn jolted(heavy: physics.Heavy) void {
+        const member = &members[heavy.index];
+        const id = member.id orelse return;
+        if (member.life == heavy.life) bodies.jolt(id, heavy.faster, heavy.spun);
+    }
+
     pub fn changed(low: V3, high: V3) void {
         const margin = splat(0.05);
         bodies.wakeBetween(low - margin, high + margin);
@@ -138,7 +151,7 @@ pub const PartOfWorld = struct {
         }
         bodies.swim(Fluids, seconds);
         const held: physics.TurnedBoxes = .{ .list = fixed[0..fixed_count] };
-        bodies.step(&paper, engine.withoutEntities() ++ .{ walkers, held }, seconds);
+        bodies.step(&paper, engine.withoutEntities() ++ engine.movedByOthers(PartOfWorld) ++ .{ walkers, held }, seconds);
         walkers = .{};
         things.each(engine.now.*, tell);
     }
@@ -177,6 +190,6 @@ pub const PartOfWorld = struct {
 
     pub fn show() void {
         const shared = engine.shared.*;
-        shared.thing_count = @intCast(now().copyTo(&shared.things));
+        shared.thing_count += @intCast(now().copyTo(shared.things[shared.thing_count..]));
     }
 };

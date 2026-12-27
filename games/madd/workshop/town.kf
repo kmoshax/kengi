@@ -37,10 +37,12 @@ fn main() {
             house((column - across / 2) * pitch, (row - across / 2) * pitch, seed: column * across + row)
         }
     }
+    parking()
     level.save("maps/town")
 
     makeRifle()
     makeBrick()
+    makeVehicles()
 }
 
 /// Square rings that lie around each other, each from one height to another.
@@ -83,6 +85,19 @@ fn tower() {
     for side in bothSides {
         level.mark("gift", (side * 9m, 1m, 0m))
         bench((0m, 0.12m, side * 9m))
+    }
+}
+
+/// Where vehicles stand: four around the tower, and the others on the way along the harbour wall.
+fn parking() {
+    for turn in 0..<4 {
+        let look = Look(yaw: turn * 90deg)
+        level.mark("vehicle", look.flat * 12.5m + look.right * 9m, yaw: look.yaw + 90deg)
+    }
+    for turn in 0..<8 {
+        let look = Look(yaw: turn / 2 * 90deg)
+        let along = turn % 2 == 0 ? 12m : -30m
+        level.mark("vehicle", look.flat * (shore - 2.2m) + look.right * along + up * lowTown, yaw: look.yaw + 90deg)
     }
 }
 

@@ -1,0 +1,84 @@
+import driving.*
+import engine.*
+import madd.*
+import math.*
+import player.*
+
+/// Somebody who may sit in a vehicle.
+pub struct Rider {
+    pub vehicle: Vehicle? = null
+    pub seat = 0
+    /// What they drive. It stays for a moment after they have left it, only to be seen, until everybody knows that they have.
+    pub wheel: Chassis? = null
+
+    pub isDriving: bool => vehicle != null && seat == 0
+
+    /// The next one that has room for them.
+    pub fn vehicleNear(_ me: Player) -> Vehicle? {
+        if vehicle != null || wheel != null { return null }
+
+        for entity in nearTo(me.position, reach: 2.5m) {
+            let found = entity as? Vehicle ?? continue
+            let own = found.now()
+            if own.velocity.length > 3m/s || found.health <= 0 || found.freeSeat() == null { continue }
+            if own.touching(me.body.body, within: 0.9m) != null { return found }
+        }
+        return null
+    }
+
+    pub fn enter(_ me: Player, _ found: Vehicle) {
+        let free = found.freeSeat() ?? return
+        vehicle = found
+        seat = free
+        if free == 0 { wheel = found.now() }
+        send found.entered(by: me, seat: free)
+    }
+
+    /// Gives where they stand then.
+    pub fn leave(_ me: Player) -> vec3<m> {
+        let own = here() ?? return me.feet
+        let ground = wayOut(own, size: me.size)
+        send vehicle?.left(by: me, wheel: isDriving ? wheel : null)
+        vehicle = null
+        wheel?.isGone = true
+        return ground
+    }
+
+    /// Through their own door, or another one when something stands before it, or through the roof.
+    fn wayOut(_ own: Chassis, size: vec3<m>) -> vec3<m> {
+        let door = place?.door ?? 0
+        for way in [door, (-door.x, door.y, door.z), (0m, 0.1m, -3.4m), (0m, 0.1m, 3.4m)] {
+            let place = own * way + up * 0.2m
+            if hasRoom(at: place + up * size.y / 2, size: size) { return place }
+        }
+        return own.position + up * 1.6m
+    }
+
+    /// The vehicle, wherever it is for them.
+    pub fn here() -> Chassis? => isDriving ? wheel : vehicle?.now()
+
+    pub place: Seat? => vehicle == null ? null : (vehicle?.kind ?? .saloon).seats[seat]
+
+    /// Somebody else was quicker.
+    pub fn stay() {
+        vehicle = null
+        wheel = null
+    }
+
+    /// One tick at the wheel.
+    pub fn drive(_ input: Input, _ dt: s) -> Jolt {
+        var own = wheel ?? return Jolt(change: 0m/s, place: 0)
+        let wish = Wish(pedal: input.move.y, steer: input.move.x, handbrake: input.holds(jump), isDead: (vehicle?.health ?? 0) <= 0)
+        let jolt = own.drive(wish, dt)
+        wheel = own
+        return jolt
+    }
+
+    /// Everybody knows by now that they have left it.
+    pub fn forget(_ me: Player) {
+        let last = wheel ?? return
+        if vehicle != null { return }
+        for other in Vehicle.all { if other.number == last.number && other.riders[0] == me { return } }
+        wheel = null
+    }
+}

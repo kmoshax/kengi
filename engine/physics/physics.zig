@@ -31,6 +31,12 @@ pub const TurnedBoxes = @import("turned.zig").TurnedBoxes;
 pub const Crowd = @import("crowd.zig").Crowd;
 pub const Member = @import("crowd.zig").Member;
 
+/// What moves and can be pushed, as others see it, and what drives.
+pub const Heavy = @import("heavy.zig").Heavy;
+pub const Heavies = @import("heavy.zig").Heavies;
+pub const Make = @import("make.zig").Make;
+pub const vehicle = @import("vehicle.zig");
+
 pub const Bodies = @import("bodies.zig").Bodies;
 pub const BodyId = @import("bodies.zig").BodyId;
 pub const Body = @import("body.zig").Body;

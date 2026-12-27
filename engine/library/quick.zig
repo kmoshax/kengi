@@ -28,6 +28,22 @@ export fn kengi_on_way(crowd: *physics.Crowd, from: *const [3]f32, along: *const
     _ = crowd.onWay(from.*, along.*, reach);
 }
 
+var driving: physics.vehicle.Paper = undefined;
+
+/// One step of something that drives.
+export fn kengi_drive(
+    near: *const physics.Near,
+    make: *const physics.Make,
+    state: *physics.vehicle.State,
+    wish: *const physics.vehicle.Wish,
+    others: [*]physics.Heavy,
+    other_count: usize,
+    seconds: f32,
+    jolt: *physics.vehicle.Jolt,
+) void {
+    jolt.* = physics.vehicle.drive(&driving, near, make, state, wish.*, others[0..other_count], seconds);
+}
+
 /// Ways, and all that they are made of.
 const Finding = struct {
     /// The map as it was when this began. A level may end at any time.

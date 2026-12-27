@@ -1,0 +1,99 @@
+import driving.*
+import engine.*
+import madd.*
+import math.*
+import player.*
+
+/// Something that people drive. While somebody does, it is in their hands, and what is kept here is gone.
+pub entity Vehicle(max: 32) {
+    pub kind = Kind.saloon
+    chassis = Chassis(make: Kind.saloon.make, number: 0)
+    /// The first one drives.
+    pub riders: [Player?; 6] = [null; 6]
+    pub health = 100.0
+
+    pub number: int => chassis.number
+    bounds: Box? => boundsNow()
+
+    on start {
+        let place = placeOnMap("vehicle", slot)
+        if slot >= countOnMap("vehicle") || place == null {
+            remove()
+            return
+        }
+        kind = Kind.all[slot % Kind.all.count]
+        chassis = Chassis(make: kind.make, number: slot + 1)
+        chassis.stand(at: place?.position ?? 0, place?.look ?? Look())
+    }
+
+    on update(dt) {
+        for seat in 0..<kind.seats.count {
+            let rider = riders[seat] ?? continue
+            if !(rider.vehicle == self && rider.isAlive) { riders[seat] = null }
+        }
+
+        if let wheel = riders[0]?.wheel {
+            keep(wheel)
+        } else {
+            chassis.isGone = false
+            chassis.drive(Wish(handbrake: true, isLeft: true), dt)
+        }
+    }
+
+    /// Now and then, for the case that whoever drives is not there any more all at once.
+    fn keep(_ wheel: Chassis) {
+        if (round(clock / 1s * 60) + slot) % 30 != 0 { return }
+
+        chassis = wheel
+        chassis.isGone = true
+    }
+
+    on entered(by: Player, seat: int) {
+        if riders[seat] != null && riders[seat] != by {
+            send by.refused()
+            return
+        }
+
+        riders[seat] = by
+        if seat == 0 { chassis.isGone = true }
+    }
+
+    on left(by: Player, wheel: Chassis?) {
+        for seat in 0..<kind.seats.count { if riders[seat] == by { riders[seat] = null } }
+        if let last = wheel {
+            chassis = last
+            chassis.isGone = false
+        }
+    }
+
+    /// Where it is, as everybody but whoever drives it sees it.
+    pub fn now() -> Chassis {
+        let wheel = riders[0]?.wheel ?? return chassis
+        return wheel.isGone || wheel.number != chassis.number ? chassis : wheel
+    }
+
+    /// The same for whoever sits before this screen. They drive it now, or have just left it, and others hear of that later.
+    pub fn seen() -> Chassis {
+        for player in Player.all {
+            if !player.isLocal { continue }
+            if let wheel = player.wheel { if wheel.number == chassis.number { return wheel } }
+        }
+        return now()
+    }
+
+    /// The first seat that is free, from the wheel on.
+    pub fn freeSeat() -> int? => (0..<kind.seats.count).find(seat => riders[seat] == null)
+
+    /// Its lower part. Bullets that come in above that hit whoever sits there, or nothing.
+    fn boundsNow() -> Box {
+        let own = now()
+        let size: vec3<m> = kind == .microbus ? (1.7, 0.8, 4.7)m : kind == .saloon ? (1.6, 0.62, 3.96)m : kind == .tuktuk ? (1.24, 0.6, 2.5)m : (0.3, 0.6, 1.7)m
+        return Box(center: own * (0m, size.y / 2 + 0.3m, 0m), size, own.facing, isSolid: true)
+    }
+
+    on view {
+        let own = seen()
+        kind.body.draw(at: own.origin, own.facing)
+        for wheel in own.wheels() { kind.rolls.draw(at: wheel.place, wheel.facing) }
+    }
+}

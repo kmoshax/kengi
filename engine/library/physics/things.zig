@@ -69,6 +69,7 @@ pub const Thing = struct {
     size: V3,
     velocity: V3,
     spin: V3,
+    mass: f32,
     is_fixed: bool,
 
     /// How fast a place on it goes.
@@ -82,6 +83,25 @@ pub const Thing = struct {
         const half = self.size * splat(0.5);
         const inside = rotation.turn(rotation.back(turned), place - self.position);
         return self.position + rotation.turn(turned, @min(@max(inside, -half), half));
+    }
+
+    fn heavy(self: *const Thing) physics.Heavy {
+        var boxes: [physics.Heavy.most_boxes]physics.Heavy.Piece = undefined;
+        boxes[0] = .{ .middle = @splat(0), .half = self.size * splat(0.5) };
+        return .{
+            .part = 0,
+            .index = @intCast(self.index),
+            .life = self.life,
+            .key = self.key,
+            .position = self.position,
+            .rotation = rotation.ofAngles(self.facing),
+            .velocity = self.velocity,
+            .spin = self.spin,
+            .mass = if (self.is_fixed) 0 else self.mass,
+            .inertia = physics.Form.box(self.size).inertia(self.mass),
+            .boxes = boxes,
+            .box_count = 1,
+        };
     }
 
     fn box(self: *const Thing) TurnedBox {
@@ -125,12 +145,19 @@ pub const Things = struct {
                     .size = @floatCast(body.size),
                     .velocity = @floatCast(body.velocity),
                     .spin = @floatCast(body.spin),
+                    .mass = @floatCast(body.mass),
                     .is_fixed = body.isFixed,
                 };
                 count += 1;
             }
         }
         return room[0..count];
+    }
+
+    /// Those that may be bumped into there.
+    pub fn findHeavies(self: Things, low: V3, high: V3, found: *physics.Heavies) void {
+        var room: [most]Thing = undefined;
+        for (self.between(low, high, &room)) |*thing| found.add(thing.heavy());
     }
 
     pub fn near(self: Things, low: V3, high: V3, found: *physics.Near) void {

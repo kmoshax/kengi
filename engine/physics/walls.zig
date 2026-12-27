@@ -36,14 +36,19 @@ pub const Walls = struct {
 
     pub fn find(self: *Walls, world: anytype, bounds: Bounds) void {
         self.near.find(world, bounds.low, bounds.high);
+        self.take(&self.near, bounds);
+    }
+
+    /// The same for what somebody else has found, if it lies between these.
+    pub fn take(self: *Walls, near: *const Near, bounds: Bounds) void {
         self.count = 0;
 
-        for (self.near.boxes[0..self.near.box_count]) |box| {
+        for (near.boxes[0..near.box_count]) |box| {
             const half = @as(V3, box.size) * splat(0.5);
             const hull = self.add(bounds, .{ .low = box.center - half, .high = box.center + half }) orelse continue;
             hull.setBox(box.center, .fromRotation(math.rotation.none), half);
         }
-        for (self.near.shapes[0..self.near.shape_count]) |shape| {
+        for (near.shapes[0..near.shape_count]) |shape| {
             const hull = self.add(bounds, .{ .low = shape.low, .high = shape.high }) orelse continue;
             hull.setShape(shape);
         }

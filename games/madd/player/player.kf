@@ -5,6 +5,7 @@ import math.*
 import people
 import shapes
 import town.*
+import vehicle.*
 
 const names = ["Hassan", "Mona", "Karim", "Salma", "Tarek", "Nour", "Omar", "Laila", "Ziad", "Hana", "Sherif", "Dina", "Fares", "Rana", "Adam", "Yara"]
 
@@ -14,6 +15,7 @@ const headSize = 0.17m
 
 pub entity Player(max: 64) {
     pub using body = Walker()
+    pub using ride = Rider()
     pub health = 100.0
     calm = Timer()
     pub isAlive = true
@@ -35,13 +37,15 @@ pub entity Player(max: 64) {
     /// How far the rifle is up at the eye, from 0 to 1.
     pub raised = 0.0
     wasForced = false
+    wasSwapping = false
     mind = Mind()
 
     pub name: string => names[slot % names.count]
     /// They are dead now, but not for good.
     pub comesBack: bool => !isAlive && deaths == 1 && (died?.age ?? 0s) < 6s && clock - (died?.age ?? 0s) < lastReturn
-    bounds: Box? => isAlive ? body.body : null
-    pub chest: vec3<m> => feet + up * 1.25m
+    bounds: Box? => !isAlive ? null : vehicle == null ? body.body : Box(center: eye - up * 0.35m, size: (0.55, 0.95, 0.55)m)
+    pub eye: vec3<m> => vehicle == null ? body.eye : feet + up * (place?.eyes ?? 0m)
+    pub chest: vec3<m> => vehicle == null ? feet + up * 1.25m : eye - up * 0.35m
 
     on join {
         power = Power.all[slot % Power.all.count]
@@ -75,7 +79,11 @@ pub entity Player(max: 64) {
     }
 
     fn act(_ input: Input, _ dt: s) {
-        let fell = go(input, dt, past: self)
+        if input.holds(swap) && !wasSwapping { useHands() }
+        wasSwapping = input.holds(swap)
+        forget(self)
+
+        let fell = vehicle == null ? go(input, dt, past: self) : takenAlong(input, dt)
         if fell > 19m/s { suffer((fell - 19m/s) / 1m/s * 6) }
         if wet > 7s { suffer(dt / 1s * 14) }
         if position.y < -30m { suffer(1000) }
@@ -86,8 +94,35 @@ pub entity Player(max: 64) {
         if let miss = rifle.use(isPulled: input.holds(fire) && !isGliding, wantsLoad: input.holds(load), isAimed: raised > 0.6, dt) { shoot(miss) }
         if input.holds(force) && powerRests.isOver && !wasForced { usePower() }
         wasForced = input.holds(force)
-        if input.holds(swap) { send giftNear()?.taken(by: self) }
     }
+
+    /// Takes what lies there, or gets in and out.
+    fn useHands() {
+        if vehicle != null {
+            let speed = here()?.velocity ?? 0
+            stand(at: leave(self))
+            fly(speed)
+            if speed.length > 7m/s { suffer((speed.length - 7m/s) / 1m/s * 4) }
+        } else if let gift = giftNear() {
+            send gift.taken(by: self)
+        } else if let found = vehicleNear(self) {
+            rope = null
+            isGliding = false
+            enter(self, found)
+        }
+    }
+
+    /// In a vehicle. Gives how fast they hit something.
+    fn takenAlong(_ input: Input, _ dt: s) -> m/s {
+        look = input.look
+        let jolt = isDriving ? drive(input, dt) : null
+        let own = here() ?? return 0m/s
+        stand(at: own * (place?.feet ?? 0))
+        velocity = own.velocity
+        return (jolt?.change ?? 0m/s) + 8m/s
+    }
+
+    on refused { stay() }
 
     fn usePower() {
         powerRests = after(power.rests)
@@ -185,6 +220,11 @@ pub entity Player(max: 64) {
     }
 
     fn lookOut() {
+        if vehicle != null {
+            watchRoad()
+            return
+        }
+
         let view = mix(1.28rad + (isGliding || rope != null ? 0.12rad : 0rad), to: 0.75rad, smooth(raised))
         let shock = shaken(eye)
         let through = Look(yaw: look.yaw, pitch: sight().pitch + sin(clock / 1s * 47rad) * shock * 0.03rad, roll: sin(clock / 1s * 39rad) * shock * 0.03rad)
@@ -194,6 +234,17 @@ pub entity Player(max: 64) {
         let place = inHands()
         shapes.rifle.draw(at: place, facing: held(), isInFront: true)
         people.Arms(model: model, eye, look: sight(), holds: holds(place)).draw()
+    }
+
+    /// From behind, over the vehicle.
+    fn watchRoad() {
+        let own = vehicle?.seen() ?? return
+        let kind = vehicle?.kind ?? .saloon
+        let middle = own.origin + up * kind.high
+        let back = -look.forward
+        let far = (firstWall(middle, back, kind.far + 0.3m)?.distance ?? kind.far + 0.3m) - 0.3m
+        Camera(middle + back * far, look, view: 1.15rad).show()
+        drawPerson()
     }
 
     model: people.Model => slot % 2 == 0 ? characters.first : characters.second
