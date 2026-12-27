@@ -63,10 +63,11 @@ struct Backdrop {
         let now = takes[take]
         turn.turn(to: player.look.yaw + now.side, half: 0.7s, dt: dt)
         let toward = Look(yaw: turn.value * 1rad, pitch: angle((now.far / 1m, now.above / 1m))).forward
-        let room = min(distanceToWall(player.eye, toward, reach: now.far + 0.25m) - 0.25m, distanceToHeads(player, toward, now.far))
+        let room = distanceToWall(player.eye, toward, reach: now.far + 0.25m) - 0.25m
         away.follow(max(room, 0.5m) / 1m, half: 0.12s, dt: dt)
 
-        place = player.eye + toward * away.value * 1m
+        // Somebody who walks through is quicker than the spring.
+        place = player.eye + toward * min(away.value * 1m, distanceToHeads(player, toward, now.far))
         look = Look(yaw: turn.value * 1rad + 180deg + now.view * 0.3, pitch: -angle((now.far / 1m, now.above / 1m)))
     }
 
@@ -111,7 +112,7 @@ fn distanceToHeads(_ player: Player, _ toward: vec3, _ reach: m) -> m {
         let there = other.eye - player.eye
         let along = there.dot(toward)
         let isBeside = (there - toward * along).length < besideHead
-        if isBeside && along > 0m { nearest = min(nearest, along - besideHead) }
+        if isBeside && along > 0m { nearest = min(nearest, max(0.3m, along - besideHead)) }
     }
     return nearest
 }
