@@ -133,9 +133,9 @@ pub fn heavyOf(own: *const Chassis, index: usize, life: u16) physics.Heavy {
     };
 }
 
-/// No entity has one of these.
+/// No entity has one of these, and there is one for each of its boxes.
 fn keyOf(own: *const Chassis) u32 {
-    return 1 << 31 | @as(u32, @intCast(own.number));
+    return 1 << 31 | @as(u32, @intCast(own.number)) * physics.Heavy.most_boxes;
 }
 
 pub fn velocityAt(own: *const Chassis, place: V3) V3 {

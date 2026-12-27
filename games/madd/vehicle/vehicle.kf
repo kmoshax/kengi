@@ -16,14 +16,13 @@ pub entity Vehicle(max: 32) {
     bounds: Box? => boundsNow()
 
     on start {
-        let place = placeOnMap("vehicle", slot)
-        if slot >= countOnMap("vehicle") || place == null {
+        kind = Kind.all[slot % Kind.all.count]
+        let place = placeOnMap(kind.mark, slot / Kind.all.count) ?? {
             remove()
             return
         }
-        kind = Kind.all[slot % Kind.all.count]
         chassis = Chassis(make: kind.make, number: slot + 1)
-        chassis.stand(at: place?.position ?? 0, place?.look ?? Look())
+        chassis.stand(at: place.position, place.look)
     }
 
     on update(dt) {

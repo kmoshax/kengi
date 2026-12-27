@@ -96,7 +96,7 @@ pub struct Chassis {
     /// Somebody else has it now. It is only there to be seen.
     pub var isGone = false
     turnings: [Turning; 6] = [Turning(); 6]
-    passed: [Passed; 6] = [Passed(); 6]
+    bumped: [Bumped; 6] = [Bumped(); 6]
     shift: s = 0
     /// How long it has not moved.
     rests: s = 0
@@ -188,10 +188,15 @@ struct Turning {
     angle: rad = 0
 }
 
-/// Something that it does not bump into for a while.
-struct Passed {
+/// Something that it has just bumped into. Whoever drives sees a moment later what became of that.
+struct Bumped {
     who = 0
     until: s = 0
+    /// So light that nobody feels it again.
+    isNothing = false
+    /// How much faster it goes by that, and how far it has come.
+    speed: vec3<m/s> = 0
+    moved: vec3<m> = 0
 }
 
 /// Where somebody stands who was in the way of a vehicle: beside it, or on it.

@@ -44,7 +44,7 @@ pub entity Player(max: 64) {
     /// They are dead now, but not for good.
     pub comesBack: bool => !isAlive && deaths == 1 && (died?.age ?? 0s) < 6s && clock - (died?.age ?? 0s) < lastReturn
     bounds: Box? => !isAlive ? null : vehicle == null ? body.body : Box(center: eye - up * 0.35m, size: (0.55, 0.95, 0.55)m)
-    pub eye: vec3<m> => vehicle == null ? body.eye : feet + up * (place?.eyes ?? 0m)
+    pub eye: vec3<m> => vehicle == null ? body.eye : eyesRiding() ?? body.eye
     pub chest: vec3<m> => vehicle == null ? feet + up * 1.25m : eye - up * 0.35m
 
     on join {
@@ -90,8 +90,9 @@ pub entity Player(max: 64) {
         if !isAlive { return }
 
         if calm.isOver { health = min(100, health + dt / 1s * 12) }
-        raised = approach(raised, to: input.holds(aimed) && !rifle.isLoading && !isGliding ? 1 : 0, by: dt / 0.14s)
-        if let miss = rifle.use(isPulled: input.holds(fire) && !isGliding, wantsLoad: input.holds(load), isAimed: raised > 0.6, dt) { shoot(miss) }
+        let canShoot = !isGliding && (vehicle == null || out >= 1)
+        raised = approach(raised, to: input.holds(aimed) && !rifle.isLoading && canShoot ? 1 : 0, by: dt / 0.14s)
+        if let miss = rifle.use(isPulled: input.holds(fire) && canShoot, wantsLoad: input.holds(load), isAimed: raised > 0.6, dt) { shoot(miss) }
         if input.holds(force) && powerRests.isOver && !wasForced { usePower() }
         wasForced = input.holds(force)
     }
@@ -116,8 +117,10 @@ pub entity Player(max: 64) {
     fn takenAlong(_ input: Input, _ dt: s) -> m/s {
         look = input.look
         let jolt = isDriving ? drive(input, dt) : null
+        lean(input.holds(aimed) || input.holds(fire), dt)
         let own = here() ?? return 0m/s
-        stand(at: own * (place?.feet ?? 0))
+        let seat = place ?? return 0m/s
+        stand(at: own * (seat.hips + (0m, seat.foot.y - 0.1m, 0m)))
         velocity = own.velocity
         return (jolt?.change ?? 0m/s) + 8m/s
     }
@@ -220,7 +223,7 @@ pub entity Player(max: 64) {
     }
 
     fn lookOut() {
-        if vehicle != null {
+        if vehicle != null && out < 0.5 {
             watchRoad()
             return
         }
@@ -233,7 +236,7 @@ pub entity Player(max: 64) {
 
         let place = inHands()
         shapes.rifle.draw(at: place, facing: held(), isInFront: true)
-        people.Arms(model: model, eye, look: sight(), holds: holds(place)).draw()
+        people.Arms(model: model, eye, look: sight(), holds: holds(place, along: held())).draw()
     }
 
     /// From behind, over the vehicle.
@@ -268,20 +271,25 @@ pub entity Player(max: 64) {
 
     fn rifleEnd() -> vec3<m> => (isLocal && isAlive ? inHands() : atShoulder()) + held().forward * muzzle
 
-    fn holds(_ place: vec3<m>) -> people.Held {
+    fn holds(_ place: vec3<m>, along: Look) -> people.Held {
         return people.Held(
-            begin: place, along: held(), right: people.Grip((0, -0.09, 0.27)m, thick: 0.04m, stands: 1.4rad), left: people.Grip((0, -0.01, 0.6)m, thick: 0.06m),
+            begin: place, along, right: people.Grip((0, -0.09, 0.27)m, thick: 0.04m, stands: 1.4rad), left: people.Grip((0, -0.01, 0.6)m, thick: 0.06m),
         )
     }
 
     fn drawPerson() {
         let push = (blow?.what ?? 0) * pushOf(blow?.age ?? 9s)
-        let place = atShoulder()
+        let own = vehicle?.seen()
+        let seat = place
+        let rests = own != null && out < 0.5
+        let holds = isDriving && own != null ? atHelm((vehicle?.kind ?? .saloon).helm, own ?? return)
+            : rests ? holds((own ?? return) * ((seat?.hips ?? 0) + (0.04, -0.24, 0.36)m), along: (own ?? return).facing.tilted(1.3rad))
+            : holds(atShoulder(), along: held())
         people.Person(
             model, feet, look, velocity, grounded: isGrounded, face: slot / 2, limp: !isAlive, mood: isAlive ? .angry : .pained, pushed: push,
-            holds: isAlive ? holds(place) : null,
+            holds: isAlive ? holds : null, sits: isAlive && own != null ? chairOf(self, own ?? return) : null,
         ).draw()
-        if isAlive { shapes.rifle.draw(at: place, facing: held()) }
+        if isAlive && !isDriving { shapes.rifle.draw(at: holds.begin, facing: holds.along) }
     }
 
     /// Whoever is dead sees from behind who did it, or anybody who is still there.

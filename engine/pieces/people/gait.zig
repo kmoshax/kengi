@@ -10,6 +10,7 @@ const bow = @import("bow.zig");
 const Climb = @import("climb.zig").Climb;
 const Bone = @import("parts.zig").Bone;
 const limbs = @import("limbs.zig");
+const seated = @import("sit.zig");
 const Side = @import("steps.zig").Side;
 const Steps = @import("steps.zig").Steps;
 const rotation = math.rotation;
@@ -75,6 +76,17 @@ pub const Gait = struct {
         }
         self.moveBack(body, look, step);
         self.moveHips(body, step);
+    }
+
+    pub fn sit(self: *Gait, body: *Body, look: DrawBody, dt: f32) void {
+        self.approach(look, body.yaw, dt);
+        const rests: Step = .{ .phase = 0, .amount = 0, .run = 0, .forward = 0, .breath = @sin(body.clock * 1.7), .twist = 0 };
+        for ([_]Arm{ left, right }) |arm| {
+            self.moveArm(body, arm, rests);
+            curlFingers(body, arm, 0.35 + 0.65 * self.holding.get(arm.side));
+        }
+        seated.moveBack(body, look, rests.breath);
+        seated.placeHips(body, look.seat);
     }
 
     /// Whoever appears is as small already as they make themself, and holds what they hold.
@@ -208,8 +220,8 @@ pub const Gait = struct {
     }
 
     /// Brings the feet to the ground and the hands to what they hold.
-    pub fn reach(self: *Gait, body: *Body, dt: f32) void {
-        self.steps.reach(body, dt);
+    pub fn reach(self: *Gait, body: *Body, look: DrawBody, dt: f32) void {
+        if (look.sits) seated.reach(body, look.seat) else self.steps.reach(body, dt);
         for ([_]Arm{ right, left }) |arm| if (self.holding.get(arm.side) > 0.01) self.hold(body, arm, self.graspWithin(body, arm.side), self.elbowOf(arm.side));
     }
 
@@ -279,7 +291,7 @@ pub const Gait = struct {
     fn elbowOf(self: *const Gait, side: Side) V3 {
         const alone: V3 = .{ side.sign() * -0.35, -1, 0.1 };
         const with_both: V3 = if (side == .right) .{ 1.1, -0.75, 0.2 } else .{ -0.45, -1, 0 };
-        const beside_held = alone + (with_both - alone) * splat(self.holdingWithBoth());
+        const beside_held = alone + (with_both - alone) * splat(self.holdingWithBoth() * (1 - self.held.apart()));
         const beside_ladder: V3 = .{ -side.sign() * 0.8, -1, 0.2 };
         return beside_held + (beside_ladder - beside_held) * splat(self.climb.amount);
     }
@@ -366,6 +378,13 @@ const Held = struct {
         return @max(0, -rotation.turn(self.along, .{ 0, 0, -1 })[2]);
     }
 
+    /// Whether each hand is on its own side, as on a steering wheel, and not one behind the other. From 0 to 1.
+    fn apart(self: Held) f32 {
+        const right_place = rotation.turn(self.along, .{ self.right_hand.place[0], self.right_hand.place[1], -self.right_hand.place[2] });
+        const left_place = rotation.turn(self.along, .{ self.left_hand.place[0], self.left_hand.place[1], -self.left_hand.place[2] });
+        return math.clamp((right_place[0] - left_place[0] - 0.15) / 0.1, 0, 1);
+    }
+
     /// The left palm is under what goes along, and the right one more to its side. Around a handle both come from behind.
     fn graspOf(self: Held, body: *const Body, side: Side) Grasp {
         const grip = if (side == .right) self.right_hand else self.left_hand;
@@ -396,12 +415,13 @@ const Held = struct {
             thumb,
             metre,
         );
+        const way: f32 = if (along[2] > 0.5) -1 else 1;
         if (grip.over > 0) grasp = grasp.toward(.init(
             side,
             grasp.middle,
-            rotation.turn(turned, .{ 0, 0, 1 }),
+            rotation.turn(turned, .{ 0, 0, way }),
             grasp.radius,
-            rotation.turn(turned, .{ side.sign() * 0.5, -0.866, 0 }),
+            rotation.turn(turned, .{ side.sign() * 0.5 * way, -0.866, 0 }),
             -0.6,
             across.thumb,
             metre,

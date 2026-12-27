@@ -26,10 +26,12 @@ extern fn kengi_drive(
     jolt: *vehicle.Jolt,
 ) void;
 
-/// Whoever is bumped into is seen a moment ago, and has not moved yet there. So long nobody bumps into it again.
-const passes_for = 0.3;
+/// Whoever is bumped into is seen a moment ago, and has not moved yet there. So long it is expected where the bump sends it.
+const unseen_for = 0.3;
 /// Who has hardly felt anything still stands in the way.
 const felt = 0.3;
+/// What has less than this part of the mass flies away and is not felt twice.
+const light = 0.12;
 
 /// Slower than this for so many seconds is standing still.
 const nearly_still = 0.03;
@@ -74,14 +76,14 @@ pub fn driven(before: Chassis, wish: anytype, dt: f64) struct { Chassis, f64, Pl
     var state = chassis.stateOf(&before);
     const wet = vehicle.swim(own, &state, Fluids, @floatCast(1 - before.soaked), seconds);
     next.soaked = soakedAfter(before.soaked, wet, dt);
-    findOthers(&before, own, &state, seconds);
+    findOthers(&next, own, &state, seconds);
 
     var jolt: vehicle.Jolt = .{};
     kengi_drive(&near, own, &state, &wanted, &heavies.list, heavies.count, seconds, &jolt);
     engine.jolt(heavies.all());
 
     next.works = if (wanted.is_left or wanted.is_dead) 0 else @abs(wish.pedal);
-    rememberPassed(&next);
+    remember(&next, own.mass, dt);
     chassis.store(&next, &state);
     const is_wanted = wish.pedal != 0 and !wanted.is_dead;
     rest(&next, &before, !is_wanted and wet == 0, dt);
@@ -89,7 +91,7 @@ pub fn driven(before: Chassis, wish: anytype, dt: f64) struct { Chassis, f64, Pl
 }
 
 /// What stands around it, and what it may push.
-fn findOthers(own: *const Chassis, kind: *const physics.Make, state: *const vehicle.State, seconds: f32) void {
+fn findOthers(own: *Chassis, kind: *const physics.Make, state: *const vehicle.State, seconds: f32) void {
     const bounds = vehicle.boundsOf(kind, state.position, state.velocity, seconds);
     near.find(engine.withoutEntities(), bounds.low, bounds.high);
 
@@ -100,37 +102,53 @@ fn findOthers(own: *const Chassis, kind: *const physics.Make, state: *const vehi
 
     var kept: usize = 0;
     for (heavies.all()) |heavy| {
-        if (isPassed(own, heavy.key)) continue;
-        heavies.list[kept] = heavy;
+        const place = &heavies.list[kept];
+        place.* = heavy;
+        if (bumpedInto(own, heavy.key)) |bumped| {
+            if (bumped.isNothing) continue;
+            place.position = @as(V3, heavy.position) + @as(V3, @floatCast(bumped.moved));
+            place.velocity = @as(V3, heavy.velocity) + @as(V3, @floatCast(bumped.speed));
+        }
         kept += 1;
     }
     heavies.count = kept;
 }
 
-fn isPassed(own: *const Chassis, key: u32) bool {
-    for (own.passed) |passed| if (passed.who == @as(i64, key) + 1 and passed.until > engine.clock()) return true;
-    return false;
+const Bumped = @typeInfo(@FieldType(Chassis, "bumped")).array.child;
+
+fn bumpedInto(own: *Chassis, key: u32) ?*Bumped {
+    for (&own.bumped) |*bumped| if (bumped.who == @as(i64, key) + 1 and bumped.until > engine.clock()) return bumped;
+    return null;
 }
 
-fn rememberPassed(own: *Chassis) void {
+/// In the place of whatever was bumped into the longest ago.
+fn newBumped(own: *Chassis, key: u32) *Bumped {
+    var oldest = &own.bumped[0];
+    for (&own.bumped) |*bumped| {
+        if (bumped.until < oldest.until) oldest = bumped;
+    }
+    oldest.* = .{ .who = @as(i64, key) + 1, .until = 0, .isNothing = false, .speed = @splat(0), .moved = @splat(0) };
+    return oldest;
+}
+
+fn remember(own: *Chassis, mass: f32, dt: f64) void {
     for (heavies.all()) |heavy| {
-        if (math.length(@as(V3, heavy.faster)) > felt) pass(own, heavy.key);
+        const has_felt = math.length(@as(V3, heavy.faster)) > felt;
+        const known = bumpedInto(own, heavy.key);
+        const bumped = known orelse if (has_felt) newBumped(own, heavy.key) else continue;
+        if (has_felt) bumped.until = engine.clock() + unseen_for;
+        bumped.isNothing = heavy.mass < mass * light;
+        bumped.speed += @as(V3, heavy.faster);
+        bumped.moved += bumped.speed * @as(Place, @splat(dt));
     }
-}
-
-/// In the place of whatever was passed the longest ago.
-fn pass(own: *Chassis, key: u32) void {
-    var oldest = &own.passed[0];
-    for (&own.passed) |*passed| {
-        if (passed.until < oldest.until) oldest = passed;
-    }
-    oldest.* = .{ .who = @as(i64, key) + 1, .until = engine.clock() + passes_for };
 }
 
 pub fn passing(before: Chassis, entity: anytype) Chassis {
     var next = before;
     const key = @as(u32, entity.at.thing) << 16 | entity.at.slot;
-    if (!isPassed(&before, key)) pass(&next, key);
+    const bumped = bumpedInto(&next, key) orelse newBumped(&next, key);
+    bumped.until = engine.clock() + unseen_for;
+    bumped.isNothing = true;
     return next;
 }
 

@@ -79,6 +79,19 @@ pub const Ladder = extern struct {
     gap: f32 = 0.3,
 };
 
+/// What somebody sits on. It leans with whatever it belongs to.
+pub const Seat = extern struct {
+    /// Where the hips are, and which way it looks.
+    place: [3]f32 = @splat(0),
+    yaw: f32 = 0,
+    pitch: f32 = 0,
+    roll: f32 = 0,
+    /// Where the right ankle is, to the right, up and ahead of the hips. The left one is on the other side.
+    foot: [3]f32 = @splat(0),
+    /// How far the back leans ahead, in radians.
+    leans: f32 = 0,
+};
+
 /// One character to draw. The engine moves its bones, hair and face.
 pub const DrawBody = extern struct {
     /// Or the eye of somebody of whom only the arms are drawn.
@@ -111,6 +124,9 @@ pub const DrawBody = extern struct {
     ladder: Ladder = .{},
     /// Hands and feet are on the ladder, and not on what it holds.
     climbs: bool = false,
+    seat: Seat = .{},
+    /// On the seat, wherever the feet are.
+    sits: bool = false,
     grounded: bool = true,
     /// Nothing holds it up any more: it falls, and lies wherever that ends.
     limp: bool = false,

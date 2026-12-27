@@ -36,6 +36,7 @@ pub const Stance = struct {
     clock: f32,
     gait: Gait,
     motion: Motion,
+    sits: bool,
     gaze: Gaze,
     face: Face,
 };
@@ -59,6 +60,7 @@ pub const Body = struct {
 
     gait: Gait = .{},
     motion: Motion = .{},
+    sits: bool = false,
     /// While nothing holds it up.
     limp: ?Limp = null,
     gaze: Gaze,
@@ -104,7 +106,7 @@ pub const Body = struct {
         const dt = @min(seconds, 0.1);
         self.somebody = self.model.somebody(look.somebody);
         self.gait.climb.follow(look, dt);
-        self.yaw = if (look.only_arms) look.yaw else self.gait.climb.facing(look.yaw);
+        self.yaw = if (look.only_arms) look.yaw else if (look.sits) look.seat.yaw else self.gait.climb.facing(look.yaw);
         if (look.only_arms) return self.raiseArms(look, pile, dt);
         const has_a_pose = self.motion.has_places;
         // Somebody comes to life again, maybe not far from where they lay.
@@ -113,7 +115,8 @@ pub const Body = struct {
         if (look.limp and self.limp == null and has_a_pose) self.limp = .begin(pile, self, world);
 
         const feet: V3 = look.feet;
-        if (!has_a_pose or rises or math.length(feet - self.feet) > longest_step) self.arrive(look);
+        if (!has_a_pose or rises or look.sits != self.sits or math.length(feet - self.feet) > longest_step) self.arrive(look);
+        self.sits = look.sits;
         self.feet = feet;
         self.clock += dt;
 
@@ -125,10 +128,10 @@ pub const Body = struct {
         } else {
             for (self.model.parts.nodes, 0..) |node, i| self.turns[i] = node.rotation;
             self.gaze.step(self, look, around, world, dt);
-            self.gait.walk(self, look, world, dt);
+            if (look.sits) self.gait.sit(self, look, dt) else self.gait.walk(self, look, world, dt);
             self.face.step(self, look, dt);
             self.placeFrom(0);
-            self.gait.reach(self, dt);
+            self.gait.reach(self, look, dt);
             self.motion.follow(self, look.velocity, dt);
         }
         for (self.model.parts.followers) |follower| self.follow(follower);

@@ -253,7 +253,8 @@ const Trip = struct {
         const holds = std.math.atan(make.base * make.grip * gravity * 1.1 / @max(speed * speed, 0.1)) + best_drift * 0.4;
         const widest = @min(make.turns, holds);
 
-        const slides = if (speed > 4) std.math.atan(math.dot(self.body().velocity, self.body().turned.x) / speed) else 0;
+        // Whoever drives steers against a slide without thinking. What leans into turns would fall over by that.
+        const slides = if (speed > 4 and !make.is_balanced) std.math.atan(math.dot(self.body().velocity, self.body().turned.x) / speed) else 0;
         const wanted = math.clamp(self.wish.steer * widest + slides * 0.6, -make.turns, make.turns);
         self.state.steer = math.approach(self.state.steer, wanted, 3.6 * self.seconds);
     }

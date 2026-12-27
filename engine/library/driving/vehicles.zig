@@ -96,7 +96,11 @@ pub const Vehicles = struct {
         self.each(low, high, &list, struct {
             fn add(all: *std.ArrayList(TurnedBox), own: *const Chassis, _: usize, _: u16) void {
                 const heavy = chassis.heavyOf(own, 0, 0);
-                for (heavy.allBoxes()) |piece| all.appendAssumeCapacity(heavy.turnedBox(piece));
+                for (heavy.allBoxes(), 0..) |piece, number| {
+                    const box = all.addOneAssumeCapacity();
+                    box.* = heavy.turnedBox(piece);
+                    box.key += @intCast(number);
+                }
             }
         }.add);
         return .{ .list = list.items };

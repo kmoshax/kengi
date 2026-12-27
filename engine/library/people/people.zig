@@ -31,6 +31,7 @@ pub fn drawPerson(person: anytype) void {
     };
     if (person.holds) |held| give(&body, held);
     if (person.climbs) |ladder| climb(&body, ladder);
+    if (person.sits) |chair| sit(&body, chair);
     show(body);
 }
 
@@ -92,6 +93,18 @@ fn climb(body: *DrawBody, ladder: anytype) void {
         .wide = @floatCast(ladder.wide),
         .long = @floatCast(ladder.long),
         .gap = @floatCast(ladder.gap),
+    };
+}
+
+fn sit(body: *DrawBody, chair: anytype) void {
+    body.sits = true;
+    body.seat = .{
+        .place = near(chair.place),
+        .yaw = @floatCast(chair.facing.yaw),
+        .pitch = @floatCast(chair.facing.pitch),
+        .roll = @floatCast(chair.facing.roll),
+        .foot = near(chair.foot),
+        .leans = @floatCast(chair.leans),
     };
 }
 

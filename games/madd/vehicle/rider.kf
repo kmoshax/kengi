@@ -8,6 +8,8 @@ import player.*
 pub struct Rider {
     pub vehicle: Vehicle? = null
     pub seat = 0
+    /// How far they lean out of their window to shoot, from 0 to 1.
+    pub out = 0.0
     /// What they drive. It stays for a moment after they have left it, only to be seen, until everybody knows that they have.
     pub wheel: Chassis? = null
 
@@ -30,6 +32,7 @@ pub struct Rider {
         let free = found.freeSeat() ?? return
         vehicle = found
         seat = free
+        out = 0
         if free == 0 { wheel = found.now() }
         send found.entered(by: me, seat: free)
     }
@@ -58,6 +61,16 @@ pub struct Rider {
     pub fn here() -> Chassis? => isDriving ? wheel : vehicle?.now()
 
     pub place: Seat? => vehicle == null ? null : (vehicle?.kind ?? .saloon).seats[seat]
+
+    pub fn lean(_ wants: bool, _ dt: s) { out = approach(out, to: wants && !isDriving ? 1 : 0, by: dt / 0.3s) }
+
+    /// Where the eyes are of whoever sits there.
+    pub fn eyesRiding() -> vec3<m>? {
+        let own = here() ?? return null
+        let seat = place ?? return null
+        let inside = own * seat.eyes
+        return seat.sill == null ? inside : mix(inside, to: own * (seat.sill ?? 0) + up * 0.7m, out)
+    }
 
     /// Somebody else was quicker.
     pub fn stay() {

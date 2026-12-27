@@ -6,25 +6,44 @@ import shapes
 
 /// Somewhere to sit.
 pub struct Seat {
-    /// Where the feet are, and how high the eyes above them.
-    pub feet: vec3<m>
-    pub eyes: m
+    /// Where the hips are.
+    pub hips: vec3<m>
+    /// Where the right ankle is from there. The left one is on the other side.
+    pub foot: vec3<m>
+    /// How far the back leans ahead.
+    pub leans: rad = -0.2rad
     /// Where whoever gets out stands.
     pub door: vec3<m>
-    /// Where the eyes are of somebody who leans out to shoot.
-    pub window: vec3<m>
+    /// Where the hips are of somebody who leans out to shoot. Nothing for a seat that is outside anyway.
+    pub sill: vec3<m>? = null
+
+    /// Where the eyes are of whoever sits upright there.
+    pub eyes: vec3<m> => hips + (0m, 0.72m, sin(leans) * 0.6m)
 }
 
-/// What is there to be driven.
-pub enum Kind(title: string, body: Shape, rolls: Shape, stands: float) {
-    saloon("Saloon", shapes.saloon, shapes.saloonWheel, 1)
-    microbus("Microbus", shapes.microbus, shapes.microbusWheel, 1.5)
-    tuktuk("Tuk-tuk", shapes.tuktuk, shapes.tuktukWheel, 0.55)
-    motorcycle("Motorcycle", shapes.motorcycle, shapes.motorcycleWheel, 0.4)
+/// What the hands of whoever drives are on: a wheel, or a bar that goes from side to side.
+pub struct Helm {
+    /// Its middle.
+    pub at: vec3<m>
+    /// From there to each hand.
+    pub half: m
+    /// How far the column under a wheel looks down.
+    pub tilt: rad = 0.42rad
+    pub isBar = false
+}
+
+/// What is there to be driven. `mark` is what the map calls it.
+pub enum Kind(mark: string, title: string, body: Shape, rolls: Shape, stands: float) {
+    saloon("saloon", "Saloon", shapes.saloon, shapes.saloonWheel, 1)
+    microbus("microbus", "Microbus", shapes.microbus, shapes.microbusWheel, 1.5)
+    pickup("pickup", "Pickup", shapes.microbus, shapes.microbusWheel, 1.2)
+    tuktuk("tuktuk", "Tuk-tuk", shapes.tuktuk, shapes.tuktukWheel, 0.55)
+    motorcycle("motorcycle", "Motorcycle", shapes.motorcycle, shapes.motorcycleWheel, 0.4)
 
     pub make: Make => match self {
         saloon => saloonMake
         microbus => microbusMake
+        pickup => pickupMake
         tuktuk => tuktukMake
         motorcycle => motorcycleMake
     }
@@ -33,76 +52,99 @@ pub enum Kind(title: string, body: Shape, rolls: Shape, stands: float) {
     pub seats: [Seat] => match self {
         saloon => saloonSeats
         microbus => microbusSeats
+        pickup => pickupSeats
         tuktuk => tuktukSeats
         motorcycle => motorcycleSeats
+    }
+
+    pub helm: Helm => match self {
+        saloon => Helm(at: (-0.36, 0.8, 0.455)m, half: 0.195m)
+        microbus => Helm(at: (-0.4, 1.32, 1.36)m, half: 0.2m, tilt: 0.8rad)
+        pickup => Helm(at: (-0.36, 0.945, 0.605)m, half: 0.2m, tilt: 0.52rad)
+        tuktuk => Helm(at: (0, 1.016, 0.5)m, half: 0.285m, isBar: true)
+        motorcycle => Helm(at: (0, 1.048, 0.19)m, half: 0.32m, isBar: true)
     }
 
     /// Where its lamps are, on both sides or in the middle, and where its engine is.
     pub lamp: vec3<m> => match self {
         saloon => (0.56, 0.63, 2.0)m
         microbus => (0.62, 0.78, 2.37)m
+        pickup => (0.62, 0.75, 2.33)m
         tuktuk => (0, 0.72, 1.18)m
         motorcycle => (0, 0.92, 0.6)m
     }
     pub engine: vec3<m> => match self {
         saloon => (0, 0.85, 1.35)m
         microbus => (0, 0.95, 2)m
+        pickup => (0, 1, 1.7)m
         tuktuk => (0, 0.75, -1.2)m
         motorcycle => (0, 0.45, 0.1)m
     }
 
     /// From where whoever rides is seen, and what is around it.
-    pub far: m => self == .microbus ? 7.2m : self == .saloon ? 6m : 4.6m
+    pub far: m => self == .microbus ? 7.2m : self == .saloon || self == .pickup ? 6m : 4.6m
     pub high: m => self == .microbus ? 2.1m : 1.6m
 }
 
 const saloonMake = make(Plan(
-    mass: 980kg, middle: (0, 0.5, 0.08)m,
-    blocks: [Block(at: (0, 0.62, -0.01)m, size: (1.6, 0.6, 3.96)m), Block(at: (0, 1.16, -0.32)m, size: (1.24, 0.5, 1.4)m)],
-    wheels: axle(at: 1.25m, wide: 1.4m, radius: 0.3m, steers: 1) + axle(at: -1.2m, wide: 1.4m, radius: 0.3m, drives: true, isHeld: true),
-    power: 62kW, top: 33m/s, gears: 4, steady: 0.45,
+    mass: 980kg, middle: (0, 0.5, 0.28)m,
+    blocks: [Block(at: (0, 0.6, 0)m, size: (1.62, 0.62, 4.06)m), Block(at: (0, 1.12, -0.2)m, size: (1.24, 0.5, 1.5)m)],
+    wheels: axle(at: 1.435m, wide: 1.356m, radius: 0.288m, steers: 1) + axle(at: -1.015m, wide: 1.356m, radius: 0.288m, drives: true, isHeld: true),
+    power: 62kW, top: 33m/s, gears: 4, swing: 0.68s, bars: 0.2, steady: 0.1,
 ))
 const microbusMake = make(Plan(
     mass: 1750kg, middle: (0, 0.72, 0.05)m,
     blocks: [Block(at: (0, 0.76, 0.02)m, size: (1.7, 0.76, 4.7)m), Block(at: (0, 1.56, -0.4)m, size: (1.6, 0.86, 3.7)m)],
     wheels: axle(at: 1.42m, wide: 1.46m, radius: 0.34m, steers: 1) + axle(at: -1.3m, wide: 1.46m, radius: 0.34m, drives: true, isHeld: true),
-    power: 75kW, top: 28m/s, brake: 7.5m/s/s, turns: 0.62rad, swing: 0.7s, steady: 0.3,
+    power: 75kW, top: 28m/s, brake: 7.5m/s/s, turns: 0.62rad, swing: 0.75s, bars: 0.3, steady: 0.25,
+))
+const pickupMake = make(Plan(
+    mass: 1350kg, middle: (0, 0.6, 0.3)m,
+    blocks: [Block(at: (0, 0.72, 0)m, size: (1.7, 0.62, 4.7)m), Block(at: (0, 1.3, 0.2)m, size: (1.36, 0.56, 1.3)m)],
+    wheels: axle(at: 1.68m, wide: 1.41m, radius: 0.324m, steers: 1) + axle(at: -1.22m, wide: 1.41m, radius: 0.324m, drives: true, isHeld: true),
+    power: 66kW, top: 31m/s, brake: 8m/s/s, turns: 0.62rad, swing: 0.66s, bars: 0.25, steady: 0.15,
 ))
 const tuktukMake = make(Plan(
     mass: 390kg, middle: (0, 0.5, -0.32)m,
     blocks: [Block(at: (0, 0.56, -0.3)m, size: (1.24, 0.56, 2)m), Block(at: (0, 0.66, 0.95)m, size: (0.6, 0.6, 0.6)m), Block(at: (0, 1.28, -0.32)m, size: (1.1, 0.8, 1.9)m)],
-    wheels: [Wheel(at: (0, 0.21, 1.13)m, radius: 0.21m, steers: 1, travel: 0.1m)] + axle(at: -0.88m, wide: 1.14m, radius: 0.21m, drives: true, isHeld: true, travel: 0.1m),
-    power: 13kW, top: 17m/s, gears: 4, brake: 7m/s/s, turns: 0.75rad, swing: 0.5s, steady: 0.12,
+    wheels: [Wheel(at: (0, 0.205, 1.075)m, radius: 0.205m, steers: 1, travel: 0.1m)] + axle(at: -0.96m, wide: 1.07m, radius: 0.205m, drives: true, isHeld: true, travel: 0.1m),
+    power: 13kW, top: 17m/s, gears: 4, brake: 7m/s/s, turns: 0.75rad, swing: 0.55s, bars: 0.2, steady: 0.42,
 ))
 const motorcycleMake = make(Plan(
-    mass: 210kg, middle: (0, 0.55, -0.02)m,
-    blocks: [Block(at: (0, 0.72, -0.03)m, size: (0.36, 0.62, 1.75)m)],
-    wheels: [Wheel(at: (0, 0.3, 0.64)m, radius: 0.3m, steers: 1), Wheel(at: (0, 0.3, -0.63)m, radius: 0.3m, drives: true, isHeld: true)],
+    mass: 210kg, middle: (0, 0.55, 0.02)m,
+    blocks: [Block(at: (0, 0.72, 0)m, size: (0.36, 0.62, 1.75)m)],
+    wheels: [Wheel(at: (0, 0.3, 0.663)m, radius: 0.3m, steers: 1), Wheel(at: (0, 0.3, -0.6)m, radius: 0.3m, drives: true, isHeld: true)],
     power: 24kW, top: 34m/s, grip: 1.1, turns: 0.6rad, swing: 0.45s, isBalanced: true,
 ))
 
 const saloonSeats = [
-    Seat(feet: (-0.36, 0.3, 0.12)m, eyes: 0.93m, door: (-1.35, 0.1, -0.1)m, window: (-0.92, 1.28, 0)m),
-    Seat(feet: (0.36, 0.3, 0.12)m, eyes: 0.93m, door: (1.35, 0.1, -0.1)m, window: (0.92, 1.28, 0)m),
-    Seat(feet: (0.4, 0.3, -0.55)m, eyes: 0.9m, door: (1.35, 0.1, -0.8)m, window: (0.92, 1.28, -0.7)m),
-    Seat(feet: (-0.4, 0.3, -0.55)m, eyes: 0.9m, door: (-1.35, 0.1, -0.8)m, window: (-0.92, 1.28, -0.7)m),
+    Seat(hips: (-0.36, 0.52, 0.04)m, foot: (0.1, -0.22, 0.72)m, door: (-1.35, 0.1, 0.2)m),
+    Seat(hips: (0.36, 0.52, 0.04)m, foot: (0.11, -0.22, 0.66)m, door: (1.35, 0.1, 0.2)m, sill: (0.8, 0.98, 0.15)m),
+    Seat(hips: (0.34, 0.54, -0.76)m, foot: (0.12, -0.24, 0.5)m, door: (1.35, 0.1, -0.7)m, sill: (0.8, 0.98, -0.55)m),
+    Seat(hips: (-0.34, 0.54, -0.76)m, foot: (0.12, -0.24, 0.5)m, door: (-1.35, 0.1, -0.7)m, sill: (-0.8, 0.98, -0.55)m),
 ]
 const microbusSeats = [
-    Seat(feet: (-0.4, 0.62, 1.15)m, eyes: 1m, door: (-1.4, 0.1, 1.1)m, window: (-1, 1.65, 1.1)m),
-    Seat(feet: (0.4, 0.62, 1.15)m, eyes: 1m, door: (1.4, 0.1, 1.1)m, window: (1, 1.65, 1.1)m),
-    Seat(feet: (0.4, 0.62, 0.05)m, eyes: 1m, door: (1.4, 0.1, 0.1)m, window: (1, 1.65, 0)m),
-    Seat(feet: (-0.4, 0.62, 0.05)m, eyes: 1m, door: (-1.4, 0.1, 0.1)m, window: (-1, 1.65, 0)m),
-    Seat(feet: (0.4, 0.62, -1)m, eyes: 1m, door: (1.4, 0.1, -1)m, window: (1, 1.65, -1)m),
-    Seat(feet: (-0.4, 0.62, -1)m, eyes: 1m, door: (-1.4, 0.1, -1)m, window: (-1, 1.65, -1)m),
+    Seat(hips: (-0.4, 0.98, 0.93)m, foot: (0.1, -0.26, 0.55)m, door: (-1.4, 0.1, 1.1)m),
+    Seat(hips: (0.4, 0.98, 0.93)m, foot: (0.11, -0.26, 0.5)m, door: (1.4, 0.1, 1.1)m, sill: (0.86, 1.18, 1.05)m),
+    Seat(hips: (0.4, 0.98, -0.17)m, foot: (0.12, -0.26, 0.45)m, door: (1.4, 0.1, 0.1)m, sill: (0.86, 1.18, 0.1)m),
+    Seat(hips: (-0.4, 0.98, -0.17)m, foot: (0.12, -0.26, 0.45)m, door: (-1.4, 0.1, 0.1)m, sill: (-0.86, 1.18, 0.1)m),
+    Seat(hips: (0.4, 0.98, -1.22)m, foot: (0.12, -0.26, 0.45)m, door: (1.4, 0.1, -1)m, sill: (0.86, 1.18, -0.95)m),
+    Seat(hips: (-0.4, 0.98, -1.22)m, foot: (0.12, -0.26, 0.45)m, door: (-1.4, 0.1, -1)m, sill: (-0.86, 1.18, -0.95)m),
+]
+const pickupSeats = [
+    Seat(hips: (-0.36, 0.68, 0.17)m, foot: (0.1, -0.26, 0.68)m, door: (-1.4, 0.1, 0.3)m),
+    Seat(hips: (0.36, 0.68, 0.17)m, foot: (0.11, -0.26, 0.62)m, door: (1.4, 0.1, 0.3)m, sill: (0.82, 1.12, 0.3)m),
+    Seat(hips: (0.56, 0.9, -1.05)m, foot: (0.13, -0.28, 0.4)m, leans: 0rad, door: (1.4, 0.1, -1)m),
+    Seat(hips: (-0.56, 0.9, -1.05)m, foot: (0.13, -0.28, 0.4)m, leans: 0rad, door: (-1.4, 0.1, -1)m),
 ]
 const tuktukSeats = [
-    Seat(feet: (0, 0.38, 0.35)m, eyes: 0.98m, door: (-1.15, 0.1, 0.3)m, window: (-0.75, 1.3, 0.3)m),
-    Seat(feet: (0.3, 0.38, -0.5)m, eyes: 0.98m, door: (1.15, 0.1, -0.5)m, window: (0.8, 1.35, -0.5)m),
-    Seat(feet: (-0.3, 0.38, -0.5)m, eyes: 0.98m, door: (-1.15, 0.1, -0.5)m, window: (-0.8, 1.35, -0.5)m),
+    Seat(hips: (0, 0.7, 0.06)m, foot: (0.2, -0.27, 0.42)m, leans: -0.05rad, door: (-1.15, 0.1, 0.3)m),
+    Seat(hips: (0.27, 0.69, -0.76)m, foot: (0.11, -0.26, 0.45)m, door: (1.15, 0.1, -0.5)m),
+    Seat(hips: (-0.27, 0.69, -0.76)m, foot: (0.11, -0.26, 0.45)m, door: (-1.15, 0.1, -0.5)m),
 ]
 const motorcycleSeats = [
-    Seat(feet: (0, 0.28, -0.12)m, eyes: 1.2m, door: (-0.85, 0.1, 0)m, window: (0, 1.7, -0.1)m),
-    Seat(feet: (0, 0.36, -0.6)m, eyes: 1.2m, door: (0.85, 0.1, -0.5)m, window: (0, 1.85, -0.55)m),
+    Seat(hips: (0, 0.87, -0.2)m, foot: (0.2, -0.52, 0.16)m, leans: 0.2rad, door: (-0.85, 0.1, 0)m),
+    Seat(hips: (0, 0.885, -0.55)m, foot: (0.2, -0.47, 0.12)m, leans: 0.05rad, door: (0.85, 0.1, -0.4)m),
 ]
 
 /// No kind has more seats.

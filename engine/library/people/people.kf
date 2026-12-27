@@ -42,6 +42,8 @@ pub struct Person {
     pub holds: Held? = null
     /// While somebody is on it, their hands are too, and not on what they hold.
     pub climbs: Ladder? = null
+    /// While somebody sits, only back and head turn toward where they look.
+    pub sits: Chair? = null
 
     /// Anywhere else than in `on view` it does nothing.
     pub fn draw() {
@@ -88,12 +90,24 @@ pub struct Ladder {
     pub gap: m = 30cm
 }
 
+/// Anything to sit on. Whoever does leans with it.
+pub struct Chair {
+    /// Where the hips are, and which way it looks.
+    pub place: vec3<m>
+    pub facing: Look
+    /// Where the right ankle is, so far to the right, up and ahead of the hips. The left one is on the other side.
+    pub foot: vec3<m> = (0.12, -0.35, 0.45)m
+    /// How far the back leans ahead.
+    pub leans: rad = -0.15rad
+}
+
 /// Where a hand closes around something.
 pub struct Grip {
     /// The middle of what is in the hand.
     pub place: vec3<m>
     pub thick: m
-    /// Nothing for a part that goes along it, and a quarter turn for a handle that stands upright below it.
+    /// Nothing for a part that goes along it, a quarter turn for a handle that stands upright below it, and half a turn when the thumb of
+    /// a hand from above points the other way.
     pub stands: rad = 0
     /// From 0, where the palm lies below or beside it, to 1, where the hand comes from above with the thumb toward its owner.
     pub over: float = 0

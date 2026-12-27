@@ -1,0 +1,36 @@
+import driving.*
+import engine.*
+import math.*
+import people
+import player.*
+import town.*
+
+/// How whoever rides sits there. Whoever shoots out of a window sits on it, with the feet still inside.
+pub fn chairOf(_ me: Player, _ own: Chassis) -> people.Chair? {
+    let seat = me.place ?? return null
+    let sill = seat.sill ?? return people.Chair(place: own * seat.hips, facing: own.facing, foot: seat.foot, leans: seat.leans)
+    let turned = clamp(turnBetween(own.facing.yaw, me.look.yaw) * 0.5, -0.8rad, 0.8rad) * me.out
+    return people.Chair(
+        place: own * mix(seat.hips, to: sill, me.out), facing: Look(yaw: own.facing.yaw + turned, pitch: own.facing.pitch, roll: own.facing.roll),
+        foot: mix(seat.foot, to: (0.03, -0.55, 0.15)m, me.out), leans: seat.leans * (1 - me.out),
+    )
+}
+
+fn turnBetween(_ from: rad, _ to: rad) -> rad => angle((cos(to - from), sin(to - from)))
+
+/// The hands of whoever drives turn with the wheel, or with the bar.
+pub fn atHelm(_ helm: Helm, _ own: Chassis) -> people.Held {
+    if !helm.isBar {
+        let turned = clamp(own.steer * 2, -1.2rad, 1.2rad)
+        return people.Held(
+            begin: own * helm.at, along: own.facing.tilted(-helm.tilt).leaning(-turned),
+            right: people.Grip((helm.half, 0m, 0m), thick: 0.026m, stands: 90deg), left: people.Grip((-helm.half, 0m, 0m), thick: 0.026m, stands: 90deg),
+        )
+    }
+
+    let axes = own.facing.axes()
+    return people.Held(
+        begin: own * helm.at, along: lookAlong((axes.right * cos(own.steer) - axes.forward * sin(own.steer)) * 1m),
+        right: people.Grip((0m, 0m, helm.half), thick: 0.034m, over: 1), left: people.Grip((0m, 0m, -helm.half), thick: 0.034m, stands: 180deg, over: 1),
+    )
+}

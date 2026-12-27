@@ -53,6 +53,11 @@ pub const Examination = struct {
         self.compareWithLast(examiner, dt);
 
         if (body.limp != null) return examiner.fallen(world);
+        // What they sit in is around them, and says itself where their feet are.
+        if (wanted.sits) {
+            for (std.enums.values(Side)) |side| examiner.grip(side);
+            return;
+        }
         examiner.eyes();
         for (std.enums.values(Side)) |side| {
             examiner.foot(world, side);
