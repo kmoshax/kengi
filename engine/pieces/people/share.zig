@@ -54,7 +54,9 @@ pub const Grip = extern struct {
     /// Whether there is anything in this hand.
     is_closed: bool = false,
     place: [3]f32 = @splat(0),
+    /// From left to right, and at a right angle to that and to the way it goes. It is round when it is not said how deep.
     thick: f32 = 0,
+    deep: f32 = 0,
     /// How far it stands up from the way that the whole thing points, in radians.
     stands: f32 = 0,
     /// How much the hand comes from above, from 0 to 1.

@@ -113,6 +113,7 @@ fn gripOf(grip: anytype) Grip {
         .is_closed = true,
         .place = near(grip.place),
         .thick = @floatCast(grip.thick),
+        .deep = @floatCast(grip.deep orelse 0),
         .stands = @floatCast(grip.stands),
         .over = @floatCast(grip.over),
         .tips = @floatCast(grip.tips),

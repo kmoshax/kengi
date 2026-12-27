@@ -105,7 +105,10 @@ pub struct Chair {
 pub struct Grip {
     /// The middle of what is in the hand.
     pub place: vec3<m>
+    /// From left to right.
     pub thick: m
+    /// From above to below, or from the front to the back of a handle that stands. It is round when nobody says it.
+    pub deep: m? = null
     /// Nothing for a part that goes along it, a quarter turn for a handle that stands upright below it, and half a turn when the thumb of
     /// a hand from above points the other way.
     pub stands: rad = 0

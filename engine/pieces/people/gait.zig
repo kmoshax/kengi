@@ -3,6 +3,7 @@ const std = @import("std");
 const math = @import("math");
 const DrawBody = @import("share.zig").DrawBody;
 const Grasp = @import("grasp.zig").Grasp;
+const Section = @import("grasp.zig").Section;
 const Grip = @import("share.zig").Grip;
 const Model = @import("model.zig").Model;
 const Body = @import("body.zig").Body;
@@ -264,9 +265,12 @@ pub const Gait = struct {
         elbow: V3,
         shoulder: V3,
 
+        /// How much a lower arm comes from its own side. The left one reaches across to what the right one has beside it.
+        const sideways: std.EnumArray(Side, f32) = .init(.{ .left = 0.75, .right = 0.35 });
+
         fn to(body: *const Body, arm: Arm, grasp: Grasp, turned: rotation.Q) Raised {
             const inward = arm.side.sign();
-            const from_below = rotation.turn(turned, math.normalize(V3{ inward * 0.3, 0.55, -0.8 }));
+            const from_below = rotation.turn(turned, math.normalize(V3{ inward * sideways.get(arm.side), 0.5, -0.65 }));
             const to_shoulder = rotation.turn(turned, math.normalize(V3{ -inward * 0.2, -0.5, 0.85 }));
             const lengths = limbs.lengths(body, arm.limb);
 
@@ -318,7 +322,7 @@ pub const Gait = struct {
         const on_ladder = self.rails(body).graspOf(body, side);
         var grasp = at_held.toward(on_ladder, self.climb.amount);
         grasp.middle += (on_ladder.middle - at_held.middle) * splat(self.climb.amount);
-        grasp.radius += (on_ladder.radius - at_held.radius) * self.climb.amount;
+        grasp.section = at_held.section.toward(on_ladder.section, self.climb.amount);
         grasp.tips *= 1 - self.climb.amount;
         if (self.climb.amount > 0.3) grasp.points_at = null;
         return grasp;
@@ -409,7 +413,7 @@ const Held = struct {
             side,
             self.placeOn(body, @as(V3, grip.place) + self.late.get(side)),
             rotation.turn(turned, along),
-            grip.thick * 0.5 * metre,
+            sectionOf(grip, turned, metre),
             rotation.turn(turned, facing),
             std.math.lerp(lying.tilt, standing.tilt, upright),
             thumb,
@@ -420,7 +424,7 @@ const Held = struct {
             side,
             grasp.middle,
             rotation.turn(turned, .{ 0, 0, way }),
-            grasp.radius,
+            grasp.section,
             rotation.turn(turned, .{ side.sign() * 0.5 * way, -0.866, 0 }),
             -0.6,
             across.thumb,
@@ -429,6 +433,18 @@ const Held = struct {
         grasp.tips = grip.tips;
         if (grip.points) grasp.points_at = self.placeOn(body, grip.points_at);
         return grasp;
+    }
+
+    fn sectionOf(grip: Grip, turned: rotation.Q, metre: f32) Section {
+        const half_thick = grip.thick * 0.5 * metre;
+        if (grip.deep == 0) return .{ .radius = half_thick };
+
+        const round_edge = 0.6;
+        const half_deep = grip.deep * 0.5 * metre;
+        const radius = @min(half_thick, half_deep) * round_edge;
+        const thick_side: V3 = .{ half_thick - radius, 0, 0 };
+        const deep_side = V3{ 0, @cos(grip.stands), @sin(grip.stands) } * splat(half_deep - radius);
+        return .{ .sides = .{ rotation.turn(turned, thick_side), rotation.turn(turned, deep_side) }, .radius = radius };
     }
 
     /// Something that is so far to the right, up and ahead of where it begins.
