@@ -85,13 +85,22 @@ pub entity Vehicle(max: 64) {
         return Box(center: own * (0m, size.y / 2 + 0.3m, 0m), size, own.facing, isSolid: true)
     }
 
-    on view { drawVehicle(kind, seen()) }
+    on view { drawVehicle(kind, seen(), panesUntil: smallForm) }
 }
 
-pub fn drawVehicle(_ kind: Kind, _ own: Chassis) {
+/// Where a pixel shows so much, nobody misses what is small about a vehicle.
+pub const farForm = 5cm
+/// And here it is only a few pixels large.
+pub const smallForm = 17cm
+
+/// Its forms, from the one with everything to the smallest. Only the first has panes that one sees through.
+pub fn drawVehicle(_ kind: Kind, _ own: Chassis, panesUntil: m) {
     let paint = kind.paint(of: own.number)
-    kind.body.draw(at: own.origin, own.facing, dye: paint)
-    kind.helm.draw(kind.held, own, dye: paint)
+    kind.body.draw(at: own.origin, own.facing, dye: paint, coarsest: panesUntil)
+    kind.helm.draw(kind.held, own, dye: paint, coarsest: panesUntil)
     let wheels = own.wheels()
-    for i in 0..<wheels.count { kind.wheels[i].draw(at: wheels[i].place, wheels[i].facing) }
+    for i in 0..<wheels.count { kind.wheels[i].draw(at: wheels[i].place, wheels[i].facing, coarsest: panesUntil) }
+
+    if panesUntil < smallForm { kind.far.draw(at: own.origin, own.facing, dye: paint, finest: panesUntil, coarsest: smallForm) }
+    kind.tiny.draw(at: own.origin, own.facing, dye: paint, finest: smallForm)
 }

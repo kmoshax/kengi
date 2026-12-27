@@ -6,10 +6,18 @@ pub struct Shape {
 
     /// What is ahead in its file looks to where it faces. Whatever `isInFront` hides everything, however near a wall is, and throws no
     /// shadow: that is for what somebody holds before their own eyes. Whatever the file leaves to be painted gets the colour `dye`.
+    /// Where there are rougher forms of the same thing, each is drawn where a pixel shows at least `finest` of the world and less than
+    /// `coarsest`. With 1080 lines that is about a millimetre for every metre between the thing and the eye.
     /// Anywhere else than in `on view` it does nothing.
-    pub fn draw(at: vec3<m>, facing: Look = Look(), isInFront: bool = false, dye: vec3 = 1) {
-        drawShape(self, at, facing, dye, isInFront)
+    pub fn draw(at: vec3<m>, facing: Look = Look(), isInFront: bool = false, dye: vec3 = 1, finest: m = 0m, coarsest: m = 1000m) {
+        drawShape(self, at, facing, dye, isInFront, finest, coarsest)
     }
 }
 
-native fn drawShape(_ shape: Shape, _ at: vec3<m>, _ facing: Look, _ dye: vec3, _ isInFront: bool)
+/// Shapes that stay where they are, such as all that stands in the streets of a city. In the first picture `draw` is asked for each number
+/// below `count`, of which there can be 4096, and draws shapes and nothing else. They are in every picture that asks for this, and cost
+/// next to nothing there. `gone` has a bit for each number, 64 of them in each int, and leaves out those where it is 1. There is one place
+/// in a game that asks this.
+pub native fn drawStill(count: int, gone: [int; 64], _ draw: &fn(int))
+
+native fn drawShape(_ shape: Shape, _ at: vec3<m>, _ facing: Look, _ dye: vec3, _ isInFront: bool, _ finest: m, _ coarsest: m)

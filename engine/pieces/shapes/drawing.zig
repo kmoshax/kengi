@@ -1,6 +1,5 @@
 //! How shapes are drawn. drawing.zig in `drawing` says what the renderer asks.
 const std = @import("std");
-const math = @import("math");
 const shaders = @import("shaders");
 const scene = @import("scene");
 const vk = @import("vulkan");
@@ -9,12 +8,12 @@ const layout = @import("shapes").layout;
 const Shown = @import("shapes").Shown;
 const Shared = @import("bridge").Shared;
 const Memory = @import("memory.zig").Memory;
-const Portion = @import("shelf.zig").Portion;
+const placing = @import("placing.zig");
 const Shelf = @import("shelf.zig").Shelf;
+const Standing = @import("standing.zig").Standing;
 const Ball = drawing.Ball;
 const Drawing = drawing.Drawing;
 const Range = drawing.Things.Range;
-const V3 = math.V3;
 
 const Pipelines = drawing.Pipelines("shapes", .{
     .shadow = Drawing{ .vertex = "shapeShadowVertex", .shadow = true },
@@ -38,6 +37,7 @@ pub const Piece = struct {
     /// Nothing before the first picture.
     shelf: ?Shelf = null,
     memory: Memory = .{},
+    standing: Standing = .{},
     things: Range = .{},
     /// Panes that one sees through. They throw no shadow.
     clear_things: Range = .{},
@@ -59,6 +59,7 @@ pub const Piece = struct {
         if (self.shelf) |*shelf| {
             shelf.free(gpu);
             self.memory.free(self.gpa);
+            self.standing.free(gpu);
         }
         self.* = .{ .files = new.files, .level = new.level, .scans_before = new.scans_before, .pipelines = self.pipelines };
     }
@@ -68,6 +69,7 @@ pub const Piece = struct {
         const shelf = if (self.shelf) |*shelf| shelf else return;
         shelf.free(gpu);
         self.memory.free(self.gpa);
+        self.standing.free(gpu);
     }
 
     pub fn prepare(self: *Piece, shot: *const drawing.Shot) !shaders.At(u32) {
@@ -75,16 +77,23 @@ pub const Piece = struct {
             self.shelf = try .init(shot.gpa, shot.gpu, self.files, self.level, self.scans_before);
             self.gpa = shot.gpa;
         }
-        const shown = shot.shared.pieces.shapes.list();
+        const share = &shot.shared.pieces.shapes;
+        try self.standing.follow(shot.gpa, shot.gpu, &share.still, self.shelf.?.shapes);
+        const shown = share.list();
         const placed = shot.room.take(layout.Placed, shown.len) orelse return error.NoRoom;
         self.memory.beginPicture();
-        for (shown, placed.items) |one, *place| place.* = try self.memory.follow(self.gpa, one, poseOf(one));
+        for (shown, placed.items) |one, *place| place.* = try self.memory.follow(self.gpa, one, placing.poseOf(one));
         self.things = try self.addThings(shot, shown, placed.items, .solid);
         self.clear_things = try self.addThings(shot, shown, placed.items, .clear);
         self.things_in_front = try self.addThings(shot, shown, placed.items, .in_front);
 
         const here = shot.room.take(layout.Shapes, 1) orelse return error.NoRoom;
-        here.items[0] = .{ .vertices = self.shelf.?.vertices.address, .materials = self.shelf.?.materials.address, .placed = placed.address };
+        here.items[0] = .{
+            .vertices = self.shelf.?.vertices.address,
+            .materials = self.shelf.?.materials.address,
+            .placed = placed.address,
+            .still = self.standing.placed.address,
+        };
         return here.address.as(u32);
     }
 
@@ -94,22 +103,16 @@ pub const Piece = struct {
             for (self.shelf.?.shapes[one.shape]) |portion| {
                 const way: Way = if (one.is_in_front) .in_front else if (portion.is_clear) .clear else .solid;
                 if (way != which) continue;
-                const ball = if (one.is_in_front) Ball.inFront(shot.frame.eye) else ballOf(portion, place.now);
-                try shot.things.add(&.{.{
-                    .middle = ball.middle,
-                    .radius = ball.radius,
-                    .coarsest = 2 * portion.ball.radius,
-                    .first = portion.first,
-                    .count = portion.count,
-                    .number = @as(u32, @intCast(number)) << layout.material_bits | portion.material,
-                }});
+                const ball = if (one.is_in_front) Ball.inFront(shot.frame.eye) else placing.ballOf(portion, place.now);
+                try shot.things.add(&.{placing.thingOf(one, number, portion, ball)});
             }
         }
+        switch (which) {
+            .solid => try self.standing.add(shot, .solid),
+            .clear => try self.standing.add(shot, .clear),
+            .in_front => {},
+        }
         return shot.things.since(first, if (which == .clear) .clear else .solid);
-    }
-
-    fn ballOf(portion: Portion, pose: layout.Pose) Ball {
-        return .{ .middle = @as(V3, pose.at) + math.rotation.turn(pose.turned, portion.ball.middle), .radius = portion.ball.radius };
     }
 
     pub fn compute(_: *Piece, _: *const drawing.Canvas) void {}
@@ -135,7 +138,3 @@ pub const Piece = struct {
         }
     }
 };
-
-fn poseOf(shown: Shown) layout.Pose {
-    return .{ .at = shown.at, .turned = math.rotation.ofAngles(.{ .yaw = shown.yaw, .pitch = shown.pitch, .roll = shown.roll }) };
-}

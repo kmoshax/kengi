@@ -1,5 +1,5 @@
-/// The most that are drawn in one picture.
-pub const max_shown = 4096;
+const max_shown = @import("layout.zig").max_shown;
+const max_still = @import("layout.zig").max_still;
 
 /// What a game says about its shapes, in the memory that it shares with the engine.
 pub const Share = extern struct {
@@ -7,10 +7,12 @@ pub const Share = extern struct {
     count: u32,
     shown_count: u32,
     shown: [max_shown]Shown,
+    still: Still,
 
     /// Before the game says what is in the next picture.
     pub fn clear(self: *Share) void {
         self.shown_count = 0;
+        self.still.is_shown = false;
     }
 
     /// Before somebody looks from elsewhere.
@@ -41,4 +43,26 @@ pub const Shown = extern struct {
     roll: f32,
     dye: [3]f32,
     is_in_front: bool,
+    /// It is drawn where a pixel shows at least so many metres, and less than so many.
+    finest: f32,
+    coarsest: f32,
+};
+
+/// Shapes that stay where they are. The game tells of them once, and in each picture only which of them are gone.
+pub const Still = extern struct {
+    /// Another one each time that the game has told of them.
+    telling: u32,
+    count: u32,
+    list: [max_still]Shown,
+    /// Several may have the same number, and are gone together.
+    numbers: [max_still]u32,
+    gone: Gone,
+    is_shown: bool,
+
+    /// A bit for each number.
+    pub const Gone = [64]u64;
+
+    pub fn all(self: *const Still) []const Shown {
+        return self.list[0..@min(self.count, max_still)];
+    }
 };

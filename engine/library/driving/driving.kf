@@ -88,6 +88,16 @@ pub struct Parking {
     /// The first on this way, and how far away it is.
     pub fn onWay(from: vec3<m>, along: vec3, reach: m) -> (Parked, m)? => parkedOnWay(self, from, along, reach)
 
+    /// So many places the map has for them. The numbers go from 1 to this one.
+    pub places: int => placesToPark()
+
+    /// The one that had this number in the beginning, whoever has it now.
+    pub fn first(_ number: int) -> Parked? => firstNumbered(number)
+
+    /// A bit for each that is not there any more, with that of number 1 first. `and` has just been taken before this screen, and the
+    /// server has not said so yet.
+    pub fn gone(and: int?) -> [int; 64] => and == null ? taken : without(self, and ?? 1)
+
     /// Nothing when somebody has already taken it.
     pub fn take(_ number: int) -> Chassis? {
         let parked = parkedNumbered(self, number) ?? return null
@@ -273,6 +283,8 @@ native fn wheelNow(_ chassis: Chassis, _ number: int) -> (vec3<m>, rad, rad, rad
 native fn parkedNear(_ parking: Parking, _ place: vec3<m>, _ reach: m) -> [Parked]
 native fn parkedOnWay(_ parking: Parking, _ from: vec3<m>, _ along: vec3, _ reach: m) -> (Parked, m)?
 native fn parkedNumbered(_ parking: Parking, _ number: int) -> Parked?
+native fn placesToPark() -> int
+native fn firstNumbered(_ number: int) -> Parked?
 native fn without(_ parking: Parking, _ number: int) -> [int; 64]
 native fn middleOf(_ make: Make) -> vec3<m>
 native fn turnedOn(_ chassis: Chassis, _ leans: rad, _ by: rad) -> (rad, rad, rad)

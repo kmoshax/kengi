@@ -55,6 +55,7 @@ pub const sky = drawing.sky;
 pub const ground = drawing.ground;
 pub const film = drawing.film;
 pub const drawShape = @import("native/shapes.zig").drawShape;
+pub const drawStill = @import("native/shapes.zig").drawStill;
 
 /// For other libraries. One that puts something into the world has a `PartOfWorld`, which walls.zig describes.
 pub const keyOf = keys.keyOf;

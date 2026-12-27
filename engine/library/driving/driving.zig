@@ -56,6 +56,8 @@ pub const revsOf = chassis.revsOf;
 pub const parkedNear = parking.parkedNear;
 pub const parkedOnWay = parking.parkedOnWay;
 pub const parkedNumbered = parking.parkedNumbered;
+pub const placesToPark = parking.placesToPark;
+pub const firstNumbered = parking.firstNumbered;
 pub const without = parking.without;
 
 var near: physics.Near = .{};

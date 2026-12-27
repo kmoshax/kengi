@@ -38,6 +38,8 @@ var name_room: [chassis.most_makes]Name = undefined;
 /// From west to east.
 var stands: std.ArrayList(Stand) = .initBuffer(&stand_room);
 var stand_room: [most]Stand = undefined;
+/// Where each number is in there.
+var numbered: [most]u16 = undefined;
 /// So many places the map had when they were read.
 var places_read: ?usize = null;
 var widest: f32 = 0;
@@ -82,6 +84,7 @@ fn all() []const Stand {
             return one.middle[0] < other.middle[0];
         }
     }.isWest);
+    for (stands.items, 0..) |stand, place| numbered[stand.number - 1] = @intCast(place);
     return stands.items;
 }
 
@@ -196,10 +199,18 @@ fn firstOnWay(parking: *const Parking, start: V3, way: V3, reach: f32, but: ?i64
 }
 
 pub fn parkedNumbered(parking: Parking, number: i64) ?Parked {
-    for (all()) |*stand| if (stand.number == number) {
-        return if (isTaken(&parking, stand.number)) null else parkedAt(stand);
-    };
-    return null;
+    const parked = firstNumbered(number) orelse return null;
+    return if (isTaken(&parking, @intCast(number))) null else parked;
+}
+
+pub fn firstNumbered(number: i64) ?Parked {
+    const everyone = all();
+    if (number < 1 or number > everyone.len) return null;
+    return parkedAt(&everyone[numbered[@intCast(number - 1)]]);
+}
+
+pub fn placesToPark() i64 {
+    return @intCast(all().len);
 }
 
 pub fn without(parking: Parking, number: i64) @FieldType(Parking, "taken") {

@@ -37,8 +37,8 @@ pub struct Helm {
     /// To the right. Hands stay where they are, so a wheel never goes around.
     pub fn turn(_ own: Chassis) -> rad => isBar ? own.steer : clamp(own.steer * 2, -1.2rad, 1.2rad)
 
-    pub fn draw(_ shape: Shape, _ own: Chassis, dye: vec3) {
-        shape.draw(at: own * (isBar ? axle : at), own.turned(leans: isBar ? leans : 90deg - tilt, by: turn(own)), dye: dye)
+    pub fn draw(_ shape: Shape, _ own: Chassis, dye: vec3, coarsest: m) {
+        shape.draw(at: own * (isBar ? axle : at), own.turned(leans: isBar ? leans : 90deg - tilt, by: turn(own)), dye: dye, coarsest: coarsest)
     }
 }
 

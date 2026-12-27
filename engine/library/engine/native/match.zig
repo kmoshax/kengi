@@ -16,6 +16,7 @@ const messages = @import("messages.zig");
 const memories = @import("memories.zig");
 const samples = @import("samples.zig");
 const saving = @import("saving.zig");
+const shapes = @import("shapes.zig");
 const walls = @import("walls.zig");
 const written = @import("written.zig");
 const work = @import("work.zig");
@@ -110,6 +111,7 @@ fn begin() void {
 
     work.before.* = work.now.*;
     walls.begin(false);
+    shapes.begin();
     memories.recall();
 }
 
@@ -143,6 +145,7 @@ fn start() void {
     for (&history) |*past| past.tick = 0;
     work.shared.dropped = 0;
     walls.begin(true);
+    shapes.begin();
 
     inline for (things) |Known| if (Known.table.on_start) |_| {
         if (!Known.can_begin) @compileError("nobody says what a " ++ Known.word ++ " begins with, so every field of it needs a value");

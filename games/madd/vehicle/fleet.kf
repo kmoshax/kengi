@@ -7,12 +7,6 @@ import player.*
 const mostUsed = 56
 const seenWithin = 150m
 
-/// Within this, everything can be seen of one that nobody has touched. Then come the form without small things and the one that is only a
-/// few pixels large.
-const nearForm = 40m
-const farForm = 130m
-const seenFrom = 1100m
-
 /// All that can be driven in the city. Only what somebody has touched is a `Vehicle`, so a street full of others costs next to nothing.
 pub entity Fleet(max: 1) {
     pub parking = Parking()
@@ -58,24 +52,17 @@ pub entity Fleet(max: 1) {
 
     on view {
         let mine = Player.all.find(player => player.isLocal)
-        let eye = mine?.eye ?? 0
-        for parked in parking.near(eye, reach: seenFrom) { if parked.number != mine?.wheel?.number { drawParked(parked, far: (parked.place - eye).length) } }
+        drawStill(count: parking.places, gone: parking.gone(and: mine?.wheel?.number), place => drawParked(place + 1))
 
         // Whoever has just taken one drives it before the server has said so.
-        if let wheel = mine?.wheel { if vehicleNumbered(wheel.number) == null { drawVehicle(kindOf(wheel.make), wheel) } }
+        if let wheel = mine?.wheel { if vehicleNumbered(wheel.number) == null { drawVehicle(kindOf(wheel.make), wheel, panesUntil: smallForm) } }
+    }
+
+    fn drawParked(_ number: int) {
+        if let parked = parking.first(number) { drawVehicle(kindOf(parked.make), parked.chassis(), panesUntil: farForm) }
     }
 }
 
 pub fn fleet() -> Fleet? => Fleet.all.first
 
 pub fn vehicleNumbered(_ number: int) -> Vehicle? => Vehicle.all.find(one => one.number == number)
-
-fn drawParked(_ parked: Parked, far: m) {
-    let kind = kindOf(parked.make)
-    if far < nearForm {
-        drawVehicle(kind, parked.chassis())
-        return
-    }
-    let form = far < farForm ? kind.far : kind.tiny
-    form.draw(at: parked.place, facing: Look(yaw: parked.yaw), dye: kind.paint(of: parked.number))
-}

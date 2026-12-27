@@ -19,6 +19,12 @@ float3 inWorld(Pose pose, float3 position) {
     return pose.at + turned(pose.turned, position);
 }
 
+/// The one that a thing with this number belongs to.
+Placed placedOf(uint number) {
+    uint place = number >> material_bits;
+    return place < max_shown ? shapes.placed[place] : shapes.still[place - max_shown];
+}
+
 struct ShapePoint {
     float4 place : SV_Position;
     float3 world : WORLD;
@@ -35,7 +41,7 @@ struct ShapePoint {
 [shader("vertex")]
 ShapePoint shapeVertex(uint vertex : SV_VertexID, uint number : SV_VulkanInstanceID) {
     Vertex corner = shapes.vertices[vertex];
-    Placed placed = shapes.placed[number >> material_bits];
+    Placed placed = placedOf(number);
     Pose pose = placed.now;
 
     ShapePoint output;
@@ -55,7 +61,7 @@ ShapePoint shapeVertex(uint vertex : SV_VertexID, uint number : SV_VulkanInstanc
 
 [shader("vertex")]
 float4 shapeShadowVertex(uint vertex : SV_VertexID, uint number : SV_VulkanInstanceID) : SV_Position {
-    return inShadowMap(inWorld(shapes.placed[number >> material_bits].now, shapes.vertices[vertex].position));
+    return inShadowMap(inWorld(placedOf(number).now, shapes.vertices[vertex].position));
 }
 
 /// Grain and scratches run as the file says, because somebody made this thing.

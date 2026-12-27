@@ -12,9 +12,14 @@ pub const Shapes = extern struct {
     /// Those in this picture. The number of a thing says with its first bits which of them it belongs to, and with its last
     /// `material_bits` bits its material.
     placed: At(Placed),
+    /// Those that never move. In the numbers of things they come after `max_shown` others.
+    still: At(Placed),
 };
 
 pub const material_bits = 16;
+/// The most that are drawn in one picture, and the most that stand still.
+pub const max_shown = 4096;
+pub const max_still = 1 << 15;
 
 pub const Placed = extern struct {
     now: Pose,
