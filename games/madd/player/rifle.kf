@@ -89,7 +89,8 @@ fn drawDust(_ shot: Shot, _ age: s) {
     smoke(at: shot.place + shot.out * (0.08m + age * 0.8m/s), width: 0.12m + age * 0.9m/s, rgb(0xc8b89c), thickness: 0.5 * left * left)
     for i in 0..<5 {
         let speed = (shot.out + (chance(shot.seed + i) - 0.5, chance(shot.seed + i + 9), chance(shot.seed + i + 19) - 0.5) * 1.4) * 2.6m/s
-        box(at: shot.place + speed * age - up * 4.9m/s/s * age * age, size: (0.022, 0.022, 0.022)m * left, rgb(0x9c8870))
+        let chip: vec3<m> = (0.004 + 0.008 * chance(shot.seed + i + 29), 0.003, 0.003 + 0.005 * chance(shot.seed + i + 39))m
+        box(at: shot.place + speed * age - up * 4.9m/s/s * age * age, size: chip * left, rgb(0x9c8870))
     }
 }
 
