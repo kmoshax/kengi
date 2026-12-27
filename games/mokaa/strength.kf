@@ -1,0 +1,25 @@
+import engine.*
+import math.*
+import player.*
+
+/// How good soldiers are when nobody sits at their keys.
+pub enum Strength(title: string, word: string, wits: Wits) {
+    recruits("Recruits", "recruits", Wits(notices: 0.9s, misses: 3.2, turns: 3.2rad/s, dares: 0.4, pulls: 0.75s))
+    soldiers("Soldiers", "soldiers", Wits(notices: 0.5s, misses: 2, turns: 4.5rad/s, dares: 0.65, pulls: 0.45s))
+    veterans("Veterans", "veterans", Wits(notices: 0.25s, misses: 1, turns: 7rad/s, dares: 1, pulls: 0.25s))
+}
+
+pub struct Wits {
+    /// So long after an enemy came into sight the first shot may fall.
+    pub notices: s
+    /// How far they miss, compared to the best.
+    pub misses: float
+    pub turns: rad/s
+    /// For which part of a fight they shoot. In the rest of it they only aim.
+    pub dares: float
+    /// How long a finger takes to pull again.
+    pub pulls: s
+}
+
+/// Both sides get as many good ones, so nobody wins because of a number.
+pub fn skill(_ me: Player) -> float => 0.2 + 0.7 * chance(me.slot / 2 * 41)

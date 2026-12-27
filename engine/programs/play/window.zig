@@ -109,6 +109,7 @@ pub fn play(
             hands.speed = shared.wishes.mouse_speed;
             hands.escape_is_taken = shared.asked_keys.has(.escape);
             hands.follow(shared.mouse, shared.camera.view);
+            if (shared.wishes.turns_hands) hands.look(shared.wishes.look[0], shared.wishes.look[1]);
             if (speakers) |*opened| opened.follow(shared.wishes.volume);
             if (home) |*kept| kept.keep(&shared.settings) catch |reason| std.log.err("what was chosen cannot be kept: {t}", .{reason});
         }

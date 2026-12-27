@@ -54,8 +54,16 @@ pub const Build = struct {
         inline for (others) |other| try other;
     }
 
-    /// Compilers that go on while somebody plays.
+    /// Compilers that go on while somebody plays. Two of them would write into each other's files, so whoever comes second leaves it to the first:
+    /// what that one makes reaches both.
     pub fn watch(self: Build, mode: Mode) !void {
+        const place = try self.disk.path("{s}/watching", .{self.game.made});
+        // The system lets go of it when this program ends.
+        _ = std.Io.Dir.cwd().createFile(self.disk.io, place, .{ .lock = .exclusive, .lock_nonblocking = true }) catch |why| switch (why) {
+            error.WouldBlock => return,
+            else => return why,
+        };
+
         const watching = [_][]const u8{ "--watch", "-fincremental", "--debounce", "5", "--summary", "none" };
         try self.programs.accompany(try self.writeCode(self.game.folder, try self.codeOf("game"), &.{"--watch"}));
         try self.programs.accompany(try self.join(&.{ try self.compileGame(), &watching }));

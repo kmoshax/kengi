@@ -17,10 +17,13 @@ overlay Display {
     watching = Watching()
     menu = Menu()
     title = Title()
+    /// Which life of theirs has been seen last.
+    life = 0
 
     on view(dt) {
         choices().tell(isQuiet: title.isOpen)
         title.draw(Pane(), &menu, dt)
+        if title.isOpen || loaded < 1 { life = 0 }
         if title.isOpen { return }
 
         opening.draw(Pane(), own(), dt)
@@ -31,6 +34,11 @@ overlay Display {
 
         for player in Player.all {
             if !player.isLocal { continue }
+
+            if player.lives != life {
+                life = player.lives
+                turnHands(to: player.begins)
+            }
 
             if resultOfMatch() != null {
                 scores.draw(Pane(), player, dt)

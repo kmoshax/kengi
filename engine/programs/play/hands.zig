@@ -64,6 +64,11 @@ pub const Hands = struct {
         }
     }
 
+    pub fn look(self: *Hands, yaw: f32, pitch: f32) void {
+        self.input.yaw = yaw;
+        self.input.pitch = std.math.clamp(pitch, -input.steepest, input.steepest);
+    }
+
     fn isHeld(self: *const Hands) bool {
         return self.is_playing and self.mouse == .held;
     }

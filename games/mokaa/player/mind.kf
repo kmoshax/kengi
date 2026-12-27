@@ -111,7 +111,7 @@ struct Mind {
 
         let move = towards(me.look, dangerNear(me) ?? step(me, foe, far))
         var input = handsOf(me, turnedTo(me, toward: aimAt(me, target), dt), move)
-        let isReady = clock - met > 0.2s + (1 - skill(me)) * 0.35s
+        let isReady = clock - met > wits().notices + (1 - skill(me)) * 0.35s
         if isReady && isOnTarget(me, target) && pulls(me, far) { input.press(fire) }
         if far < strikeReach * 0.9 && (me.inHand.isLoading || !me.inHand.gun.isAutomatic) { input.press(strike) }
         if far > (me.inHand.gun.hasScope ? 5m : 10m) { input.press(aimed) }
@@ -123,7 +123,7 @@ struct Mind {
     /// Nobody holds a gun still, least of all when the enemy has just come into sight.
     fn aimAt(_ me: Player, _ way: vec3<m>) -> Look {
         let since = max(0s, clock - met)
-        let loose = (0.007rad + 0.05rad * exp(-since / 0.45s)) * (1.7 - skill(me))
+        let loose = (0.014rad + 0.05rad * exp(-since / 0.45s)) * (1.7 - skill(me)) * wits().misses
         let beat = clock / 1s + me.slot * 1.7
         let wanted = lookAlong(way)
         let kick = me.sight().pitch - me.look.pitch
@@ -132,16 +132,17 @@ struct Mind {
 
     fn isOnTarget(_ me: Player, _ way: vec3<m>) -> bool {
         let ahead = me.sight().forward
-        return way.dot(ahead) > 0m && (way - ahead * way.dot(ahead)).length < 0.45m
+        return way.dot(ahead) > 0m && (way - ahead * way.dot(ahead)).length < 0.45m * wits().misses
     }
 
     /// In bursts, which are shorter the farther it is. Other guns need a new pull for each shot.
     fn pulls(_ me: Player, _ far: m) -> bool {
-        if !me.inHand.gun.isAutomatic { return !me.inHand.wasPulled }
-        if far < 7m { return true }
+        let isAutomatic = me.inHand.gun.isAutomatic
+        if !isAutomatic && (me.inHand.wasPulled || (me.shots.last?.age ?? 9s) < wits().pulls) { return false }
 
+        let burst = !isAutomatic || far < 7m ? 1 : mix(0.7, to: 0.3, ramp(far, from: 7m, to: 40m))
         let beat = clock / 0.75s + me.slot * 0.37
-        return beat - floor(beat) < mix(0.7, to: 0.3, ramp(far, from: 7m, to: 40m))
+        return beat - floor(beat) < burst * wits().dares
     }
 
     /// From side to side, nearer with a gun that needs it, and away from whoever is too near.
@@ -303,8 +304,7 @@ struct Way {
     look: Look? = null
 }
 
-/// Some are better soldiers than others, from 0 to 1.
-fn skill(_ me: Player) -> float => 0.2 + 0.7 * chance(me.slot * 41)
+fn wits() -> Wits => strengthOfMatch().wits
 
 fn isFree(_ from: vec3<m>, _ way: vec3<m>) -> bool => distanceToWall(from, way.direction, reach: way.length) > way.length - 0.1m
 
@@ -330,7 +330,7 @@ fn alongGround(_ way: vec3<m>) -> vec3<m> => (way.x, 0m, way.z)
 fn turnedTo(_ me: Player, toward: Look, _ dt: s) -> Look {
     let aside = toward.yaw - me.look.yaw
     let above = toward.pitch - me.look.pitch
-    let furthest = 7rad * (dt / 1s)
+    let furthest = wits().turns * dt
     let part = 1 - exp(-dt / 0.09s)
     let yaw = me.look.yaw + clamp(angle((cos(aside), sin(aside))) * part, -furthest, furthest)
     return Look(yaw: yaw, pitch: me.look.pitch + clamp(above * part, -furthest, furthest))

@@ -44,6 +44,9 @@ pub entity Player(max: 64) {
     seat: vec3<m> = 0
     /// Where they come back. The server looks for it while they are dead, because only there everybody is where they are.
     home = Place()
+    /// How many lives they have begun, and where they looked at the beginning of this one.
+    pub lives = 0
+    pub begins = Look()
 
     /// The gun jumps up at each shot, and a little to one side. Bullets go where it points.
     fn sight() -> Look {
@@ -259,7 +262,8 @@ pub entity Player(max: 64) {
             reads = input.holds(table)
             pick = input.choose(from: pick, of: team.guns.count)
             if isTaken(home) { home = bestPlaceToStart() }
-            if !rest.isOver || livesIn == roundOfMatch() && hasOneLife() { return }
+            let isTired = input.isBot && (fall?.age ?? waitingOfBots) < waitingOfBots
+            if !rest.isOver || isTired || livesIn == roundOfMatch() && hasOneLife() { return }
 
             if input.isBot && isNeededBeyond() { join(team.other) }
             if livesIn != roundOfMatch() { home = startTogether(self, rankInTeam()) }
@@ -309,7 +313,9 @@ pub entity Player(max: 64) {
         mind = Mind(trips: mind.trips)
         livesIn = roundOfMatch()
 
-        return Walker(position: home.position, look: home.look)
+        lives += 1
+        begins = openView(home)
+        return Walker(position: home.position, look: begins)
     }
 
     /// How many of their own side come before them.

@@ -15,8 +15,12 @@ const axis = [
     "Arnold", "Beck", "Dietrich", "Ebert",
 ]
 
-/// Nobody can write their own name yet.
-fn nameOf(_ player: Player) -> string => (player.team == .allies ? allies : axis)[player.slot / 2 % 32]
+/// Nobody can write their own name yet. Whoever has changed sides takes one from the other half, or two would have the same.
+fn nameOf(_ player: Player) -> string {
+    let hasChanged = (player.slot % 2 == 0) != (player.team == .allies)
+    let number = (player.slot / 2 + (hasChanged ? 16 : 0)) % 32
+    return player.team == .allies ? allies[number] : axis[number]
+}
 
 fn meansOf(_ means: Means) -> string => match means {
     bullet(gun) => titleOf(gun)

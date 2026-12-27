@@ -15,6 +15,7 @@ pub const hands = overlays.hands;
 pub const wentDown = overlays.wentDown;
 pub const takeHands = overlays.takeHands;
 pub const takeKey = overlays.takeKey;
+pub const turnHands = overlays.turnHands;
 pub const say = overlays.say;
 pub const lens = flats.lens;
 pub const lightOnReliefs = flats.lightOnReliefs;

@@ -29,6 +29,8 @@ pub native fn wentDown(_ key: Key) -> bool
 pub native fn takeHands()
 /// The same for one key alone.
 pub native fn takeKey(_ key: Key)
+/// From the next picture on `input.look` goes on from there, for whoever begins somewhere else.
+pub native fn turnHands(to: Look)
 /// Tells the match what no key can say, such as what was chosen in a menu. It arrives once, as `said` of an `Input`.
 pub native fn say<T>(_ what: T)
 

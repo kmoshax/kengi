@@ -68,6 +68,12 @@ pub fn takeHands() void {
     engine.shared.*.wishes.takes_hands = true;
 }
 
+pub fn turnHands(look: anytype) void {
+    const wishes = &engine.shared.*.wishes;
+    wishes.turns_hands = true;
+    wishes.look = .{ @floatCast(look.yaw), @floatCast(look.pitch) };
+}
+
 pub fn takeKey(key: anytype) void {
     engine.shared.*.wishes.takes_keys.add(engine.keyOf(key));
 }

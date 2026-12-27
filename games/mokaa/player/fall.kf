@@ -18,3 +18,5 @@ pub enum Means {
 
 /// How long somebody waits for the next life.
 pub const waiting = 3s
+/// A level would be too full if they all came back as soon as people do.
+pub const waitingOfBots = 6s

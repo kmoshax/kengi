@@ -61,6 +61,22 @@ fn beside(_ place: Place, _ turn: int) -> Place {
     return Place(position: place.position + Look(yaw: place.look.yaw - 90deg).forward * far, look: place.look)
 }
 
+/// Whoever opens their eyes wants to see where to go, and not a wall. The map says which way to look, unless there is one right ahead.
+fn openView(_ place: Place) -> Look {
+    let eye = place.position + up * 0.6m
+    var best = place.look
+    var farthest = 6m
+    for turn in 0..<12 {
+        let look = Look(yaw: place.look.yaw + 360deg * turn / 12)
+        let free = distanceToWall(eye, look.forward, reach: 40m)
+        if turn == 0 && free > farthest { return place.look }
+        if free <= farthest { continue }
+        best = look
+        farthest = free
+    }
+    return best
+}
+
 /// Some maps have places without any ground, or inside of a wall.
 fn isUsable(_ place: Place) -> bool {
     let room = distanceToWall(place.position, -up, reach: 6m)

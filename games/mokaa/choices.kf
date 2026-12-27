@@ -12,6 +12,7 @@ pub settings Choices {
     pub last = 0
     pub bots = 12
     pub rules = Rules.teams
+    pub strength = Strength.soldiers
     pub isOpen = false
     /// The computer that was joined last.
     pub server: [int; 4] = [192, 168, 1, 2]
@@ -26,6 +27,7 @@ pub settings Choices {
     on setLast(to: int) { last = to }
     on setBots(to: int) { bots = to }
     on setRules(to: Rules) { rules = to }
+    on setStrength(to: Strength) { strength = to }
     on setOpen(to: bool) { isOpen = to }
     on setServer(to: [int; 4]) { server = to }
 

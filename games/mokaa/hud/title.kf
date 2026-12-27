@@ -135,7 +135,7 @@ struct Title {
         }
     }
 
-    // First come the levels, then the rules, how many fight, whether others can join, and the way back.
+    // First come the levels, then the rules, how many fight, how good they are, whether others can join, and the way back.
 
     fn choosePlay(_ aside: int, _ isTaken: bool, _ place: vec2) {
         let after = row - levels.count
@@ -144,7 +144,7 @@ struct Title {
             if isTaken {
                 send choices().setLast(to: row)
                 begin()
-                startMatch(on: levelsByTitle()[row], bots: choices().bots, rules: choices().rules.word, isOpen: choices().isOpen)
+                startMatch(on: levelsByTitle()[row], bots: choices().bots, rules: "{choices().rules.word} {choices().strength.word}", isOpen: choices().isOpen)
             }
         } else if after == 0 {
             let step = isTaken ? 1 : aside
@@ -156,6 +156,10 @@ struct Title {
             let wanted = isHeld ? round(part * mostBots) : choices().bots + aside
             send choices().setBots(to: clamp(wanted, 0, mostBots))
         } else if after == 2 {
+            let step = isTaken ? 1 : aside
+            let number = Strength.all.index(of: choices().strength) ?? 0
+            if step != 0 { send choices().setStrength(to: Strength.all[(number + step + Strength.all.count) % Strength.all.count]) }
+        } else if after == 3 {
             if isTaken || aside != 0 { send choices().setOpen(to: !choices().isOpen) }
         } else if isTaken {
             go(to: .none)
@@ -203,7 +207,7 @@ struct Title {
 
     fn countOfRows() -> int => match page {
         none => Deal.all.count
-        play => levels.count + 4
+        play => levels.count + 5
         join => 2
     }
 
@@ -215,7 +219,7 @@ struct Title {
 
     fn heightOf(_ number: int) -> float => match page {
         none => 0.03 - number * 0.074
-        play => number < levels.count ? firstLine - number % levelsBelow * 0.0355 : -0.31 - (number - levels.count) * 0.044
+        play => number < levels.count ? firstLine - number % levelsBelow * 0.0355 : -0.3 - (number - levels.count) * 0.038
         join => -0.06 - number * 0.06
     }
 
@@ -246,12 +250,14 @@ struct Title {
 
         let bots = levels.count + 1
         let place = sheet.moved(by: placeOf(bots))
-        drawChoice(sheet, bots, "Soldiers", size: 0.0175)
+        drawChoice(sheet, bots, "Bots", size: 0.0175)
         drawScale(place, choices().bots / float(mostBots), chalk)
         place.text("{choices().bots}", at: (rowWide, 0), size: 0.0175, chalk, font: strong, side: .left)
-        drawChoice(sheet, bots + 1, "Others can join", size: 0.0175)
-        sheet.moved(by: placeOf(bots + 1)).text(choices().isOpen ? "Yes" : "No", at: (scaleFrom, 0), size: 0.0175, chalk, font: strong)
-        drawChoice(sheet, bots + 2, "Back", size: 0.0175)
+        drawChoice(sheet, bots + 1, "They fight like", size: 0.0175)
+        sheet.moved(by: placeOf(bots + 1)).text(choices().strength.title, at: (scaleFrom, 0), size: 0.0175, chalk, font: strong)
+        drawChoice(sheet, bots + 2, "Others can join", size: 0.0175)
+        sheet.moved(by: placeOf(bots + 2)).text(choices().isOpen ? "Yes" : "No", at: (scaleFrom, 0), size: 0.0175, chalk, font: strong)
+        drawChoice(sheet, bots + 3, "Back", size: 0.0175)
         drawMarker(sheet, high: 0.044)
     }
 

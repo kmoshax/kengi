@@ -12,6 +12,9 @@ pub const Wishes = extern struct {
     takes_hands: bool = false,
     takes_keys: input.Keys = .{},
     ends_program: bool = false,
+    /// Where the hands look from now on, if `turns_hands`: a yaw and a pitch in radians.
+    turns_hands: bool = false,
+    look: [2]f32 = @splat(0),
 };
 
 /// What the game wants to tell the match. Each tick takes one of them along.
