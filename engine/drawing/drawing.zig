@@ -41,7 +41,7 @@ pub const Lamps = @import("lamps.zig").Lamps;
 pub const Plan = @import("plan.zig").Plan;
 pub const Room = @import("room.zig").Room;
 pub const Things = @import("things.zig").Things;
-pub const View = @import("view.zig").View;
+pub const View = @import("views").View;
 
 /// What is drawn at one moment: what throws a shadow, what hides everything behind it, what lies on that like paint, and what lets
 /// everything shine through.

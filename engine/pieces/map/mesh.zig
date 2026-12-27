@@ -2,10 +2,7 @@ const std = @import("std");
 const shaders = @import("shaders");
 const vk = @import("vulkan");
 const Cut = @import("map_cutting").Cut;
-const Bunch = @import("map_cutting").Bunch;
-const Range = @import("map_cutting").Range;
-const Tile = @import("map_cutting").Tile;
-const Way = @import("map_cutting").Way;
+const Shown = @import("map_cutting").Shown;
 const layout = @import("map").layout;
 const Grid = @import("drawing").Grid;
 const Lamp = @import("scene").Lamp;
@@ -19,11 +16,8 @@ const lamp_radius = 0.05;
 /// A map on the GPU: its triangles to draw, and the tree over them that light travels through.
 pub const Mesh = struct {
     gpa: std.mem.Allocator,
-    /// Its triangles in groups, and which of them are drawn in each way. They belong to whoever has cut them.
-    things: []const shaders.Thing,
-    ranges: std.EnumArray(Way, Range),
-    tiles: []const Tile,
-    bunches: []const Bunch,
+    /// Its triangles in groups. They belong to whoever has cut them.
+    shown: Shown,
     /// Where light is measured.
     grid: Grid,
 
@@ -44,10 +38,7 @@ pub const Mesh = struct {
         const sights: vk.Buffer(u32) = try .init(gpu, @max(1, marked.len * sight_numbers), .gpu);
         return .{
             .gpa = gpa,
-            .things = cut.things,
-            .ranges = cut.ranges,
-            .tiles = cut.tiles,
-            .bunches = cut.bunches,
+            .shown = cut.shown,
             .grid = .between(root.low, root.high, level),
             .vertices = try .with(gpu, cut.vertices),
             .copies = try .with(gpu, cut.copies),

@@ -4,9 +4,9 @@ const hot = @import("hot");
 const scene = @import("scene");
 const shaders = @import("shaders");
 const layout = @import("map").layout;
-pub const Bunch = @import("clusters.zig").Bunch;
 const Clusters = @import("clusters.zig").Clusters;
-pub const Tile = @import("clusters.zig").Tile;
+pub const Ranges = @import("choosing.zig").Ranges;
+pub const Shown = @import("choosing.zig").Shown;
 pub const Kinds = @import("kinds.zig").Kinds;
 pub const thin = @import("kinds.zig").thin;
 const Tree = @import("tree.zig").Tree;
@@ -18,12 +18,8 @@ pub const Way = enum { whole, with_holes, clear };
 pub const Range = struct { first: u32 = 0, count: u32 = 0 };
 
 pub const Cut = struct {
-    /// The triangles in groups, and which of them are drawn in each way wherever somebody is.
-    things: []const shaders.Thing,
-    ranges: std.EnumArray(Way, Range),
-    /// The rest of a large map.
-    tiles: []const Tile,
-    bunches: []const Bunch,
+    /// The triangles in groups.
+    shown: Shown,
     vertices: []const shaders.Vertex,
     copies: []const layout.Copy,
     indices: []const u32,
@@ -38,10 +34,7 @@ fn cutNow(arena: std.mem.Allocator, file: scene.Map, ways: []const Way, kinds: K
     const clusters: Clusters = try .cut(arena, file, ways, kinds);
     const tree: Tree = try .build(arena, file, ways, kinds);
     return .{
-        .things = clusters.things,
-        .ranges = clusters.ranges,
-        .tiles = clusters.tiles,
-        .bunches = clusters.bunches,
+        .shown = clusters.shown,
         .vertices = kinds.vertices,
         .copies = try copiesOf(arena, file),
         .indices = clusters.indices,

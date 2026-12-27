@@ -4,7 +4,11 @@ const math = @import("math");
 const shaders = @import("shaders");
 const scene = @import("scene");
 const Ball = @import("balls").Ball;
+const Bunch = @import("choosing.zig").Bunch;
 const Range = @import("cutting.zig").Range;
+const Ranges = @import("choosing.zig").Ranges;
+const Shown = @import("choosing.zig").Shown;
+const Tile = @import("choosing.zig").Tile;
 const Way = @import("cutting.zig").Way;
 const Kinds = @import("kinds.zig").Kinds;
 const material_bits = @import("map").layout.material_bits;
@@ -16,15 +20,6 @@ const most = 128;
 
 const Triangle = struct { corners: [3]u32, middle: V3 };
 
-/// Which things of something are drawn in each way.
-const Ranges = std.EnumArray(Way, Range);
-
-/// A cell of a large map, as it is seen from near and from far away.
-pub const Tile = struct { low: V3, high: V3, near: Ranges, far: Ranges };
-
-/// Copies that stand close together, in one level. Some of them are drawn where a pixel shows between `finest` and `coarsest` metres.
-pub const Bunch = struct { tile: u32, way: Way, ball: Ball, finest: f32, coarsest: f32, things: Range };
-
 /// Metres along each side of the square that a bunch stands on.
 const bunch_size = 25;
 
@@ -32,11 +27,7 @@ pub const Clusters = struct {
     /// The corners of all triangles: those of the kinds, then one group after the other.
     indices: []const u32,
     /// One for each group, and for each copy one for every portion of its kind.
-    things: []const Thing,
-    /// Those that are drawn in the same way follow each other. Without what is in the tiles and bunches.
-    ranges: Ranges,
-    tiles: []const Tile,
-    bunches: []const Bunch,
+    shown: Shown,
 
     /// `ways` says it for each material. The result lives in `arena`.
     pub fn cut(arena: std.mem.Allocator, map: scene.Map, ways: []const Way, kinds: Kinds) !Clusters {
@@ -46,16 +37,18 @@ pub const Clusters = struct {
         const ranges = if (cells.len == 0) try cutter.cutWhole() else try cutter.cutAround(cells);
 
         const tiles = try arena.alloc(Tile, cells.len);
-        for (cells, tiles, 0..) |cell, *tile, number| {
-            tile.* = .{ .low = cell.low, .high = cell.high, .near = try cutter.cutSpan(cell.near), .far = try cutter.cutSpan(cell.far) };
-            try cutter.addBunches(cell.copies, @intCast(number));
+        for (cells, tiles) |cell, *tile| {
+            tile.* = .{
+                .low = cell.low,
+                .high = cell.high,
+                .near = try cutter.cutSpan(cell.near),
+                .far = try cutter.cutSpan(cell.far),
+                .bunches = try cutter.addBunches(cell.copies),
+            };
         }
         return .{
             .indices = cutter.indices.items,
-            .things = cutter.things.items,
-            .ranges = ranges,
-            .tiles = tiles,
-            .bunches = cutter.bunches.items,
+            .shown = .{ .things = cutter.things.items, .always = ranges, .tiles = tiles, .bunches = cutter.bunches.items },
         };
     }
 };
@@ -133,7 +126,8 @@ const Cutter = struct {
         });
     }
 
-    fn addBunches(self: *Cutter, span: scene.Span, tile: u32) !void {
+    fn addBunches(self: *Cutter, span: scene.Span) !Range {
+        const before = self.bunches.items.len;
         const copies = self.map.list(.copies);
         const numbers = try self.arena.alloc(u32, span.count);
         for (numbers, span.first..) |*number, copy| number.* = @intCast(copy);
@@ -144,12 +138,13 @@ const Cutter = struct {
             const square = squareOf(copies[numbers[first]]);
             var end = first + 1;
             while (end < numbers.len and std.mem.eql(i32, &squareOf(copies[numbers[end]]), &square)) end += 1;
-            for (std.enums.values(Way)) |way| for (0..Kinds.levels) |level| try self.addBunch(numbers[first..end], tile, way, level);
+            for (std.enums.values(Way)) |way| for (0..Kinds.levels) |level| try self.addBunch(numbers[first..end], way, level);
             first = end;
         }
+        return .{ .first = @intCast(before), .count = @intCast(self.bunches.items.len - before) };
     }
 
-    fn addBunch(self: *Cutter, numbers: []const u32, tile: u32, way: Way, level: usize) !void {
+    fn addBunch(self: *Cutter, numbers: []const u32, way: Way, level: usize) !void {
         const first = self.things.items.len;
         for (numbers) |number| {
             const copy = self.map.list(.copies)[number];
@@ -171,7 +166,6 @@ const Cutter = struct {
             coarsest = @max(coarsest, thing.coarsest);
         }
         try self.bunches.append(self.arena, .{
-            .tile = tile,
             .way = way,
             .ball = .{ .middle = (low + high) * math.splat(0.5), .radius = math.length(high - low) * 0.5 },
             .finest = finest,

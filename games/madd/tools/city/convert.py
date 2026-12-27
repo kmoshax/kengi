@@ -1,6 +1,6 @@
 """Makes a map of the engine from a city in two .glb files: near ones with every detail, and far ones with bare houses.
 
-python3 convert.py <folder of the city> <map.kengi> <folder of materials>
+python convert.py <folder of the city> <map.kengi> <folder of materials>
 
 The files are made of tiles whose names end with their numbers. Whatever stands there more than once is a copy. The engine shows a tile from the
 near file, or the same tile from the far one."""
@@ -12,6 +12,9 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+
+from lighter import lighter
+from stops import solids_of
 
 ZIG = Path(__file__).resolve().parents[4] / "engine"
 FIRST_SCAN = 256
@@ -57,6 +60,15 @@ class Glb:
                 made["uv"] = self.read(at["TEXCOORD_0"])
             made["color"] = np.clip(np.round(self.read(at["COLOR_0"]) * 255), 0, 255) if "COLOR_0" in at else 255 // self.brightest(mesh)
             yield self.about["materials"][part["material"]]["name"], made, self.read(part["indices"]).ravel().astype(np.uint32)
+
+    @staticmethod
+    def turned(quaternions):
+        """The three ways that x, y and z go."""
+        x, y, z, w = quaternions.T
+        right = np.stack([1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)], 1)
+        up = np.stack([2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)], 1)
+        back = np.stack([2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)], 1)
+        return right, up, back
 
     def brightest(self, mesh):
         """What all colours of its corners are divided by."""
@@ -124,17 +136,8 @@ def prepare(path, folder, about):
             link.symlink_to(file.resolve())
 
 
-def turned(quaternions):
-    """The three ways that x, y and z go."""
-    x, y, z, w = quaternions.T
-    right = np.stack([1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)], 1)
-    up = np.stack([2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)], 1)
-    back = np.stack([2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)], 1)
-    return right, up, back
-
-
 def placed(vertices, copies, number):
-    right, up, back = (way[number] * copies["SCALE"][number] for way in turned(copies["ROTATION"]))
+    right, up, back = (way[number] * copies["SCALE"][number] for way in Glb.turned(copies["ROTATION"]))
     made = vertices.copy()
     x, y, z = vertices["position"].T
     made["position"] = copies["TRANSLATION"][number] + x[:, None] * right + y[:, None] * up + z[:, None] * back
@@ -165,11 +168,16 @@ def convert(folder, materials):
     city = City(folder, materials)
 
     # What is seen from everywhere comes first, then the tiles, and the kinds last.
-    for pieces in tiles_of(near, lambda name, copies: copies is None and name in ("ground", "landmark")).values():
-        city.add_joined(near, [piece for piece in pieces if piece[0] != "water"])
+    for pieces in tiles_of(near, lambda name, copies: copies is None and name == "landmark").values():
+        city.add_joined(near, pieces)
+    ground = tiles_of(near, lambda name, copies: copies is None and name == "ground")
+    ground = {tile: [piece for piece in pieces if piece[0] != "water"] for tile, pieces in ground.items()}
     details, houses = tiles_of(near, lambda name, copies: copies is None and name in ("city", "wires")), tiles_of(far, lambda name, copies: True)
+    for more, of in ((ground, details), (lighter(ground), houses)):
+        for tile, pieces in more.items():
+            of.setdefault(tile, []).extend(pieces)
     cells = []
-    for tile in sorted(set(details) | set(houses)):
+    for tile in sorted(tile for tile in set(details) | set(houses) if details.get(tile) or houses.get(tile)):
         corners = np.concatenate([vertices["position"] for _, vertices, _ in details.get(tile, []) + houses.get(tile, [])])
         spans = [*city.add_joined(near, details.get(tile, [])), *city.add_joined(far, houses.get(tile, []))]
         cells.append((tile, struct.pack("<3f3f4I", *corners.min(axis=0), *corners.max(axis=0), *spans)))
@@ -184,7 +192,7 @@ def convert(folder, materials):
         first, count = spans.get(tile, (copy_count, 0))
         spans[tile] = (first, count + len(copies["TRANSLATION"]))
         copy_count += len(copies["TRANSLATION"])
-        ways = [way * copies["SCALE"] for way in turned(copies["ROTATION"])]
+        ways = [way * copies["SCALE"] for way in Glb.turned(copies["ROTATION"])]
         rows = np.column_stack([copies["TRANSLATION"], *ways]).astype("<f4")
         city.copies.append(np.concatenate([rows.view("<u4"), np.full((len(rows), 1), known[mesh], "<u4")], axis=1))
         city.dyes.append(copies["_COLOR_0"][:, :3] * near.brightest(mesh))
@@ -199,6 +207,7 @@ def convert(folder, materials):
         "cells": b"".join(about + struct.pack("<2I", *spans.get(tile, (0, 0))) for tile, about in cells),
         "material": b"".join(struct.pack("<3fI", *look) for look in city.looks),
         "scans": b"".join(city.scans),
+        **solids_of(near, folder / "houses.json"),
         "places": struct.pack("<3fff12s", 96, 0, -148, 0, 0, b"start"),
     }
 
@@ -206,13 +215,14 @@ def convert(folder, materials):
 def marks():
     """Each section carries a number made from the fields of its items, so that no other version of the engine reads it."""
     scene = (ZIG / "scene" / "scene.zig").read_text()
-    sizes = {"[3]f32": 12, "f32": 4, "u32": 4, "[12]u8": 12, "[48]u8": 48, "gpu.Surface": 4, "[2]f32": 8, "[4]u8": 4, "Span": 8}
+    sizes = {"[3]f32": 12, "f32": 4, "u32": 4, "[12]u8": 12, "[48]u8": 48, "gpu.Surface": 4, "[2]f32": 8, "[4]u8": 4, "Span": 8, "physics.Stuff": 4}
     layout = (ZIG / "shaders" / "layout.zig").read_text()
-    names = {"vertices": "Vertex", "parts": "Part", "kinds": "Kind", "copies": "Copy", "dyes": "Dye", "cells": "Cell", "material": "Material", "scans": "Scan", "places": "Place"}
-    made = {"indices": mark_of("4")}
+    names = {"vertices": "Vertex", "parts": "Part", "kinds": "Kind", "copies": "Copy", "dyes": "Dye", "cells": "Cell", "material": "Material", "scans": "Scan", "places": "Place", "solids": "Solid"}
+    made = {"indices": mark_of("4"), "faces": mark_of("normal 12, far 4, ")}
     for section, name in names.items():
         text = layout if name in ("Vertex", "Material") else scene
         body = re.search(rf"pub const {name} = extern struct \{{(.*?)\n?\}};", text, re.S).group(1)
+        body = re.sub(r"packed struct\(u32\) \{.*?\}", "u32", body, flags=re.S)
         fields = re.findall(r"^\s*(?!pub |//)(\w+): (enum\(u32\)|[\[\]\w.]+)", re.sub(r"///.*", "", body).replace(", ", ",\n"), re.M)
         made[section] = mark_of("".join(f"{field} {sizes.get(kind, 4)}, " for field, kind in fields))
     return made
@@ -245,4 +255,5 @@ def main():
     print({name: f"{len(body) / 1e6:.1f} MB" for name, body in sections.items()})
 
 
-main()
+if __name__ == "__main__":
+    main()

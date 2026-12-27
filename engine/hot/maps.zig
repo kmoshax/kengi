@@ -4,5 +4,7 @@ pub const panic = @import("hot").panic;
 comptime {
     _ = @import("map_cutting").thin;
     _ = @import("map_cutting").cut;
+    _ = @import("map_cutting").Shown.choose;
+    _ = @import("scene").solids.arrange;
     _ = @import("plants").grow;
 }

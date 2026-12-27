@@ -3,7 +3,7 @@ const std = @import("std");
 const scene = @import("scene");
 const physics = @import("physics");
 
-const most_solids = 1 << 17;
+const most_solids = 1 << 19;
 
 /// Something that stands in the map and has no shape in the file, because the game has it and knows it by the name of its kind. Its size
 /// is compared with one as the game has it.

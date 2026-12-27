@@ -1,4 +1,5 @@
 const std = @import("std");
+const hot = @import("hot");
 const math = @import("math");
 const physics = @import("physics");
 const Solid = @import("scene.zig").Solid;
@@ -93,7 +94,9 @@ pub const Group = extern struct {
 
 /// Puts shapes that are close to each other side by side, and writes the groups around them. Gives how many groups there are, which
 /// is never more than twice as many as shapes.
-pub fn arrange(list: []Solid, groups: []Group) usize {
+pub const arrange = hot.function("solids.arrange", arrangeNow);
+
+fn arrangeNow(list: []Solid, groups: []Group) usize {
     if (list.len == 0) return 0;
     var arranging: Arranging = .{ .list = list, .groups = groups, .count = 1 };
     arranging.divide(0, 0, list.len);
@@ -114,7 +117,7 @@ const Arranging = struct {
         self.groups[group] = .{ .low = low, .high = high, .first = @intCast(first), .count = @intCast(count) };
         if (count <= few) return;
 
-        std.mem.sortUnstable(Solid, shapes, longestSide(high - low), isBefore);
+        halve(shapes, longestSide(high - low));
         const pair = self.count;
         self.count += 2;
         self.groups[group].first = @intCast(pair);
@@ -123,8 +126,34 @@ const Arranging = struct {
         self.divide(pair + 1, first + count / 2, count - count / 2);
     }
 
-    fn isBefore(axis: usize, a: Solid, b: Solid) bool {
-        return a.low[axis] + a.high[axis] < b.low[axis] + b.high[axis];
+    /// Brings the half that lies lower along an axis to the front, the way Hoare finds a median: only the side with the middle goes on.
+    /// The border is never the last one, so that each side is smaller than both.
+    fn halve(shapes: []Solid, axis: usize) void {
+        var rest = shapes;
+        var wanted = shapes.len / 2;
+        while (rest.len > 1) {
+            const border = placeOf(rest[(rest.len - 1) / 2], axis);
+            var left: usize = 0;
+            var right = rest.len - 1;
+            while (true) {
+                while (placeOf(rest[left], axis) < border) left += 1;
+                while (placeOf(rest[right], axis) > border) right -= 1;
+                if (left >= right) break;
+                std.mem.swap(Solid, &rest[left], &rest[right]);
+                left += 1;
+                right -= 1;
+            }
+            if (wanted <= right) {
+                rest = rest[0 .. right + 1];
+            } else {
+                rest = rest[right + 1 ..];
+                wanted -= right + 1;
+            }
+        }
+    }
+
+    fn placeOf(shape: Solid, axis: usize) f32 {
+        return shape.low[axis] + shape.high[axis];
     }
 };
 
