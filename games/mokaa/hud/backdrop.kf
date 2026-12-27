@@ -23,6 +23,11 @@ const takes = [
     Take(side: 150deg, far: 3.2m, above: 0.5m, view: 0.85rad),
 ]
 
+const overShoulder = 1
+
+/// How far one keeps from the heads of the others.
+const besideHead = 0.45m
+
 /// The soldiers of a match in which nobody plays, one after the other. They stand in the right third, because words stand on the left.
 struct Backdrop {
     who: Player? = null
@@ -41,15 +46,24 @@ struct Backdrop {
         let player = who ?? return 0
 
         if player.isAlive { follow(player, dt) } else { age = max(age, lasts - shut) }
-        Camera(place, look, view: takes[take].view).show()
+        film()
         return smooth(age / shut) * smooth((lasts - age) / shut)
+    }
+
+    fn film() { Camera(place, look, view: takes[take].view).show() }
+
+    /// Over the shoulder of that one, until somebody says something else.
+    fn stay(with: Player?) {
+        who = with
+        take = overShoulder
+        jump()
     }
 
     fn follow(_ player: Player, _ dt: s) {
         let now = takes[take]
         turn.turn(to: player.look.yaw + now.side, half: 0.7s, dt: dt)
         let toward = Look(yaw: turn.value * 1rad, pitch: angle((now.far / 1m, now.above / 1m))).forward
-        let room = distanceToWall(player.eye, toward, reach: now.far + 0.25m) - 0.25m
+        let room = min(distanceToWall(player.eye, toward, reach: now.far + 0.25m) - 0.25m, distanceToHeads(player, toward, now.far))
         away.follow(max(room, 0.5m) / 1m, half: 0.12s, dt: dt)
 
         place = player.eye + toward * away.value * 1m
@@ -78,9 +92,26 @@ struct Backdrop {
             }
         }
 
+        age = who == null ? age : 0s
+        jump()
+    }
+
+    fn jump() {
         let chosen = who ?? return
-        age = 0s
         turn.jump(to: (chosen.look.yaw + takes[take].side) / 1rad)
         away.jump(to: takes[take].far / 1m)
     }
+}
+
+/// How far somebody can go this way from the eyes of that player, before they would stand in the head of another one.
+fn distanceToHeads(_ player: Player, _ toward: vec3, _ reach: m) -> m {
+    var nearest = reach
+    for other in Player.all {
+        if other == player || !other.isAlive { continue }
+        let there = other.eye - player.eye
+        let along = there.dot(toward)
+        let isBeside = (there - toward * along).length < besideHead
+        if isBeside && along > 0m { nearest = min(nearest, along - besideHead) }
+    }
+    return nearest
 }

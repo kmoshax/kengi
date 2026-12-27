@@ -16,8 +16,8 @@ pub native isWatching: bool
 pub native levels: [string]
 
 /// Leaves the match that is there, and starts one of our own with a server on this computer. People on others can join when it `isOpen`. Whoever
-/// does not play has no entity in it, and only sees what is sent to everybody.
-pub native fn startMatch(on: string, bots: int, isOpen: bool = false, plays: bool = true)
+/// does not play has no entity in it, and only sees what is sent to everybody. The `rules` are any word that the game knows.
+pub native fn startMatch(on: string, bots: int, rules: string = "", isOpen: bool = false, plays: bool = true)
 
 /// Leaves the match that is there for one on another computer, such as "192.168.1.5".
 pub native fn joinMatch(at: string, plays: bool = true)

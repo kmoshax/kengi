@@ -1,0 +1,68 @@
+import engine.*
+import math.*
+import mokaa.*
+
+/// How far beside each other they start when there are more of them than places.
+const besideEachOther = wide * 1.4
+
+/// One of the places where that player may start. Whoever fights alone may start anywhere, and a team where its own places are, if the map
+/// has any.
+fn startOnMap(_ player: Player, _ number: int) -> Place {
+    let count = player.slot + number
+    if rulesOfMatch() == .everybody {
+        return placeOnMap("anybody", count) ?? placeOnMap(Team.all[count % 2].name, count / 2) ?? Place()
+    }
+    return placeOnMap(player.team.name, player.slot / 2 + number) ?? placeOnMap("anybody", count) ?? Place()
+}
+
+/// When all come at once, nobody knows yet where the others will stand. So each has a number that nobody else in the same places has.
+fn startTogether(_ player: Player, _ rank: int) -> Place {
+    let places = rulesOfMatch() == .everybody ? placesOfAll() : placesOf(player.team)
+    for attempt in 0..<places.count {
+        let number = rank + attempt
+        let place = beside(places[number % places.count], number / places.count)
+        if isUsable(place) { return place }
+    }
+    return startOnMap(player, 0)
+}
+
+/// Where a map has no places of their own, each team gets one end of it, and the other one in the next round.
+fn placesOf(_ team: Team) -> [Place] {
+    let own = allPlaces(team.name)
+    if !own.isEmpty { return own }
+
+    let all = allPlaces("anybody")
+    let any = all.first ?? return []
+    let oneEnd = farthest(from: any, all)
+    let end = (team == .allies) == (roundOfMatch() % 2 == 0) ? oneEnd : farthest(from: oneEnd, all)
+    return all.sorted(by: place => apart(place, end)).take((all.count + 1) / 2)
+}
+
+fn placesOfAll() -> [Place] {
+    let any = allPlaces("anybody")
+    return any.isEmpty ? allPlaces(Team.allies.name) + allPlaces(Team.axis.name) : any
+}
+
+fn allPlaces(_ name: string) -> [Place] {
+    var places: [Place] = []
+    for number in 0..<countOnMap(name) {
+        if let place = placeOnMap(name, number) { places.append(place) }
+    }
+    return places
+}
+
+fn farthest(from: Place, _ all: [Place]) -> Place => all.largest(by: place => apart(place, from)) ?? from
+
+fn apart(_ one: Place, _ other: Place) -> m => (one.position - other.position).length
+
+/// To the right, then to the left, then further to the right.
+fn beside(_ place: Place, _ turn: int) -> Place {
+    let far = besideEachOther * ((turn + 1) / 2) * (turn % 2 == 0 ? -1 : 1)
+    return Place(position: place.position + Look(yaw: place.look.yaw - 90deg).forward * far, look: place.look)
+}
+
+/// Some maps have places without any ground, or inside of a wall.
+fn isUsable(_ place: Place) -> bool {
+    let room = distanceToWall(place.position, -up, reach: 6m)
+    return room >= 0.3m && room < 6m && hasRoom(place.position, Walker().size)
+}

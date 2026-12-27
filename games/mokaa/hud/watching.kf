@@ -1,0 +1,37 @@
+import engine.*
+import math.*
+import mokaa.*
+import player.*
+import screen.*
+
+/// Whoever has to wait for the next round looks over the shoulders of the others, first of those on their own side.
+struct Watching {
+    backdrop = Backdrop()
+    isOn = false
+
+    fn draw(_ pane: Pane, _ own: Player, _ dt: s) {
+        isOn = !own.isAlive && hasOneLife() && (own.fall?.age ?? 9s) > waiting
+        if !isOn {
+            backdrop.who = null
+            return
+        }
+
+        let isGone = !(backdrop.who?.isAlive ?? false)
+        if isGone || wentDown(choices().keyOf(.fire)) { backdrop.stay(with: next(own)) }
+        let player = backdrop.who ?? return
+        backdrop.follow(player, dt)
+        backdrop.film()
+
+        let line = [Word("Watching", strength: 0.85), Word(nameOf(player), isStrong: true)]
+        drawWords(pane, line, at: (0, -0.30), size: large, from: .middle)
+        drawWords(pane, [Word("{choices().keyOf(.fire).word} for the next one", strength: 0.8)], at: (0, -0.338), size: small, from: .middle)
+    }
+
+    /// The one after whom we watch now. Those on the other side only when nobody of our own is left.
+    fn next(_ own: Player) -> Player? {
+        let friends = Player.all.filter(player => player.isAlive && !own.isAgainst(player) && player != own)
+        let all = friends.isEmpty ? Player.all.filter(player => player.isAlive) : friends
+        let before = backdrop.who?.slot ?? -1
+        return all.find(player => player.slot > before) ?? all.first
+    }
+}

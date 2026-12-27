@@ -13,7 +13,7 @@ struct Scores {
     shown = Spring()
 
     fn draw(_ pane: Pane, _ player: Player, _ dt: s) {
-        let result = resultOfRound()
+        let result = resultOfMatch()
         let isWanted = player.reads || (result?.age ?? 0s) > honour + 0.3s
         shown.follow(isWanted ? 1 : 0, half: 0.045s, dt: dt)
         let part = clamp(shown.value, 0, 1)
@@ -23,34 +23,36 @@ struct Scores {
         // A white sky stays white with less light, so it needs a tone over it as well.
         pane.box(0, size: (halfWidth * 2, 1), soot, strength: part * 0.7)
         let sheet = pane.moved(by: (0, (1 - part) * -0.012)).faded(to: part)
-        drawTeam(sheet.moved(by: (-half - 0.05, 0.4)), .allies, result?.what == .allies ? "Allies win" : "Allies")
-        drawTeam(sheet.moved(by: (0.05, 0.4)), .axis, result?.what == .axis ? "Axis win" : "Axis")
-    }
-
-    fn drawTeam(_ pane: Pane, _ team: Team, _ title: string) {
-        var count = 0
-        var others = 0
-        var kills = 0
-        for player in Player.all {
-            if player.team == team {
-                count += 1
-                kills += player.kills
-            } else {
-                others += 1
-            }
+        let left = sheet.moved(by: (-half - 0.05, 0.4))
+        let right = sheet.moved(by: (0.05, 0.4))
+        if rulesOfMatch() == .everybody {
+            let winner = result?.what?.one
+            let title = winner == null ? "Everybody" : "{nameOf(winner ?? player)} wins"
+            let all = Player.all.sorted(by: rankOf)
+            let above = (all.count + 1) / 2
+            drawTable(left, title, "", all.take(above), rows: above)
+            drawTable(right, "", "", all.skip(above), rows: above)
+            return
         }
 
+        let rows = max(playersOf(.allies).count, playersOf(.axis).count)
+        for team in Team.all {
+            let title = result?.what?.team == team ? "{team.title} win" : team.title
+            drawTable(team == .allies ? left : right, title, "{scoreOf(team)}", playersOf(team), rows: rows)
+        }
+    }
+
+    fn drawTable(_ pane: Pane, _ title: string, _ score: string, _ players: [Player], rows: int) {
         pane.text(title, at: 0, size: 0.03, chalk, font: strong)
-        pane.text("{kills}", at: (killsAt, 0), size: 0.03, chalk, font: strong, side: .left)
+        pane.text(score, at: (killsAt, 0), size: 0.03, chalk, font: strong, side: .left)
         pane.text("Deaths", at: (half, 0), size: small, chalk, font: plain, side: .left, strength: 0.7)
         pane.box((half / 2, -0.036), size: (half, 0.0012), chalk, strength: 0.5)
 
         // Thirty-two still have room below each other, and the rows of both teams stand beside each other.
-        let step = min(0.048, 0.8 / max(1, max(count, others)))
-        for player in Player.all {
-            if player.team != team { continue }
-
-            let row = pane.moved(by: (0, -0.036 - (rankOf(player) + 0.7) * step))
+        let step = min(0.048, 0.8 / max(1, rows))
+        for i in 0..<players.count {
+            let player = players[i]
+            let row = pane.moved(by: (0, -0.036 - (i + 0.7) * step))
             if player.isLocal { row.box((half / 2, 0), size: (half + step * 0.5, step * 0.92), chalk, strength: 0.9) }
             drawRow(row, player, size: step * 0.4)
         }
@@ -66,11 +68,21 @@ struct Scores {
     }
 }
 
-/// How many of the same team stand above. Whoever has shot as many and died less often stands higher.
+/// The best of them first.
+fn playersOf(_ team: Team) -> [Player] => Player.all.filter(player => player.team == team).sorted(by: rankOf)
+
+/// The rounds that it has won, or how many it has shot.
+fn scoreOf(_ team: Team) -> int {
+    for match in Match.all { if match.rules == .rounds { return match.won[team] } }
+    return killsOf(team)
+}
+
+/// How many stand above in the same table. Whoever has shot as many and died less often stands higher.
 fn rankOf(_ player: Player) -> int {
     var above = 0
     for other in Player.all {
-        if other.team != player.team || other.slot == player.slot { continue }
+        let isRival = rulesOfMatch() == .everybody || other.team == player.team
+        if !isRival || other.slot == player.slot { continue }
 
         let isEqual = other.kills == player.kills && other.deaths == player.deaths
         let isBetter = other.kills > player.kills || other.kills == player.kills && other.deaths < player.deaths

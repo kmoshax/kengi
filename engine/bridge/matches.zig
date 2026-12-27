@@ -24,6 +24,8 @@ pub const Wish = extern struct {
     /// The name of the level for one of our own, and the address of any other.
     name: File = .{},
     bots: u32 = 0,
+    /// What the match is about, in a word that the game knows.
+    rules: File = .{},
     /// Whether we take no part in it.
     only_looks: bool = false,
     /// Whether people on other computers can come.

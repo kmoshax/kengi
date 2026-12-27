@@ -13,9 +13,9 @@ import sound.*
 /// From here on it does not matter how much farther away an enemy is.
 const farEnough = 25m
 
-pub enum Team(name: string, coat: vec3) {
-    allies("allies", rgb(0x5c6b40))
-    axis("axis", rgb(0x595e6b))
+pub enum Team(name: string, title: string, coat: vec3) {
+    allies("allies", "Allies", rgb(0x5c6b40))
+    axis("axis", "Axis", rgb(0x595e6b))
 
     /// The number keys choose from these. The last one is a pistol, which everybody has.
     pub guns: [Gun] => match self {
@@ -110,6 +110,8 @@ pub entity Player(max: 64) {
     /// Until then the picture still comes down from high above.
     landing = Timer()
     mind = Mind()
+    /// Which round of the match this life belongs to.
+    livesIn = 0
 
     pub isAlive: bool => alive != null
     /// From 0 to 1.
@@ -118,7 +120,8 @@ pub entity Player(max: 64) {
 
     on join {
         team = slot % 2 == 0 ? .allies : .axis
-        home = bestPlaceToStart()
+        let isFirst = !Player.all.any(other => other != self && other.isAlive)
+        home = isFirst ? startTogether(self, rulesOfMatch() == .everybody ? slot : slot / 2) : bestPlaceToStart()
         body = arrive()
         landing = after(descent)
         shelter = after(descent + 0.4s)
@@ -128,10 +131,16 @@ pub entity Player(max: 64) {
         health = 100
 
         on update(input, dt) {
-            let isStill = resultOfRound() != null || !input.isBot && !landing.isOver
+            let isStill = resultOfMatch() != null || !input.isBot && !landing.isOver
             let before = team
             obey(input.isBot ? mind.order(self) : input.said(orElse: .nothing))
-            if team != before {
+            let isNewRound = livesIn != roundOfMatch()
+            if team != before && hasOneLife() && !isNewRound {
+                die(Fall())
+                return
+            }
+            if team != before || isNewRound {
+                if isNewRound { home = startTogether(self, rankInTeam()) }
                 body = arrive()
                 state = .alive
                 return
@@ -217,7 +226,7 @@ pub entity Player(max: 64) {
         }
 
         on hurt(damage: int, along: vec3, from: Player?, means: Means) {
-            if !shelter.isOver || resultOfRound() != null { return }
+            if !shelter.isOver || resultOfMatch() != null { return }
 
             health -= damage
             blow = now(along)
@@ -250,9 +259,10 @@ pub entity Player(max: 64) {
             reads = input.holds(table)
             pick = input.choose(from: pick, of: team.guns.count)
             if isTaken(home) { home = bestPlaceToStart() }
-            if !rest.isOver { return }
+            if !rest.isOver || livesIn == roundOfMatch() && hasOneLife() { return }
 
             if input.isBot && isNeededBeyond() { join(team.other) }
+            if livesIn != roundOfMatch() { home = startTogether(self, rankInTeam()) }
             body = arrive()
             state = .alive
         }
@@ -275,8 +285,13 @@ pub entity Player(max: 64) {
         home = bestPlaceToStart()
     }
 
+    /// Whether that is somebody to shoot at.
+    pub fn isAgainst(_ other: Player) -> bool => other != self && (rulesOfMatch() == .everybody || other.team != team)
+
     /// Whether the others are fewer, so that somebody should go to them.
     fn isNeededBeyond() -> bool {
+        if rulesOfMatch() == .everybody { return false }
+
         var more = 0
         for player in Player.all { more += player.team == team ? 1 : -1 }
         return more > 2
@@ -292,18 +307,21 @@ pub entity Player(max: 64) {
         seesSide = false
         shelter = after(1s)
         mind = Mind(trips: mind.trips)
+        livesIn = roundOfMatch()
 
         return Walker(position: home.position, look: home.look)
     }
 
-    /// Far from whoever could shoot them at once. Some maps have places without any ground, or inside of a wall.
+    /// How many of their own side come before them.
+    fn rankInTeam() -> int => Player.all.filter(other => other.team == team && other.slot < slot).count
+
+    /// Far from whoever could shoot them at once.
     fn bestPlaceToStart() -> Place {
-        var best = startOnMap(deaths)
+        var best = startOnMap(self, deaths)
         var farthest = 0m
         for attempt in 0..<16 {
-            let place = startOnMap(deaths + attempt)
-            let room = distanceToWall(place.position, -up, reach: 6m)
-            if room < 0.3m || room >= 6m || !hasRoom(place.position, Walker().size) || isTaken(place) { continue }
+            let place = startOnMap(self, deaths + attempt)
+            if !isUsable(place) || isTaken(place) { continue }
 
             let far = distanceToEnemies(place.position)
             if far <= farthest { continue }
@@ -316,7 +334,7 @@ pub entity Player(max: 64) {
     fn distanceToEnemies(_ place: vec3<m>) -> m {
         var nearest = farEnough
         for player in Player.all {
-            if player.isAlive && player.team != team { nearest = min(nearest, (player.position - place).length) }
+            if player.isAlive && isAgainst(player) { nearest = min(nearest, (player.position - place).length) }
         }
         return nearest
     }
@@ -329,11 +347,6 @@ pub entity Player(max: 64) {
             if (there - place.position).length < wide * 2 { return true }
         }
         return false
-    }
-
-    /// Maps for two teams have no places for anybody.
-    fn startOnMap(_ number: int) -> Place {
-        return placeOnMap("anybody", slot + number) ?? placeOnMap(team.name, slot / 2 + number) ?? Place()
     }
 
     on scored {
@@ -429,7 +442,7 @@ pub entity Player(max: 64) {
             drawDaylight()
             if alive == null {
                 watchBody()
-            } else if (resultOfRound()?.age ?? 0s) > blink {
+            } else if (resultOfMatch()?.age ?? 0s) > blink {
                 Camera(eye, look).show()
                 if people.count > 0 { drawPerson() }
             } else {
@@ -563,9 +576,9 @@ pub entity Player(max: 64) {
     }
 
     fn mood() -> people.Mood {
-        if let result = resultOfRound() {
-            let winner = result.what ?? return .calm
-            return winner == team ? .happy : .sad
+        if let result = resultOfMatch() {
+            if result.what.team == null && result.what.one == null { return .calm }
+            return result.what.isWonBy(self) ? .happy : .sad
         }
         if (blow?.age ?? 9s) < 0.8s { return .pained }
         return (shots.last?.age ?? 9s) < 1.2s || striking.isBusy ? .angry : .calm

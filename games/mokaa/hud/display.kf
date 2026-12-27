@@ -14,6 +14,7 @@ overlay Display {
     hint = Hint()
     speech = Speech()
     kit = Kit()
+    watching = Watching()
     menu = Menu()
     title = Title()
 
@@ -31,7 +32,7 @@ overlay Display {
         for player in Player.all {
             if !player.isLocal { continue }
 
-            if resultOfRound() != null {
+            if resultOfMatch() != null {
                 scores.draw(Pane(), player, dt)
                 closing.draw(Pane(), player)
                 continue
@@ -44,7 +45,9 @@ overlay Display {
                 drawDanger(below, player)
             }
             instrument.draw(below, player, landed: opening.landed, dt)
+            if opening.isOver { drawStanding(below, player) }
             passing.draw(below, player, dt)
+            watching.draw(below, player, dt)
             choice.draw(below, player, dt)
             drawNews(below)
             speech.draw(below, player, dt)

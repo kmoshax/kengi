@@ -23,8 +23,8 @@ pub fn levels() core.List(core.Text) {
     return names;
 }
 
-pub fn startMatch(level: core.Text, bots: i64, is_open: bool, plays: bool) void {
-    want(.{ .where = .here, .name = fileOf(level), .bots = @intCast(@max(bots, 0)), .is_open = is_open, .only_looks = !plays });
+pub fn startMatch(level: core.Text, bots: i64, rules: core.Text, is_open: bool, plays: bool) void {
+    want(.{ .where = .here, .name = fileOf(level), .bots = @intCast(@max(bots, 0)), .rules = fileOf(rules), .is_open = is_open, .only_looks = !plays });
 }
 
 pub fn joinMatch(address: core.Text, plays: bool) void {

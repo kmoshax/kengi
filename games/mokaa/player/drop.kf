@@ -1,12 +1,15 @@
 import engine.*
 import gun.*
 import math.*
+import mokaa.*
 import shapes
 import sound.*
 
 /// How long it lies there, and from how far somebody takes it.
 const lies = 25s
 const near = 1.1m
+/// How many lie there at most. The oldest go first, and there are more places than that because many may die at once.
+const mostLying = 64
 /// How much life is in a box of bandages.
 const healing = 25
 
@@ -25,9 +28,14 @@ pub entity Drop(max: 96) {
     lying: Look
     began: s
     end = after(lies)
+    /// The next round begins on a clean field.
+    round = roundOfMatch()
 
     on update {
-        if end.isOver { remove() }
+        if end.isOver || round != roundOfMatch() || isTooMany() {
+            remove()
+            return
+        }
         if gun != null { return }
 
         for player in Player.all {
@@ -48,6 +56,8 @@ pub entity Drop(max: 96) {
         gun = by.main
         end = after(lies)
     }
+
+    fn isTooMany() -> bool => Drop.all.count > mostLying && Drop.all.filter(other => other.began > began).count >= mostLying
 
     pub fn isNear(_ player: Player) -> bool => (player.feet - place).length < near
 

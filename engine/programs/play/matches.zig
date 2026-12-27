@@ -106,6 +106,7 @@ pub const Matches = struct {
         try words.addWithout(arena.allocator(), &command, self.command[1..], &only_for_the_first);
         const bots = try std.fmt.allocPrint(arena.allocator(), "{d}", .{wish.bots});
         try command.appendSlice(arena.allocator(), &.{ "--map", file.whole(), "--bots", bots });
+        if (wish.rules.whole().len > 0) try command.appendSlice(arena.allocator(), &.{ "--rules", wish.rules.whole() });
         if (wish.is_open) try command.appendSlice(arena.allocator(), &.{ "--port", std.fmt.comptimePrint("{d}", .{net.default_port}) });
         self.neighbour = try .start(self.io, command.items);
         return file;

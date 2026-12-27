@@ -14,7 +14,7 @@ struct Closing {
     look = Look()
 
     fn draw(_ pane: Pane, _ player: Player) {
-        let result = resultOfRound()
+        let result = resultOfMatch()
         if result == null {
             flight = null
             return
@@ -22,7 +22,7 @@ struct Closing {
 
         let age = result?.age ?? 0s
         if flight == null {
-            hero = heroOf(result?.what)
+            hero = heroOf(result?.what ?? Result())
             eye = player.eye
             look = player.look
             flight = flightTo(eye, look)
@@ -61,7 +61,7 @@ struct Hero {
         let sheet = pane.moved(by: (0.14, -0.2)).faded(to: ramp(age, from: blink * 2, to: blink * 3))
         let kills = player.kills == 1 ? "1 kill" : "{player.kills} kills"
         sheet.box((0.2, -0.04), size: (0.62, 0.2), soot, strength: 0.35, soft: 0.12)
-        sheet.text(player.team == .allies ? "Best of the Allies" : "Best of the Axis", at: (0, 0.052), size: 0.018, chalk, font: plain, strength: 0.85)
+        sheet.text(rulesOfMatch() == .everybody ? "Best of all" : "Best of the {player.team.title}", at: (0, 0.052), size: 0.018, chalk, font: plain, strength: 0.85)
         sheet.text(nameOf(player), at: 0, size: 0.052, chalk, font: strong)
         sheet.box((0.21, -0.046), size: (0.42, 0.0012), chalk, strength: 0.5)
         sheet.text(kills, at: (0, -0.076), size: 0.02, chalk, font: strong, strength: 0.95)
@@ -69,11 +69,11 @@ struct Hero {
 }
 
 /// Nobody when both teams are equal, or when none of the winners stands where they can be seen.
-fn heroOf(_ winner: Team?) -> Hero? {
+fn heroOf(_ result: Result) -> Hero? {
     var best: Hero? = null
     var rank = Player.all.count
     for player in Player.all {
-        if player.team != winner || !player.isAlive || rankOf(player) >= rank { continue }
+        if !result.isWonBy(player) || !player.isAlive || rankOf(player) >= rank { continue }
         if let side = sideWithRoom(player) {
             best = Hero(who: player, side: side)
             rank = rankOf(player)

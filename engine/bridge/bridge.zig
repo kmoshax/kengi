@@ -209,6 +209,8 @@ pub const Shared = extern struct {
     loaded: f32,
     /// The map file. Nothing when there is none.
     level: File,
+    /// What the match is about, in a word that the game knows. Only the server has it.
+    rules: File,
     /// The game on the server wants to go on in the next level.
     leaves_level: u32,
     /// The engine fills these before the game starts.

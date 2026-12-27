@@ -46,6 +46,7 @@ pub const Match = struct {
         };
         errdefer self.host.deinit();
         errdefer self.level.deinit();
+        self.host.shared.rules = try .of(plan.rules);
         try self.enter(plan.map);
 
         self.host.shared.is_exact = plays_by_itself;

@@ -77,6 +77,8 @@ way stands in `bridge/wishes.zig`.
 `library/matches` lets a game have a menu before the match: it asks `hasMatch`, starts one on any level of this computer, joins one on
 another, or only watches. The program of the window goes on while matches come and go, and `play --title` begins with that menu. Maps
 that belong to the player lie in `~/.local/share/kengi/<game>/levels`. What the menu asks for stands in `bridge/matches.zig`.
+What a match is about is a word of the game: `--rules <word>` or `startMatch(rules: ...)` gives it to the server, and the game asks for
+`wantedRules`.
 
 What is chosen over the picture and concerns the match goes to the server with `say(...)`: any value of the game, such as a case of an
 enum. The entity of that player gets it in its update with `input.said(orElse: ...)`. A menu that needs one key, and lets everything

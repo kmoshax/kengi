@@ -1,5 +1,6 @@
 import engine.*
 import math.*
+import mokaa.*
 import player.*
 import screen.*
 
@@ -50,6 +51,7 @@ struct Opening {
 
     fn drawTitle(_ pane: Pane) {
         pane.text(titleOfLevel(level), at: (0, 0.075), size: 0.036, chalk, font: strong, side: .middle)
+        for match in Match.all { pane.text(match.rules.title, at: (0, 0.118), size: small, chalk, font: plain, side: .middle, strength: 0.8) }
         let done = clamp(part.value, 0, 1)
         let rest = pane.faded(to: 1 - ramp(sinceLoaded, from: 0s, to: 0.4s))
         rest.box((0, 0.018), size: (0.3, 0.0012), chalk, strength: 0.16)

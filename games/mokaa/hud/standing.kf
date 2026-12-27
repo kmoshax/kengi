@@ -1,0 +1,57 @@
+import engine.*
+import math.*
+import mokaa.*
+import player.*
+import screen.*
+
+const standingAt = 0.452
+
+/// How it stands, at the upper edge in the middle: what each side has, and between them how long it can go on.
+fn drawStanding(_ pane: Pane, _ own: Player) {
+    for match in Match.all {
+        let left = round(match.left / 1s)
+        let seconds = left % 60
+        let time = "{left / 60}:{seconds < 10 ? "0" : ""}{seconds}"
+        pane.box((0, standingAt), size: (0.3, 0.02), soot, strength: 0.42, soft: 0.06)
+        pane.text(time, at: (0, standingAt), size: small, chalk, font: plain, side: .middle, strength: 0.85)
+
+        if match.rules == .everybody {
+            let best = bestOfAll()?.kills ?? 0
+            drawSide(pane, "You", own.kills, isLeft: true, isOwn: true)
+            drawSide(pane, "Best", best, isLeft: false, isOwn: false)
+        } else {
+            for team in Team.all {
+                let count = match.rules == .rounds ? match.won[team] : killsOf(team)
+                drawSide(pane, team.title, count, isLeft: team == .allies, isOwn: team == own.team)
+                if match.rules == .rounds { drawAlive(pane, team) }
+            }
+            drawEndOfRound(pane, match)
+        }
+    }
+}
+
+fn drawSide(_ pane: Pane, _ title: string, _ count: int, isLeft: bool, isOwn: bool) {
+    let away = isLeft ? -1.0 : 1.0
+    let strength = isOwn ? 1.0 : 0.75
+    pane.text("{count}", at: (away * 0.052, standingAt), size: large, chalk, font: strong, side: .middle, strength: strength)
+    pane.text(title, at: (away * 0.08, standingAt), size: small, chalk, font: isOwn ? strong : plain, side: isLeft ? .left : .right, strength: strength)
+}
+
+/// A mark for each who is still alive.
+fn drawAlive(_ pane: Pane, _ team: Team) {
+    let away = team == .allies ? -1.0 : 1.0
+    for i in 0..<aliveOf(team) { pane.box((away * (0.082 + i * 0.0075), standingAt - 0.022), size: (0.0045, 0.0045), chalk, strength: 0.8) }
+}
+
+/// Who has won the round, for as long as the next one has not begun, and then which one that is.
+fn drawEndOfRound(_ pane: Pane, _ match: Match) {
+    if let over = match.last {
+        let strength = ramp(over.age, from: 0.4s, to: 0.7s) * (1 - ramp(over.age, from: pause - 0.4s, to: pause))
+        let title = over.what == null ? "Nobody wins the round" : "{over.what?.title ?? ""} win the round"
+        drawWords(pane.faded(to: strength), [Word(title, isStrong: true)], at: (0, 0.27), size: 0.036, from: .middle)
+    } else if match.rules == .rounds {
+        let age = clock - match.began
+        let strength = ramp(age, from: 0.3s, to: 0.6s) * (1 - ramp(age, from: 2.2s, to: 2.8s))
+        drawWords(pane.faded(to: strength), [Word("Round {match.round + 1}", isStrong: true)], at: (0, 0.27), size: 0.036, from: .middle)
+    }
+}

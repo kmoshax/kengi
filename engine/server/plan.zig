@@ -8,6 +8,7 @@ pub const help =
     \\  --levels <folders>     more folders with maps, with commas between
     \\  --port <n>             where players find it
     \\  --bots <n>             so many players that nobody controls
+    \\  --rules <word>         what the match is about. Which words there are is up to the game
     \\  --clock <seconds>      starts at another time of the game's day
     \\  --home <folder>        where matches are saved
     \\  --save <name>          the match is saved under this name again and again, and goes on from there the next time
@@ -23,6 +24,7 @@ pub const Plan = struct {
     levels: []const u8 = "",
     port: ?u16 = null,
     bots: u32 = 0,
+    rules: []const u8 = "",
     clock: f32 = 0,
     home: []const u8 = "",
     save: []const u8 = "",

@@ -135,7 +135,7 @@ struct Title {
         }
     }
 
-    // First come the levels, then how many fight, whether others can join, and the way back.
+    // First come the levels, then the rules, how many fight, whether others can join, and the way back.
 
     fn choosePlay(_ aside: int, _ isTaken: bool, _ place: vec2) {
         let after = row - levels.count
@@ -144,14 +144,18 @@ struct Title {
             if isTaken {
                 send choices().setLast(to: row)
                 begin()
-                startMatch(on: levelsByTitle()[row], bots: choices().bots, isOpen: choices().isOpen)
+                startMatch(on: levelsByTitle()[row], bots: choices().bots, rules: choices().rules.word, isOpen: choices().isOpen)
             }
         } else if after == 0 {
+            let step = isTaken ? 1 : aside
+            let number = Rules.all.index(of: choices().rules) ?? 0
+            if step != 0 { send choices().setRules(to: Rules.all[(number + step + Rules.all.count) % Rules.all.count]) }
+        } else if after == 1 {
             let part = (place.x - left - scaleFrom) / scaleWide
             let isHeld = hands.holds([.leftMouse]) && rowUnder(place) == row
             let wanted = isHeld ? round(part * mostBots) : choices().bots + aside
             send choices().setBots(to: clamp(wanted, 0, mostBots))
-        } else if after == 1 {
+        } else if after == 2 {
             if isTaken || aside != 0 { send choices().setOpen(to: !choices().isOpen) }
         } else if isTaken {
             go(to: .none)
@@ -199,7 +203,7 @@ struct Title {
 
     fn countOfRows() -> int => match page {
         none => Deal.all.count
-        play => levels.count + 3
+        play => levels.count + 4
         join => 2
     }
 
@@ -237,7 +241,10 @@ struct Title {
         sheet.text("Play", at: (left, 0.33), size: 0.05, chalk, font: strong)
         for number in 0..<levels.count { drawChoice(sheet, number, titleOfLevel(levelsByTitle()[number]), size: 0.0175) }
 
-        let bots = levels.count
+        drawChoice(sheet, levels.count, "Rules", size: 0.0175)
+        sheet.moved(by: placeOf(levels.count)).text(choices().rules.title, at: (scaleFrom, 0), size: 0.0175, chalk, font: strong)
+
+        let bots = levels.count + 1
         let place = sheet.moved(by: placeOf(bots))
         drawChoice(sheet, bots, "Soldiers", size: 0.0175)
         drawScale(place, choices().bots / float(mostBots), chalk)

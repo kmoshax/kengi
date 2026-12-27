@@ -8,9 +8,10 @@ pub settings Choices {
     pub volume = 0.6
     /// How much can be seen from top to bottom with the gun at the hip.
     pub view: rad = 1.2rad
-    /// Which of the levels on this computer was played last, against how many, and whether others could join.
+    /// Which of the levels on this computer was played last, against how many, by which rules, and whether others could join.
     pub last = 0
     pub bots = 12
+    pub rules = Rules.teams
     pub isOpen = false
     /// The computer that was joined last.
     pub server: [int; 4] = [192, 168, 1, 2]
@@ -24,6 +25,7 @@ pub settings Choices {
     on setView(to: rad) { view = to }
     on setLast(to: int) { last = to }
     on setBots(to: int) { bots = to }
+    on setRules(to: Rules) { rules = to }
     on setOpen(to: bool) { isOpen = to }
     on setServer(to: [int; 4]) { server = to }
 

@@ -1,5 +1,6 @@
 //! Who is doing something at this moment, and what they see.
 const std = @import("std");
+const core = @import("core");
 const Shared = @import("bridge").Shared;
 const At = @import("things.zig").At;
 const worlds = @import("world.zig");
@@ -60,6 +61,10 @@ pub fn isBusy(at: At) bool {
 
 pub inline fn worldOf(at: At) *World {
     return if (at.is(current.who)) current.own else current.others;
+}
+
+pub fn wantedRules() core.Text {
+    return .part(shared.rules.name());
 }
 
 /// Only the server decides that.

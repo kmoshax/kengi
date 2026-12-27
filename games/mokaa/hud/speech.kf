@@ -88,4 +88,4 @@ fn drawCalls(_ pane: Pane, _ own: Player) {
     }
 }
 
-fn isMeantFor(_ own: Player, from: Player, _ call: Call) -> bool => call.isForAll || from.team == own.team
+fn isMeantFor(_ own: Player, from: Player, _ call: Call) -> bool => call.isForAll || !own.isAgainst(from)

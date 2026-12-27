@@ -40,7 +40,7 @@ struct Mind {
     /// Once is enough for everybody who hears it.
     fn isSaid(_ wanted: Call, by: Player) -> bool {
         for other in Player.all {
-            if other.team == by.team && other.called?.what == wanted && (other.called?.age ?? 99s) < 8s { return true }
+            if !by.isAgainst(other) && other.called?.what == wanted && (other.called?.age ?? 99s) < 8s { return true }
         }
         return false
     }
@@ -64,7 +64,7 @@ struct Mind {
 
         let turn = round(clock / 1s * 60) % 6
         for other in Player.all {
-            if other.slot % 6 != turn || other.team == me.team || other.alive == null || !sees(me, other) { continue }
+            if other.slot % 6 != turn || !me.isAgainst(other) || other.alive == null || !sees(me, other) { continue }
 
             if clock - noticed > 1.5s {
                 met = clock
@@ -93,7 +93,7 @@ struct Mind {
         }
         for other in Player.all {
             let shot = other.shots.last ?? continue
-            if other.team != me.team && shot.age < 0.05s && (other.position - me.position).length < earshot { remember(other.position) }
+            if me.isAgainst(other) && shot.age < 0.05s && (other.position - me.position).length < earshot { remember(other.position) }
         }
     }
 
@@ -261,7 +261,7 @@ struct Mind {
         if chance(floor(noticed / 1s) * 64 + me.slot) > 0.35 { return false }
 
         for friend in Player.all {
-            if friend.team == me.team && friend.alive != null && (friend.position - place).length < deadlyReach { return false }
+            if !me.isAgainst(friend) && friend.alive != null && (friend.position - place).length < deadlyReach { return false }
         }
         return true
     }

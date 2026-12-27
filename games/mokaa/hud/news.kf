@@ -94,8 +94,10 @@ struct Passing {
 
     fn close(_ pane: Pane, _ fall: Fall, _ age: s) {
         let gone = ramp(age, from: 0s, to: 0.5s)
-        let dark = ramp(age, from: waiting - 0.35s, to: waiting)
+        // Whoever has to wait longer opens them again, and watches the others.
+        let dark = ramp(age, from: waiting - 0.35s, to: waiting) * (1 - ramp(age, from: waiting, to: waiting + 0.4s))
         lens(exposure: (1 - gone * 0.25) * (1 - dark), blur: dark * 0.6, color: 1 - gone * 0.55, edges: 1 + gone * 0.8)
+        if age > waiting { return }
 
         let words = pane.faded(to: ramp(age, from: 0.35s, to: 0.6s) * (1 - dark))
         if let by = fall.by {
