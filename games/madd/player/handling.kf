@@ -32,17 +32,24 @@ pub struct Handling {
     tipped = 0rad
     right = onGrip
     left = underWood
-    /// How it is turned while it is loaded, and moved in front of the own eyes.
+    /// How it is turned while it is loaded or carried, and moved in front of the own eyes.
     turned = Look()
     moved: vec3<m> = 0m
+
+    /// Across the chest with the muzzle down, where it hides nothing.
+    fn carry(_ part: float) { turnTo(Look(yaw: 0.95rad, pitch: -0.36rad, roll: -0.25rad), at: (0.15, 0.065, 0.24)m, part) }
+
+    fn turnTo(_ way: Look, at: vec3<m>, _ part: float) {
+        turned = Look(yaw: mix(turned.yaw, to: way.yaw, part), pitch: mix(turned.pitch, to: way.pitch, part), roll: mix(turned.roll, to: way.roll, part))
+        moved = mix(moved, to: at, part)
+    }
 
     /// The magazine goes out ahead and down, and another one comes back the same way.
     fn load(_ done: float, wasEmpty: bool) {
         let shows = during(done, 0, 0.16, 0.84, 1)
         let swaps = during(done, 0.18, 0.26, 0.58, 0.66)
         let works = wasEmpty ? during(done, 0.7, 0.78, 0.9, 0.98) : 0
-        turned = Look(yaw: 0.16rad * shows, pitch: (0.2 * shows - 0.05 * swaps - 0.08 * works) * 1rad, roll: (-0.5 * shows + 0.22 * works) * 1rad)
-        moved = (-0.035, 0.045, -0.015)m * shows
+        turnTo(Look(yaw: 0.16rad, pitch: (0.2 - 0.05 * swaps - 0.08 * works) * 1rad, roll: (-0.5 + 0.22 * works) * 1rad), at: (-0.035, 0.045, -0.015)m, shows)
 
         tipped = 0.5rad * swaps
         fed = (-0.1, -0.34, -0.12)m * during(done, 0.25, 0.39, 0.43, 0.59)
@@ -70,11 +77,13 @@ pub struct Handling {
     }
 }
 
-/// `loading` is how much of it is over, from 0 to 1, and nothing while nobody loads. `age` is that of the last shot.
-pub fn handlingOf(loading: float?, wasEmpty: bool, age: s) -> Handling {
+/// `loading` is how much of it is over, from 0 to 1, and nothing while nobody loads. `age` is that of the last shot, and `carried` how far it
+/// hangs across the chest.
+pub fn handlingOf(loading: float?, wasEmpty: bool, age: s, carried: float = 0) -> Handling {
     var now = Handling()
     now.back = ramp(age, from: 0s, to: 0.02s) - ramp(age, from: 0.03s, to: 0.075s)
     now.pulled = 1 - ramp(age, from: 0.06s, to: 0.14s)
+    now.carry(carried)
     if let done = loading { now.load(done, wasEmpty) }
     return now
 }
