@@ -300,6 +300,16 @@ pub const lamp_cells = lamp_cell_sizes * lamp_cells_wide * lamp_cells_high * lam
 /// All lamps of all cells together. The first place stands for the end of a list.
 pub const lamp_nodes = 1 << 19;
 
+/// The lamps that reach into one cell.
+pub const LampList = extern struct {
+    /// Its place among the nodes, or 0 where there is none.
+    first: u32,
+    /// No place of the cell gets more light than this from all of them together, however it is turned. Counted in `light_steps`.
+    most: u32,
+};
+/// So many are the light on a wall one metre in front of a lamp of strength 1.
+pub const light_steps = 4096;
+
 /// One lamp in the list of a cell, and the place of the next one.
 pub const LampNode = extern struct { lamp: u32, next: u32 };
 
@@ -496,8 +506,8 @@ pub const Frame = extern struct {
     lamps: At(Lamp) = .nowhere,
     lamp_count: u32 = 0,
     lasting_lamps: u32 = 0,
-    /// Where the list of each cell begins, and after them how many places of `lamp_nodes` are taken.
-    lamp_lists: At(u32) = .nowhere,
+    /// One for each cell. After them, `first` says how many places of `lamp_nodes` are taken.
+    lamp_lists: At(LampList) = .nowhere,
     lamp_nodes: At(LampNode) = .nowhere,
 
     /// What may be drawn, and a draw for each of them and each view.

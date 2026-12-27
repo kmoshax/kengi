@@ -10,9 +10,14 @@ float3 lightOf(Hit hit, float3 position) {
     return weatheredColor(hit.color, hit.normal, position) * (frame.sun_light * sun + bounced(position, hit.normal));
 }
 
+/// The same where rays cost too much: the sky above, and below it what comes from there on average.
+float3 mirroredRoughly(Probe around, float3 direction) {
+    return lerp(lightOfProbe(around, direction), sky(direction), saturate(direction.y * 3));
+}
+
 /// What a mirror would show in this direction.
 float3 mirrored(float3 position, float3 direction) {
-    if (!is_strong) return lerp(bounced(position, direction), sky(direction), saturate(direction.y * 3));
+    if (!is_strong) return mirroredRoughly(probeBeside(position, direction), direction);
 
     static const float reach = 150;
     Hit hit = nothingWithin(reach);

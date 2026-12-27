@@ -90,6 +90,8 @@ bool isNear(int3 cell) {
 static const uint side_count = 6;
 static const uint rays_to_side = 5;
 static const uint wall_rays = side_count * rays_to_side;
+/// Walls stay where they are unless somebody builds, so a probe that knows them seldom looks for them again.
+static const uint turns_between_walls = 8;
 static const uint most_rays = 48;
 /// On a weak GPU many rays hold up the whole picture, so it takes fewer and needs more time to settle.
 static const uint ray_count = is_strong ? most_rays : 24;
@@ -98,6 +100,7 @@ static const uint ray_count = is_strong ? most_rays : 24;
 // one that has the longest way.
 groupshared int3 cell;
 groupshared bool is_wanted;
+groupshared bool looks_for_walls;
 /// Light in rgb and distance in w, as in Probe.
 groupshared float4 brought[most_rays];
 groupshared float walls[wall_rays];
@@ -115,8 +118,9 @@ void updateProbes(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
     // The same even spread of directions, turned a different way every time.
     float2 turned = float2(hash(float3(which % 977, frame.tick % 1009, 1)), hash(float3(which % 983, frame.tick % 1013, 2)));
 
-    if (thread < wall_rays) walls[thread] = roomToSide(from, thread / rays_to_side, thread % rays_to_side);
-    else if (thread < wall_rays + ray_count) follow(from, spreadDirection(thread - wall_rays, ray_count, turned), thread - wall_rays);
+    if (thread < wall_rays) {
+        if (looks_for_walls) walls[thread] = roomToSide(from, thread / rays_to_side, thread % rays_to_side);
+    } else if (thread < wall_rays + ray_count) follow(from, spreadDirection(thread - wall_rays, ray_count, turned), thread - wall_rays);
     GroupMemoryBarrierWithGroupSync();
 
     if (thread == 0) learn(frame.probes[which], turned);
@@ -126,6 +130,13 @@ void choose(uint turn) {
     back_sides = 0;
     is_inside = 0;
     is_wanted = true;
+    chooseCell(turn);
+
+    uint which = probeIndex(cell);
+    looks_for_walls = frame.probes[which].tag != probeTag(cell) || (which + frame.tick) % turns_between_walls == 0;
+}
+
+void chooseCell(uint turn) {
     if (turn < frame.near_updates) {
         cell = nearCell(turn, frame.near_updates);
         return;
@@ -192,6 +203,7 @@ void learn(inout Probe probe, float2 turned) {
     probe.all = lerp(probe.all, now.all, mix);
     for (int axis = 0; axis < 3; axis++) {
         probe.side[axis] = lerp(probe.side[axis], now.side[axis], mix);
+        if (!looks_for_walls) continue;
         probe.ahead[axis] = wallAtSide(axis * 2);
         probe.back[axis] = wallAtSide(axis * 2 + 1);
     }

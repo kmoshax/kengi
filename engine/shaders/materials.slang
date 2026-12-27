@@ -184,6 +184,36 @@ float3 randomOf(int2 which) {
     return float3(number >> 8u) / float(1u << 24u);
 }
 
+/// Of three that meet at a place, the one that a weak card reads: mostly the nearest. Close to where they meet chance decides, another way
+/// in each picture, and many pictures together look as if they were mixed.
+uint oneOf(float3 near, float2 place) {
+    static const float wide = 0.12;
+    static const float finest = 4096;
+
+    float3 chance = frac(randomOf(int2(floor(place * finest))) + frame.turn);
+    float3 pulled = near + chance * wide;
+    if (pulled.x >= max(pulled.y, pulled.z)) return 0;
+    return pulled.y >= pulled.z ? 1 : 2;
+}
+
+/// A patch that is seen from its own middle, turned and moved by chance.
+struct PatchLaid {
+    Laid laid;
+    float2 turned;
+};
+
+PatchLaid patchOf(int2 which, Laid laid, bool turns) {
+    float3 random = randomOf(which);
+    float2 turned = turns ? float2(cos(random.z * 6.2832), sin(random.z * 6.2832)) : float2(1, 0);
+    return { laid.turned(turned).moved(random.xy), turned };
+}
+
+Reading readPatch(Scan scan, PatchLaid patch, float4 color) {
+    Reading reading = readScan(scan, patch.laid, color);
+    reading.slope = turn(reading.slope, patch.turned);
+    return reading;
+}
+
 /// Every patch reads another part of the pictures, so that nobody sees them repeat (Mikkelsen 2022, "Practical Real-Time
 /// Hex-Tiling"). Where patches meet, whatever is higher shows. With `turns` they are also turned, which only suits the ground: what
 /// grows or runs down a wall has to stay upright.
@@ -194,6 +224,11 @@ Reading readWithoutRepeating(Scan scan, Laid laid, bool turns) {
     if (scan.order == rows || laid.narrowSize() > too_far) return readScan(scan, laid, laid.read(scan.color));
 
     Patches patches = patchesAt(laid.uv);
+    if (!is_strong) {
+        PatchLaid patch = patchOf(patches.which[oneOf(patches.near, laid.uv)], laid, turns);
+        return readPatch(scan, patch, patch.laid.read(scan.color));
+    }
+
     float nearest = largestOf(patches.near);
     float height_counts = heightCounts(laid.narrowSize());
     Reading all = nothingRead();
@@ -201,16 +236,12 @@ Reading readWithoutRepeating(Scan scan, Laid laid, bool turns) {
     for (uint i = 0; i < 3; i++) {
         float behind = nearest - patches.near[i];
         if (!canShow(behind, height_counts)) continue;
-        float3 random = randomOf(patches.which[i]);
-        float2 turned = turns ? float2(cos(random.z * 6.2832), sin(random.z * 6.2832)) : float2(1, 0);
-        Laid part = laid.turned(turned).moved(random.xy);
-        float4 color = part.read(scan.color);
+        PatchLaid patch = patchOf(patches.which[i], laid, turns);
+        float4 color = patch.laid.read(scan.color);
 
         float count = countOf(behind, color.a, height_counts);
         if (count < sum * too_little) continue;
-        Reading one = readScan(scan, part, color);
-        one.slope = turn(one.slope, turned);
-        all.add(one, count);
+        all.add(readPatch(scan, patch, color), count);
         sum += count;
     }
     return all.dividedBy(sum);
@@ -283,11 +314,12 @@ Look scanAt(Material material, Place place) {
     Reading all = nothingRead();
     float3 rise = 0;
     float sum = 0;
+    uint only = is_strong ? 0 : oneOf(near, place.world.xz + place.world.y);
     for (uint i = 0; i < 3; i++) {
         float behind = nearest - near[i];
-        if (!canShow(behind, height_counts)) continue;
+        if (is_strong ? !canShow(behind, height_counts) : i != only) continue;
         Reading one = readWithoutRepeating(scan, laidOn(sides[i], place, scan.per_metre), i == ground_side && may_turn);
-        float count = countOf(behind, one.height, height_counts);
+        float count = is_strong ? countOf(behind, one.height, height_counts) : 1;
         all.add(one, count);
         rise += (sides[i].right * one.slope.x + sides[i].up * one.slope.y) * count;
         sum += count;

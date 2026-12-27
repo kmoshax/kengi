@@ -628,7 +628,7 @@ pub const Renderer = struct {
         clock.finish(commands, .shadows);
 
         canvas.say(0, .{ 0, 0 });
-        self.air.compute(commands);
+        self.air.compute(commands, frame);
         self.lamp_cells.compute(commands, frame.lamp_count);
         self.light.compute(commands, frame);
         clock.finish(commands, .light);
@@ -644,6 +644,8 @@ pub const Renderer = struct {
         clock.finish(commands, .clear);
 
         self.gatherPicture(commands, frame);
+        clock.finish(commands, .gather);
+
         self.finishPicture(&canvas);
         clock.finish(commands, .finish);
 
@@ -688,12 +690,18 @@ pub const Renderer = struct {
         pass.end(canvas.commands, &(images.solid ++ .{images.depth}));
     }
 
+    /// How many pixels one group works on. A weak card does two by two together.
+    fn groupWidth(self: *const Renderer) u32 {
+        return if (self.gpu.strong) 8 else 16;
+    }
+
     /// All of them at once.
     fn lightSolid(self: *Renderer, canvas: *const drawing.Canvas) void {
         const images = &self.targets;
         canvas.say(@intFromBool(images.behind != null), .{ 0, 0 });
         if (self.gpu.strong) vk.compute(canvas.commands, self.solid.get(.air), groups(self.drawn[0], 16), groups(self.drawn[1], 16));
-        vk.compute(canvas.commands, self.solid.get(.light), groups(self.drawn[0], 8), groups(self.drawn[1], 8));
+        const wide = self.groupWidth();
+        vk.compute(canvas.commands, self.solid.get(.light), groups(self.drawn[0], wide), groups(self.drawn[1], wide));
         vk.finishWriting(canvas.commands, images.hdr());
         if (images.behind) |behind| vk.finishWriting(canvas.commands, behind);
     }
@@ -749,7 +757,8 @@ pub const Renderer = struct {
 
     /// Adds this picture to all before it.
     fn gatherPicture(self: *Renderer, commands: c.VkCommandBuffer, frame: *const shaders.Frame) void {
-        vk.compute(commands, self.gather.get(.gather), groups(self.targets.width, 8), groups(self.targets.height, 8));
+        const wide = self.groupWidth();
+        vk.compute(commands, self.gather.get(.gather), groups(self.targets.width, wide), groups(self.targets.height, wide));
         vk.finishWriting(commands, self.targets.gathered[frame.tick % 2]);
     }
 
@@ -763,7 +772,8 @@ pub const Renderer = struct {
         vk.compute(commands, self.finish.get(.sort_light), groups(shaders.area_columns, 8), groups(shaders.area_rows, 8));
         vk.compute(commands, self.finish.get(.mix_areas), groups(shaders.area_columns, 8), groups(shaders.area_rows, 8));
         vk.compute(commands, self.finish.get(.adapt), 1, 1);
-        vk.compute(commands, self.finish.get(.finish), groups(self.targets.width, 8), groups(self.targets.height, 8));
+        const wide = self.groupWidth();
+        vk.compute(commands, self.finish.get(.finish), groups(self.targets.width, wide), groups(self.targets.height, wide));
         vk.finishWriting(commands, self.targets.screen);
         showCpu(commands);
     }

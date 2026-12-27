@@ -93,20 +93,41 @@ float3 inFrontOf(float3 position, float3 normal, float from_lamp) {
     return position + normal * (0.02 + 0.0025 * from_lamp);
 }
 
+/// What one patch says about something so near to the lamp, at a place on the square that is counted in patches.
+Passed passedPatch(Lamp lamp, int2 patch, float2 place, float own) {
+    Sight sight = unpackedSight(lamp.sights[sightIndex(patch)]);
+    if (sight.is_flat) return { sight.middle + dot(sight.slope, place - patch - 0.5) <= own ? 1.0 : 0.0, true };
+    if (sight.nearest <= own) return { 1, true };
+    if (sight.farthest > own) return { 0, true };
+    return { (own - sight.farthest) / max(sight.nearest - sight.farthest, 1e-6), false };
+}
+
 /// The place has to be in front of its own surface.
 Passed passedWalls(Lamp lamp, float3 position) {
     if (lamp.sights == nullptr) return { 1, false };
 
     float3 from_lamp = position - lamp.position;
     float2 place = onSquare(from_lamp) * sight_size;
-    int2 patch = int2(place);
-    Sight sight = unpackedSight(lamp.sights[sightIndex(patch)]);
-    float own = nearnessOf(from_lamp);
+    return passedPatch(lamp, int2(place), place, nearnessOf(from_lamp));
+}
 
-    if (sight.is_flat) return { sight.middle + dot(sight.slope, place - patch - 0.5) <= own ? 1.0 : 0.0, true };
-    if (sight.nearest <= own) return { 1, true };
-    if (sight.farthest > own) return { 0, true };
-    return { 0.5, false };
+/// The same without rays for what is not exact: the four nearest patches together, so that nobody sees where one ends.
+float passedWallsSoftly(Lamp lamp, float3 position) {
+    if (lamp.sights == nullptr) return 1;
+
+    float3 from_lamp = position - lamp.position;
+    float own = nearnessOf(from_lamp);
+    float2 place = onSquare(from_lamp) * sight_size;
+    int2 first = int2(floor(place - 0.5));
+    float2 inside = smoothstep(0, 1, place - 0.5 - first);
+
+    float share = 0;
+    for (int i = 0; i < 4; i++) {
+        int2 offset = int2(i & 1, i >> 1);
+        float2 near = lerp(1 - inside, inside, offset);
+        share += passedPatch(lamp, first + offset, place, own).share * near.x * near.y;
+    }
+    return share;
 }
 
 /// How much of a lamp comes to something small, where a guess is good enough.

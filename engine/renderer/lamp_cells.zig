@@ -5,7 +5,7 @@ const drawing = @import("drawing");
 /// Which lamps reach the places around the eye. It is found out anew for each picture.
 pub const LampCells = struct {
     pipelines: Pipelines = .{},
-    lists: vk.Buffer(u32),
+    lists: vk.Buffer(shaders.LampList),
     nodes: vk.Buffer(shaders.LampNode),
 
     const Pipelines = drawing.Pipelines("lamps", .{

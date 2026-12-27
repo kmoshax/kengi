@@ -1,4 +1,4 @@
-//! What the air does to sunlight: the colour of the sun behind it, and the clear sky. The shaders measure that anew for each picture.
+//! What the air does to sunlight: the colour of the sun behind it, and the clear sky. The shaders measure that anew when it has changed.
 const std = @import("std");
 const math = @import("math");
 const shaders = @import("shaders");
@@ -14,6 +14,8 @@ pub const Air = struct {
     sky: vk.Image,
     /// Light that was sent aside more than once, at a few heights.
     scattered: vk.Buffer(shaders.Scattered),
+    /// What the sky was measured for.
+    measured: ?Cause = null,
 
     const Pipelines = drawing.Pipelines("atmosphere", .{
         .scatter = drawing.Computing{ .shader = "scatterAgain" },
@@ -40,10 +42,37 @@ pub const Air = struct {
         self.sky.free(gpu);
     }
 
-    pub fn compute(self: *const Air, commands: c.VkCommandBuffer) void {
+    pub fn compute(self: *Air, commands: c.VkCommandBuffer, frame: *const shaders.Frame) void {
+        const cause: Cause = .of(frame);
+        if (self.measured) |before| if (cause.looksLike(before)) return;
+        self.measured = cause;
+
         const together = 8;
         vk.compute(commands, self.pipelines.get(.scatter), 1, 1);
         vk.compute(commands, self.pipelines.get(.sky), shaders.sky_around / together, shaders.sky_up / together);
+    }
+};
+
+/// All that the look of the clear sky depends on.
+const Cause = struct {
+    /// How high the sun stands, from -1 to 1.
+    day: f32,
+    eye_height: f32,
+    haze: f32,
+    /// Counts up now and then, because somebody may have changed the shader.
+    age: u32,
+
+    const pictures_between = 256;
+
+    fn of(frame: *const shaders.Frame) Cause {
+        return .{ .day = frame.day, .eye_height = frame.eye[1], .haze = frame.air.haze_takes[1], .age = frame.tick / pictures_between };
+    }
+
+    fn looksLike(self: Cause, other: Cause) bool {
+        const same_day = @abs(self.day - other.day) < 0.0004;
+        const same_height = @abs(self.eye_height - other.eye_height) < 4;
+        const same_haze = @abs(self.haze - other.haze) <= 0.005 * other.haze;
+        return same_day and same_height and same_haze and self.age == other.age;
     }
 };
 

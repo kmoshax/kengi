@@ -118,7 +118,7 @@ float3 sunBefore(int2 pixel, float along, float3 direction) {
 }
 
 /// What water that stands on something mirrors, and what comes out of it.
-float3 throughPuddle(float3 below, Puddle puddle, float3 position, float3 to_eye) {
+float3 throughPuddle(float3 below, Puddle puddle, float3 position, float3 to_eye, Arriving here) {
     static const float straight = 0.02;
     static const float rough = 0.06;
 
@@ -130,25 +130,70 @@ float3 throughPuddle(float3 below, Puddle puddle, float3 position, float3 to_eye
 
     float3 way = reflect(-to_eye, puddle.normal);
     way.y = abs(way.y);
-    float3 shown = mirrored(position + puddle.normal * 0.02, way);
+    float3 shown = is_strong ? mirrored(position + puddle.normal * 0.02, way) : mirroredRoughly(here.around, way);
     if (frame.sun_direction.y > 0) {
         float3 glitter = 3.14159 * shine(puddle.normal, to_eye, frame.sun_direction, rough, straight) * saturate(dot(puddle.normal, frame.sun_direction));
-        below += glitter * puddle.share * frame.sun_light * sunlit(position, puddle.normal, 0);
+        below += glitter * puddle.share * frame.sun_light * here.sun;
     }
     return below * (1 - shows) + shown * shows;
 }
 
+/// What arrives at pixels that lie together on one surface. A weak card finds it out for one of them, in each picture for another one, and
+/// lights each with its own colour and bumps (as Michal Drobot, "Software-Based Variable Rate Shading in Call of Duty: Modern Warfare", 2020,
+/// which goes much further).
+struct Together {
+    bool are_alike;
+    /// Whether any of them is turned to the sun.
+    bool meet_sun;
+    bool is_known = false;
+    Arriving arriving;
+
+    [mutating] float3 lightOn(Seen seen, float3 position, float3 to_eye) {
+        if (!is_known) arriving = arrivingAt(seen, position, to_eye, are_alike ? meet_sun : canMeetSun(seen));
+        is_known = are_alike;
+        return lightFrom(seen, to_eye, arriving);
+    }
+};
+
+static const int2 four[4] = { int2(0, 0), int2(1, 1), int2(1, 0), int2(0, 1) };
+
+Together togetherFrom(int2 first) {
+    static const float most_farther = 1.05;
+    static const float least_turned = 0.9;
+
+    Together all = { true, false };
+    float3 normal = 0;
+    uint nature = 0;
+    float nearest = farthest;
+    float last = 0;
+    [loop] for (int i = 0; i < 4; i++) {
+        int2 pixel = min(first + four[i], int2(frame.drawn) - 1);
+        Seen seen = seenAt(pixel);
+        if (i == 0) {
+            normal = seen.normal;
+            nature = seen.nature;
+        }
+        float far = distanceAt(pixel);
+        nearest = min(nearest, far);
+        last = max(last, far);
+        all.are_alike = all.are_alike && seen.nature == nature && (grows(seen) || dot(seen.normal, normal) > least_turned);
+        all.meet_sun = all.meet_sun || canMeetSun(seen);
+    }
+    all.are_alike = all.are_alike && last < nearest * most_farther;
+    return all;
+}
+
 /// Light on something that the weather has reached.
-float3 lightInWeather(Seen seen, float3 position, float3 to_eye, float along) {
+float3 lightInWeather(Seen seen, float3 position, float3 to_eye, float along, inout Together together) {
     // What is held right before the eye only seems to be somewhere else, and no snow stays on it.
     bool is_in_front = along <= front_ends;
     float pixel_size = along * frame.tan_y * 2 / frame.drawn.y;
     Puddle puddle = weathered(seen, is_in_front ? frame.eye : position, pixel_size, is_in_front);
-    float3 light = lightFrom(seen, position, to_eye);
-    return puddle.share > 0.01 ? throughPuddle(light, puddle, position, to_eye) : light;
+    float3 light = together.lightOn(seen, position, to_eye);
+    return puddle.share > 0.01 ? throughPuddle(light, puddle, position, to_eye, together.arriving) : light;
 }
 
-float3 colorAt(int2 pixel) {
+float3 colorAt(int2 pixel, inout Together together) {
     float3 way = wayThrough((pixel + 0.5) / float2(frame.drawn));
     float3 direction = normalize(way);
     float along = distanceAt(pixel);
@@ -165,20 +210,32 @@ float3 colorAt(int2 pixel) {
         return hazy(light, direction, far) + in_air;
     }
     // What grows knows how it stands among its neighbours, so they must not count twice.
-    bool grows = seen.nature == thin || seen.nature == crown;
-    seen.open = grows ? min(seen.open, open) : seen.open * open;
+    seen.open = grows(seen) ? min(seen.open, open) : seen.open * open;
     float3 position = frame.eye + way * along;
-    float3 light = frame.weather.is_there != 0 ? lightInWeather(seen, position, -direction, along) : lightFrom(seen, position, -direction);
+    float3 light = frame.weather.is_there != 0 ? lightInWeather(seen, position, -direction, along, together)
+        : together.lightOn(seen, position, -direction);
     return hazy(light, direction, far) + in_air;
 }
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void lightSolid(uint3 id : SV_DispatchThreadID) {
-    int2 pixel = int2(id.xy);
-    if (any(id.xy >= frame.drawn)) return;
-
-    float3 color = colorAt(pixel);
+void lightPixel(int2 pixel, inout Together together) {
+    float3 color = colorAt(pixel, together);
     images[hdr_written][pixel] = float4(color, 1);
     // Something clear that hides itself writes over the depth, so whoever looks behind it finds the distance here.
     if (looks_behind) images[behind_written][pixel] = float4(color, min(distanceAt(pixel), farthest));
+}
+
+/// Of a strong card each thread lights one pixel, of a weak one four.
+[shader("compute")] [numthreads(8, 8, 1)]
+void lightSolid(uint3 id : SV_DispatchThreadID) {
+    int2 first = int2(id.xy) * (is_strong ? 1 : 2);
+    if (any(first >= int2(frame.drawn))) return;
+
+    if (is_strong) {
+        Together alone = { false, false };
+        lightPixel(first, alone);
+        return;
+    }
+    Together together = togetherFrom(first);
+    // Four copies of all that light needs would not fit into a weak card.
+    [loop] for (uint i = 0; i < 4; i++) lightPixel(min(first + four[(i + frame.tick) & 3], int2(frame.drawn) - 1), together);
 }

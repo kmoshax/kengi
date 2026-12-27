@@ -18,6 +18,8 @@ float3 readBetweenPixels(int which, float2 position, float2 size) {
 
 /// A small picture made large without showing its squares.
 float3 enlarged(int which, float2 uv) {
+    if (!is_strong) return textures[which].SampleLevel(smooth, uv, 0).rgb;
+
     uint width, height;
     textures[which].GetDimensions(width, height);
     float2 size = float2(width, height);
@@ -31,7 +33,8 @@ float3 enlarged(int which, float2 uv) {
     return color;
 }
 
-static const int sample_count = 1024;
+/// They are read one after the other, which takes a weak card longer than all the rest of this.
+static const int sample_count = is_strong ? 1024 : 192;
 
 /// Places spread evenly over the picture, by steps of the golden ratio. The middle matters most.
 float2 samplePlace(int number) {
@@ -66,7 +69,7 @@ void sortLight(uint3 id : SV_DispatchThreadID) {
     float2 found[area_steps];
     for (int i = 0; i < area_steps; i++) found[i] = 0;
 
-    static const int reads = 12;
+    static const int reads = is_strong ? 12 : 8;
     for (int i = 0; i < reads * reads; i++) {
         float2 inside = (float2(i % reads, i / reads) + 0.5) / reads;
         float steps = stepsOf(textures[glow_read].SampleLevel(smooth, (id.xy + inside) / float2(area_columns, area_rows), 0).rgb);
@@ -85,8 +88,10 @@ void mixAreas(uint3 id : SV_DispatchThreadID) {
     static const int3 last = int3(area_columns, area_rows, area_steps) - 1;
     for (int level = 0; level < area_steps; level++) {
         float2 sum = 0;
-        for (int i = 0; i < 75; i++) {
-            int3 offset = int3(i % 5, i / 5 % 5, i / 25) - int3(2, 2, 1);
+        static const int reach = is_strong ? 2 : 1;
+        static const int wide = 2 * reach + 1;
+        for (int i = 0; i < wide * wide * 3; i++) {
+            int3 offset = int3(i % wide, i / wide % wide, i / (wide * wide)) - int3(reach, reach, 1);
             int3 area = int3(id.xy, level) + offset;
             if (any(area < 0) || any(area > last)) continue;
             sum += frame.adapted.areas[areaIndex(area)] * exp(-dot(offset, offset) * 0.4);
@@ -110,15 +115,16 @@ float stepsAround(float2 uv, float steps) {
     return sum.x > 1e-3 ? sum.y / sum.x : steps;
 }
 
-/// What the eye makes of the light at a place. Dark parts are lifted more than bright ones are held back, but shade stays shade.
-float3 adaptedTo(float3 light, float2 uv) {
+/// What the eye makes of the light at a place: how much of it it takes in. Dark parts are lifted more than bright ones are held back, but
+/// shade stays shade.
+float takenIn(float3 light, float2 uv) {
     static const float lifted = 0.5;
     static const float held_back = 0.35;
     static const float most = 3;
 
     float away = frame.adapted.average - stepsAround(uv, stepsOf(light));
     float change = away > 0 ? min(away * lifted, most) : max(away * held_back, -most);
-    return light * frame.adapted.exposure * exp2(change);
+    return frame.adapted.exposure * exp2(change);
 }
 
 /// Tells how much of the picture is only white or only black.
@@ -126,7 +132,8 @@ void judge() {
     float burnt = 0;
     float black = 0;
     for (int i = 0; i < sample_count; i++) {
-        float shown = brightness(film(adaptedTo(lightThrough(samplePlace(i)), samplePlace(i))));
+        float3 light = lightThrough(samplePlace(i));
+        float shown = brightness(film(light * takenIn(light, samplePlace(i))));
         burnt += shown > 0.9 ? 1 : 0;
         black += shown < 0.001 ? 1 : 0;
     }
@@ -186,9 +193,11 @@ void glow(uint3 id : SV_DispatchThreadID) {
 
     float3 sum = 0;
     float total = 0;
-    for (int y = -2; y <= 2; y++) {
-        for (int x = -2; x <= 2; x++) {
-            float2 offset = float2(x, y) * 1.6;
+    int reach = is_strong ? 2 : 1;
+    float apart = is_strong ? 1.6 : 2;
+    for (int y = -reach; y <= reach; y++) {
+        for (int x = -reach; x <= reach; x++) {
+            float2 offset = float2(x, y) * apart;
             float3 color = textures[from].SampleLevel(smooth, uv + offset * from_pixel, 0).rgb;
             if (level == 0) color = fromMild(color);
             // One very bright dot must not flicker over half the picture.
@@ -218,10 +227,11 @@ float3 sharpened(int2 pixel, int2 size) {
     return fromMild(clamp(color + (color - sum / 4) * strength, low, high));
 }
 
-float3 withGlow(float3 color, float2 uv) {
-    float3 wide = is_strong ? enlarged(glow_read + 1, uv) : textures[glow_read + 1].SampleLevel(smooth, uv, 0).rgb;
-    float3 glowing = textures[glow_read].SampleLevel(smooth, uv, 0).rgb * 0.45 + wide * 0.33 + enlarged(glow_read + 2, uv) * 0.22;
-    return lerp(color, glowing, 0.055);
+/// How much of the light at a place is glow, and not from there.
+static const float glow_share = 0.055;
+
+float3 glowAt(float2 uv) {
+    return textures[glow_read].SampleLevel(smooth, uv, 0).rgb * 0.45 + enlarged(glow_read + 1, uv) * 0.33 + enlarged(glow_read + 2, uv) * 0.22;
 }
 
 /// What falls passes by so quickly that each picture shows other drops, so it comes to all others only here.
@@ -245,25 +255,50 @@ float3 forScreen(float3 color) {
     return select(color <= 0.0031308, color * 12.92, 1.055 * pow(color, 1 / 2.4) - 0.055);
 }
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void finish(uint3 id : SV_DispatchThreadID) {
-    uint width, height;
-    images[screen].GetDimensions(width, height);
-    if (id.x >= width || id.y >= height) return;
+/// What changes so little from one pixel to the next that some of them can share it.
+struct Around {
+    float3 glow;
+    float taken_in;
+};
 
-    float2 size = float2(width, height);
-    float2 uv = (id.xy + 0.5) / size;
-    float3 color = withGlow(sharpened(int2(id.xy), int2(size)), uv);
+void finishPixel(int2 pixel, float2 size, float3 color, Around around) {
+    float2 uv = (pixel + 0.5) / size;
+    color = lerp(color, around.glow, glow_share);
     if (frame.weather.is_there != 0) color = behindFalling(color, uv);
     if (frame.lens.blur > 0) color = blurred(color, uv);
 
     // Darker toward the corners, as through a lens.
     float2 from_middle = uv - 0.5;
-    color = film(adaptedTo(color, uv) * frame.lens.exposure * saturate(1 - 0.6 * frame.lens.edges * dot(from_middle, from_middle)));
+    float edges = saturate(1 - 0.6 * frame.lens.edges * dot(from_middle, from_middle));
+    color = film(color * around.taken_in * frame.lens.exposure * edges);
     color = lerp(brightness(color), color, frame.lens.color);
     color = forScreen(color);
 
     // One step of noise, so slow gradients do not show bands.
-    color += (hash(float3(id.xy, frac(frame.time) * 61)) - 0.5) / 255;
-    images[screen][id.xy] = float4(color, 1);
+    color += (hash(float3(pixel, frac(frame.time) * 61)) - 0.5) / 255;
+    images[screen][pixel] = float4(color, 1);
+}
+
+/// Of a strong card each thread finishes one pixel, of a weak one four that lie together.
+[shader("compute")] [numthreads(8, 8, 1)]
+void finish(uint3 id : SV_DispatchThreadID) {
+    static const int beside = is_strong ? 1 : 2;
+
+    uint width, height;
+    images[screen].GetDimensions(width, height);
+    int2 first = int2(id.xy) * beside;
+    if (first.x >= width || first.y >= height) return;
+
+    int2 size = int2(width, height);
+    float3 color[4];
+    float3 middle = 0;
+    for (int i = 0; i < beside * beside; i++) {
+        color[i] = sharpened(min(first + int2(i & 1, i >> 1), size - 1), size);
+        middle += color[i] / (beside * beside);
+    }
+
+    float2 uv = (first + 0.5 * beside) / size;
+    Around around = { glowAt(uv) };
+    around.taken_in = takenIn(lerp(middle, around.glow, glow_share), uv);
+    for (int i = 0; i < beside * beside; i++) finishPixel(min(first + int2(i & 1, i >> 1), size - 1), size, color[i], around);
 }

@@ -27,53 +27,77 @@ void countBroken(float3 color, int2 pixel) {
     if (before == 0) frame.broken.at = frame.eye + wayThrough((pixel + 0.5) / float2(frame.drawn)) * distanceAt(pixel);
 }
 
-/// What this picture knows about a pixel of the screen, from the nine of its own around that place. Colours are shades.
+static const int around_count = is_strong ? 9 : 5;
+/// The corners come last, because they matter least.
+static const int2 places_around[9] = {
+    int2(0, 0), int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1), int2(1, 1), int2(-1, 1), int2(1, -1), int2(-1, -1),
+};
+
+/// Some pixels of this picture that lie together. Colours are shades.
+struct Around {
+    int2 middle;
+    float3 colors[9];
+    float3 mean;
+    /// How much they differ.
+    float3 spread;
+    /// The one of them that is closest to the eye. An edge moves with what is in front.
+    int2 nearest;
+
+    __init(int2 middle) {
+        this.middle = middle;
+        mean = 0;
+        nearest = middle;
+        float3 squares = 0;
+        float highest = -1;
+        for (int i = 0; i < around_count; i++) {
+            int2 pixel = clamp(middle + places_around[i], 0, int2(frame.drawn) - 1);
+            float3 light = textures[hdr].Load(int3(pixel, 0)).rgb;
+            if (frame.broken != nullptr && i == 0) countBroken(light, pixel);
+            colors[i] = toShades(mild(light));
+            mean += colors[i] / around_count;
+            squares += colors[i] * colors[i] / around_count;
+
+            float nearness = textures[depth].Load(int3(pixel, 0)).r;
+            if (nearness > highest) {
+                highest = nearness;
+                nearest = pixel;
+            }
+        }
+        spread = sqrt(max(squares - mean * mean, 0));
+    }
+
+    /// How far what is there has moved over the screen since the last picture. `moves` is whether it did so by itself.
+    float2 wayBefore(out bool moves) {
+        float2 uv = (nearest + 0.5) / float2(frame.drawn);
+        float2 moved = textures[moved_read].Load(int3(nearest, 0)).rg;
+        moves = any(moved != 0);
+        return shownBefore(frame.eye + wayThrough(uv) * distanceAt(nearest)) + moved - (uv - frame.offset * 0.5);
+    }
+};
+
+/// What this picture knows about a pixel of the screen.
 struct Now {
     float3 color;
     /// How much that is worth: 1 when a pixel lies right there.
     float share;
-    float3 mean;
-    /// How much the nine differ.
-    float3 spread;
-    /// The one of them that is closest to the eye. An edge moves with what is in front.
-    int2 nearest;
 };
 
 /// `at` is a place among the pixels of this picture.
-Now lookAround(float2 at, float larger) {
+Now colorAmong(Around around, float2 at, float larger) {
     // A Gaussian that is nearly 0 more than one pixel away.
     static const float falls = 3;
     static const float usual = 3.14159 / falls;
 
-    int2 middle = int2(at);
     Now now = {};
-    float3 squares = 0;
     float total = 0;
-    float nearest = -1;
-    for (int y = -1; y <= 1; y++) {
-        for (int x = -1; x <= 1; x++) {
-            int2 pixel = clamp(middle + int2(x, y), 0, int2(frame.drawn) - 1);
-            float3 light = textures[hdr].Load(int3(pixel, 0)).rgb;
-            if (frame.broken != nullptr && x == 0 && y == 0) countBroken(light, pixel);
-            float3 color = toShades(mild(light));
-
-            float2 away = (middle + int2(x, y) + 0.5 - at) * larger;
-            float weight = exp(-falls * dot(away, away));
-            now.color += color * weight;
-            total += weight;
-            now.mean += color / 9;
-            squares += color * color / 9;
-
-            float nearness = textures[depth].Load(int3(pixel, 0)).r;
-            if (nearness > nearest) {
-                nearest = nearness;
-                now.nearest = pixel;
-            }
-        }
+    for (int i = 0; i < around_count; i++) {
+        float2 away = (around.middle + places_around[i] + 0.5 - at) * larger;
+        float weight = exp(-falls * dot(away, away));
+        now.color += around.colors[i] * weight;
+        total += weight;
     }
     now.color /= max(total, 1e-6);
     now.share = saturate(total / usual);
-    now.spread = sqrt(max(squares - now.mean * now.mean, 0));
     return now;
 }
 
@@ -120,14 +144,14 @@ Known remembered(float2 uv, float2 size) {
 }
 
 /// 1 where nothing changed but the small things that come and go between the pixels, and 0 where the light is another one now.
-float calmness(Now now, Known known) {
+float calmness(Around now, Known known) {
     float change = abs(now.mean.x - known.mean.x) / max(max(now.mean.x, known.mean.x), 1e-4);
     return 1 - smoothstep(0.1, 0.3, change);
 }
 
 /// Something old that lies far outside of what is there now was hidden by something else, or lit differently (Marco Salvi, "An Excursion in
 /// Temporal Supersampling", 2016). Gives how many times too far away it was.
-float bringNear(inout float3 color, Now now) {
+float bringNear(inout float3 color, Around now) {
     static const float allowed = 1.1;
     float3 away = abs(color - now.mean) / (now.spread * allowed + 1e-4);
     float too_far = max(max(away.x, away.y), max(away.z, 1));
@@ -135,28 +159,18 @@ float bringNear(inout float3 color, Now now) {
     return too_far;
 }
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void gather(uint3 id : SV_DispatchThreadID) {
+/// `way` is where the pixel was in the last picture, seen from where it is now.
+void gatherPixel(int2 pixel, float2 size, Around around, float2 way, bool moves) {
     /// So many pictures count: while nothing moves, while only the eye does, and for what moves by itself, such as blades in the wind. Each
     /// of those goes its own way, so the old ones soon show something else.
     static const float most_still = 24;
     static const float most_seen_moving = 10;
     static const float most_moving = 3;
 
-    uint width, height;
-    images[gathered_written].GetDimensions(width, height);
-    if (id.x >= width || id.y >= height) return;
-
-    float2 size = float2(width, height);
+    float2 uv = (pixel + 0.5) / size;
     float2 drawn = float2(frame.drawn);
-    float2 uv = (id.xy + 0.5) / size;
-    Now now = lookAround((uv + frame.offset * 0.5) * drawn, size.y / drawn.y);
-
-    float2 nearest = (now.nearest + 0.5) / drawn;
-    float2 moved = textures[moved_read].Load(int3(now.nearest, 0)).rg;
-    float2 way = shownBefore(frame.eye + wayThrough(nearest) * distanceAt(now.nearest)) + moved - (nearest - frame.offset * 0.5);
+    Now now = colorAmong(around, (uv + frame.offset * 0.5) * drawn, size.y / drawn.y);
     float2 before = uv + way;
-    bool moves = any(moved != 0);
 
     float3 color = now.color;
     float count = 0;
@@ -168,13 +182,43 @@ void gather(uint3 id : SV_DispatchThreadID) {
 
         Known known = remembered(before, size);
         float3 near = known.color;
-        float too_far = bringNear(near, now);
-        float calm = is_still ? calmness(now, known) : 0;
+        float too_far = bringNear(near, around);
+        float calm = is_still ? calmness(around, known) : 0;
         float most = is_still ? most_still : moves || gathered < 0 ? most_moving : most_seen_moving;
         count = min(abs(gathered), most) / lerp(too_far, 1, calm);
         color = lerp(lerp(near, known.color, calm), now.color, now.share / (count + now.share));
     }
 
     count += max(now.share, 1e-3);
-    images[gathered_written + gathered_now][id.xy] = float4(max(fromShades(color), 0), moves ? -count : count);
+    images[gathered_written + gathered_now][pixel] = float4(max(fromShades(color), 0), moves ? -count : count);
+}
+
+/// Of a strong card each thread gathers one pixel. Where a weak one draws only half as large, four pixels of the screen lie around the
+/// same drawn one, so they look around together.
+[shader("compute")] [numthreads(8, 8, 1)]
+void gather(uint3 id : SV_DispatchThreadID) {
+    static const int beside = is_strong ? 1 : 2;
+    static const float small_enough = 0.6;
+
+    uint width, height;
+    images[gathered_written].GetDimensions(width, height);
+    int2 first = int2(id.xy) * beside;
+    if (first.x >= width || first.y >= height) return;
+
+    float2 size = float2(width, height);
+    float2 drawn = float2(frame.drawn);
+    bool together = drawn.y < size.y * small_enough;
+    float2 half_offset = frame.offset * 0.5;
+
+    Around around = Around(int2(((first + (together ? 0.5 * beside : 0.5)) / size + half_offset) * drawn));
+    bool moves;
+    float2 way = around.wayBefore(moves);
+    [loop] for (int i = 0; i < beside * beside; i++) {
+        int2 pixel = min(first + int2(i & 1, i >> 1), int2(size) - 1);
+        if (i > 0 && !together) {
+            around = Around(int2(((pixel + 0.5) / size + half_offset) * drawn));
+            way = around.wayBefore(moves);
+        }
+        gatherPixel(pixel, size, around, way, moves);
+    }
 }

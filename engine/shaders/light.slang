@@ -203,10 +203,15 @@ bool isLit(Lamp lamp, Lit lit, float far, bool only_changing) {
     return isFree(ray, length(to_lamp) - lamp.radius);
 }
 
+/// Beside so much light every lamp is faint.
+static const float endless_light = 1e9;
+
 /// The light of all lamps before number `end` that reach a place. `around` is how bright it is there anyway: beside that nobody sees where
 /// the shadow of a much fainter lamp ends, so it is enough to know roughly whether something stands in its way.
 FromLamps lightOfLamps(Lit lit, uint end, float around) {
     static const float faint = 0.05;
+    /// Beside the sun nobody sees that a lamp is on. It gets less until it is nothing, so no edge shows where that is.
+    static const float unseen = 0.008;
 
     FromLamps sum = {};
     Sought sought = {};
@@ -214,7 +219,10 @@ FromLamps lightOfLamps(Lit lit, uint end, float around) {
     uint strongest = 0;
     float most = 0;
 
-    uint place = lampsNear(lit.position);
+    LampList near = lampsNear(lit.position);
+    if (around < endless_light && near.most < unseen * around * light_steps) return sum;
+
+    uint place = near.first;
     while (place != 0) {
         LampNode node = frame.lamp_nodes[place];
         place = node.next;
@@ -223,18 +231,24 @@ FromLamps lightOfLamps(Lit lit, uint end, float around) {
         Lamp lamp = frame.lamps[node.lamp];
         FromLamp light = lightOfLamp(lamp, lit.position, lit.normal);
         float strength = brightest(light.arriving);
-        if (strength <= 0) continue;
+        float shows = around == endless_light ? 1 : saturate(strength / max(unseen * around, 1e-9) - 1);
+        if (strength * shows <= 0) continue;
 
-        Passed passed = passedWalls(lamp, inFrontOf(lit.position, lit.normal, light.far));
+        float3 in_front = inFrontOf(lit.position, lit.normal, light.far);
+        Passed passed = { 1, true };
+        if (is_strong) passed = passedWalls(lamp, in_front);
+        else passed.share = passedWallsSoftly(lamp, in_front);
         if (!passed.is_exact && sought.add(node.lamp)) continue;
         if (passed.share == 0) continue;
 
-        sum.add(lamp, light, lit, passed.share);
+        sum.add(lamp, light, lit, passed.share * shows);
         if (passed.is_exact && strength > most) {
             most = strength;
             strongest = node.lamp;
         }
     }
+    // Without rays the edges of what a lamp lights are a little softer, and what moves throws no shadow there.
+    if (!is_strong) return sum;
     if (most > 0) {
         Lamp lamp = frame.lamps[strongest];
         FromLamp light = lightOfLamp(lamp, lit.position, lit.normal);
@@ -255,9 +269,6 @@ FromLamps lightOfLamps(Lit lit, uint end, float around) {
     return sum;
 }
 
-/// Beside so much light every lamp is faint.
-static const float endless_light = 1e9;
-
 /// The light of lamps on something small, where nobody sees a shadow end.
 float3 lamplight(float3 position, float3 normal) {
     return lightOfLamps({ position, normal, normal }, frame.lamp_count, endless_light).arriving;
@@ -273,18 +284,18 @@ float sunlit(float3 position, float3 normal, float2 pixel) {
     return unshaded(position, normal);
 }
 
-/// The same for a solid surface, also where it touches another one. A shadow map cannot tell things apart that are only a few of its
-/// texels away from each other, and at the edge of a shadow it also looks past walls. So light would come in between a wall and its
-/// ceiling, unless a ray looks as far as the map cannot be believed.
-float sunlitSolid(float3 position, float3 normal) {
+/// What is left of the `light` that `unshaded` gave a solid surface. A shadow map cannot tell things apart that are only a few of its texels
+/// away from each other, and at the edge of a shadow it also looks past walls. So light would come in between a wall and its ceiling,
+/// unless a ray looks as far as the map cannot be believed. A weak card has no time for that.
+float whereThingsTouch(float light, float3 position, float3 normal) {
     static const float unknown_texels = 24;
     static const int last_map = 2;
     static const float out_of_the_world = 300;
 
-    float light = unshaded(position, normal);
+    if (!is_strong || light <= 0) return light;
     int map = finestShadowMap(position).map;
     bool is_edge = light < 1;
-    if (light <= 0 || map > last_map && !is_edge) return light;
+    if (map > last_map && !is_edge) return light;
 
     static const float in_front = 0.005;
     Ray ray = { position + normal * in_front, frame.sun_direction };
