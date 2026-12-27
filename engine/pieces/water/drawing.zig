@@ -84,10 +84,12 @@ pub const Piece = struct {
         const here = shot.room.take(layout.Sea, 1) orelse return error.NoRoom;
         here.items[0] = .{
             .bodies = try describeBodies(share, clock, shot.room),
+            .body_count = share.pool_count + firstPool(share),
             .calm_level = levelNear(share, clock, shot.frame.eye),
             .clock = time,
             .waves = try wavesNow(share, time, shot.room),
             .squares = try squares.describe(share, shot.room),
+            .square_groups = squares.groups.address,
             .patches = try self.findPatches(share, clock, shot),
             .coast = self.coast.?.address,
             .calm = self.calm.?.painting.pixels.address.as(layout.Pixel),
@@ -216,9 +218,11 @@ pub const Piece = struct {
 
     pub fn compute(self: *Piece, canvas: *const drawing.Canvas) void {
         if (self.patch_count == 0) return;
-        self.squares.?.work(canvas.commands, self.pipelines.get(.squares));
-        self.wakes.?.work(canvas.commands, self.pipelines.get(.wakes));
+        const squares = &self.squares.?;
+        squares.forget(canvas.commands);
         self.calm.?.work(canvas.commands, self.pipelines.get(.calm));
+        squares.work(canvas.commands, self.pipelines.get(.squares));
+        self.wakes.?.work(canvas.commands, self.pipelines.get(.wakes));
         self.waited = 0;
     }
 

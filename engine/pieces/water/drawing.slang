@@ -25,7 +25,7 @@ static const float least_mirrored = 0.02;
 /// What wet ground sends back of the light that it would send back when dry.
 static const float wet_color = 0.5;
 
-[shader("compute")] [numthreads(64, 1, 1)]
+[shader("compute")] [numthreads(square_pixels_at_once, 1, 1)]
 void waterSquares(uint3 id : SV_DispatchThreadID) {
     workOut(sea, id.y, id.x);
 }

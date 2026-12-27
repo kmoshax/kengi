@@ -19,6 +19,7 @@ pub const sharpness = @as(f32, sharpness_percent) / 100;
 pub const square_side = 256;
 pub const square_levels = 9;
 pub const square_pixels = (square_side * square_side * 4 - 1) / 3;
+pub const square_pixels_at_once = 64;
 
 /// What calm water mirrors is worked out for so many points along each side of the picture.
 pub const calm_side = 256;
@@ -91,12 +92,15 @@ pub const Body = extern struct {
 /// All water in one picture.
 pub const Sea = extern struct {
     bodies: At(Body),
+    body_count: u32,
     /// Of the water whose mirror is worked out for the whole picture.
     calm_level: f32,
     /// Seconds. It begins again now and then, when all waves do.
     clock: f32,
     waves: At(Wave),
     squares: At(Square),
+    /// How many groups of threads work on the squares: none while no water is seen.
+    square_groups: At(u32),
     patches: At(Patch),
     coast: At(CoastPoint),
     /// What calm water mirrors, before it is in `calm_picture`.

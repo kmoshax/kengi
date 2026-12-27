@@ -9,13 +9,12 @@ const Painting = drawing.Painting;
 const Pixel = layout.Pixel;
 const c = vk.c;
 
-/// As in the shader.
-const pixels_at_once = 64;
-
 pub const Squares = struct {
     /// How far a group moves the water, and how it catches the light.
     moves: [layout.lifting_groups]Numbered,
     slopes: [layout.group_count]Numbered,
+    /// Three numbers that a shader writes, because only the GPU knows whether water is seen.
+    groups: vk.Buffer(u32),
 
     const Numbered = struct { painting: Painting, number: u32 };
 
@@ -23,6 +22,7 @@ pub const Squares = struct {
         var self: Squares = undefined;
         for (&self.moves) |*made| made.* = try make(gpa, gpu, bindings);
         for (&self.slopes) |*made| made.* = try make(gpa, gpu, bindings);
+        self.groups = try .init(gpu, 3, .gpu);
         return self;
     }
 
@@ -34,6 +34,7 @@ pub const Squares = struct {
     pub fn free(self: *Squares, gpu: *vk.Gpu) void {
         for (self.moves) |made| made.painting.free(gpu);
         for (self.slopes) |made| made.painting.free(gpu);
+        self.groups.free(gpu);
     }
 
     pub fn describe(self: *const Squares, share: *const Share, room: *drawing.Room) !shaders.At(layout.Square) {
@@ -49,8 +50,13 @@ pub const Squares = struct {
         return list.address;
     }
 
+    /// Until somebody finds water in the picture, nothing is worked out.
+    pub fn forget(self: *const Squares, commands: c.VkCommandBuffer) void {
+        vk.clear(commands, self.groups.handle);
+    }
+
     pub fn work(self: *const Squares, commands: c.VkCommandBuffer, pipeline: c.VkPipeline) void {
-        vk.compute(commands, pipeline, (layout.square_pixels + pixels_at_once - 1) / pixels_at_once, layout.group_count);
+        vk.computeCounted(commands, pipeline, self.groups.handle);
         for (self.moves) |made| made.painting.show(commands);
         for (self.slopes) |made| made.painting.show(commands);
     }
