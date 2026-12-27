@@ -1,0 +1,61 @@
+import driving.*
+import engine.*
+import math.*
+import sound.*
+
+/// The same engine at three speeds. Between them, one gets higher while it hands over to the next.
+struct Motor {
+    slow: Steady
+    middle: Steady
+    quick: Steady
+
+    fn hear(_ own: Chassis, at: vec3<m>) {
+        let load = (own.works - 1) * 9dB + (own.revs - 1) * 8dB
+        let kinds = [slow, middle, quick]
+        for i in 0..<kinds.count {
+            let faster = own.revs / usualRevs[i]
+            let comes = i == 0 ? 1 : ramp(faster, from: 0.7, to: 0.745)
+            let left = i == kinds.count - 1 ? 0 : ramp(faster, from: 1.26, to: 1.34)
+            let quiet = 1 - min(comes, 1 - left)
+            if quiet < 1 { goOn(kinds[i], at: at, louder: load - quiet * quiet * quiet * 24dB, faster: faster) }
+        }
+    }
+}
+
+/// How fast it turned when each was made, against the fastest. Each is 1.8 times the one before, which is as far as they can be stretched.
+const usualRevs = [0.235, 0.423, 0.761]
+
+/// Four cylinders, as in most of what drives here.
+const four = Motor(
+    slow: steady(103dB, [beats(44Hz, pitch: 92Hz, fades: 60ms, cylinders: 4), beats(44Hz, pitch: 310Hz, fades: 22ms, cylinders: 4, louder: -7dB), hiss(from: 700Hz, to: 3200Hz, rises: 0.1s, louder: -17dB)]),
+    middle: steady(105dB, [beats(80Hz, pitch: 118Hz, fades: 45ms, cylinders: 4), beats(80Hz, pitch: 420Hz, fades: 16ms, cylinders: 4, louder: -5dB), hiss(from: 800Hz, to: 4200Hz, rises: 0.1s, louder: -15dB)]),
+    quick: steady(107dB, [beats(144Hz, pitch: 165Hz, fades: 30ms, cylinders: 4), beats(144Hz, pitch: 560Hz, fades: 12ms, cylinders: 4, louder: -3dB), hiss(from: 900Hz, to: 5200Hz, rises: 0.1s, louder: -12dB)]),
+)
+/// One small cylinder that one can count while it idles.
+const one = Motor(
+    slow: steady(102dB, [beats(17Hz, pitch: 140Hz, fades: 55ms), beats(17Hz, pitch: 520Hz, fades: 25ms, louder: -5dB), grains(17, within: 1s, from: 1800Hz, to: 4200Hz, fades: 12ms, louder: -14dB)]),
+    middle: steady(105dB, [beats(31Hz, pitch: 160Hz, fades: 45ms), beats(31Hz, pitch: 600Hz, fades: 20ms, louder: -4dB), hiss(from: 1200Hz, to: 4200Hz, rises: 0.1s, louder: -16dB)]),
+    quick: steady(108dB, [beats(55Hz, pitch: 185Hz, fades: 34ms), beats(55Hz, pitch: 720Hz, fades: 15ms, louder: -3dB), hiss(from: 1400Hz, to: 5200Hz, rises: 0.1s, louder: -13dB)]),
+)
+
+/// Rubber that slides over a street, and rubber that only rolls.
+const screech = steady(106dB, [hiss(from: 880Hz, to: 1080Hz, rises: 0.12s), hiss(from: 1850Hz, to: 2200Hz, rises: 0.09s, louder: -7dB), hiss(from: 300Hz, to: 4200Hz, rises: 0.15s, louder: -10dB)])
+const rolls = steady(94dB, [hiss(from: 90Hz, to: 520Hz, rises: 0.3s), hiss(from: 600Hz, to: 2600Hz, rises: 0.2s, louder: -12dB)])
+
+/// All that one hears of it while it goes. Its engine runs only while somebody drives.
+fn hearDriving(_ kind: Kind, _ own: Chassis, runs: bool) {
+    if runs && !own.isDrowned {
+        let motor = kind == .tuktuk || kind == .motorcycle ? one : four
+        motor.hear(own, at: own * kind.engine)
+    }
+
+    let speed = own.velocity.length / 1m/s
+    if speed < 0.5 { return }
+
+    let wheels = own.wheels().filter(wheel => wheel.touches)
+    if wheels.isEmpty { return }
+    goOn(rolls, at: own * 0, louder: (ramp(speed, from: 0, to: 24) - 1) * 30dB, faster: 0.75 + speed / 60)
+
+    let slides = wheels.largest(by: wheel => wheel.skids)?.skids ?? 0m/s
+    if slides > 1.5m/s { goOn(screech, at: own * 0, louder: (ramp(slides, from: 1m/s, to: 7m/s) - 1) * 24dB, faster: 0.85 + ramp(speed, from: 3, to: 25) * 0.3) }
+}

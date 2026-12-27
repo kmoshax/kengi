@@ -37,7 +37,7 @@ pub struct Layer {
     name: string = ""
 }
 
-enum Kind { blast, crack, ring, hiss, grains, recording }
+enum Kind { blast, crack, ring, hiss, grains, beats, recording }
 
 /// Gas that is let go at once. It pushes for so long, and then pulls: 0.5ms for a banger, 5ms for a blast in a quarry.
 pub fn blast(_ push: s, louder: dB = 0dB, after: s = 0s) -> Layer => Layer(.blast, louder, after: after, fades: push)
@@ -58,6 +58,12 @@ pub fn grains(_ count: int, within: s, from: Hz, to: Hz, fades: s, louder: dB = 
     return Layer(.grains, louder, after: after, rises: within, fades: fades, low: from, high: to, count: count)
 }
 
+/// An engine that goes on: so many beats in a second, through a pipe that answers with a `pitch`. Its cylinders each sound a little different.
+/// In something steady, 7 seconds should be a whole number of turns of all of them.
+pub fn beats(_ often: Hz, pitch: Hz, fades: s, cylinders: int = 1, louder: dB = 0dB) -> Layer {
+    return Layer(.beats, louder, after: 0s, fades: fades, low: often, high: pitch, count: cylinders)
+}
+
 /// Files in the folder `sounds` beside the game: `name.wav`, or `name-1.wav` and so on for several of the same thing. Without them the other
 /// layers are heard alone. With `fades` only its beginning is used, for one that holds the echo of a place where nobody is.
 pub fn recording(_ name: string, fades: s = 0s, louder: dB = 0dB, after: s = 0s) -> Layer {
@@ -65,9 +71,10 @@ pub fn recording(_ name: string, fades: s = 0s, louder: dB = 0dB, after: s = 0s)
 }
 
 /// These are said in `on view`, in every picture of the first quarter of a second, and `age` is how long ago it began. It begins only once,
-/// and then goes on by itself. Whoever says it for longer can move it. What is steady is heard for as long as it is said.
+/// and then goes on by itself. Whoever says it for longer can move it. What is steady is heard for as long as it is said,
+/// and `faster` makes it higher too, from 0.7 to 1.3.
 pub native fn play(_ sound: Sound, at: vec3<m>, _ age: s, louder: dB = 0dB)
-pub native fn goOn(_ sound: Steady, at: vec3<m>, louder: dB = 0dB)
+pub native fn goOn(_ sound: Steady, at: vec3<m>, louder: dB = 0dB, faster: float = 1)
 
 /// Something flew past in a straight line. What is faster than sound is heard only by those that its cone reaches.
 pub native fn fly(_ sound: Sound, from: vec3<m>, to: vec3<m>, speed: m/s, _ age: s)

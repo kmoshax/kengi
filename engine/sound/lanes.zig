@@ -38,6 +38,8 @@ pub const Lane = struct {
     is_steady: bool,
     /// How many samples ago it began.
     age: f64,
+    /// Samples of the take for each that is heard.
+    faster: f32,
     from: Moment,
     to: Moment,
     memory: *Memory,
@@ -60,7 +62,7 @@ pub fn mix(lanes: []const Lane, out: *Both) void {
 /// Everything about one way that depends on when: how long ago it began, the outer ear, and which ear hears it first.
 fn listen(lane: Lane, number: usize, heard: *[2][block][wide]f32) void {
     const drift = (lane.to.delay - lane.from.delay) / block;
-    const step = 1 - @as(f64, drift);
+    const step = @as(f64, lane.faster) - drift;
     var straight: [behind_taps + behind + block + ahead]f32 = undefined;
     read(lane.take, lane.is_steady, lane.age - lane.from.delay - step * (behind_taps + behind), step, &straight);
 
@@ -224,9 +226,9 @@ const Ramp = struct {
 };
 
 /// One sound as it was made, only later: what the room is given.
-pub fn addPlain(take: Take, is_steady: bool, age: f64, loud: [2]f32, out: *[block]f32) void {
+pub fn addPlain(take: Take, is_steady: bool, age: f64, faster: f32, loud: [2]f32, out: *[block]f32) void {
     var plain: [block]f32 = undefined;
-    read(take, is_steady, age, 1, &plain);
+    read(take, is_steady, age, faster, &plain);
     const change = (loud[1] - loud[0]) / block;
     for (out, plain, 0..) |*sum, sample, number| sum.* += sample * (loud[0] + change * @as(f32, @floatFromInt(number + 1)));
 }

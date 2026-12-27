@@ -170,6 +170,7 @@ pub entity Vehicle(max: 64) {
         drawVehicle(kind, own, panesUntil: smallForm, burnt: blown != null)
         drawDamage(kind, own, health: health, blown: blown?.age)
         if let moment = blown { drawBurst(moment.what, moment.age, seed: number) }
+        hearDriving(kind, own, runs: riders[0] != null && health > 0)
         if let moment = door { hearDoor(moment.age, at: own * (kind.seats[moment.what].door * 0.6)) }
         if let moment = riders[0]?.crash ?? crash { hearCrash(moment, at: own * 0 + up * 0.6m) }
     }

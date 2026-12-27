@@ -20,6 +20,7 @@ pub fn make(layer: Layer, is_steady: bool, chance: std.Random, out: []f32) void 
         .ring => ring(layer, chance, out),
         .hiss => hiss(layer, is_steady, chance, out),
         .grains => grains(layer, is_steady, chance, out),
+        .beats => beats(layer, chance, out),
         .recording => unreachable,
     }
 }
@@ -32,6 +33,7 @@ pub fn length(layer: Layer) f32 {
         .ring => layer.fades,
         .hiss => layer.rises + layer.fades,
         .grains => layer.rises + layer.fades,
+        .beats => layer.rises,
         .recording => 0,
     };
 }
@@ -138,6 +140,23 @@ const Gusts = struct {
         return self.from + (self.to - self.from) * smooth;
     }
 };
+
+/// Gas that leaves an engine, `low` times in a second, through a pipe that answers with the pitch `high`. Each of its `count` cylinders
+/// sounds a little different, and always the same.
+fn beats(layer: Layer, chance: std.Random, out: []f32) void {
+    var strengths: [16]f32 = undefined;
+    for (&strengths) |*strength| strength.* = 0.7 + 0.3 * chance.float(f32);
+
+    const apart = rate / layer.low;
+    const all: usize = @intFromFloat(@as(f32, @floatFromInt(out.len)) / apart);
+    for (0..all) |number| {
+        const late = 0.02 * chance.float(f32);
+        const loud = strengths[number % @min(@max(layer.count, 1), strengths.len)] * (0.92 + 0.16 * chance.float(f32));
+        const begins: usize = @intFromFloat((@as(f32, @floatFromInt(number)) + late) * apart);
+        addSwing(out, .{ .pitch = layer.high, .loud = loud, .fades = layer.fades, .begins = begins });
+        addSwing(out, .{ .pitch = layer.high * 2.7, .loud = loud * 0.35, .fades = layer.fades * 0.5, .begins = begins });
+    }
+}
 
 /// Many small things that hit each other: gravel, splinters, dry leaves, sparks (as in Nordahl, Serafin and Turchet 2010). There are `count` of them within
 /// the time `rises`, and more of them at its beginning.

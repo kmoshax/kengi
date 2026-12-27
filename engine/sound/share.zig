@@ -22,7 +22,7 @@ pub const Layer = extern struct {
     /// Of a recording, with zeros after it.
     name: [32]u8 = @splat(0),
 
-    pub const Kind = enum(u32) { blast, crack, ring, hiss, grains, recording };
+    pub const Kind = enum(u32) { blast, crack, ring, hiss, grains, beats, recording };
 };
 
 /// How a sound is made. Its place in the list is its number.
@@ -45,6 +45,8 @@ pub const Said = extern struct {
     where: Where,
     /// In decibels, against what the recipe says.
     louder: f32 = 0,
+    /// How fast what is steady goes on, and so how high it sounds: from 0.7 to 1.3.
+    faster: f32 = 1,
     /// Where it is, or where it begins to fly in a straight line. In metres, and metres each second.
     from: [3]f32 = @splat(0),
     to: [3]f32 = @splat(0),

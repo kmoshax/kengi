@@ -148,6 +148,7 @@ pub const Stage = struct {
             .take = take,
             .is_steady = sound.is_steady,
             .pressure = pressure,
+            .faster = said.faster,
             .ways = ways,
             .open = open,
             .said = now,
@@ -178,7 +179,7 @@ pub const Stage = struct {
 
     /// Whoever moves is heard from where it is now.
     fn follow(self: *Stage, known: *Known, said: Said, now: i96) void {
-        const has_changed = !std.meta.eql(known.said.from, said.from) or known.said.louder != said.louder;
+        const has_changed = !std.meta.eql(known.said.from, said.from) or known.said.louder != said.louder or known.said.faster != said.faster;
         const goes_on = known.is_steady and known.is_stopping;
         known.last = now;
         const voice = known.voice orelse return;
@@ -187,7 +188,7 @@ pub const Stage = struct {
         known.said = said;
         known.pressure = units.pressureOf(self.sounds[said.sound].loudness + said.louder);
         if (said.where == .place) self.look(known, said.from, now);
-        const is_told = self.tell(.{ .move = .{ .voice = voice, .pressure = known.pressure, .goes_on = goes_on, .ways = known.ways, .open = known.open } });
+        const is_told = self.tell(.{ .move = .{ .voice = voice, .pressure = known.pressure, .faster = said.faster, .goes_on = goes_on, .ways = known.ways, .open = known.open } });
         if (is_told and goes_on) known.is_stopping = false;
     }
 
@@ -263,7 +264,7 @@ pub const Stage = struct {
             if (known.said.where == .head or now - known.looked < look_again) continue;
             if (!known.is_steady and known.heardAt(now) < unnoticed) continue;
             self.look(known, known.from, now);
-            _ = self.tell(.{ .move = .{ .voice = voice, .pressure = known.pressure, .goes_on = false, .ways = known.ways, .open = known.open } });
+            _ = self.tell(.{ .move = .{ .voice = voice, .pressure = known.pressure, .faster = known.said.faster, .goes_on = false, .ways = known.ways, .open = known.open } });
         }
     }
 

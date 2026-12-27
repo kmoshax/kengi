@@ -73,7 +73,7 @@ pub const Order = union(enum) {
     ear: Ear,
     begin: Begin,
     /// Whoever moves, or whose way to the ear changes. `goes_on` takes back a `stop`.
-    move: struct { voice: u32, pressure: f32, goes_on: bool, ways: Ways, open: f32 },
+    move: struct { voice: u32, pressure: f32, faster: f32, goes_on: bool, ways: Ways, open: f32 },
     /// The place answers in another way from now on.
     answer: u32,
     stop: u32,
@@ -85,6 +85,7 @@ pub const Begin = struct {
     is_steady: bool,
     /// 1 m away.
     pressure: f32,
+    faster: f32,
     ways: Ways,
     /// The part of the pressure that goes into the place around the ear.
     open: f32,
@@ -94,6 +95,11 @@ pub const Begin = struct {
     /// Seconds that the shortest way takes. Nobody misses the beginning, even if it was said later than that.
     arrives: f32,
 };
+
+/// Eight samples are read at once, and that only works as long as they lie about as close as they will be heard.
+fn readable(faster: f32) f32 {
+    return std.math.clamp(faster, 0.7, 1.3);
+}
 
 /// One way as it was at the end of the last block.
 const WayNow = struct {
@@ -108,8 +114,10 @@ const Voice = struct {
     take: Take,
     is_steady: bool,
     pressure: f32,
-    /// Samples since it began.
+    /// Samples since it began, and how many of them each block takes, now and soon.
     age: f64,
+    faster: f32,
+    faster_soon: f32,
     ways: Ways,
     open: f32,
     /// Samples after which the place around the ear has it, and the pressure that it was given at the end of the last block.
@@ -216,7 +224,7 @@ pub const Mixer = struct {
 
             // What begins just now has its own beginning.
             const first = if (from == 0 and voice.age <= voice.arrives + block) wanted else from;
-            lanes.addPlain(voice.take, voice.is_steady, voice.age - voice.arrives, .{ first, voice.given }, &all);
+            lanes.addPlain(voice.take, voice.is_steady, voice.age - voice.arrives, voice.faster, .{ first, voice.given }, &all);
         }
         self.room.mix(&all, self.ear.right(), both);
     }
@@ -224,7 +232,9 @@ pub const Mixer = struct {
     fn goOn(self: *Mixer) void {
         for (&self.voices, &self.free) |*place, *free| {
             const voice = if (place.*) |*known| known else continue;
-            voice.age += block;
+            voice.age += block * @as(f64, voice.faster);
+            // Pictures come more seldom than blocks, and nobody should hear them as steps.
+            voice.faster += (voice.faster_soon - voice.faster) * 0.1;
             if (!voice.isOver()) continue;
             place.* = null;
             free.store(true, .release);
@@ -237,6 +247,7 @@ pub const Mixer = struct {
             .begin => |wanted| self.begin(wanted, now),
             .move => |move| if (self.voices[move.voice]) |*voice| {
                 voice.pressure = move.pressure;
+                voice.faster_soon = readable(move.faster);
                 voice.ways = move.ways;
                 voice.open = move.open;
                 if (move.goes_on) voice.stops = false;
@@ -255,6 +266,8 @@ pub const Mixer = struct {
             .is_steady = wanted.is_steady,
             .pressure = wanted.pressure,
             .age = @min(wanted.age + waited, wanted.arrives) * units.rate,
+            .faster = readable(wanted.faster),
+            .faster_soon = readable(wanted.faster),
             .ways = wanted.ways,
             .open = wanted.open,
             .arrives = wanted.arrives * units.rate,
@@ -349,7 +362,7 @@ pub const Mixer = struct {
         for (eight, list[0..eight.len]) |one, *lane| {
             const voice = &self.voices[one.voice].?;
             const now = &voice.now[one.way];
-            lane.* = .{ .take = voice.take, .is_steady = voice.is_steady, .age = voice.age, .from = now.moment, .to = one.to, .memory = &now.memory };
+            lane.* = .{ .take = voice.take, .is_steady = voice.is_steady, .age = voice.age, .faster = voice.faster, .from = now.moment, .to = one.to, .memory = &now.memory };
         }
         lanes.mix(list[0..eight.len], both);
 

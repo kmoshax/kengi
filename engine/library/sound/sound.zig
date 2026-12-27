@@ -88,8 +88,8 @@ pub fn play(what: Sound, at: Place, age: f64, louder: f64) void {
     say(.{ .sound = what.number, .painter = 0, .where = .place, .from = near(at), .louder = @floatCast(louder) }, age);
 }
 
-pub fn goOn(what: Steady, at: Place, louder: f64) void {
-    say(.{ .sound = what.number, .painter = 0, .where = .place, .from = near(at), .louder = @floatCast(louder) }, null);
+pub fn goOn(what: Steady, at: Place, louder: f64, faster: f64) void {
+    say(.{ .sound = what.number, .painter = 0, .where = .place, .from = near(at), .louder = @floatCast(louder), .faster = @floatCast(faster) }, null);
 }
 
 pub fn fly(what: Sound, from: Place, to: Place, speed: f64, age: f64) void {
