@@ -18,6 +18,7 @@ pub const max_levels = @import("uploads.zig").max_levels;
 pub const barrier = @import("commands.zig").barrier;
 pub const computeBeside = @import("commands.zig").computeBeside;
 pub const finishWritingBuffers = @import("commands.zig").finishWritingBuffers;
+pub const clear = @import("commands.zig").clear;
 pub const compute = @import("commands.zig").compute;
 pub const computeCounted = @import("commands.zig").computeCounted;
 pub const discard = @import("commands.zig").discard;

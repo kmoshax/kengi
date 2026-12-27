@@ -10,7 +10,6 @@ const max_scans = @import("bridge").max_scans;
 const Mesh = @import("mesh.zig").Mesh;
 const Cut = @import("map_cutting").Cut;
 const Way = @import("map_cutting").Way;
-const Ranges = @import("map_cutting").Ranges;
 const Computing = drawing.Computing;
 const Drawing = drawing.Drawing;
 const Range = drawing.Things.Range;
@@ -43,7 +42,7 @@ pub const Piece = struct {
     /// Nothing before the first picture.
     mesh: ?Mesh = null,
     /// What this picture may show of it, for each way of drawing.
-    things: Ranges = .initFill(.{}),
+    things: std.EnumArray(Way, Range) = .initFill(.{}),
     /// Where its lamps are among all others.
     first_lamp: u32 = 0,
     lamps_have_looked: bool = false,
@@ -75,7 +74,11 @@ pub const Piece = struct {
         const is_large = mesh.shown.tiles.len > 0;
         shot.measure(if (is_large) .around(shot.frame.eye, 0, strong) else .still(mesh.grid, shot.frame.eye, if (strong) 192 else 48, strong));
         shot.frame.traced = @min(shot.frame.traced, most_boxes);
-        self.things = try mesh.shown.choose(shot.things.gpa, shot.frame, &shot.things.list);
+        const chosen = try mesh.shown.choose(shot.things.gpa, shot.frame, &shot.things.list);
+        for (std.enums.values(Way)) |way| {
+            const range = chosen.get(way);
+            self.things.set(way, try shot.things.together(range.first, range.count, if (way == .clear) .clear else .solid));
+        }
         self.first_lamp = try shot.lamps.add(mesh.lamps);
 
         const here = shot.room.take(layout.Map, 1) orelse return error.NoRoom;
@@ -108,30 +111,24 @@ pub const Piece = struct {
         switch (stage) {
             .shadow => {
                 vk.use(canvas.commands, self.pipelines.get(.shadow));
-                canvas.draw(self.partOf(.whole));
+                canvas.draw(self.things.get(.whole));
                 vk.use(canvas.commands, self.pipelines.get(.shadow_of_holes));
-                canvas.draw(self.partOf(.with_holes));
+                canvas.draw(self.things.get(.with_holes));
             },
-            .solid => {
+            .solid, .late => {
                 // Depth first, so the costly part runs only for what can be seen.
                 vk.use(canvas.commands, self.pipelines.get(.depth));
-                canvas.draw(self.partOf(.whole));
+                canvas.draw(self.things.get(.whole));
                 vk.use(canvas.commands, self.pipelines.get(.solid));
-                canvas.draw(self.partOf(.whole));
+                canvas.draw(self.things.get(.whole));
                 vk.use(canvas.commands, self.pipelines.get(.holes));
-                canvas.draw(self.partOf(.with_holes));
+                canvas.draw(self.things.get(.with_holes));
             },
             .stain => {},
             .clear => {
                 vk.use(canvas.commands, self.pipelines.get(.clear));
-                canvas.draw(self.partOf(.clear));
+                canvas.draw(self.things.get(.clear));
             },
         }
-    }
-
-    /// Whatever of it is drawn in one way.
-    fn partOf(self: *const Piece, way: Way) Range {
-        const range = self.things.get(way);
-        return .{ .first = range.first, .count = range.count };
     }
 };

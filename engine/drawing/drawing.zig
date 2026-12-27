@@ -43,9 +43,9 @@ pub const Room = @import("room.zig").Room;
 pub const Things = @import("things.zig").Things;
 pub const View = @import("views").View;
 
-/// What is drawn at one moment: what throws a shadow, what hides everything behind it, what lies on that like paint, and what lets
-/// everything shine through.
-pub const Stage = enum { shadow, solid, stain, clear };
+/// What is drawn at one moment: what throws a shadow, what hides everything behind it, the things of that which the picture before had
+/// hidden, what lies on all of them like paint, and what lets everything shine through.
+pub const Stage = enum { shadow, solid, late, stain, clear };
 
 /// One picture while it is prepared.
 pub const Shot = struct {
@@ -85,10 +85,11 @@ pub const Canvas = struct {
     frame: *const shaders.Frame,
     /// Where the GPU has it.
     frame_at: shaders.At(shaders.Frame),
-    /// What each view draws of all things.
-    draws: vk.c.VkBuffer,
+    things: *const Things,
     /// 0 is the picture, and from 1 on it counts the shadow maps.
     view: u32 = 0,
+    /// Things are drawn that were chosen after everything else was there.
+    is_late: bool = false,
 
     /// Tells the shaders about the thing that is drawn next.
     pub fn say(self: *const Canvas, thing: u32, numbers: [2]u32) void {
@@ -98,9 +99,15 @@ pub const Canvas = struct {
     /// Draws those that this view sees. `say` tells their shaders which view that is.
     pub fn draw(self: *const Canvas, things: Things.Range) void {
         if (things.count == 0) return;
-        const size = @sizeOf(shaders.Draw);
-        const first: usize = self.view * self.frame.thing_count + things.first;
-        vk.device.CmdDrawIndexedIndirect(self.commands, self.draws, first * size, things.count, size);
+        const choice: usize = if (self.is_late) shaders.views else self.view;
+        self.things.draw(self.commands, choice, things);
+    }
+
+    /// The same view, when everything solid is there but what it had hidden before.
+    pub fn late(self: Canvas) Canvas {
+        var other = self;
+        other.is_late = true;
+        return other;
     }
 
     /// The same for another view.

@@ -15,12 +15,15 @@ pub fn beginShadows(commands: c.VkCommandBuffer, shadow: vk.Image, area: c.VkRec
     begin(commands, area, &.{}, &depth);
 }
 
+pub const Over = enum { nothing, picture };
+
 /// What solid things tell about themselves. Only a part of the images is used, `size` from their corner. Where nothing is drawn, only the
 /// depth can be read.
-pub fn beginSolid(commands: c.VkCommandBuffer, targets: *const Targets, size: [2]u32) void {
+pub fn beginSolid(commands: c.VkCommandBuffer, targets: *const Targets, size: [2]u32, over: Over) void {
+    const is_first = over == .nothing;
     var told: [targets.solid.len]c.VkRenderingAttachmentInfo = undefined;
-    for (&told, targets.solid) |*one, image| one.* = attached(image, c.VK_ATTACHMENT_LOAD_OP_DONT_CARE, c.VK_ATTACHMENT_STORE_OP_STORE);
-    var depth = attached(targets.depth, c.VK_ATTACHMENT_LOAD_OP_CLEAR, c.VK_ATTACHMENT_STORE_OP_STORE);
+    for (&told, targets.solid) |*one, image| one.* = attached(image, if (is_first) c.VK_ATTACHMENT_LOAD_OP_DONT_CARE else c.VK_ATTACHMENT_LOAD_OP_LOAD, c.VK_ATTACHMENT_STORE_OP_STORE);
+    var depth = attached(targets.depth, if (is_first) c.VK_ATTACHMENT_LOAD_OP_CLEAR else c.VK_ATTACHMENT_LOAD_OP_LOAD, c.VK_ATTACHMENT_STORE_OP_STORE);
     depth.clearValue = .{ .depthStencil = .{ .depth = nothing_in_view } };
     begin(commands, .{ .extent = .{ .width = size[0], .height = size[1] } }, &told, &depth);
 }
@@ -52,15 +55,13 @@ fn attached(image: vk.Image, begins: c.VkAttachmentLoadOp, ends: c.VkAttachmentS
     };
 }
 
-pub const Over = enum { picture, black };
-
 /// All of the finished picture.
 pub fn beginFlats(commands: c.VkCommandBuffer, screen: vk.Image, over: Over) void {
     const color = c.VkRenderingAttachmentInfo{
         .sType = c.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .imageView = screen.drawn_view,
         .imageLayout = vk.general,
-        .loadOp = if (over == .black) c.VK_ATTACHMENT_LOAD_OP_CLEAR else c.VK_ATTACHMENT_LOAD_OP_LOAD,
+        .loadOp = if (over == .nothing) c.VK_ATTACHMENT_LOAD_OP_CLEAR else c.VK_ATTACHMENT_LOAD_OP_LOAD,
         .storeOp = c.VK_ATTACHMENT_STORE_OP_STORE,
         .clearValue = .{ .color = .{ .float32 = .{ 0, 0, 0, 1 } } },
     };

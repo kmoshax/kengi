@@ -72,6 +72,9 @@ const Puffs = drawing.Pipelines("puffs", .{
 
 const Choosing = drawing.Pipelines("things", .{
     .choose = Computing{ .shader = "choose" },
+    .choose_late = Computing{ .shader = "chooseLate" },
+    .find_farthest = Computing{ .shader = "findFarthest" },
+    .join_farthest = Computing{ .shader = "joinFarthest" },
 });
 
 const Gather = drawing.Pipelines("gather", .{
@@ -484,7 +487,7 @@ pub const Renderer = struct {
         turn.clock.start(commands);
         self.bindings.bind(gpu, commands, turn.place);
         self.bindings.push(commands, .{ .frame = turn.frame.address, .thing = 0, .numbers = .{ 0, 0 }, .view = 0 });
-        self.flats.draw(commands, screen, count, .black);
+        self.flats.draw(commands, screen, count, .nothing);
         if (self.window) |*window| window.copy(commands, screen, ready.image);
         for (std.enums.values(Part)) |part| turn.clock.finish(commands, part);
         try self.finishTurn(ready, turn, commands);
@@ -597,7 +600,7 @@ pub const Renderer = struct {
 
         self.shadows.describe(&frame, self.count, self.resolution.share);
         gpu.who = "things";
-        try self.things.describe(gpu, &turn.things, &frame);
+        try self.things.describe(gpu, room, &turn.things, &frame);
         frame.lasting_lamps = lamps.count;
         _ = try lamps.add(shared.flashes[0..@min(shared.flash_count, bridge.max_flashes)]);
         frame.lamps = lamps.list.address;
@@ -630,7 +633,7 @@ pub const Renderer = struct {
     /// Tells the GPU what to draw, in this order.
     fn record(self: *Renderer, commands: c.VkCommandBuffer, turn: *const Turn, frame: *const shaders.Frame, counts: Counts) void {
         const clock = turn.clock;
-        const canvas: drawing.Canvas = .{ .commands = commands, .bindings = &self.bindings, .frame = frame, .frame_at = turn.frame.address, .draws = self.things.draws.handle };
+        const canvas: drawing.Canvas = .{ .commands = commands, .bindings = &self.bindings, .frame = frame, .frame_at = turn.frame.address, .things = &self.things };
         clock.start(commands);
         self.bindings.bind(&self.gpu, commands, turn.place);
         canvas.say(0, .{ 0, 0 });
@@ -672,6 +675,7 @@ pub const Renderer = struct {
     fn chooseThings(self: *const Renderer, canvas: *const drawing.Canvas) void {
         const wide = groups(canvas.frame.thing_count, 64);
         const choose = self.choosing.get(.choose);
+        vk.clear(canvas.commands, self.things.counts.handle);
         canvas.say(0, .{ 0, 0 });
         vk.computeBeside(canvas.commands, choose, wide, 1);
 
@@ -699,11 +703,30 @@ pub const Renderer = struct {
     /// Solid things tell what they are.
     fn drawSolid(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
         const images = &self.targets;
-        pass.beginSolid(canvas.commands, images, self.drawn);
+        pass.beginSolid(canvas.commands, images, self.drawn, .nothing);
         drawBoxes(canvas.commands, self.boxes.get(.solid), counts.boxes);
         self.drawPieces(canvas, .solid);
+        pass.end(canvas.commands, &(images.solid ++ .{images.depth}));
+
+        self.chooseLateThings(canvas);
+        pass.beginSolid(canvas.commands, images, self.drawn, .picture);
+        self.drawPieces(&canvas.late(), .late);
         self.drawPieces(canvas, .stain);
         pass.end(canvas.commands, &(images.solid ++ .{images.depth}));
+    }
+
+    /// What was hidden before may be seen now, and what is clear is chosen for the first time.
+    fn chooseLateThings(self: *const Renderer, canvas: *const drawing.Canvas) void {
+        const commands = canvas.commands;
+        canvas.say(0, .{ 0, 0 });
+        vk.compute(commands, self.choosing.get(.find_farthest), shaders.farthest_wide / 8, shaders.farthest_high / 8);
+        for (1..shaders.farthest_levels) |level| {
+            canvas.say(@intCast(level), .{ 0, 0 });
+            const wide = @as(u32, shaders.farthest_wide) >> @intCast(level);
+            vk.compute(commands, self.choosing.get(.join_farthest), groups(wide, 8), groups(wide / 2, 8));
+        }
+        canvas.say(0, .{ 0, 0 });
+        vk.compute(commands, self.choosing.get(.choose_late), groups(canvas.frame.thing_count, 64), 1);
     }
 
     /// How many pixels one group works on. A weak card does two by two together.
@@ -734,7 +757,7 @@ pub const Renderer = struct {
     fn drawClear(self: *Renderer, canvas: *const drawing.Canvas, counts: Counts) void {
         const images = &self.targets;
         pass.beginClear(canvas.commands, images, self.drawn);
-        self.drawPieces(canvas, .clear);
+        self.drawPieces(&canvas.late(), .clear);
 
         canvas.say(0, .{ 0, 0 });
         vk.use(canvas.commands, self.puffs.get(.soft));

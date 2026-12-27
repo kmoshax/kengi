@@ -58,7 +58,7 @@ pub const Piece = struct {
         const land = if (self.land) |*land| land else return;
         vk.use(canvas.commands, self.pipelines.get(switch (stage) {
             .shadow => .shadow,
-            .solid => .solid,
+            .solid, .late => .solid,
             .stain, .clear => return,
         }));
         vk.device.CmdBindIndexBuffer(canvas.commands, land.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);

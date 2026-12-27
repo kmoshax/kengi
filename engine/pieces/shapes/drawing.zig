@@ -95,7 +95,7 @@ pub const Piece = struct {
                 const way: Way = if (one.is_in_front) .in_front else if (portion.is_clear) .clear else .solid;
                 if (way != which) continue;
                 const ball = if (one.is_in_front) Ball.inFront(shot.frame.eye) else ballOf(portion, place.now);
-                _ = try shot.things.add(&.{.{
+                try shot.things.add(&.{.{
                     .middle = ball.middle,
                     .radius = ball.radius,
                     .coarsest = 2 * portion.ball.radius,
@@ -105,7 +105,7 @@ pub const Piece = struct {
                 }});
             }
         }
-        return shot.things.since(first);
+        return shot.things.since(first, if (which == .clear) .clear else .solid);
     }
 
     fn ballOf(portion: Portion, pose: layout.Pose) Ball {
@@ -122,7 +122,7 @@ pub const Piece = struct {
                 vk.use(canvas.commands, self.pipelines.get(.shadow));
                 canvas.draw(self.things);
             },
-            .solid => {
+            .solid, .late => {
                 vk.use(canvas.commands, self.pipelines.get(.solid));
                 canvas.draw(self.things);
                 canvas.draw(self.things_in_front);

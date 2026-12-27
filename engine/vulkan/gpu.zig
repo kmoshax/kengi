@@ -294,6 +294,7 @@ fn openDevice(chosen: Choice, with_window: bool) !c.VkDevice {
     var version_1_2 = c.VkPhysicalDeviceVulkan12Features{
         .sType = c.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
         .pNext = &version_1_3,
+        .drawIndirectCount = 1,
         .bufferDeviceAddress = 1,
         .scalarBlockLayout = 1,
         .hostQueryReset = 1,

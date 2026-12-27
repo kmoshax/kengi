@@ -67,6 +67,12 @@ pub fn computeCounted(commands: c.VkCommandBuffer, pipeline: c.VkPipeline, count
     finishWritingBuffers(commands);
 }
 
+/// Makes all of a buffer 0.
+pub fn clear(commands: c.VkCommandBuffer, buffer: c.VkBuffer) void {
+    device.CmdFillBuffer(commands, buffer, 0, c.VK_WHOLE_SIZE, 0);
+    finishWritingBuffers(commands);
+}
+
 /// What was computed before can be used from now on.
 pub fn finishWritingBuffers(commands: c.VkCommandBuffer) void {
     const written = c.VkMemoryBarrier2{

@@ -152,7 +152,7 @@ pub const Crowd = struct {
                     try addLevels(things, shown, way, sides, @intCast(who));
                 }
             }
-            ranges.getPtr(way).set(sides, things.since(first));
+            ranges.getPtr(way).set(sides, try things.since(first, if (way.isClear()) .clear else .solid));
         };
         return ranges;
     }
@@ -171,7 +171,7 @@ pub const Crowd = struct {
     const Pixels = struct { finest: f32 = 0, coarsest: f32 = std.math.inf(f32) };
 
     fn addPortions(things: *drawing.Things, shown: Shown, portions: []const Portion, who: u32, pixels: Pixels) !void {
-        for (portions) |portion| _ = try things.add(&.{.{
+        for (portions) |portion| try things.add(&.{.{
             .middle = shown.ball.middle,
             .radius = shown.ball.radius,
             .finest = pixels.finest,
@@ -234,12 +234,13 @@ pub const Crowd = struct {
         }
     }
 
-    /// Everything solid throws one, from both sides. All of it follows each other.
+    /// Everything solid throws one, from both sides.
     pub fn drawShadows(self: *const Crowd, canvas: *const drawing.Canvas) void {
-        const first = self.bodies.get(.solid).get(.front).first;
-        const after = self.bodies.get(.line).get(.front).first;
         device.CmdSetCullMode(canvas.commands, c.VK_CULL_MODE_NONE);
-        canvas.draw(.{ .first = first, .count = after - first });
+        for (std.enums.values(Way)) |way| {
+            if (!way.throwsShadow()) continue;
+            for (std.enums.values(Sides)) |sides| canvas.draw(self.bodies.get(way).get(sides));
+        }
     }
 };
 

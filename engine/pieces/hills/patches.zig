@@ -63,7 +63,7 @@ pub const Patches = struct {
         const first = things.count();
         const choice: Choice = .{ .patches = self, .things = things, .eye = eye, .index_count = index_count };
         try choice.look(self.levels.len - 1, 0, 0);
-        return things.since(first);
+        return things.since(first, .solid);
     }
 };
 
@@ -89,7 +89,7 @@ const Choice = struct {
 
         const half = (high - low) * splat(0.5);
         const place: layout.Patch.Place = .{ .level = @intCast(level), .x = @intCast(x), .z = @intCast(z) };
-        _ = try self.things.add(&.{.{
+        try self.things.add(&.{.{
             .middle = low + half,
             .radius = math.length(half),
             .coarsest = std.math.inf(f32),

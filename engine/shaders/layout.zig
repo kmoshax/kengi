@@ -386,7 +386,27 @@ pub const Thing = extern struct {
     count: u32,
     /// The shaders that draw it get this as the number of the instance.
     number: u32,
+    /// Which of `Frame.groups` it belongs to.
+    group: u32 = 0,
 };
+
+/// Things that are drawn at once.
+pub const Group = extern struct {
+    first: u32,
+    /// It lets something shine through, so its things are drawn in the order that they came in.
+    is_clear: u32,
+};
+pub const most_groups = 128;
+
+/// For each view what is drawn in it, and then what the picture shows although the one before hid it.
+pub const choices = views + 1;
+
+/// Into so many parts the picture is divided to remember how far away the farthest thing is in each. Every other level has half as many
+/// each way, and the last one two. After them come those of another picture.
+pub const farthest_wide = 512;
+pub const farthest_high = 256;
+pub const farthest_levels = 9;
+pub const farthest_numbers = (farthest_wide * farthest_high * 4 - 2) / 3;
 
 /// What the GPU tells itself to draw. Vulkan calls it VkDrawIndexedIndirectCommand.
 pub const Draw = extern struct {
@@ -510,10 +530,14 @@ pub const Frame = extern struct {
     lamp_lists: At(LampList) = .nowhere,
     lamp_nodes: At(LampNode) = .nowhere,
 
-    /// What may be drawn, and a draw for each of them and each view.
+    /// What may be drawn. Each of the `choices` has room for a draw of each, and says for each group how many there are.
     things: At(Thing) = .nowhere,
+    groups: At(Group) = .nowhere,
     draws: At(Draw) = .nowhere,
+    group_counts: At(u32) = .nowhere,
     thing_count: u32 = 0,
+    /// The depths of `farthest_numbers` parts of the picture, for two pictures.
+    farthest: At(f32) = .nowhere,
 
     /// What each piece of the world wants its own shaders to read, by its place in the list.
     pieces: [piece_places]At(u32) = @splat(.nowhere),

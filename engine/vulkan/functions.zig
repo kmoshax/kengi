@@ -127,6 +127,8 @@ const device_names = .{
     "CmdDraw",
     "CmdDrawIndexed",
     "CmdDrawIndexedIndirect",
+    "CmdDrawIndexedIndirectCount",
+    "CmdFillBuffer",
     "CmdBindIndexBuffer",
     "CmdSetCullMode",
     "CmdCopyBufferToImage2",
