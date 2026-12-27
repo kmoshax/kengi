@@ -1,5 +1,6 @@
 //! Somebody who sits: hips and feet are where the seat has room for them, and all of it leans as the seat does. Back and head turn toward
 //! where they look, as far as that goes.
+const std = @import("std");
 const math = @import("math");
 const share = @import("share.zig");
 const Body = @import("body.zig").Body;
@@ -15,6 +16,7 @@ const splat = math.splat;
 /// How far they turn to look aside, in radians. The back does this part of it.
 const widest = 1.9;
 const by_back = 0.55;
+const most_by_head = 1.25;
 
 /// How the seat is turned, seen from the front of whoever sits there.
 fn turnOf(body: *const Body, seat: share.Seat) rotation.Q {
@@ -28,14 +30,15 @@ pub fn placeHips(body: *Body, seat: share.Seat) void {
     body.turnBone(.hips, turn);
 }
 
-pub fn moveBack(body: *Body, look: share.DrawBody, breath: f32) void {
+/// `shoulders` is where the hands turn them, for whoever holds something with one hand on each side, and `held` how much they do that.
+pub fn moveBack(body: *Body, look: share.DrawBody, breath: f32, shoulders: f32, held: f32) void {
     const aside = math.clamp(rotation.shortest(look.yaw - body.yaw), -widest, widest);
     const pitch = math.clamp(look.pitch, -0.9, 0.9);
     const bows = look.seat.leans;
     const side, const up = body.gaze.head;
 
-    const back = aside * by_back;
-    const head = aside - back;
+    const back = std.math.lerp(aside * by_back, shoulders, held);
+    const head = math.clamp(aside - back, -most_by_head, most_by_head);
     body.turnBone(.spine, mul(ry(back * 0.5), rx(-bows * 0.6 + pitch * 0.1 + breath * 0.008)));
     body.turnBone(.chest, mul(ry(back * 0.5), rx(-bows * 0.4 + pitch * 0.15 + breath * 0.012)));
     body.turnBone(.neck, mul(ry(head * 0.4 + side * 0.4), rx(bows * 0.4 + pitch * 0.3 + up * 0.4)));

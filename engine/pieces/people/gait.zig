@@ -86,7 +86,7 @@ pub const Gait = struct {
             self.moveArm(body, arm, rests);
             curlFingers(body, arm, 0.35 + 0.65 * self.holding.get(arm.side));
         }
-        seated.moveBack(body, look, rests.breath);
+        seated.moveBack(body, look, rests.breath, self.held.squareTo(), self.holdingWithBoth() * self.held.apart());
         seated.placeHips(body, look.seat);
     }
 
@@ -384,9 +384,19 @@ const Held = struct {
 
     /// Whether each hand is on its own side, as on a steering wheel, and not one behind the other. From 0 to 1.
     fn apart(self: Held) f32 {
-        const right_place = rotation.turn(self.along, .{ self.right_hand.place[0], self.right_hand.place[1], -self.right_hand.place[2] });
-        const left_place = rotation.turn(self.along, .{ self.left_hand.place[0], self.left_hand.place[1], -self.left_hand.place[2] });
-        return math.clamp((right_place[0] - left_place[0] - 0.15) / 0.1, 0, 1);
+        return math.clamp((self.toRight()[0] - 0.15) / 0.1, 0, 1);
+    }
+
+    /// Where somebody faces whose shoulders are as far from one hand as from the other.
+    fn squareTo(self: Held) f32 {
+        const to_right = self.toRight();
+        return std.math.atan2(-to_right[2], to_right[0]);
+    }
+
+    /// From the left hand to the right one.
+    fn toRight(self: Held) V3 {
+        const way = @as(V3, self.right_hand.place) - @as(V3, self.left_hand.place);
+        return rotation.turn(self.along, .{ way[0], way[1], -way[2] });
     }
 
     /// The left palm is under what goes along, and the right one more to its side. Around a handle both come from behind.

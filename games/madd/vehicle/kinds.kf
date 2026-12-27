@@ -124,9 +124,18 @@ pub enum Kind(title: string, body: Shape, held: Shape, far: Shape, tiny: Shape, 
         motorcycle => (0, 0.45, 0.1)m
     }
 
+    /// How large its lower part is, which begins above the axles.
+    pub lower: vec3<m> => match self {
+        saloon => (1.6, 0.62, 3.96)m
+        microbus => (1.7, 0.8, 4.7)m
+        pickup => (1.7, 0.7, 4.6)m
+        tuktuk => (1.24, 0.6, 2.5)m
+        motorcycle => (0.3, 0.6, 1.7)m
+    }
+
     /// From where whoever rides is seen, and what is around it.
     pub behind: m => self == .microbus ? 7.2m : self == .saloon || self == .pickup ? 6m : 4.6m
-    pub high: m => self == .microbus ? 2.1m : 1.6m
+    pub high: m => self == .microbus ? 2.1m : self == .motorcycle || self == .tuktuk ? 2m : 1.6m
 }
 
 pub fn kindOf(_ make: Make) -> Kind => Kind.all.find(kind => kind.make == make) ?? .saloon
@@ -193,7 +202,7 @@ const pickupSeats = [
     Seat(hips: (-0.56, 0.9, -1.05)m, foot: (0.13, -0.28, 0.4)m, leans: 0rad, door: (-1.4, 0.1, -1)m),
 ]
 const tuktukSeats = [
-    Seat(hips: (0, 0.7, 0.06)m, foot: (0.2, -0.27, 0.42)m, leans: -0.05rad, door: (-1.15, 0.1, 0.3)m),
+    Seat(hips: (0, 0.7, 0.06)m, foot: (0.2, -0.27, 0.42)m, leans: 0.12rad, door: (-1.15, 0.1, 0.3)m),
     Seat(hips: (0.27, 0.69, -0.76)m, foot: (0.11, -0.26, 0.45)m, door: (1.15, 0.1, -0.5)m),
     Seat(hips: (-0.27, 0.69, -0.76)m, foot: (0.11, -0.26, 0.45)m, door: (-1.15, 0.1, -0.5)m),
 ]

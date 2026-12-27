@@ -82,8 +82,7 @@ pub entity Vehicle(max: 64) {
     /// Its lower part. Bullets that come in above that hit whoever sits there, or nothing.
     fn boundsNow() -> Box {
         let own = now()
-        let size: vec3<m> = kind == .microbus ? (1.7, 0.8, 4.7)m : kind == .saloon ? (1.6, 0.62, 3.96)m : kind == .tuktuk ? (1.24, 0.6, 2.5)m : (0.3, 0.6, 1.7)m
-        return Box(center: own * (0m, size.y / 2 + 0.3m, 0m), size, own.facing, isSolid: true)
+        return Box(center: own * (0m, kind.lower.y / 2 + 0.3m, 0m), size: kind.lower, own.facing, isSolid: true)
     }
 
     on view { drawVehicle(kind, seen(), panesUntil: smallForm) }
