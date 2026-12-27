@@ -4,31 +4,23 @@ import madd.*
 import math.*
 import player.*
 
-/// Something that people drive. While somebody does, it is in their hands, and what is kept here is gone.
-pub entity Vehicle(max: 32) {
-    pub kind = Kind.saloon
-    chassis = Chassis(make: Kind.saloon.make, number: 0)
+/// Something that somebody has driven, or bumped into. While somebody drives it, it is in their hands, and what is kept here is gone.
+pub entity Vehicle(max: 64) {
+    pub kind: Kind
+    chassis: Chassis
     /// The first one drives.
     pub riders: [Player?; 6] = [null; 6]
+    pub usedLast: s
     pub health = 100.0
 
     pub number: int => chassis.number
+    pub isEmpty: bool => (0..<riders.count).find(seat => riders[seat] != null) == null
     bounds: Box? => boundsNow()
-
-    on start {
-        kind = Kind.all[slot % Kind.all.count]
-        let place = placeOnMap(kind.mark, slot / Kind.all.count) ?? {
-            remove()
-            return
-        }
-        chassis = Chassis(make: kind.make, number: slot + 1)
-        chassis.stand(at: place.position, place.look)
-    }
 
     on update(dt) {
         for seat in 0..<kind.seats.count {
             let rider = riders[seat] ?? continue
-            if !(rider.vehicle == self && rider.isAlive) { riders[seat] = null }
+            if !(rider.vehicleNumber == number && rider.isAlive) { riders[seat] = null }
         }
 
         if let wheel = riders[0]?.wheel {
@@ -59,11 +51,14 @@ pub entity Vehicle(max: 32) {
 
     on left(by: Player, wheel: Chassis?) {
         for seat in 0..<kind.seats.count { if riders[seat] == by { riders[seat] = null } }
+        usedLast = clock
         if let last = wheel {
             chassis = last
             chassis.isGone = false
         }
     }
+
+    on goes { if isEmpty { remove() } }
 
     /// Where it is, as everybody but whoever drives it sees it.
     pub fn now() -> Chassis {
@@ -91,8 +86,11 @@ pub entity Vehicle(max: 32) {
     }
 
     on view {
-        let own = seen()
-        kind.body.draw(at: own.origin, own.facing)
-        for wheel in own.wheels() { kind.rolls.draw(at: wheel.place, wheel.facing) }
+        drawVehicle(kind, seen())
     }
+}
+
+pub fn drawVehicle(_ kind: Kind, _ own: Chassis) {
+    kind.body.draw(at: own.origin, own.facing)
+    for wheel in own.wheels() { kind.rolls.draw(at: wheel.place, wheel.facing) }
 }

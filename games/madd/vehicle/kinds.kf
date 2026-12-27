@@ -32,13 +32,13 @@ pub struct Helm {
     pub isBar = false
 }
 
-/// What is there to be driven. `mark` is what the map calls it.
-pub enum Kind(mark: string, title: string, body: Shape, rolls: Shape, stands: float) {
-    saloon("saloon", "Saloon", shapes.saloon, shapes.saloonWheel, 1)
-    microbus("microbus", "Microbus", shapes.microbus, shapes.microbusWheel, 1.5)
-    pickup("pickup", "Pickup", shapes.microbus, shapes.microbusWheel, 1.2)
-    tuktuk("tuktuk", "Tuk-tuk", shapes.tuktuk, shapes.tuktukWheel, 0.55)
-    motorcycle("motorcycle", "Motorcycle", shapes.motorcycle, shapes.motorcycleWheel, 0.4)
+/// What is there to be driven.
+pub enum Kind(title: string, body: Shape, rolls: Shape, stands: float) {
+    saloon("Saloon", shapes.saloon, shapes.saloonWheel, 1)
+    microbus("Microbus", shapes.microbus, shapes.microbusWheel, 1.5)
+    pickup("Pickup", shapes.microbus, shapes.microbusWheel, 1.2)
+    tuktuk("Tuk-tuk", shapes.tuktuk, shapes.tuktukWheel, 0.55)
+    motorcycle("Motorcycle", shapes.motorcycle, shapes.motorcycleWheel, 0.4)
 
     pub make: Make => match self {
         saloon => saloonMake
@@ -86,36 +86,38 @@ pub enum Kind(mark: string, title: string, body: Shape, rolls: Shape, stands: fl
     pub high: m => self == .microbus ? 2.1m : 1.6m
 }
 
+pub fn kindOf(_ make: Make) -> Kind => Kind.all.find(kind => kind.make == make) ?? .saloon
+
 const saloonMake = make(Plan(
     mass: 980kg, middle: (0, 0.5, 0.28)m,
     blocks: [Block(at: (0, 0.6, 0)m, size: (1.62, 0.62, 4.06)m), Block(at: (0, 1.12, -0.2)m, size: (1.24, 0.5, 1.5)m)],
     wheels: axle(at: 1.435m, wide: 1.356m, radius: 0.288m, steers: 1) + axle(at: -1.015m, wide: 1.356m, radius: 0.288m, drives: true, isHeld: true),
     power: 62kW, top: 33m/s, gears: 4, swing: 0.68s, bars: 0.2, steady: 0.1,
-))
+), standsAt: "saloon")
 const microbusMake = make(Plan(
     mass: 1750kg, middle: (0, 0.72, 0.05)m,
     blocks: [Block(at: (0, 0.76, 0.02)m, size: (1.7, 0.76, 4.7)m), Block(at: (0, 1.56, -0.4)m, size: (1.6, 0.86, 3.7)m)],
     wheels: axle(at: 1.42m, wide: 1.46m, radius: 0.34m, steers: 1) + axle(at: -1.3m, wide: 1.46m, radius: 0.34m, drives: true, isHeld: true),
     power: 75kW, top: 28m/s, brake: 7.5m/s/s, turns: 0.62rad, swing: 0.75s, bars: 0.3, steady: 0.25,
-))
+), standsAt: "microbus")
 const pickupMake = make(Plan(
     mass: 1350kg, middle: (0, 0.6, 0.3)m,
     blocks: [Block(at: (0, 0.72, 0)m, size: (1.7, 0.62, 4.7)m), Block(at: (0, 1.3, 0.2)m, size: (1.36, 0.56, 1.3)m)],
     wheels: axle(at: 1.68m, wide: 1.41m, radius: 0.324m, steers: 1) + axle(at: -1.22m, wide: 1.41m, radius: 0.324m, drives: true, isHeld: true),
     power: 66kW, top: 31m/s, brake: 8m/s/s, turns: 0.62rad, swing: 0.66s, bars: 0.25, steady: 0.15,
-))
+), standsAt: "pickup")
 const tuktukMake = make(Plan(
     mass: 390kg, middle: (0, 0.5, -0.32)m,
     blocks: [Block(at: (0, 0.56, -0.3)m, size: (1.24, 0.56, 2)m), Block(at: (0, 0.66, 0.95)m, size: (0.6, 0.6, 0.6)m), Block(at: (0, 1.28, -0.32)m, size: (1.1, 0.8, 1.9)m)],
     wheels: [Wheel(at: (0, 0.205, 1.075)m, radius: 0.205m, steers: 1, travel: 0.1m)] + axle(at: -0.96m, wide: 1.07m, radius: 0.205m, drives: true, isHeld: true, travel: 0.1m),
     power: 13kW, top: 17m/s, gears: 4, brake: 7m/s/s, turns: 0.75rad, swing: 0.55s, bars: 0.2, steady: 0.42,
-))
+), standsAt: "tuktuk")
 const motorcycleMake = make(Plan(
     mass: 210kg, middle: (0, 0.55, 0.02)m,
     blocks: [Block(at: (0, 0.72, 0)m, size: (0.36, 0.62, 1.75)m)],
     wheels: [Wheel(at: (0, 0.3, 0.663)m, radius: 0.3m, steers: 1), Wheel(at: (0, 0.3, -0.6)m, radius: 0.3m, drives: true, isHeld: true)],
     power: 24kW, top: 34m/s, grip: 1.1, turns: 0.6rad, swing: 0.45s, isBalanced: true,
-))
+), standsAt: "motorcycle")
 
 const saloonSeats = [
     Seat(hips: (-0.36, 0.52, 0.04)m, foot: (0.1, -0.22, 0.72)m, door: (-1.35, 0.1, 0.2)m),

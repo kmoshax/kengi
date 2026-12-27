@@ -5,6 +5,7 @@ const math = @import("math");
 const physics = @import("physics");
 const chassis = @import("chassis.zig");
 const Chassis = chassis.Chassis;
+const parking = @import("parking.zig");
 const Vehicles = @import("vehicles.zig").Vehicles;
 const rotation = math.rotation;
 const vehicle = physics.vehicle;
@@ -50,6 +51,11 @@ pub const wheelsOf = chassis.wheelsOf;
 pub const radiusOf = chassis.radiusOf;
 pub const wheelNow = chassis.wheelNow;
 pub const revsOf = chassis.revsOf;
+
+pub const parkedNear = parking.parkedNear;
+pub const parkedOnWay = parking.parkedOnWay;
+pub const parkedNumbered = parking.parkedNumbered;
+pub const without = parking.without;
 
 var near: physics.Near = .{};
 var heavies: physics.Heavies = .{};
@@ -213,7 +219,9 @@ pub const PartOfWorld = struct {
         return .now();
     }
 
-    pub fn begin(_: bool) void {}
+    pub fn begin(_: bool) void {
+        parking.begin();
+    }
 
     pub fn carries(feet: V3) ?V3 {
         return now().speedBelow(feet);

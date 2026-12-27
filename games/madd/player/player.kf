@@ -46,9 +46,9 @@ pub entity Player(max: 64) {
     pub name: string => names[slot % names.count]
     /// They are dead now, but not for good.
     pub comesBack: bool => !isAlive && deaths == 1 && (died?.age ?? 0s) < 6s && clock - (died?.age ?? 0s) < lastReturn
-    bounds: Box? => !isAlive || isAboard ? null : vehicle == null ? body.body : Box(center: eye - up * 0.35m, size: (0.55, 0.95, 0.55)m)
-    pub eye: vec3<m> => vehicle == null ? body.eye : eyesRiding() ?? body.eye
-    pub chest: vec3<m> => vehicle == null ? feet + up * 1.25m : eye - up * 0.35m
+    bounds: Box? => !isAlive || isAboard ? null : !isRiding ? body.body : Box(center: eye - up * 0.35m, size: (0.55, 0.95, 0.55)m)
+    pub eye: vec3<m> => eyesRiding() ?? body.eye
+    pub chest: vec3<m> => !isRiding ? feet + up * 1.25m : eye - up * 0.35m
 
     on join {
         power = Power.all[slot % Power.all.count]
@@ -104,14 +104,14 @@ pub entity Player(max: 64) {
         wasSwapping = input.holds(swap)
         forget(self)
 
-        let fell = vehicle == null ? go(input, dt, past: self) : takenAlong(input, dt)
+        let fell = !isRiding ? go(input, dt, past: self) : takenAlong(input, dt)
         if fell > 19m/s { suffer((fell - 19m/s) / 1m/s * 6) }
         if wet > 7s { suffer(dt / 1s * 14) }
         if position.y < -30m { suffer(1000) }
         if !isAlive { return }
 
         if calm.isOver { health = min(100, health + dt / 1s * 12) }
-        let canShoot = !isGliding && !isDiving && (vehicle == null || out >= 1)
+        let canShoot = !isGliding && !isDiving && (!isRiding || out >= 1)
         raised = approach(raised, to: input.holds(aimed) && !rifle.isLoading && canShoot ? 1 : 0, by: dt / 0.14s)
         if let miss = rifle.use(isPulled: input.holds(fire) && canShoot, wantsLoad: input.holds(load), isAimed: raised > 0.6, dt) { shoot(miss) }
         if input.holds(force) && powerRests.isOver && !wasForced { usePower() }
@@ -131,17 +131,17 @@ pub entity Player(max: 64) {
 
     /// Takes what lies there, or gets in and out.
     fn useHands() {
-        if vehicle != null {
+        if isRiding {
             let speed = here()?.velocity ?? 0
             stand(at: leave(self))
             fly(speed)
             if speed.length > 7m/s { suffer((speed.length - 7m/s) / 1m/s * 4) }
         } else if let gift = giftNear() {
             send gift.taken(by: self)
-        } else if let found = vehicleNear(self) {
+        } else if let free = seatNear(self) {
             rope = null
             isGliding = false
-            enter(self, found)
+            enter(self, free)
         }
     }
 
@@ -262,7 +262,7 @@ pub entity Player(max: 64) {
             cameraAround(flightOfMatch().place + up * 5m, far: 34m, look, view: 1.25rad).show()
             return
         }
-        if vehicle != null && out < 0.5 {
+        if isRiding && out < 0.5 {
             watchRoad()
             return
         }
@@ -281,8 +281,8 @@ pub entity Player(max: 64) {
 
     /// From behind, over the vehicle.
     fn watchRoad() {
-        let own = vehicle?.seen() ?? return
-        let kind = vehicle?.kind ?? .saloon
+        let own = hereSeen(self) ?? return
+        let kind = vehicleKind
         let middle = own.origin + up * kind.high
         let far = distanceToWall(middle, -look.forward, reach: kind.far + 0.3m) - 0.3m
         cameraAround(middle, far: far, look, view: 1.15rad).show()
@@ -318,10 +318,10 @@ pub entity Player(max: 64) {
 
     fn drawPerson() {
         let push = (blow?.what ?? 0) * pushOf(blow?.age ?? 9s)
-        let own = vehicle?.seen()
+        let own = hereSeen(self)
         let seat = place
         let rests = own != null && out < 0.5
-        let holds = isDriving && own != null ? atHelm((vehicle?.kind ?? .saloon).helm, own ?? return)
+        let holds = isDriving && own != null ? atHelm(vehicleKind.helm, own ?? return)
             : rests ? holds((own ?? return) * ((seat?.hips ?? 0) + (0.04, -0.24, 0.36)m), along: (own ?? return).facing.tilted(1.3rad))
             : holds(atShoulder(), along: held())
         people.Person(

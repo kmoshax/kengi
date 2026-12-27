@@ -3,6 +3,7 @@ const std = @import("std");
 const engine = @import("engine");
 const math = @import("math");
 const physics = @import("physics");
+const parking = @import("parking.zig");
 const rotation = math.rotation;
 const State = physics.vehicle.State;
 const V3 = math.V3;
@@ -14,13 +15,14 @@ const Place = @Vector(3, f64);
 pub const Chassis = @import("root").types.driving.Chassis;
 pub const Make = struct { number: u32 };
 
-const most_makes = 64;
+pub const most_makes = 64;
 var makes: [most_makes]physics.Make = undefined;
 /// The middle of the weight of each, from the middle of the ground below it.
 var middles: [most_makes]Place = undefined;
 var make_count: u32 = 0;
 
-pub fn make(plan: anytype) Make {
+/// With a name, one stands wherever the map has a place that is called so.
+pub fn make(plan: anytype, stands_at: anytype) Make {
     if (make_count == most_makes) @panic("a game has up to 64 kinds of vehicles");
     if (plan.blocks.items.len < 1 or plan.blocks.items.len > physics.Heavy.most_boxes) @panic("a vehicle has one to four blocks");
     if (plan.wheels.items.len < 1 or plan.wheels.items.len > physics.Make.most_wheels) @panic("a vehicle has one to six wheels");
@@ -59,11 +61,13 @@ pub fn make(plan: anytype) Make {
     });
     middles[make_count] = plan.middle;
     make_count += 1;
-    return .{ .number = make_count - 1 };
+    const own: Make = .{ .number = make_count - 1 };
+    if (stands_at.slice().len > 0) parking.standAt(stands_at.slice(), own);
+    return own;
 }
 
 /// A plan says how far ahead something is, and physics how far behind.
-fn placeOf(place: Place) [3]f32 {
+pub fn placeOf(place: Place) [3]f32 {
     return .{ @floatCast(place[0]), @floatCast(place[1]), @floatCast(-place[2]) };
 }
 
@@ -116,16 +120,27 @@ pub fn store(own: *Chassis, state: *const State) void {
 }
 
 pub fn heavyOf(own: *const Chassis, index: usize, life: u16) physics.Heavy {
-    const kind = knownMake(own.make);
+    return heavyAt(own.make, own.number, .{
+        .position = @floatCast(own.position),
+        .rotation = rotation.ofAngles(engine.anglesOf(own.facing)),
+        .velocity = @floatCast(own.velocity),
+        .spin = @floatCast(own.spin),
+    }, index, life);
+}
+
+const Moving = struct { position: V3, rotation: rotation.Q, velocity: V3, spin: V3 };
+
+pub fn heavyAt(own: Make, number: i64, moving: Moving, index: usize, life: u16) physics.Heavy {
+    const kind = knownMake(own);
     return .{
         .part = 0,
         .index = @intCast(index),
         .life = life,
-        .key = keyOf(own),
-        .position = @as(V3, @floatCast(own.position)),
-        .rotation = rotation.ofAngles(engine.anglesOf(own.facing)),
-        .velocity = @as(V3, @floatCast(own.velocity)),
-        .spin = @as(V3, @floatCast(own.spin)),
+        .key = keyOf(number),
+        .position = moving.position,
+        .rotation = moving.rotation,
+        .velocity = moving.velocity,
+        .spin = moving.spin,
         .mass = kind.mass,
         .inertia = kind.inertia,
         .boxes = kind.boxes,
@@ -134,8 +149,8 @@ pub fn heavyOf(own: *const Chassis, index: usize, life: u16) physics.Heavy {
 }
 
 /// No entity has one of these, and there is one for each of its boxes.
-fn keyOf(own: *const Chassis) u32 {
-    return 1 << 31 | @as(u32, @intCast(own.number)) * physics.Heavy.most_boxes;
+fn keyOf(number: i64) u32 {
+    return 1 << 31 | @as(u32, @intCast(number)) * physics.Heavy.most_boxes;
 }
 
 pub fn velocityAt(own: *const Chassis, place: V3) V3 {

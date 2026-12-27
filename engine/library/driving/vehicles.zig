@@ -4,7 +4,9 @@ const engine = @import("engine");
 const math = @import("math");
 const physics = @import("physics");
 const chassis = @import("chassis.zig");
+const parking = @import("parking.zig");
 const Chassis = chassis.Chassis;
+const Parking = @import("root").types.driving.Parking;
 const TurnedBox = physics.TurnedBox;
 const V3 = math.V3;
 const splat = math.splat;
@@ -40,9 +42,11 @@ pub const Vehicles = struct {
     pub var asking: ?i64 = null;
 
     /// What was found last. It stays until somebody asks again.
-    var boxes: [most * physics.Heavy.most_boxes]TurnedBox = undefined;
+    var boxes: [(most + parking.most) * physics.Heavy.most_boxes]TurnedBox = undefined;
 
     const everywhere: V3 = @splat(std.math.inf(f32));
+    /// Around the eye. Farther away nobody sees what lies on one that nobody has touched.
+    const shown_within = 40;
 
     pub fn now() Vehicles {
         return .{ .world = engine.current.others };
@@ -69,16 +73,29 @@ pub const Vehicles = struct {
         return if (field.*) |*own| own else null;
     }
 
+    /// The ones that nobody has touched, if the game has any.
+    fn parkingOf(world: *engine.World) ?*Parking {
+        inline for (engine.entities) |Known| {
+            const info = @typeInfo(Known.Data).@"struct";
+            inline for (info.field_names, info.field_types) |name, Field| if (Field == Parking) {
+                for (&world.pool(Known).places) |*place| if (place.isThere()) return &@field(place.data, name);
+            };
+        }
+        return null;
+    }
+
     pub fn findHeavies(self: Vehicles, low: V3, high: V3, found: *physics.Heavies) void {
         self.each(low, high, found, struct {
             fn add(all: *physics.Heavies, own: *const Chassis, index: usize, life: u16) void {
                 all.add(chassis.heavyOf(own, index, life));
             }
         }.add);
+        if (parkingOf(self.world)) |parked| parking.each(parked, low, high, asking, most, found, physics.Heavies.add);
     }
 
     /// Somebody has bumped into one of them.
     pub fn jolt(heavy: physics.Heavy) void {
+        if (heavy.index >= most) return parking.strike(parkingOf(engine.now.*) orelse return, heavy.index - most, heavy);
         inline for (sorts) |sort| {
             if (heavy.index >= sort.first and heavy.index < sort.first + sort.Known.max) {
                 const place = &engine.now.*.pool(sort.Known).places[heavy.index - sort.first];
@@ -92,18 +109,28 @@ pub const Vehicles = struct {
     }
 
     fn boxesBetween(self: Vehicles, low: V3, high: V3) physics.TurnedBoxes {
+        var list = self.movedBoxesBetween(low, high);
+        if (parkingOf(self.world)) |parked| parking.each(parked, low, high, asking, most, &list, addBoxes);
+        return .{ .list = list.items };
+    }
+
+    /// Without those that nobody has touched.
+    fn movedBoxesBetween(self: Vehicles, low: V3, high: V3) std.ArrayList(TurnedBox) {
         var list: std.ArrayList(TurnedBox) = .initBuffer(&boxes);
         self.each(low, high, &list, struct {
             fn add(all: *std.ArrayList(TurnedBox), own: *const Chassis, _: usize, _: u16) void {
-                const heavy = chassis.heavyOf(own, 0, 0);
-                for (heavy.allBoxes(), 0..) |piece, number| {
-                    const box = all.addOneAssumeCapacity();
-                    box.* = heavy.turnedBox(piece);
-                    box.key += @intCast(number);
-                }
+                addBoxes(all, chassis.heavyOf(own, 0, 0));
             }
         }.add);
-        return .{ .list = list.items };
+        return list;
+    }
+
+    fn addBoxes(all: *std.ArrayList(TurnedBox), heavy: physics.Heavy) void {
+        for (heavy.allBoxes(), 0..) |piece, number| {
+            const box = all.addOneAssumeCapacity();
+            box.* = heavy.turnedBox(piece);
+            box.key += @intCast(number);
+        }
     }
 
     pub fn near(self: Vehicles, low: V3, high: V3, found: *physics.Near) void {
@@ -112,7 +139,10 @@ pub const Vehicles = struct {
 
     pub fn distance(self: Vehicles, from: V3, direction: V3, reach: f32) ?f32 {
         const end = from + direction * splat(reach);
-        return self.boxesBetween(@min(from, end), @max(from, end)).distance(from, direction, reach);
+        const moved: physics.TurnedBoxes = .{ .list = self.movedBoxesBetween(@min(from, end), @max(from, end)).items };
+        const nearest = moved.distance(from, direction, reach);
+        const parked = parkingOf(self.world) orelse return nearest;
+        return parking.distance(parked, from, direction, nearest orelse reach, asking) orelse nearest;
     }
 
     /// How fast that moves on which somebody stands with those feet.
@@ -166,9 +196,11 @@ pub const Vehicles = struct {
 
     /// For the engine.
     pub fn copyTo(self: Vehicles, room: []TurnedBox) usize {
-        const all = self.boxesBetween(-everywhere, everywhere).list;
-        const count = @min(all.len, room.len);
-        @memcpy(room[0..count], all[0..count]);
+        var list = self.movedBoxesBetween(-everywhere, everywhere);
+        const eye: V3 = engine.shared.*.camera.position;
+        if (parkingOf(self.world)) |parked| parking.each(parked, eye - splat(shown_within), eye + splat(shown_within), null, most, &list, addBoxes);
+        const count = @min(list.items.len, room.len);
+        @memcpy(room[0..count], list.items[0..count]);
         for (room[0..count]) |*box| box.has_visitor = true;
         return count;
     }

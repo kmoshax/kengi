@@ -1,0 +1,72 @@
+import driving.*
+import engine.*
+import math.*
+import player.*
+
+/// So many stay as somebody left them.
+const mostUsed = 56
+const seenWithin = 150m
+
+/// So far away those are drawn that nobody has touched, and at most so many of them.
+const drawnWithin = 120m
+const mostDrawn = 90
+
+/// All that can be driven in the city. Only what somebody has touched is a `Vehicle`, so a street full of others costs next to nothing.
+pub entity Fleet(max: 1) {
+    pub parking = Parking()
+
+    /// So that it is there from the beginning.
+    on start {}
+
+    on update {
+        for moving in parking.takeStruck() { Vehicle(kind: kindOf(moving.make), chassis: moving, usedLast: clock) }
+        makeRoom()
+    }
+
+    /// The one that was left longest goes, but not before the eyes of anybody as long as there are others.
+    fn makeRoom() {
+        if Vehicle.all.count <= mostUsed { return }
+
+        let left = Vehicle.all.filter(one => one.isEmpty)
+        send left.sorted(by: one => one.usedLast + (isSeen(one.now().position) ? 10000s : 0s)).first?.goes()
+    }
+
+    fn isSeen(_ place: vec3<m>) -> bool {
+        for player in Player.all { if (player.position - place).length < seenWithin { return true } }
+        return false
+    }
+
+    on entered(by: Player, number: int, seat: int) {
+        if let known = vehicleNumbered(number) {
+            send known.entered(by, seat)
+            return
+        }
+
+        var own = parking.take(number) ?? {
+            send by.refused()
+            return
+        }
+        own.isGone = true
+        Vehicle(kind: kindOf(own.make), chassis: own, riders: [by, null, null, null, null, null], usedLast: clock)
+    }
+
+    on left(by: Player, number: int, wheel: Chassis?) {
+        send vehicleNumbered(number)?.left(by, wheel)
+    }
+
+    on view {
+        let mine = Player.all.find(player => player.isLocal)
+        let eye = mine?.eye ?? 0
+        let around = parking.near(eye, reach: drawnWithin).sorted(by: parked => (parked.place - eye).length)
+        for parked in around.take(mostDrawn) {
+            if parked.number == mine?.wheel?.number { continue }
+            drawVehicle(kindOf(parked.make), parked.chassis())
+        }
+        // Whoever has just taken one drives it before the server has said so.
+        if let wheel = mine?.wheel { if vehicleNumbered(wheel.number) == null { drawVehicle(kindOf(wheel.make), wheel) } }
+    }
+}
+
+pub fn fleet() -> Fleet? => Fleet.all.first
+
+pub fn vehicleNumbered(_ number: int) -> Vehicle? => Vehicle.all.find(one => one.number == number)

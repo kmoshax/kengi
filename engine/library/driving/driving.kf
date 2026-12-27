@@ -72,8 +72,63 @@ pub fn axle(at: m, wide: m, radius: m, steers: float = 0, drives: bool = false, 
 /// One kind of vehicle.
 pub native struct Make {}
 
-/// It belongs into a `const`.
-pub native fn make(_ plan: Plan) -> Make
+/// It belongs into a `const`. One stands at each place of the map that is called `standsAt`: see `Parking`.
+pub native fn make(_ plan: Plan, standsAt: string = "") -> Make
+
+/// All that have stood around since the match began, and that nobody has touched. One entity of the game holds this, and nothing else
+/// is told of them, so there may be thousands. They are solid, but no entities, so the game draws them and asks for whoever is `near`.
+/// As soon as somebody wants something of one, the game takes it from here and puts what it gets into an entity.
+pub struct Parking {
+    taken: [int; 64] = [0; 64]
+    struck: [Struck; 8] = [Struck(); 8]
+
+    /// Those whose middle is not farther away than that.
+    pub fn near(_ place: vec3<m>, reach: m) -> [Parked] => parkedNear(self, place, reach)
+
+    /// The first on this way, and how far away it is.
+    pub fn onWay(from: vec3<m>, along: vec3, reach: m) -> (Parked, m)? => parkedOnWay(self, from, along, reach)
+
+    /// Nothing when somebody has already taken it.
+    pub fn take(_ number: int) -> Chassis? {
+        let parked = parkedNumbered(self, number) ?? return null
+        taken = without(self, number)
+        return parked.chassis()
+    }
+
+    /// Takes all that others have driven into since the last time. They already go where that sends them.
+    pub fn takeStruck() -> [Chassis] {
+        var found: [Chassis] = []
+        for one in struck {
+            var chassis = one.number == 0 ? null : take(one.number)
+            chassis?.velocity += one.faster
+            chassis?.spin += one.spun
+            if let moves = chassis { found.append(moves) }
+        }
+        struck = [Struck(); 8]
+        return found
+    }
+}
+
+/// One that nobody has touched.
+pub struct Parked {
+    pub make: Make
+    pub number: int
+    /// The middle of the ground that it stands on.
+    pub place: vec3<m>
+    pub yaw: rad
+
+    pub fn chassis() -> Chassis {
+        var own = Chassis(make, number)
+        own.stand(at: place, Look(yaw: yaw))
+        return own
+    }
+}
+
+struct Struck {
+    number = 0
+    faster: vec3<m/s> = 0
+    spun: vec3<rad/s> = 0
+}
 
 /// One vehicle: where it is and how it moves. It is solid for everybody, and pushes what has a `Body`.
 pub struct Chassis {
@@ -208,6 +263,10 @@ native fn passing(_ chassis: Chassis, _ entity: Entity) -> Chassis
 native fn speedAt(_ chassis: Chassis, _ body: Box, _ within: m) -> vec3<m/s>?
 native fn revsOf(_ chassis: Chassis) -> float
 native fn wheelNow(_ chassis: Chassis, _ number: int) -> (vec3<m>, rad, rad, rad, m/s, bool)
+native fn parkedNear(_ parking: Parking, _ place: vec3<m>, _ reach: m) -> [Parked]
+native fn parkedOnWay(_ parking: Parking, _ from: vec3<m>, _ along: vec3, _ reach: m) -> (Parked, m)?
+native fn parkedNumbered(_ parking: Parking, _ number: int) -> Parked?
+native fn without(_ parking: Parking, _ number: int) -> [int; 64]
 native fn middleOf(_ make: Make) -> vec3<m>
 native fn wheelsOf(_ make: Make) -> int
 native fn radiusOf(_ make: Make, _ number: int) -> m
