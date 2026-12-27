@@ -1,5 +1,6 @@
 import engine.*
 import math.*
+import sound.*
 import shapes
 import town.*
 
@@ -7,6 +8,10 @@ const high = 330m
 const speed = 80m/s
 /// All have so long to come aboard before the first land is below.
 const boards = 10s
+/// Four propellers. The blades beat the air, and all of it together hums.
+const engines = steady(124dB, [
+    hiss(from: 92Hz, to: 104Hz, rises: 0.7s), hiss(from: 184Hz, to: 206Hz, rises: 0.5s, louder: -6dB), hiss(from: 40Hz, to: 1100Hz, rises: 1.7s, louder: -13dB),
+])
 /// What flies on out of sight.
 const flyOff = 20s
 
@@ -46,7 +51,9 @@ pub struct Flight {
     }
 
     pub fn draw() {
-        if clock < over.y + flyOff { shapes.plane.draw(at: place, facing: lookAlong(way * 1m)) }
+        if clock > over.y + flyOff { return }
+        shapes.plane.draw(at: place, facing: lookAlong(way * 1m))
+        goOn(engines, at: place)
     }
 }
 

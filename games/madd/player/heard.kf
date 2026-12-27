@@ -1,0 +1,63 @@
+import engine.*
+import math.*
+import sound.*
+import town.*
+
+const stepStone = sound(77dB, [blast(3ms), ring(310Hz, fades: 45ms), grains(5, within: 60ms, from: 1800Hz, to: 5200Hz, fades: 14ms, louder: -9dB)])
+const stepWater = sound(80dB, [blast(4ms, louder: -4dB), hiss(from: 250Hz, to: 4000Hz, rises: 30ms, fades: 240ms)])
+const landStone = sound(86dB, [blast(6ms), ring(190Hz, fades: 80ms), hiss(from: 300Hz, to: 3000Hz, rises: 20ms, fades: 160ms, louder: -8dB)])
+const landWater = sound(95dB, [blast(12ms), hiss(from: 120Hz, to: 4500Hz, rises: 25ms, fades: 700ms)])
+
+/// Air that rushes past whoever falls, and a cloth that flutters in it.
+const rush = steady(98dB, [hiss(from: 70Hz, to: 480Hz, rises: 1.3s), hiss(from: 480Hz, to: 3200Hz, rises: 0.8s, louder: -7dB)])
+const flutter = steady(82dB, [hiss(from: 160Hz, to: 900Hz, rises: 0.12s), hiss(from: 900Hz, to: 4200Hz, rises: 0.2s, louder: -10dB)])
+
+/// From one foot to the other.
+const stride = 1.35m
+/// Whatever has begun goes on by itself, so it is only said for so long.
+const fresh = 0.25s
+/// Whoever listens knows where their own feet are.
+const ownFeet = -8dB
+
+struct Tread {
+    isLanding = false
+    isWet = false
+    /// How fast they went or fell, from 0 to 1.
+    force: float
+}
+
+/// What the feet of somebody do that others can hear.
+struct Treads {
+    all = Moments<Tread>()
+    walked: m = 0
+
+    fn follow(_ body: Walker, fell: m/s, _ dt: s) {
+        if !body.isGrounded { return }
+
+        let isWet = sea.depth(body.feet) > 5cm
+        if fell > 2.5m/s { all.add(Tread(isLanding: true, isWet: isWet, force: min(fell / 12m/s, 1))) }
+
+        let pace = (body.velocity.x, body.velocity.z).length
+        walked += pace * dt
+        if walked < stride { return }
+        walked = 0
+        all.add(Tread(isWet: isWet, force: min(pace / run, 1)))
+    }
+
+    fn hear(_ feet: vec3<m>, isMine: bool) {
+        for tread in all.all() {
+            if tread.age > fresh { continue }
+            let what = tread.what
+            let kind = what.isLanding ? (what.isWet ? landWater : landStone) : what.isWet ? stepWater : stepStone
+            play(kind, at: feet, tread.age, louder: (what.force - 1) * 24dB + (isMine ? ownFeet : 0dB))
+        }
+    }
+}
+
+/// The air around somebody who comes out of the sky.
+fn hearAir(_ body: Walker, at: vec3<m>) {
+    if body.isGrounded { return }
+    let speed = body.velocity.length / 1m/s
+    if speed > 16 { goOn(rush, at: at + body.velocity.direction * 1.5m, louder: ramp(speed, from: 64, to: 16) * -26dB) }
+    if body.isGliding { goOn(flutter, at: at + up * 2m) }
+}

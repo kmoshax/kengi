@@ -1,7 +1,6 @@
 import engine.*
 import flight.*
 import hud
-import math.*
 import player.*
 import town.*
 
