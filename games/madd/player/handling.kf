@@ -92,7 +92,7 @@ pub fn handlingOf(loading: float?, wasEmpty: bool, age: s, carried: float = 0) -
 /// the middle of the picture, however wide that is.
 pub fn heldAt(raised: float) -> vec3<m> {
     let low: vec3<m> = (0.115, -0.155, -0.07)m
-    let toNotch = 0.29m
+    let toNotch = 0.38m
     return mix(low, to: (0m, 0m, toNotch) - notch, raised)
 }
 

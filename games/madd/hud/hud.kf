@@ -58,10 +58,11 @@ fn write(_ pane: Pane, _ text: string, at: vec2, size: float, _ color: vec3 = ch
     pane.text(text, at: at, size: size, color, font: font, side: side, strength: strength)
 }
 
+/// Whoever aims has the sights of the rifle instead.
 fn drawSight(_ pane: Pane, _ me: Player) {
     let gap = 0.006 + me.rifle.heat * 0.012 + min(me.velocity.length / 30m/s, 1) * 0.006
     for i in 0..<4 {
-        let arm = pane.turned(by: i * 90deg).faded(to: 1 - me.raised * 0.6)
+        let arm = pane.turned(by: i * 90deg).faded(to: 1 - me.raised)
         arm.box((gap + 0.004, 0), size: (0.0105, 0.0042), soot, strength: 0.35, soft: 0.002)
         arm.box((gap + 0.004, 0), size: (0.008, 0.0019), chalk, strength: 0.9)
     }
@@ -76,7 +77,7 @@ fn drawSight(_ pane: Pane, _ me: Player) {
     }
     // Where the hook would hold.
     if me.ropeRests.isOver && me.rope == null && distanceToWall(me.eye, me.look.forward, reach: hookReach) < hookReach {
-        pane.arc(0, radius: 0.026, width: 0.0018, chalk, toward: 270deg, open: 70deg, strength: 0.8)
+        pane.arc(0, radius: 0.026, width: 0.0018, chalk, toward: 270deg, open: 70deg, strength: 0.8 * (1 - me.raised))
     }
     if let blow = me.blow {
         let left = 1 - ramp(blow.age, from: 0.4s, to: 1s)
