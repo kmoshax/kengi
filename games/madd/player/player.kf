@@ -95,6 +95,14 @@ pub entity Player(max: 64) {
 
     fn act(_ input: Input, _ dt: s) {
         moveSea()
+        // TESTING
+        if clock < 0.2s && slot == 0 {
+            if let there = placeOnMap(wantedRules, 3) {
+                isAboard = false
+                stand(at: there.position + there.look * (-1.2, 0.1, 0.1)m)
+            }
+        }
+        // UNTIL HERE
         if isAboard {
             waitAboard(input)
             return
@@ -278,8 +286,10 @@ pub entity Player(max: 64) {
 
         if isDiving { return }
         let place = inHands()
-        shapes.rifle.draw(at: place, facing: held(), isInFront: true)
-        people.Arms(model: model, eye, look: sight(), holds: holds(place, along: held())).draw()
+        let handling = handling()
+        handling.draw(place, held())
+        for shot in shots.all() { drawCase(place, held(), shot.age, seed: shot.what.seed) }
+        people.Arms(model: model, eye, look: sight(), holds: handling.holds(place, held())).draw()
     }
 
     /// From behind, over the vehicle.
@@ -294,18 +304,21 @@ pub entity Player(max: 64) {
 
     model: people.Model => slot % 2 == 0 ? characters.first : characters.second
 
-    /// The rifle is lowered while it is loaded, and turned up while both hands hold on to the cloth.
+    fn handling() -> Handling => handlingOf(loading: rifle.isLoading ? rifle.loaded : null, wasEmpty: rifle.rounds == 0, age: shots.last?.age ?? 9s)
+
+    /// The rifle is turned to where hands work on it while it is loaded, and up while both hold on to the cloth.
     fn held() -> Look {
-        let loading = rifle.isLoading ? sin(clamp(rifle.loaded, 0, 1) * 180deg) : 0
-        return sight().tilted(-0.45rad * loading + (isGliding ? 0.5rad : 0rad)).leaning(0.35rad * loading)
+        let sight = sight()
+        let turned = handling().turned
+        return Look(yaw: sight.yaw + turned.yaw, pitch: sight.pitch + turned.pitch + (isGliding ? 0.5rad : 0rad), roll: sight.roll + turned.roll)
     }
 
     fn inHands() -> vec3<m> {
-        let step = isGrounded ? min(velocity.length / run, 1) * (1 - raised * 0.8) : 0
+        let step = isGrounded ? min(velocity.length / run, 1) * (1 - raised) : 0
         let beat = clock / 1s * 9rad
         let sway: vec3<m> = (sin(beat) * step * 0.012m, -abs(cos(beat)) * step * 0.012m, 0m)
         let kick = pushOf(shots.last?.age ?? 9s) * 0.03m
-        return eye + sight() * (mix(atHip, to: atEye, smooth(raised)) + sway - (0m, 0m, kick))
+        return eye + sight() * (heldAt(raised: smooth(raised)) + handling().moved + sway - (0m, 0m, kick))
     }
 
     /// Where others see it: at the shoulder.
@@ -313,25 +326,19 @@ pub entity Player(max: 64) {
 
     fn rifleEnd() -> vec3<m> => (isLocal && isAlive ? inHands() : atShoulder()) + held().forward * muzzle
 
-    fn holds(_ place: vec3<m>, along: Look) -> people.Held {
-        return people.Held(
-            begin: place, along, right: people.Grip((0, -0.09, 0.27)m, thick: 0.04m, stands: 1.4rad), left: people.Grip((0, -0.01, 0.6)m, thick: 0.06m),
-        )
-    }
-
     fn drawPerson() {
         let push = (blow?.what ?? 0) * pushOf(blow?.age ?? 9s)
         let own = hereSeen(self)
         let seat = place
         let rests = own != null && out < 0.5
         let holds = isDriving && own != null ? atHelm(vehicleKind.helm, own ?? return)
-            : rests ? holds((own ?? return) * ((seat?.hips ?? 0) + (0.04, -0.24, 0.36)m), along: (own ?? return).facing.tilted(1.3rad))
-            : holds(atShoulder(), along: held())
+            : rests ? handling().holds((own ?? return) * ((seat?.hips ?? 0) + (0.04, -0.24, 0.36)m), (own ?? return).facing.tilted(1.3rad))
+            : handling().holds(atShoulder(), held())
         people.Person(
             model, feet, look, velocity, grounded: isGrounded, face: slot / 2, limp: !isAlive, mood: isAlive ? .angry : .pained, pushed: push,
             holds: isAlive ? holds : null, sits: isAlive && own != null ? chairOf(self, own ?? return) : null,
         ).draw()
-        if isAlive && !isDriving { shapes.rifle.draw(at: holds.begin, facing: holds.along) }
+        if isAlive && !isDriving { shapes.rifleFar.draw(at: holds.begin, facing: holds.along) }
     }
 
     /// Whoever is dead sees from behind who did it, or anybody who is still there.
@@ -371,8 +378,6 @@ pub entity Player(max: 64) {
     }
 }
 
-const atHip: vec3<m> = (0.16, -0.19, 0.12)m
-const atEye: vec3<m> = (0, -0.095, 0.1)m
 const cloths = [rgb(0xc2452d), rgb(0x2b7a9b), rgb(0xdfb13f), rgb(0x4d9460), rgb(0x8a5aa6)]
 
 /// How much waves that somebody sends shake whoever is near.

@@ -3,14 +3,13 @@ import math.*
 import sound.*
 
 const clip = 30
-const loads = 1.8s
+const loads = 2.3s
 const rests = 0.095s
 pub const harm = 15
 pub const headHarm = 30
-pub const muzzle = 0.94m
 
 const bang = sound(139dB, [blast(0.6ms), blast(4ms, louder: -3dB), hiss(from: 200Hz, to: 5200Hz, fades: 110ms, louder: -7dB), ring(310Hz, fades: 90ms, louder: -13dB)])
-const works = sound(76dB, [ring(1500Hz, fades: 50ms), ring(1900Hz, fades: 60ms, after: 0.6s), ring(1200Hz, fades: 70ms, after: 1.35s), ring(2100Hz, fades: 50ms, after: 1.5s)])
+const works = sound(76dB, [ring(1500Hz, fades: 50ms, after: 0.42s), ring(1900Hz, fades: 60ms, after: 0.56s), ring(1200Hz, fades: 70ms, after: 1.36s), ring(2100Hz, fades: 50ms, after: 1.5s)])
 const onWall = sound(98dB, [blast(0.2ms, louder: -2dB), grains(14, within: 150ms, from: 1500Hz, to: 6000Hz, fades: 45ms, louder: -8dB)])
 const onBody = sound(96dB, [blast(0.4ms, louder: -4dB), hiss(from: 90Hz, to: 900Hz, fades: 90ms)])
 pub const felt = sound(112dB, [ring(1650Hz, fades: 40ms, after: 40ms), hiss(from: 2500Hz, to: 8000Hz, fades: 18ms, louder: -5dB, after: 40ms)])

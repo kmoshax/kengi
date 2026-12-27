@@ -1,0 +1,35 @@
+//! Makes shapes of the triangles that rifle.py has written, and says there how to use it.
+import building.*
+import engine.*
+import file
+import json
+
+/// Everything of the rifle has its pictures side by side in one.
+const surface = scanned("maadi", wide: 1m)
+
+/// Each corner is its place, which way it looks and its place on the pictures. Three numbers for each triangle say which they are.
+struct Triangles {
+    corners: [[float]]
+    indices: [int]
+}
+
+fn main(args: [string]) -> void! {
+    if args.count != 2 { fail Failure("rifle, then the file from rifle.py, and the folder for shapes") }
+
+    let things: [string: Triangles] = try json.read(try wait file.read(args[0]))
+    for name, thing in things { save(thing, to: "{args[1]}/{name}") }
+}
+
+fn save(_ thing: Triangles, to: string) {
+    let level = newLevel()
+    level.mesh(thing.corners.map(cornerOf), thing.indices, surface)
+    level.save(to)
+}
+
+fn cornerOf(_ numbers: [float]) -> Corner {
+    return Corner(
+        (numbers[0], numbers[1], numbers[2])m,
+        out: (numbers[3], numbers[4], numbers[5]),
+        on: (numbers[6], numbers[7]),
+    )
+}
