@@ -281,7 +281,7 @@ pub entity Player(max: 64) {
         let handling = handling()
         handling.draw(place, held())
         for shot in shots.all() { drawCase(place, held(), shot.age, seed: shot.what.seed) }
-        people.Arms(model: model, eye, look: sight(), holds: handling.holds(place, held())).draw()
+        people.Arms(model: model, eye, look: sight(), holds: handling.holds(place, held()), tone: tone).draw()
     }
 
     /// From behind, over the vehicle.
@@ -295,6 +295,8 @@ pub entity Player(max: 64) {
     }
 
     model: people.Model => slot % 2 == 0 ? characters.first : characters.second
+    /// Most people here are brown.
+    tone: float => 0.42 + 0.24 * chance(slot)
 
     fn handling() -> Handling => handlingOf(loading: rifle.isLoading ? rifle.loaded : null, wasEmpty: rifle.rounds == 0, age: shots.last?.age ?? 9s)
 
@@ -327,7 +329,7 @@ pub entity Player(max: 64) {
             : rests ? handling().holds((own ?? return) * ((seat?.hips ?? 0) + (0.04, -0.24, 0.36)m), (own ?? return).facing.tilted(1.3rad))
             : handling().holds(atShoulder(), held())
         people.Person(
-            model, feet, look, velocity, grounded: isGrounded, face: slot / 2, limp: !isAlive, mood: isAlive ? .angry : .pained, pushed: push,
+            model, feet, look, velocity, grounded: isGrounded, face: slot / 2, tone: tone, limp: !isAlive, mood: isAlive ? .angry : .pained, pushed: push,
             holds: isAlive ? holds : null, sits: isAlive && own != null ? chairOf(self, own ?? return) : null,
         ).draw()
         if isAlive && !isDriving { shapes.rifleFar.draw(at: holds.begin, facing: holds.along) }
