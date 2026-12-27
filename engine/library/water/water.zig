@@ -148,7 +148,7 @@ pub const Water = struct {
     pub fn depth(_: Self, place: Place) f64 {
         const near: V3 = @floatCast(place);
         if (isDry(near, engine.clock())) return 0;
-        return @max(0, share().surface(near, engine.clock()).height - near[1]);
+        return @max(0, share().surfaceOfWaves(near, engine.clock()).height - near[1]);
     }
 
     pub fn distance(_: Self, from: Place, along: Place, reach: f64) ?f64 {
@@ -190,7 +190,7 @@ pub const Water = struct {
 
     pub fn flow(_: Self, place: Place) Place {
         const near: V3 = @floatCast(place);
-        return if (isDry(near, engine.clock())) @splat(0) else share().surface(near, engine.clock()).flow;
+        return if (isDry(near, engine.clock())) @splat(0) else share().surfaceOfWaves(near, engine.clock()).flow;
     }
 
     pub fn risen(_: Self, place: Place) f64 {

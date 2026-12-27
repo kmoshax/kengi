@@ -4,6 +4,8 @@ import engine.*
 /// All the water there is. Whichever is named, everything here asks about the water that is at the place.
 pub native struct Water {
     /// How far a place is below the surface at this moment. 0 where it is dry.
+    ///
+    /// Wakes do not count, here and in `flow`: every computer sees those a little differently, and people have to swim the same way on all.
     pub native fn depth(_ place: vec3<m>) -> m
     /// Where the water goes at the surface over a place, and how fast.
     pub native fn flow(_ place: vec3<m>) -> vec3<m/s>
