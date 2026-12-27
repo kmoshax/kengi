@@ -25,7 +25,7 @@ float3 film(float3 color) {
     static const float brightest = 4.026069;
     /// What is brighter than this gets brighter, and what is darker gets darker.
     static const float middle = 0.45;
-    static const float contrast = 1.2;
+    static const float contrast = 1.45;
 
     float3 seen = max(mul(toward_grey, max(mul(layers, color), 0)), 1e-10);
     float3 step = saturate((log2(seen) - darkest) / (brightest - darkest));

@@ -11,6 +11,7 @@ import json
 import re
 import struct
 import sys
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -34,7 +35,7 @@ WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
 class Glb:
     def __init__(self, path, area):
-        self.area = area
+        self.area, self.folder = area, path.parent
         raw = path.read_bytes()
         length = struct.unpack_from("<I", raw, 12)[0]
         self.about = json.loads(raw[20:20 + length])
@@ -66,9 +67,25 @@ class Glb:
             made = np.zeros(len(position), VERTEX)
             made["position"], made["normal"] = position, self.read(at["NORMAL"])
             if "TEXCOORD_0" in at:
-                made["uv"] = self.read(at["TEXCOORD_0"])
+                made["uv"] = self.read(at["TEXCOORD_0"]) * self.metres(self.about["materials"][part["material"]])
             made["color"] = np.clip(np.round(self.read(at["COLOR_0"]) * 255), 0, 255) if "COLOR_0" in at else 255 // self.brightest(mesh)
             yield self.about["materials"][part["material"]]["name"], made, self.read(part["indices"]).ravel().astype(np.uint32)
+
+    def picture_of(self, material):
+        """Its file, and how many of it fit into a metre: to the right, and down."""
+        picture = material["pbrMetallicRoughness"].get("baseColorTexture")
+        if not picture:
+            return None, (1, 1)
+        path = self.folder / self.about["images"][self.about["textures"][picture["index"]]["source"]]["uri"]
+        return path, picture.get("extensions", {}).get("KHR_texture_transform", {}).get("scale", (1, 1))
+
+    def metres(self, material):
+        """What makes metres of the numbers at its corners, to the right and down. The engine knows how wide a picture is, and so how high."""
+        path, (right, down) = self.picture_of(material)
+        if not path:
+            return 1, 1
+        width, height = size_of(path)
+        return 1, down / right * height / width
 
     @staticmethod
     def turned(quaternions):
@@ -112,19 +129,23 @@ class City:
     def look(self, glb, name):
         if name not in self.names:
             about = next(one for one in glb.about["materials"] if one["name"] == name)
-            surface = about["pbrMetallicRoughness"]
-            tint, picture = surface["baseColorFactor"][:3], surface.get("baseColorTexture")
+            tint = about["pbrMetallicRoughness"]["baseColorFactor"][:3]
+            path, times = glb.picture_of(about)
             self.names[name] = len(self.looks)
-            self.looks.append((*tint, self.scan(glb, about, picture) if picture else SURFACES.get(name, SMOOTH)))
+            self.looks.append((*tint, self.scan(path, times[0], about) if path else SURFACES.get(name, SMOOTH)))
         return self.names[name]
 
-    def scan(self, glb, about, picture):
-        path = self.folder / glb.about["images"][glb.about["textures"][picture["index"]]["source"]]["uri"]
-        times = picture.get("extensions", {}).get("KHR_texture_transform", {}).get("scale", [1, 1])[0]
+    def scan(self, path, times, about):
         name = "city_" + re.sub(r"\W", "_", path.parent.name)
         prepare(path, self.materials / name, about)
         self.scans.append(struct.pack("<48sfI", name.encode(), 1 / times, 0))
         return FIRST_SCAN + len(self.scans) - 1
+
+
+@cache
+def size_of(path):
+    with Image.open(path) as picture:
+        return picture.size
 
 
 def prepare(path, folder, about):

@@ -123,8 +123,8 @@ float stepsAround(float2 uv, float steps) {
 /// What the eye makes of the light at a place: how much of it it takes in. Dark parts are lifted more than bright ones are held back, but
 /// shade stays shade.
 float takenIn(float3 light, float2 uv) {
-    static const float lifted = 0.5;
-    static const float held_back = 0.35;
+    static const float lifted = 0.28;
+    static const float held_back = 0.2;
     static const float most = 3;
 
     float away = frame.adapted.average - stepsAround(uv, stepsOf(light));
@@ -167,7 +167,7 @@ Looked lookAt(float2 place) {
 void adaptTo(float average) {
     /// How bright an open landscape is by day, and how much light the film then gets.
     static const float usual = 0.4;
-    static const float usual_light = 0.8;
+    static const float usual_light = 0.6;
     /// Of the difference to that, 1 would take away all.
     static const float share = 0.6;
 

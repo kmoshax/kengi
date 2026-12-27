@@ -12,5 +12,5 @@ entity Sky(max: 1) {
 
 /// Late in the afternoon, when walls are warm and shadows long.
 pub fn drawDaylight() {
-    sky(sun: Look(yaw: 2.3rad, pitch: 0.42rad), dust: 0.2)
+    sky(sun: Look(yaw: 2.3rad, pitch: 0.42rad), dust: 0.08)
 }
