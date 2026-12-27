@@ -10,7 +10,8 @@ import vehicle.*
 const names = ["Hassan", "Mona", "Karim", "Salma", "Tarek", "Nour", "Omar", "Laila", "Ziad", "Hana", "Sherif", "Dina", "Fares", "Rana", "Adam", "Yara"]
 
 /// Everybody comes out of the sky.
-const skyHigh = 62m
+/// Whoever comes back does so from here, over streets that are dry.
+const skyHigh = 230m
 const headSize = 0.17m
 
 pub entity Player(max: 64) {
@@ -19,6 +20,8 @@ pub entity Player(max: 64) {
     pub health = 100.0
     calm = Timer()
     pub isAlive = true
+    /// Still in the plane.
+    pub isAboard = false
     pub rifle = Rifle()
     pub power = Power.wave
     pub powerRests = Timer()
@@ -43,7 +46,7 @@ pub entity Player(max: 64) {
     pub name: string => names[slot % names.count]
     /// They are dead now, but not for good.
     pub comesBack: bool => !isAlive && deaths == 1 && (died?.age ?? 0s) < 6s && clock - (died?.age ?? 0s) < lastReturn
-    bounds: Box? => !isAlive ? null : vehicle == null ? body.body : Box(center: eye - up * 0.35m, size: (0.55, 0.95, 0.55)m)
+    bounds: Box? => !isAlive || isAboard ? null : vehicle == null ? body.body : Box(center: eye - up * 0.35m, size: (0.55, 0.95, 0.55)m)
     pub eye: vec3<m> => vehicle == null ? body.eye : eyesRiding() ?? body.eye
     pub chest: vec3<m> => vehicle == null ? feet + up * 1.25m : eye - up * 0.35m
 
@@ -53,12 +56,9 @@ pub entity Player(max: 64) {
     }
 
     fn arrive() {
-        let angle = (slot * 0.382 + deaths * 0.21) * 360deg
-        let from = Look(yaw: angle).forward
-        stand(at: from * (24m + slot % 5 * 6m) + up * skyHigh)
-        begins = Look(yaw: angle + 180deg, pitch: -0.35rad)
-        look = begins
-        velocity = look.flat * 8m/s
+        isAboard = lives == 0 && !flightOfMatch().isOver
+        if isAboard { board() } else { comeBack() }
+        begins = look
         rope = null
         ropeRests = Timer()
         wet = 0
@@ -70,6 +70,21 @@ pub entity Player(max: 64) {
         lives += 1
     }
 
+    /// In the plane, looking out over the city.
+    fn board() {
+        let flight = flightOfMatch()
+        stand(at: flight.place)
+        velocity = flight.velocity
+        look = Look(yaw: lookAlong(flight.way * 1m).yaw, pitch: -0.3rad)
+    }
+
+    fn comeBack() {
+        let from = Look(yaw: (slot * 0.382 + deaths * 0.21) * 360deg)
+        stand(at: dryMiddle() + from.flat * clamp(dryReach() * 0.5, 40m, 500m) + up * skyHigh)
+        look = Look(yaw: from.yaw + 180deg, pitch: -0.5rad)
+        jumpOut(look.flat * 20m/s)
+    }
+
     on update(input, dt) {
         if !isAlive {
             if deaths == 1 && (died?.age ?? 0s) > 5s && clock - (died?.age ?? 0s) < lastReturn && endOfMatch() == null { arrive() }
@@ -79,6 +94,12 @@ pub entity Player(max: 64) {
     }
 
     fn act(_ input: Input, _ dt: s) {
+        moveSea()
+        if isAboard {
+            waitAboard(input)
+            return
+        }
+
         if input.holds(swap) && !wasSwapping { useHands() }
         wasSwapping = input.holds(swap)
         forget(self)
@@ -90,11 +111,22 @@ pub entity Player(max: 64) {
         if !isAlive { return }
 
         if calm.isOver { health = min(100, health + dt / 1s * 12) }
-        let canShoot = !isGliding && (vehicle == null || out >= 1)
+        let canShoot = !isGliding && !isDiving && (vehicle == null || out >= 1)
         raised = approach(raised, to: input.holds(aimed) && !rifle.isLoading && canShoot ? 1 : 0, by: dt / 0.14s)
         if let miss = rifle.use(isPulled: input.holds(fire) && canShoot, wantsLoad: input.holds(load), isAimed: raised > 0.6, dt) { shoot(miss) }
         if input.holds(force) && powerRests.isOver && !wasForced { usePower() }
         wasForced = input.holds(force)
+    }
+
+    fn waitAboard(_ input: Input) {
+        let flight = flightOfMatch()
+        look = input.look
+        stand(at: flight.place)
+        velocity = flight.velocity
+        if !flight.isOver && !(flight.isOpen && input.holds(jump)) { return }
+
+        isAboard = false
+        jumpOut(flight.velocity * 0.6)
     }
 
     /// Takes what lies there, or gets in and out.
@@ -212,28 +244,36 @@ pub entity Player(max: 64) {
         if let hold = rope { drawRope(hold) }
         if isLocal {
             drawDaylight()
+            flightOfMatch().draw()
+            for gift in Gift.all { gift.draw(from: eye) }
             if isAlive {
                 lookOut()
                 return
             }
             watch()
         }
+        if isAboard { return }
         drawPerson()
         if isGliding { drawCloth(at: feet + up * 2.75m) }
     }
 
     fn lookOut() {
+        if isAboard {
+            cameraAround(flightOfMatch().place + up * 5m, far: 34m, look, view: 1.25rad).show()
+            return
+        }
         if vehicle != null && out < 0.5 {
             watchRoad()
             return
         }
 
-        let view = mix(1.28rad + (isGliding || rope != null ? 0.12rad : 0rad), to: 0.75rad, smooth(raised))
+        let view = mix(1.28rad + (isDiving ? 0.3rad : isGliding || rope != null ? 0.12rad : 0rad), to: 0.75rad, smooth(raised))
         let shock = shaken(eye)
         let through = Look(yaw: look.yaw, pitch: sight().pitch + sin(clock / 1s * 47rad) * shock * 0.03rad, roll: sin(clock / 1s * 39rad) * shock * 0.03rad)
         Camera(eye, through, view).show()
         if isGliding { drawCloth(at: eye + up * 1.15m) }
 
+        if isDiving { return }
         let place = inHands()
         shapes.rifle.draw(at: place, facing: held(), isInFront: true)
         people.Arms(model: model, eye, look: sight(), holds: holds(place, along: held())).draw()
@@ -244,9 +284,8 @@ pub entity Player(max: 64) {
         let own = vehicle?.seen() ?? return
         let kind = vehicle?.kind ?? .saloon
         let middle = own.origin + up * kind.high
-        let back = -look.forward
-        let far = (firstWall(middle, back, kind.far + 0.3m)?.distance ?? kind.far + 0.3m) - 0.3m
-        Camera(middle + back * far, look, view: 1.15rad).show()
+        let far = distanceToWall(middle, -look.forward, reach: kind.far + 0.3m) - 0.3m
+        cameraAround(middle, far: far, look, view: 1.15rad).show()
         drawPerson()
     }
 
@@ -344,10 +383,5 @@ fn shaken(_ eye: vec3<m>) -> float {
 }
 
 fn distanceTo(_ place: vec3<m>, from: vec3<m>, _ way: vec3) -> m => ((place - from) - way * (place - from).dot(way)).length
-
-pub fn lookAlong(_ way: vec3<m>) -> Look {
-    let flat: vec3<m> = (way.x, 0m, way.z)
-    return Look(yaw: angle((-way.z, -way.x)), pitch: angle((flat.length, way.y)))
-}
 
 fn smooth(_ part: float) -> float => part * part * (3 - 2 * part)

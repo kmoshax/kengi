@@ -19,14 +19,16 @@ const splat = math.splat;
 const widest_head = 0.18;
 /// A picture that took longer says nothing about how something moves.
 const longest_picture = 0.05;
-/// In metres per second, for every bone of somebody who falls.
-const fastest_fall = 15;
+/// In metres per second, for the hips of somebody who falls from the sky, and for every other bone against them.
+const fastest_fall = 65;
+const fastest_limb = 15;
 /// How far stairs go up in one metre.
 const steepest_stairs = 1.5;
 /// How fast a single one carries somebody up or down who hardly moves, in metres per second.
 const fastest_step = 2.5;
 
-/// How fast a bone may move against the rest of the body, in metres per second. Feet are free of the body, so they count by themselves.
+/// How fast a bone may move against the rest of the body, in metres per second. Feet on the ground are free of the body, so they count by
+/// themselves.
 const Mover = struct { bone: Bone, what: []const u8, fastest: f32, is_free: bool = false };
 const movers = [_]Mover{
     .{ .bone = .hips, .what = "the hips jump", .fastest = 4 },
@@ -81,8 +83,11 @@ pub const Examination = struct {
         if (!can_tell) return;
 
         if (body.limp != null) {
-            for (movers, places, last.places) |mover, now, before| {
-                examiner.tell("a falling body jumps", math.length(now - before) - fastest_fall * dt, 0.06, examiner.bone(mover.bone));
+            comptime std.debug.assert(movers[0].bone == .hips);
+            const fallen = places[0] - last.places[0];
+            examiner.tell("a falling body jumps", math.length(fallen) - fastest_fall * dt, 0.06, examiner.bone(.hips));
+            for (movers[1..], places[1..], last.places[1..]) |mover, now, before| {
+                examiner.tell("a falling body jumps", math.length(now - before - fallen) - fastest_limb * dt, 0.06, examiner.bone(mover.bone));
             }
             return;
         }
@@ -96,7 +101,9 @@ pub const Examination = struct {
         }
         examiner.tell("a body does not move as fast as it says", math.length(strayed), 0.12, body.feet);
         for (movers, bones, last.bones) |mover, now, before| {
-            const jumped = math.length(now - before) - mover.fastest * dt;
+            const hangs = mover.is_free and !examiner.look.grounded;
+            const carried = if (hangs) body.feet - last.feet else splat(0);
+            const jumped = math.length(now - before - carried) - mover.fastest * dt;
             examiner.tell(mover.what, jumped, 0.06, examiner.bone(mover.bone));
         }
     }

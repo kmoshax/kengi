@@ -11,7 +11,7 @@ const V3 = math.V3;
 const splat = math.splat;
 
 /// Faster than that is a jump, in metres each second.
-const fastest = 25;
+const fastest = 45;
 /// Whoever goes further at once was put somewhere else by the game.
 const longest_jump = 1;
 /// The deepest that anything may fall.
