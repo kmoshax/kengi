@@ -23,6 +23,8 @@ pub struct Flight {
     pub over: vec2<s> = (0, 0)
 
     pub place: vec3<m> => placeAt(clock)
+    /// Where whoever is still aboard is. The last ones have to jump over land.
+    pub cabin: vec3<m> => placeAt(min(clock, over.y))
     pub velocity: vec3<m/s> => way * speed
     /// Whether anybody can jump.
     pub isOpen: bool => clock > over.x
@@ -40,7 +42,7 @@ pub struct Flight {
         for i in 0..<240 {
             let time = i * 0.5s
             let below = placeAt(time)
-            if groundAt(below.x, below.z) < -1m { continue }
+            if flat(below - cityMiddle()).length > cityReach() || groundAt(below.x, below.z) < -1m { continue }
             if first == null { first = time }
             flight.over.y = time
         }
@@ -60,6 +62,6 @@ pub struct Flight {
 /// Not always over the middle, and from any side.
 pub fn flightFor(_ luck: int) -> Flight {
     let look = Look(yaw: chance(luck) * 360deg)
-    let aside = look.right * ((chance(luck + 1) - 0.5) * 1200m)
-    return Flight(way: look.flat, begin: cityMiddle + aside + up * high - look.flat * (cityReach + 500m)).starts(boards)
+    let aside = look.right * ((chance(luck + 1) - 0.5) * 0.57 * cityReach())
+    return Flight(way: look.flat, begin: cityMiddle() + aside + up * high - look.flat * (cityReach() + 500m)).starts(boards)
 }

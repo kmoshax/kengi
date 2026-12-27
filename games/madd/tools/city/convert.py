@@ -1,134 +1,68 @@
-"""Makes a map of the engine from a city in two .glb files: near ones with every detail, and far ones with bare houses. Of the whole city it
-also makes the picture city.png for the screen.
+"""Makes a map of the engine from the files of a city. Of the whole city it also makes the picture for the screen, with the name of the map.
 
 python convert.py <folder of the city> <map.kengi> <folder of materials> (<folder of pictures> | <x> <y> <how far>)
 
 With three numbers only those tiles are taken that are so near to a place on the plan, for a small map to try things on.
 
-The files are made of tiles whose names end with their numbers. Whatever stands there more than once is a copy. The engine shows a tile from the
-near file, or the same tile from the far one."""
+The engine shows a tile as it is from near or as it is from far away."""
 import json
 import re
 import struct
 import sys
-from functools import cache
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from area import Area
+import desouk
+import kafrelsheikh
+from glb import ways_of
 from lighter import lighter
 from places import places_of
 from plan import picture_of
-from stops import solids_of
 
 ZIG = Path(__file__).resolve().parents[4] / "engine"
 FIRST_SCAN = 256
 # Surfaces that the engine makes from numbers, for what has no pictures. See `Surface` in engine/shaders/layout.zig.
-SURFACES = {"glass": 21, "iron": 4, "steel": 19, "lamp": 20}
-SMOOTH = 0
-VERTEX = np.dtype([("position", "<3f4"), ("color", "u1", 4), ("normal", "<3f4"), ("joints", "u1", 4), ("uv", "<2f4"), ("weights", "u1", 4), ("open", "<u4")])
-NUMBERS = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
-WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+PANE, CLEAR, IRON, STEEL, LAMP, SMOOTH = 21, 17, 4, 19, 20, 0
+SURFACES = {
+    "glass": PANE, "smoked_glass": PANE, "blue_glass": PANE, "sky_glass": PANE, "clear_glass": CLEAR, "clear_green": CLEAR, "clear_blue": CLEAR,
+    "iron": IRON, "steel": STEEL, "lamp": LAMP, "neon": LAMP, "ceiling_light": LAMP,
+}
+CITIES = {"desouk": desouk.read, "kafrelsheikh": kafrelsheikh.read}
 
 
-class Glb:
-    def __init__(self, path, area):
-        self.area, self.folder = area, path.parent
-        raw = path.read_bytes()
-        length = struct.unpack_from("<I", raw, 12)[0]
-        self.about = json.loads(raw[20:20 + length])
-        self.bytes = memoryview(raw)[28 + length:]
+class Map:
+    """The lists of the file, as they grow."""
 
-    def read(self, number):
-        """Numbers that stand for parts of one are given as floats."""
-        about = self.about["accessors"][number]
-        view = self.about["bufferViews"][about["bufferView"]]
-        kind, width = np.dtype(NUMBERS[about["componentType"]]), WIDTHS[about["type"]]
-        step = view.get("byteStride", kind.itemsize * width)
-        first = view["byteOffset"] + about.get("byteOffset", 0)
-        rows = np.ndarray((about["count"], width), kind, self.bytes, first, (step, kind.itemsize))
-        return rows.astype(np.float32) / np.iinfo(kind).max if about.get("normalized") else rows
-
-    def nodes(self):
-        """The name of each, its tile, its mesh and its copies."""
-        for node in self.about["nodes"]:
-            name, column, row = node["name"].rsplit("_", 2)
-            copies = node.get("extensions", {}).get("EXT_mesh_gpu_instancing")
-            tile = (int(column), int(row))
-            if self.area.has_tile(tile):
-                yield name, tile, node["mesh"], copies and {key: self.read(at) for key, at in copies["attributes"].items()}
-
-    def parts(self, mesh):
-        for part in self.about["meshes"][mesh]["primitives"]:
-            at = part["attributes"]
-            position = self.read(at["POSITION"])
-            made = np.zeros(len(position), VERTEX)
-            made["position"], made["normal"] = position, self.read(at["NORMAL"])
-            if "TEXCOORD_0" in at:
-                made["uv"] = self.read(at["TEXCOORD_0"]) * self.metres(self.about["materials"][part["material"]])
-            made["color"] = np.clip(np.round(self.read(at["COLOR_0"]) * 255), 0, 255) if "COLOR_0" in at else 255 // self.brightest(mesh)
-            yield self.about["materials"][part["material"]]["name"], made, self.read(part["indices"]).ravel().astype(np.uint32)
-
-    def picture_of(self, material):
-        """Its file, and how many of it fit into a metre: to the right, and down."""
-        picture = material["pbrMetallicRoughness"].get("baseColorTexture")
-        if not picture:
-            return None, (1, 1)
-        path = self.folder / self.about["images"][self.about["textures"][picture["index"]]["source"]]["uri"]
-        return path, picture.get("extensions", {}).get("KHR_texture_transform", {}).get("scale", (1, 1))
-
-    def metres(self, material):
-        """What makes metres of the numbers at its corners, to the right and down. The engine knows how wide a picture is, and so how high."""
-        path, (right, down) = self.picture_of(material)
-        if not path:
-            return 1, 1
-        width, height = size_of(path)
-        return 1, down / right * height / width
-
-    @staticmethod
-    def turned(quaternions):
-        """The three ways that x, y and z go."""
-        x, y, z, w = quaternions.T
-        right = np.stack([1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)], 1)
-        up = np.stack([2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)], 1)
-        back = np.stack([2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)], 1)
-        return right, up, back
-
-    def brightest(self, mesh):
-        """What all colours of its corners are divided by."""
-        return int(self.about["meshes"][mesh].get("extras", {}).get("color_room", 1))
-
-
-class City:
-    def __init__(self, folder, materials):
-        self.folder, self.materials = folder, materials
+    def __init__(self, town, materials):
+        self.town, self.materials = town, materials
         self.vertices, self.indices, self.parts, self.kinds, self.copies, self.dyes = [], [], [], [], [], []
         self.vertex_count = self.index_count = 0
         self.names, self.looks, self.scans = {}, [], []
 
-    def add_part(self, glb, material, vertices, indices):
-        self.parts.append((self.index_count, len(indices), self.look(glb, material), 0))
+    def add_part(self, material, vertices, indices):
+        self.parts.append((self.index_count, len(indices), self.look(material), 0))
         self.vertices.append(vertices)
         self.indices.append((indices + self.vertex_count).astype("<u4"))
         self.vertex_count += len(vertices)
         self.index_count += len(indices)
 
-    def add_joined(self, glb, pieces):
+    def add_joined(self, parts):
         """Parts of one material become one. Gives the first and how many."""
         first = len(self.parts)
         by_material = {}
-        for material, vertices, indices in pieces:
+        for material, vertices, indices in parts:
             by_material.setdefault(material, []).append((vertices, indices))
         for material, several in by_material.items():
             starts = np.cumsum([0] + [len(vertices) for vertices, _ in several])
-            self.add_part(glb, material, np.concatenate([one[0] for one in several]), np.concatenate([one[1] + start for one, start in zip(several, starts)]))
+            self.add_part(material, np.concatenate([one[0] for one in several]), np.concatenate([one[1] + start for one, start in zip(several, starts)]))
         return first, len(self.parts) - first
 
-    def look(self, glb, name):
+    def look(self, name):
         if name not in self.names:
-            about = next(one for one in glb.about["materials"] if one["name"] == name)
+            glb = next(glb for glb in self.town.files if name in glb.materials)
+            about = glb.materials[name]
             tint = about["pbrMetallicRoughness"]["baseColorFactor"][:3]
             path, times = glb.picture_of(about)
             self.names[name] = len(self.looks)
@@ -136,16 +70,10 @@ class City:
         return self.names[name]
 
     def scan(self, path, times, about):
-        name = "city_" + re.sub(r"\W", "_", path.parent.name)
+        name = f"{path.parents[2].name}_{re.sub(r'\W', '_', path.parent.name)}"
         prepare(path, self.materials / name, about)
         self.scans.append(struct.pack("<48sfI", name.encode(), 1 / times, 0))
         return FIRST_SCAN + len(self.scans) - 1
-
-
-@cache
-def size_of(path):
-    with Image.open(path) as picture:
-        return picture.size
 
 
 def prepare(path, folder, about):
@@ -166,78 +94,44 @@ def prepare(path, folder, about):
             link.symlink_to(file.resolve())
 
 
-def placed(vertices, copies, number):
-    right, up, back = (way[number] * copies["SCALE"][number] for way in Glb.turned(copies["ROTATION"]))
-    made = vertices.copy()
-    x, y, z = vertices["position"].T
-    made["position"] = copies["TRANSLATION"][number] + x[:, None] * right + y[:, None] * up + z[:, None] * back
-    x, y, z = vertices["normal"].T
-    normal = x[:, None] * right + y[:, None] * up + z[:, None] * back
-    made["normal"] = normal / np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
-    made["color"][:, :3] = np.clip(vertices["color"][:, :3] * copies["_COLOR_0"][number][:3], 0, 255)
-    return made
-
-
-def tiles_of(glb, wanted):
-    """All triangles of each tile. Copies are laid down as triangles."""
-    tiles = {}
-    for name, tile, mesh, copies in glb.nodes():
-        if not wanted(name, copies):
-            continue
-        for material, vertices, indices in glb.parts(mesh):
-            here = tiles.setdefault(tile, [])
-            if copies is None:
-                here.append((material, vertices, indices))
-            else:
-                here += [(material, placed(vertices, copies, number), indices) for number in range(len(copies["TRANSLATION"]))]
-    return tiles
-
-
-def convert(near, far, houses, area, folder, materials):
-    city = City(folder, materials)
+def convert(town, materials):
+    made = Map(town, materials)
 
     # What is seen from everywhere comes first, then the tiles, and the kinds last.
-    for pieces in tiles_of(near, lambda name, copies: copies is None and name == "landmark").values():
-        city.add_joined(near, pieces)
-    ground = tiles_of(near, lambda name, copies: copies is None and name == "ground")
-    ground = {tile: [piece for piece in pieces if piece[0] != "water"] for tile, pieces in ground.items()}
-    details, bare = tiles_of(near, lambda name, copies: copies is None and name in ("city", "wires")), tiles_of(far, lambda name, copies: True)
-    for more, of in ((ground, details), (lighter(ground), bare)):
-        for tile, pieces in more.items():
-            of.setdefault(tile, []).extend(pieces)
+    made.add_joined(town.always)
+    bare = lighter(town.ground, town.fine_ground)
     cells = []
-    for tile in sorted(tile for tile in set(details) | set(bare) if details.get(tile) or bare.get(tile)):
-        corners = np.concatenate([vertices["position"] for _, vertices, _ in details.get(tile, []) + bare.get(tile, [])])
-        spans = [*city.add_joined(near, details.get(tile, [])), *city.add_joined(far, bare.get(tile, []))]
-        cells.append((tile, struct.pack("<3f3f4I", *corners.min(axis=0), *corners.max(axis=0), *spans)))
+    for tile in sorted({*town.ground, *town.near, *town.far}):
+        near = town.ground.get(tile, []) + town.near.get(tile, [])
+        far = bare.get(tile, []) + town.far.get(tile, [])
+        if near or far:
+            corners = np.concatenate([part.vertices["position"] for part in near + far])
+            cells.append((tile, struct.pack("<3f3f4I", *corners.min(axis=0), *corners.max(axis=0), *made.add_joined(near), *made.add_joined(far))))
 
+    glb = town.files[0]
     known, copy_count, spans = {}, 0, {}
-    for name, tile, mesh, copies in sorted(near.nodes(), key=lambda node: node[1]):
-        if copies is None or name.startswith("vehicles."):
-            continue
+    for name, tile, mesh, copies in sorted(town.copies, key=lambda node: node.tile):
         if mesh not in known:
-            known[mesh] = len(city.kinds)
-            city.kinds.append((name, *city.add_joined(near, near.parts(mesh))))
+            known[mesh] = len(made.kinds)
+            made.kinds.append((name, *made.add_joined(glb.parts(mesh))))
         first, count = spans.get(tile, (copy_count, 0))
         spans[tile] = (first, count + len(copies["TRANSLATION"]))
         copy_count += len(copies["TRANSLATION"])
-        ways = [way * copies["SCALE"] for way in Glb.turned(copies["ROTATION"])]
-        rows = np.column_stack([copies["TRANSLATION"], *ways]).astype("<f4")
-        city.copies.append(np.concatenate([rows.view("<u4"), np.full((len(rows), 1), known[mesh], "<u4")], axis=1))
-        city.dyes.append(copies["_COLOR_0"][:, :3] * near.brightest(mesh))
-    brightest = near.brightest(0)
+        rows = np.column_stack([copies["TRANSLATION"], *ways_of(copies)]).astype("<f4")
+        made.copies.append(np.concatenate([rows.view("<u4"), np.full((len(rows), 1), known[mesh], "<u4")], axis=1))
+        made.dyes.append(copies["_COLOR_0"][:, :3] * glb.brightest(mesh))
     return {
-        "vertices": np.concatenate(city.vertices).tobytes(),
-        "indices": np.concatenate(city.indices).tobytes(),
-        "parts": np.array(city.parts, "<u4").tobytes(),
-        "kinds": b"".join(struct.pack("<12sII", name.split(".")[-1].encode()[:12], first, count) for name, first, count in city.kinds),
-        "copies": np.concatenate(city.copies).tobytes(),
-        "dyes": np.concatenate([np.full((1, 3), brightest), *city.dyes]).astype("<f4").tobytes(),
+        "vertices": np.concatenate(made.vertices).tobytes(),
+        "indices": np.concatenate(made.indices).tobytes(),
+        "parts": np.array(made.parts, "<u4").tobytes(),
+        "kinds": b"".join(struct.pack("<12sII", name.split(".")[-1].encode()[:12], first, count) for name, first, count in made.kinds),
+        "copies": np.concatenate(made.copies).tobytes(),
+        "dyes": np.concatenate([np.full((1, 3), glb.brightest()), *made.dyes]).astype("<f4").tobytes(),
         "cells": b"".join(about + struct.pack("<2I", *spans.get(tile, (0, 0))) for tile, about in cells),
-        "material": b"".join(struct.pack("<3fI", *look) for look in city.looks),
-        "scans": b"".join(city.scans),
-        **solids_of(near, houses),
-        "places": places_of(json.loads((folder / "vehicles.json").read_text()), houses, area),
+        "material": b"".join(struct.pack("<3fI", *look) for look in made.looks),
+        "scans": b"".join(made.scans),
+        **town.solids.sections(),
+        "places": places_of(town),
     }
 
 
@@ -280,12 +174,10 @@ def write(path, sections):
 def main():
     folder, path, materials = map(Path, sys.argv[1:4])
     is_whole = len(sys.argv) == 5
-    area = Area(folder, None if is_whole else [float(number) for number in sys.argv[4:]])
-    near, far = Glb(folder / "desouk.glb", area), Glb(folder / "desouk_far.glb", area)
-    houses = [house for house in json.loads((folder / "houses.json").read_text()) if area.has(house["outline"][:1])[0]]
-    sections = convert(near, far, houses, area, folder, materials)
+    town = CITIES[folder.name](folder, None if is_whole else [float(number) for number in sys.argv[4:]])
+    sections = convert(town, materials)
     if is_whole:
-        picture_of(near, houses).save(Path(sys.argv[4]) / "city.png")
+        picture_of(town).save(Path(sys.argv[4]) / f"{path.stem}.png")
     write(path, sections)
     print({name: f"{len(body) / 1e6:.1f} MB" for name, body in sections.items()})
 

@@ -45,13 +45,16 @@ pub entity Match(max: 1) {
     on view { moveSea() }
 }
 
-/// Some street that is not at the edge of the city, and not at the mosque.
+/// Some street that is not at the edge of the city, and not where nobody fights.
 fn lastDryPlace(_ luck: int) -> vec3<m> {
+    let middle = cityMiddle()
+    let quiet = peace()
     for i in 0..<200 {
         let place = placeOnMap("gift", luck % 1000 + i)?.position ?? 0
-        if flat(place - cityMiddle).length < 1100m && flat(place - mosque).length > 300m { return flat(place) }
+        let isQuiet = quiet != null && flat(place - (quiet ?? 0)).length < 300m
+        if flat(place - middle).length < cityReach() * 0.52 && !isQuiet { return flat(place) }
     }
-    return 0
+    return middle
 }
 
 pub fn endOfMatch() -> Moment<Player?>? => theMatch()?.end

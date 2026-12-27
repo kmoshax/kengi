@@ -1,4 +1,4 @@
-"""Where things are that the game asks the map for: who comes in, what can be driven, and what lies around to be found."""
+"""Where things are that the game asks the map for: what can be driven, what lies around to be found, and how far the land goes."""
 import struct
 
 import numpy as np
@@ -10,30 +10,30 @@ BESIDE = 2.6
 FREE = 0.6
 
 
-def places_of(vehicles, houses, area):
-    vehicles = [one for one in vehicles if area.has((one["x"], one["y"]))[0]]
-    plan = np.array([(one["x"], one["y"]) for one in vehicles])
-
-    made = [place("start", 96, 0, 148, 0)]
-    made += [place(one["kind"], one["x"], one["z"], one["y"], one["turn"]) for one in vehicles]
-    made += [place("gift", x, 0.9, y, 0) for x, y in spread(beside(vehicles, plan, houses), GIFTS * len(plan) // 2000 + 8)]
+def places_of(town):
+    x, y = town.middle
+    made = [place("middle", x, 0, y), place("edge", x + town.reach, 0, y)]
+    if town.peace:
+        made.append(place("peace", town.peace[0], 0, town.peace[1]))
+    made += [place(one.kind, one.x, one.z, one.y, one.turn) for one in town.vehicles]
+    made += [place("gift", x, 0.9, y) for x, y in spread(beside(town.vehicles, town.houses), GIFTS * len(town.vehicles) // 2000 + 8)]
     return b"".join(made)
 
 
-def place(name, x, up, y, turn):
+def place(name, x, up, y, turn=0.0):
     return struct.pack("<3fff12s", x, up, -y, turn, 0, name.encode())
 
 
-def beside(vehicles, plan, houses):
+def beside(vehicles, houses):
     """Places in the street next to what stands there, where nothing else is."""
-    turns = np.array([one["turn"] for one in vehicles])
+    plan = np.array([(one.x, one.y) for one in vehicles])
+    turns = np.array([one.turn for one in vehicles])
     found = plan + BESIDE * np.column_stack([np.cos(turns), np.sin(turns)])
-    walls = shapely.STRtree([shapely.Polygon(house["outline"]).buffer(FREE) for house in houses])
-    in_wall = np.zeros(len(found), bool)
-    in_wall[walls.query(shapely.points(found), predicate="intersects")[0]] = True
-    near = shapely.STRtree(shapely.points(plan)).query(shapely.points(found), predicate="dwithin", distance=BESIDE - 0.2)[0]
-    in_wall[near] = True
-    return found[~in_wall]
+    walls = shapely.STRtree([shapely.Polygon(house.outline).buffer(FREE) for house in houses])
+    is_taken = np.zeros(len(found), bool)
+    is_taken[walls.query(shapely.points(found), predicate="intersects")[0]] = True
+    is_taken[shapely.STRtree(shapely.points(plan)).query(shapely.points(found), predicate="dwithin", distance=BESIDE - 0.2)[0]] = True
+    return found[~is_taken]
 
 
 def spread(points, count):

@@ -7,8 +7,10 @@ import player.*
 import screen.*
 import town.*
 
-/// From the middle of the picture of the city to its edges. tools/city/plan.py draws it.
-const pictureReach = 2600m
+/// From the middle of the picture of a city to its edges, for each metre that the land goes. tools/city/plan.py draws it.
+const pictureReach = 1.25
+/// How much of a city one sees who looks at all of it.
+const wholeReach = 1.05
 const paper = rgb(0x1b2a30)
 
 /// How much of the city is seen in the corner, from its middle to its edges.
@@ -26,7 +28,7 @@ struct Plan {
     fn at(_ place: vec3<m>) -> vec2 => ((place.x - middle.x) / 1m, (middle.z - place.z) / 1m) * scale
 
     fn draw(_ me: Player) {
-        pane.picture(pictures.city, at: at(0), size: pictureReach / 1m * 2 * scale)
+        pane.picture(level == "campus" ? pictures.campus : pictures.desouk, at: at(cityMiddle()), size: cityReach() / 1m * pictureReach * 2 * scale)
         drawDry()
         let flight = flightOfMatch()
         if !flight.isOver {
@@ -58,7 +60,7 @@ fn drawPlan(_ pane: Pane, _ me: Player) {
     if hands.holds(plan) {
         let size = 0.88
         pane.box(0, size: (size, size), paper, strength: 0.96, corner: 0.004)
-        Plan(pane: pane.within(0, size: (size, size)), middle: cityMiddle, scale: size / 4400).draw(me)
+        Plan(pane: pane.within(0, size: (size, size)), middle: cityMiddle(), scale: size / (cityReach() / 1m * wholeReach * 2)).draw(me)
         return
     }
 

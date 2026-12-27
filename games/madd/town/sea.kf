@@ -7,10 +7,15 @@ import water.*
 pub struct Stage {
     pub begins: s
     pub ends: s
-    /// The streets are dry then for whoever is nearer to that place. Less than 0 when even the place itself is under water.
-    pub dry: m
+    /// How much of the way out to the shores is dry then, from the place where it ends.
+    part: float
+    /// How deep that place itself is under water.
+    deep: m = 0m
     /// Nowhere is it higher than this over the streets.
     high: m
+
+    /// The streets are dry then for whoever is nearer to that place. Less than 0 when even the place itself is under water.
+    pub dry: m => part * cityReach() - deep / steep
 }
 
 const calm = -3.2m
@@ -19,14 +24,14 @@ const steep = 0.01
 
 /// Roofs that are far out drown one after the other, and the last stage leaves nothing.
 pub const stages = [
-    Stage(begins: 100s, ends: 190s, dry: 1400m, high: 5m),
-    Stage(begins: 240s, ends: 310s, dry: 800m, high: 8m),
-    Stage(begins: 370s, ends: 430s, dry: 420m, high: 11m),
-    Stage(begins: 490s, ends: 540s, dry: 200m, high: 14m),
-    Stage(begins: 600s, ends: 640s, dry: 70m, high: 17m),
-    Stage(begins: 690s, ends: 720s, dry: -180m, high: 20m),
-    Stage(begins: 760s, ends: 790s, dry: -700m, high: 24m),
-    Stage(begins: 830s, ends: 890s, dry: -6000m, high: 56m),
+    Stage(begins: 100s, ends: 190s, part: 0.67, high: 5m),
+    Stage(begins: 240s, ends: 310s, part: 0.38, high: 8m),
+    Stage(begins: 370s, ends: 430s, part: 0.2, high: 11m),
+    Stage(begins: 490s, ends: 540s, part: 0.1, high: 14m),
+    Stage(begins: 600s, ends: 640s, part: 0.035, high: 17m),
+    Stage(begins: 690s, ends: 720s, part: 0, deep: 1.8m, high: 20m),
+    Stage(begins: 760s, ends: 790s, part: 0, deep: 7m, high: 24m),
+    Stage(begins: 830s, ends: 890s, part: 0, deep: 60m, high: 56m),
 ]
 
 pub const sea = water(level: calm, waves: 0.5m, color: rgb(0x1d5a5f), sight: 6m, ground: groundAt, tides: tidesOf(stages))
@@ -44,7 +49,7 @@ fn tidesOf(_ all: [Stage]) -> [Tide] {
 
 /// How far around the last dry place the streets are dry.
 pub fn dryReach(at: s = clock) -> m {
-    var reach = 2 * cityReach
+    var reach = 2 * cityReach()
     for stage in stages { reach = mix(reach, to: stage.dry, ramp(at, from: stage.begins, to: stage.ends)) }
     return reach
 }

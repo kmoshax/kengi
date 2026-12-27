@@ -4,39 +4,40 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import shapely
 
-LEFT_OUT = ("kerb", "marks", "sand_edge", "steel", "marble")
+from glb import Part
+
 # Nobody sees from far away where an edge is a hand away from its place.
 CLOSE_ENOUGH = 0.25
 
 
-def lighter(tiles):
-    """The same tiles with less in each. A tile is a list of (material, vertices, indices)."""
+def lighter(tiles, left_out):
+    """The same tiles with less in each. A tile is a list of `Part`, and `left_out` are materials."""
+    tiles = {tile: [part for part in parts if part.material not in left_out] for tile, parts in tiles.items()}
     with ProcessPoolExecutor() as workers:
         return dict(zip(tiles, workers.map(lighter_tile, tiles.values(), chunksize=4)))
 
 
-def lighter_tile(pieces):
+def lighter_tile(parts):
     made = []
-    for material, vertices, indices in pieces:
-        if material in LEFT_OUT:
-            continue
+    for material, vertices, indices in parts:
         corners = vertices[indices].reshape(-1, 3)
         place = corners["position"]
         up = np.cross(place[:, 1] - place[:, 0], place[:, 2] - place[:, 0])
         doubled = np.linalg.norm(up, axis=1)
         looks_up = up[:, 1] > 0.5 * doubled
         is_level = looks_up & (np.ptp(place[:, :, 1], axis=1) < 0.01)
-        slopes = corners[looks_up & ~is_level & (doubled > 0.2)].ravel()
-        if len(slopes):
-            made.append((material, slopes, np.arange(len(slopes), dtype=np.uint32)))
+        is_even = (np.ptp(corners["color"][:, :, 0].astype(int), axis=1) == 0)
+        as_they_are = corners[looks_up & ~(is_level & is_even) & (doubled > 0.2)].ravel()
+        if len(as_they_are):
+            made.append(Part(material, as_they_are, np.arange(len(as_they_are), dtype=np.uint32)))
 
-        level = corners[is_level & (doubled > 1e-4)]
+        level = corners[is_level & is_even & (doubled > 1e-4)]
         looks = np.column_stack([np.round(level["position"][:, 0, 1] * 20), level["color"][:, 0]]).astype(int)
         for look in np.unique(looks, axis=0):
             same = level[(looks == look).all(axis=1)]
             joined = joined_level(same)
             if len(joined):
-                made.append((material, joined, np.arange(len(joined), dtype=np.uint32)))
+                made.append(Part(material, joined, np.arange(len(joined), dtype=np.uint32)))
     return made
 
 
