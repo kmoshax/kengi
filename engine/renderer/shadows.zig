@@ -1,5 +1,5 @@
 //! The shadow maps of the sun or the moon, and those of the rain, which tell what lies under a roof. All of them follow the eye, and each
-//! reaches farther than the one before it.
+//! reaches farther than the one before it. The last one is only for what is held right before the eye.
 const std = @import("std");
 const math = @import("math");
 const shaders = @import("shaders");
@@ -20,6 +20,9 @@ const far_roof_pause = 8;
 const depth = shaders.shadow_depth;
 
 pub const Shadows = struct {
+    /// The number of the map for what is held right before the eye.
+    pub const front = shaders.front_map;
+
     /// All maps, side by side.
     image: vk.Image,
     maps: [map_count]Map = @splat(.{}),
@@ -59,12 +62,17 @@ pub const Shadows = struct {
         }
 
         reach = shaders.finest_roof;
-        for (self.maps[sun_count..], sun_count.., 0..) |*map, number, roof| {
+        for (self.maps[sun_count..front], sun_count.., 0..) |*map, number, roof| {
             const is_due = frame.weather.is_there != 0 and (roofHasTurn(roof, count) or map.isLeftBehind(frame.eye, reach));
             if (is_due) map.follow(frame.eye, frame.weather.toward_sky, reach, size);
             self.due.setValue(number, is_due);
             reach *= shaders.roof_growth;
         }
+
+        reach = shaders.front_reach;
+        const before_eye = @as(V3, frame.eye) + @as(V3, frame.forward) * splat(reach);
+        self.maps[front].follow(before_eye, frame.sun_direction, reach, size);
+        self.due.set(front);
         for (&frame.suns, self.maps) |*sun, map| sun.* = map.sun;
     }
 

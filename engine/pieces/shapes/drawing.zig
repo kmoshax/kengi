@@ -41,7 +41,7 @@ pub const Piece = struct {
     things: Range = .{},
     /// Panes that one sees through. They throw no shadow.
     clear_things: Range = .{},
-    /// Those that are drawn in front of everything. They throw no shadow.
+    /// Those that are drawn in front of everything. They throw a shadow only on each other.
     things_in_front: Range = .{},
     gpa: std.mem.Allocator = undefined,
 
@@ -124,6 +124,10 @@ pub const Piece = struct {
             .shadow => {
                 vk.use(canvas.commands, self.pipelines.get(.shadow));
                 canvas.draw(self.things);
+            },
+            .shadow_in_front => {
+                vk.use(canvas.commands, self.pipelines.get(.shadow));
+                canvas.draw(self.things_in_front);
             },
             .solid, .late => {
                 vk.use(canvas.commands, self.pipelines.get(.solid));

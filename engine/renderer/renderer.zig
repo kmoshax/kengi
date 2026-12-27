@@ -694,8 +694,12 @@ pub const Renderer = struct {
             const of_map = canvas.of(@intCast(1 + number));
             of_map.say(0, .{ 0, 0 });
             pass.beginShadows(canvas.commands, self.shadows.image, self.shadows.areaOf(number));
-            drawBoxes(canvas.commands, self.boxes.get(.shadow), counts.boxes);
-            self.drawPieces(&of_map, .shadow);
+            if (number == Shadows.front) {
+                self.drawPieces(&of_map, .shadow_in_front);
+            } else {
+                drawBoxes(canvas.commands, self.boxes.get(.shadow), counts.boxes);
+                self.drawPieces(&of_map, .shadow);
+            }
             pass.end(canvas.commands, &.{self.shadows.image});
         }
     }

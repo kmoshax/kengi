@@ -11,6 +11,12 @@ float4 broughtToFront(float4 place) {
     return place;
 }
 
+/// How far away something really is that seems so far away in the picture.
+float reallyFar(float seems) {
+    if (seems > front_ends) return seems;
+    return picture_begins * (1 - depth_of_front) / max(picture_begins / seems - depth_of_front, 1e-5);
+}
+
 /// Where a place in the world seems to be then. No wall takes the light from there.
 float3 placeInFront(float3 world) {
     float far = dot(world - frame.eye, frame.forward);

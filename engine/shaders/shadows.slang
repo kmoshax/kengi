@@ -1,5 +1,6 @@
 // The shadow maps of the sun or the moon, and those of the rain. They lie side by side in one picture, and each reaches farther than the
 // one before it.
+import front;
 import spline;
 __exported import frame;
 
@@ -58,8 +59,24 @@ float3 beforeSurface(float3 position, float3 normal, int map) {
     return position + normal * shadowTexel(map) * 1.5;
 }
 
+/// The same for a place that seems so far ahead because it is drawn in front of everything. Only what is there as well shades it.
+float unshadedInFront(float3 position, float3 normal, float ahead) {
+    float3 really = frame.eye + (position - frame.eye) * (reallyFar(ahead) / ahead);
+    float texel = 2 * front_reach * frame.shadow_texel;
+    float3 place = placeInShadowMap(front_map, really + normal * texel * 1.5);
+    bool is_outside = max(abs(place.x), abs(place.y)) > 0.98;
+    return is_outside ? 1 : softLightAt(front_map, place);
+}
+
 /// How much light reaches a surface past everything that throws a shadow, from 0 to 1.
 float unshaded(float3 position, float3 normal) {
+    float ahead = dot(position - frame.eye, frame.forward);
+    bool is_in_front = ahead > 0 && ahead <= front_ends;
+    float light = unshadedInWorld(position, normal);
+    return is_in_front && light > 0 ? light * unshadedInFront(position, normal, ahead) : light;
+}
+
+float unshadedInWorld(float3 position, float3 normal) {
     // From here on the next map takes over, little by little.
     static const float border = 0.85;
 

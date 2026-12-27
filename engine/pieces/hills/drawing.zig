@@ -59,7 +59,7 @@ pub const Piece = struct {
         vk.use(canvas.commands, self.pipelines.get(switch (stage) {
             .shadow => .shadow,
             .solid, .late => .solid,
-            .stain, .clear => return,
+            .shadow_in_front, .stain, .clear => return,
         }));
         vk.device.CmdBindIndexBuffer(canvas.commands, land.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
         canvas.draw(self.things);

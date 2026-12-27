@@ -63,9 +63,9 @@ pub const Piece = struct {
         const crowd = if (self.crowd) |*crowd| crowd else return;
         if (stage == .stain) return;
         vk.device.CmdBindIndexBuffer(canvas.commands, crowd.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
-        if (stage == .shadow) {
+        if (stage == .shadow or stage == .shadow_in_front) {
             vk.use(canvas.commands, self.pipelines.get(.shadow));
-            return crowd.drawShadows(canvas);
+            return crowd.drawShadows(canvas, if (stage == .shadow) .bodies else .arms);
         }
         for (std.enums.values(Way)) |way| {
             if (way.isClear() != (stage == .clear)) continue;

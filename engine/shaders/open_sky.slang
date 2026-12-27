@@ -6,7 +6,7 @@ static const int no_roof_map = -1;
 
 /// The finest map of the roofs that holds a point.
 int roofMapOf(float3 position) {
-    for (int map = shadow_maps; map < all_maps; map++) {
+    for (int map = shadow_maps; map < shadow_maps + roof_maps; map++) {
         float3 place = placeInShadowMap(map, position);
         if (max(abs(place.x), abs(place.y)) < 0.98) return map;
     }

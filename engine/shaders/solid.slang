@@ -1,5 +1,6 @@
 // Lights everything solid, once for each pixel, from what the pieces told about it.
 import air;
+import front;
 import lit;
 import mirror;
 import murk;
@@ -15,15 +16,16 @@ static bool looks_behind = thing != 0;
 
 /// How open a place is to its surroundings, from 0 to 1, for light that comes from everywhere. Along a few lines through the pixel it
 /// finds how high things rise on both sides, and what is left between those two horizons is counted exactly (Jimenez and others,
-/// "Practical Real-Time Strategies for Accurate Indirect Occlusion", 2016). `turn` is a different number for each pixel.
-float openToSurroundings(int2 pixel, float2 pixel_size, float3 position, float3 normal, float far, float turn) {
-    static const float reach = 0.8;
+/// "Practical Real-Time Strategies for Accurate Indirect Occlusion", 2016). Nothing farther away than `reach` counts. `turn` is a different
+/// number for each pixel.
+float openToSurroundings(int2 pixel, float2 pixel_size, float3 position, float3 normal, float reach, float turn) {
     static const int line_count = 2;
     static const int step_count = 4;
     static const float half_turn = 3.14159265;
 
     int2 size = int2(frame.drawn);
     float3 to_eye = normalize(-position);
+    float far = dot(position, frame.forward);
     float radius = min(reach / (far * frame.tan_y) * 0.5 * size.y, 256);
     float sum = 0;
     for (int i = 0; i < line_count; i++) {
@@ -46,7 +48,7 @@ float openToSurroundings(int2 pixel, float2 pixel_size, float3 position, float3 
             float2 offset = on_screen * (part * part * radius + 1.5);
             for (int side = 0; side < 2; side++) {
                 int2 there = clamp(int2(pixel + 0.5 + (side == 0 ? offset : -offset)), 0, size - 1);
-                float3 to_there = wayThrough((there + 0.5) * pixel_size) * distanceAt(there) - position;
+                float3 to_there = wayThrough((there + 0.5) * pixel_size) * reallyFar(distanceAt(there)) - position;
                 float long = length(to_there);
                 float near = saturate(2 - 2 * long / reach);
                 float height = dot(to_there, to_eye) / max(long, 1e-4);
@@ -88,16 +90,16 @@ void air(uint3 id : SV_DispatchThreadID) {
     float2 pixel_size = 1 / float2(size);
     float far = distanceAt(pixel);
     float3 way = wayThrough((pixel + 0.5) * pixel_size);
-    float3 position = way * far;
     // Sixteen patterns next to each other, which are blurred together later.
     float turn = frac(((id.x & 3) * 4 + (id.y & 3) * 7) / 16.0 + 0.03);
 
     float open = 1;
-    // What is in front of everything is pressed together, so nothing can be known about the space in it.
-    if (far > front_ends && far < 80) {
+    if (far < 80) {
         float3 normal = seenAt(pixel).normal;
-        if (dot(normal, position) > 0) normal = -normal;
-        open = openToSurroundings(pixel, pixel_size, position, normal, far, turn);
+        if (dot(normal, way) > 0) normal = -normal;
+        // Hands and whatever is in them shade each other from near by.
+        float reach = far > front_ends ? 0.8 : 0.16;
+        open = openToSurroundings(pixel, pixel_size, way * reallyFar(far), normal, reach, turn);
     }
     float light = 0;
     if (frame.dust > 0.02) light = sunInAir(way, far, turn);

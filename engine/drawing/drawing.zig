@@ -43,9 +43,9 @@ pub const Room = @import("room.zig").Room;
 pub const Things = @import("things.zig").Things;
 pub const View = @import("views").View;
 
-/// What is drawn at one moment: what throws a shadow, what hides everything behind it, the things of that which the picture before had
+/// What is drawn at one moment: what throws a shadow, what does that right before the eye, what hides everything behind it, the things of that which the picture before had
 /// hidden, what lies on all of them like paint, and what lets everything shine through.
-pub const Stage = enum { shadow, solid, late, stain, clear };
+pub const Stage = enum { shadow, shadow_in_front, solid, late, stain, clear };
 
 /// One picture while it is prepared.
 pub const Shot = struct {

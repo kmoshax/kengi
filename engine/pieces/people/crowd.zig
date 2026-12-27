@@ -52,7 +52,7 @@ pub const Crowd = struct {
     shown_count: usize = 0,
     /// What there is of them to draw.
     bodies: Ranges = .initFill(.initFill(.{})),
-    /// The same of those who see only their own arms. Arms without a body would throw a strange shadow.
+    /// The same of those who see only their own arms. Arms without a body would throw a strange shadow, except on each other.
     arms: Ranges = .initFill(.initFill(.{})),
 
     const Ranges = std.EnumArray(Way, std.EnumArray(Sides, Range));
@@ -235,11 +235,12 @@ pub const Crowd = struct {
     }
 
     /// Everything solid throws one, from both sides.
-    pub fn drawShadows(self: *const Crowd, canvas: *const drawing.Canvas) void {
+    pub fn drawShadows(self: *const Crowd, canvas: *const drawing.Canvas, whose: enum { bodies, arms }) void {
+        const ranges = if (whose == .bodies) &self.bodies else &self.arms;
         device.CmdSetCullMode(canvas.commands, c.VK_CULL_MODE_NONE);
         for (std.enums.values(Way)) |way| {
             if (!way.throwsShadow()) continue;
-            for (std.enums.values(Sides)) |sides| canvas.draw(self.bodies.get(way).get(sides));
+            for (std.enums.values(Sides)) |sides| canvas.draw(ranges.get(way).get(sides));
         }
     }
 };

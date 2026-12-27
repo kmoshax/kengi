@@ -374,7 +374,11 @@ pub const shadow_growth = 4;
 pub const roof_maps = 2;
 pub const finest_roof = 20;
 pub const roof_growth = 10;
-pub const all_maps = shadow_maps + roof_maps;
+/// What is drawn in front of everything throws its shadow only on itself, through a last and very fine map. It reaches so many metres
+/// around a place that lies as many ahead of the eye.
+pub const front_map = shadow_maps + roof_maps;
+pub const front_reach = 0.6;
+pub const all_maps = front_map + 1;
 /// Metres from the eye toward the light and away from it. Nothing that throws a shadow or gets one is farther away.
 pub const shadow_depth = 20000;
 
