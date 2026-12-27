@@ -44,12 +44,14 @@ pub struct Handling {
         moved = mix(moved, to: at, part)
     }
 
-    /// The magazine goes out ahead and down, and another one comes back the same way.
+    /// The magazine goes out ahead and down, and another one comes back the same way. The rifle is upright again before the hand is back at the
+    /// wood, or the arm would have to come from the side.
     fn load(_ done: float, wasEmpty: bool) {
-        let shows = during(done, 0, 0.16, 0.84, 1)
+        let shows = during(done, 0, 0.16, wasEmpty ? 0.84 : 0.66, wasEmpty ? 1 : 0.92)
+        let lies = during(done, 0, 0.16, 0.6, 0.78)
         let swaps = during(done, 0.18, 0.26, 0.58, 0.66)
         let works = wasEmpty ? during(done, 0.7, 0.78, 0.9, 0.98) : 0
-        turnTo(Look(yaw: 0.16rad, pitch: (0.2 - 0.05 * swaps - 0.08 * works) * 1rad, roll: (-0.5 + 0.22 * works) * 1rad), at: (-0.035, 0.045, -0.015)m, shows)
+        turnTo(Look(yaw: 0.16rad, pitch: (0.2 - 0.05 * swaps - 0.08 * works) * 1rad, roll: -0.5rad * lies), at: (-0.035, 0.045, -0.015)m, shows)
 
         tipped = 0.5rad * swaps
         fed = (-0.1, -0.34, -0.12)m * during(done, 0.25, 0.39, 0.43, 0.59)
