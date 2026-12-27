@@ -95,14 +95,6 @@ pub entity Player(max: 64) {
 
     fn act(_ input: Input, _ dt: s) {
         moveSea()
-        // TESTING
-        if clock < 0.2s && slot == 0 {
-            if let there = placeOnMap(wantedRules, 3) {
-                isAboard = false
-                stand(at: there.position + there.look * (-1.2, 0.1, 0.1)m)
-            }
-        }
-        // UNTIL HERE
         if isAboard {
             waitAboard(input)
             return
