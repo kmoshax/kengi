@@ -1,0 +1,39 @@
+//! What people hold, and what weak walls are built of.
+import building.*
+import engine.*
+
+const forward: vec3 = (0, 0, -1)
+const paint = Material(color: rgb(0x3c4038), surface: .plaster)
+const dark = Material(color: rgb(0x1c1d1e), surface: .plaster)
+const blued = Material(color: rgb(0x55585c), surface: .steel)
+const mark = Material(color: rgb(0xd9782b), surface: .plaster)
+const clay = Material(color: rgb(0xa9593f), surface: .brick)
+const mortar = Material(color: rgb(0xb5a48e), surface: .concrete)
+
+/// It begins at its butt and goes on along -z. Its barrel is at height 0.
+fn makeRifle() {
+    let gun = newThing(seed: 3)
+    gun.board((0.036, 0.11, 0.03)m, lay(-0.03m, 0.015m), dark, bevel: 5mm)
+    gun.board((0.028, 0.05, 0.2)m, lay(-0.015m, 0.12m), paint, bevel: 6mm)
+    gun.board((0.042, 0.085, 0.27)m, lay(-0.005m, 0.34m), paint, bevel: 7mm)
+    gun.board((0.046, 0.066, 0.24)m, lay(0m, 0.59m), dark, bevel: 9mm)
+    gun.board((0.048, 0.008, 0.16)m, lay(-0.02m, 0.59m), mark, bevel: 2mm)
+    gun.board((0.02, 0.012, 0.42)m, lay(0.046m, 0.42m), dark, bevel: 2mm)
+    gun.board((0.024, 0.17, 0.06)m, lay(-0.12m, 0.42m), dark, bevel: 5mm, taper: 0.9)
+    gun.board((0.03, 0.11, 0.042)m, lay(-0.09m, 0.27m), dark, bevel: 8mm)
+    gun.board((0.034, 0.034, 0.07)m, lay(0.072m, 0.36m), dark, bevel: 6mm)
+    gun.turned([(0, 0)mm, (0, 9)mm, (190, 9)mm, (190, 13)mm, (240, 13)mm, (240, 5)mm, (200, 5)mm], lay(0m, 0.7m), blued)
+    let shape = newLevel()
+    shape.put(gun, Frame())
+    shape.save("shapes/rifle")
+}
+
+fn makeBrick() {
+    let brick = newLevel()
+    brick.block(from: (-0.392, -0.392, -0.1)m, to: (0.392, 0.392, 0.1)m, mortar, solid: false)
+    brick.block(from: (-0.388, -0.388, -0.135)m, to: (0.388, 0.388, 0.135)m, clay, solid: false)
+    brick.save("shapes/brick")
+}
+
+/// So far over the barrel and ahead of the butt.
+fn lay(_ over: m, _ ahead: m) -> Frame => lying((0m, over, -ahead), above: up, ahead: forward)

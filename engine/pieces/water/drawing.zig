@@ -83,12 +83,12 @@ pub const Piece = struct {
 
         const here = shot.room.take(layout.Sea, 1) orelse return error.NoRoom;
         here.items[0] = .{
-            .bodies = try describeBodies(share, shot.room),
-            .calm_level = levelNear(share, shot.frame.eye),
+            .bodies = try describeBodies(share, clock, shot.room),
+            .calm_level = levelNear(share, clock, shot.frame.eye),
             .clock = time,
             .waves = try wavesNow(share, time, shot.room),
             .squares = try squares.describe(share, shot.room),
-            .patches = try self.findPatches(share, shot),
+            .patches = try self.findPatches(share, clock, shot),
             .coast = self.coast.?.address,
             .calm = self.calm.?.painting.pixels.address.as(layout.Pixel),
             .coast_spacing = share.coast.spacing,
@@ -147,17 +147,18 @@ pub const Piece = struct {
         return @intFromBool(share.has_sea);
     }
 
-    fn describeBodies(share: *const Share, room: *drawing.Room) !shaders.At(layout.Body) {
+    fn describeBodies(share: *const Share, clock: f64, room: *drawing.Room) !shaders.At(layout.Body) {
         const list = room.take(layout.Body, share.pool_count + firstPool(share)) orelse return error.NoRoom;
         if (share.has_sea) list.items[0] = .{
             .color = share.look.color,
-            .level = share.look.level,
+            .level = share.levelOf(&share.look, clock),
             .thickness = thicknessOf(share.look),
             .depth = 0,
             .low = @splat(-endless),
             .high = @splat(endless),
             .share = 1,
             .is_sea = 1,
+            .risen = share.risen(clock),
         };
         for (list.items[firstPool(share)..], share.allPools()) |*body, *pool| body.* = .{
             .color = pool.look.color,
@@ -168,13 +169,14 @@ pub const Piece = struct {
             .high = .{ pool.high[0], pool.high[2] },
             .share = share.shareOf(pool.look),
             .is_sea = 0,
+            .risen = 0,
         };
         return list.address;
     }
 
     /// One mirror has to do for the whole picture, so it is the one of the water that is nearest.
-    fn levelNear(share: *const Share, eye: V3) f32 {
-        var level = share.look.level;
+    fn levelNear(share: *const Share, clock: f64, eye: V3) f32 {
+        var level = share.levelOf(&share.look, clock);
         var nearest: f32 = if (share.has_sea) @abs(eye[1] - level) else std.math.inf(f32);
         for (share.allPools()) |*pool| {
             const far = math.length(eye - @min(@max(eye, @as(V3, pool.low)), @as(V3, pool.high)));
@@ -185,14 +187,14 @@ pub const Piece = struct {
         return level;
     }
 
-    fn findPatches(self: *Piece, share: *const Share, shot: *const drawing.Shot) !shaders.At(layout.Patch) {
+    fn findPatches(self: *Piece, share: *const Share, clock: f64, shot: *const drawing.Shot) !shaders.At(layout.Patch) {
         const room = shot.room.take(layout.Patch, most_patches) orelse return error.NoRoom;
         var patches: Patches = .{
             .out = room.items,
             .view = .{ .frame = shot.frame },
             .margin = 2,
             .body = 0,
-            .level = share.look.level,
+            .level = share.levelOf(&share.look, clock),
             .low = @splat(-endless),
             .high = @splat(endless),
         };
@@ -246,7 +248,7 @@ const Calm = struct {
 fn fillWithMurk(shot: *const drawing.Shot, share: *const Share, clock: f64) void {
     const eye: V3 = shot.frame.eye;
     const look = share.lookAt(eye) orelse return;
-    const lowest: V3 = .{ eye[0], @min(eye[1], look.level - 0.01), eye[2] };
+    const lowest: V3 = .{ eye[0], @min(eye[1], share.levelOf(look, clock) - 0.01), eye[2] };
     if (shot.shared.isDry(lowest)) return;
 
     const surface = share.surface(eye, clock);

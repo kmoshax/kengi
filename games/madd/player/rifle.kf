@@ -1,0 +1,103 @@
+import engine.*
+import math.*
+import sound.*
+
+const clip = 30
+const loads = 1.8s
+const rests = 0.095s
+pub const harm = 15
+pub const headHarm = 30
+pub const muzzle = 0.94m
+
+const bang = sound(139dB, [blast(0.6ms), blast(4ms, louder: -3dB), hiss(from: 200Hz, to: 5200Hz, fades: 110ms, louder: -7dB), ring(310Hz, fades: 90ms, louder: -13dB)])
+const works = sound(76dB, [ring(1500Hz, fades: 50ms), ring(1900Hz, fades: 60ms, after: 0.6s), ring(1200Hz, fades: 70ms, after: 1.35s), ring(2100Hz, fades: 50ms, after: 1.5s)])
+const onWall = sound(98dB, [blast(0.2ms, louder: -2dB), grains(14, within: 150ms, from: 1500Hz, to: 6000Hz, fades: 45ms, louder: -8dB)])
+const onBody = sound(96dB, [blast(0.4ms, louder: -4dB), hiss(from: 90Hz, to: 900Hz, fades: 90ms)])
+pub const felt = sound(112dB, [ring(1650Hz, fades: 40ms, after: 40ms), hiss(from: 2500Hz, to: 8000Hz, fades: 18ms, louder: -5dB, after: 40ms)])
+
+pub struct Rifle {
+    pub rounds = clip
+    rest = Timer()
+    /// How much it has heated up, from 0 to 1. A hot one misses more.
+    pub heat = 0.0
+    pub isLoading = false
+
+    /// From 0 to 1 while it is loaded.
+    pub loaded: float => isLoading ? 1 - rest.left / loads : 1
+
+    /// How far the bullet may miss that leaves it now, if one does.
+    fn use(isPulled: bool, wantsLoad: bool, isAimed: bool, _ dt: s) -> rad? {
+        heat = max(0, heat - dt / 0.5s)
+        if !rest.isOver { return null }
+
+        if isLoading {
+            isLoading = false
+            rounds = clip
+        }
+        if rounds == 0 || wantsLoad && rounds < clip {
+            isLoading = true
+            rest = after(loads)
+            return null
+        }
+        if !isPulled { return null }
+
+        rounds -= 1
+        rest = after(rests)
+        let miss = (isAimed ? 0.003rad : 0.016rad) + heat * (isAimed ? 0.008rad : 0.02rad)
+        heat = min(1, heat + 0.13)
+        return miss
+    }
+}
+
+pub struct Shot {
+    pub from: vec3<m>
+    pub place: vec3<m>
+    pub out: vec3
+    pub victim: Player? = null
+    pub isHead = false
+    pub stuff: Stuff = .unknown
+
+    way: vec3 => (place - from).direction
+    seed: int => round(place.x / 1mm) + round(place.z / 1mm) * 31
+}
+
+/// `end` is where the rifle ends now.
+fn drawShot(_ shot: Shot, _ age: s, end: vec3<m>, isMine: bool) {
+    if age < 0.25s {
+        play(bang, at: end, age)
+        play(shot.victim == null ? onWall : onBody, at: shot.place + shot.out * 0.05m, age)
+        if isMine && shot.victim != null { tell(felt, age) }
+    }
+    if age < 0.05s {
+        let left = 1 - age / 0.05s
+        light(end, width: 0.4m, reach: 8m, (4.5, 2.6, 1.1) * left)
+        flame(end, to: end + shot.way * 0.4m, width: 0.2m, (16, 7, 2) * left)
+    }
+    if age < 0.07s {
+        let whole = (shot.place - end).length
+        let far = min(whole, 5m + age * 700m/s)
+        glow(from: end + shot.way * far, to: end + shot.way * clamp(far - 12m, 1.5m, far), width: 0.02m, (5, 3.2, 1.3))
+    }
+    if shot.victim == null { drawDust(shot, age) }
+}
+
+fn drawDust(_ shot: Shot, _ age: s) {
+    if shot.out.length < 0.5 || age > 0.6s { return }
+
+    let left = 1 - age / 0.6s
+    smoke(at: shot.place + shot.out * (0.08m + age * 0.8m/s), width: 0.12m + age * 0.9m/s, rgb(0xc8b89c), thickness: 0.5 * left * left)
+    for i in 0..<5 {
+        let speed = (shot.out + (chance(shot.seed + i) - 0.5, chance(shot.seed + i + 9), chance(shot.seed + i + 19) - 0.5) * 1.4) * 2.6m/s
+        box(at: shot.place + speed * age - up * 4.9m/s/s * age * age, size: (0.022, 0.022, 0.022)m * left, rgb(0x9c8870))
+    }
+}
+
+/// How much of its push a shot still has.
+fn pushOf(age: s) -> float => (1 - exp(-age / 0.015s)) * exp(-age / 0.1s) * 1.5
+
+/// Somewhere in a circle around the way ahead.
+fn missed(_ look: Look, by: rad, _ seed: int) -> vec3 {
+    let angle = chance(seed) * 360deg
+    let far = by * power(chance(seed + 1), 0.6)
+    return Look(yaw: look.yaw + cos(angle) * far, pitch: look.pitch + sin(angle) * far).forward
+}

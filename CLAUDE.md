@@ -6,7 +6,7 @@ Three projects that live side by side. Read `GOAL.md` for what we are building.
 |---|---|---|
 | `engine/` | a game engine with no editor, in Zig 0.17.1, and its libraries for games in kaflang | the language, in `engine/library/` |
 | `kaflang/` | our programming language, with its compiler in Zig | nothing |
-| `games/` | in kaflang: `mokaa/`, a shooter for many people, `waha/`, a small world of blocks, `course/`, where people walk over everything that gives feet trouble, `yard/`, seen from above and played with a free mouse, which keeps the engine from taking every game for a shooter, and `herd/`, a dog and two thousand sheep | `engine/` |
+| `games/` | in kaflang: `mokaa/`, a shooter for many people, `waha/`, a small world of blocks, `course/`, where people walk over everything that gives feet trouble, `yard/`, seen from above and played with a free mouse, which keeps the engine from taking every game for a shooter, `herd/`, a dog and two thousand sheep, and `madd/`, a city that the sea swallows while everybody fights in it | `engine/` |
 
 `engine/` knows no game: no word such as weapon, team or crouch belongs there. `kaflang/` knows neither games nor engines. Each has a
 `CLAUDE.md` of its own.

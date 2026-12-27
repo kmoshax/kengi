@@ -78,6 +78,8 @@ pub const Body = extern struct {
     /// How much of the height of the waves is here.
     share: f32,
     is_sea: u32,
+    /// How much higher the tide has lifted it than it stood when its coast was measured.
+    risen: f32,
 };
 
 /// All water in one picture.

@@ -1,0 +1,16 @@
+import engine.*
+import math.*
+import weather.*
+
+entity Sky(max: 1) {
+    skies = Skies()
+
+    on start { skies.begin(with: Weather(clouds: 0.4, wind: (1.5, 0, 0.6)m/s)) }
+
+    on view { skies.show() }
+}
+
+/// Late in the afternoon, when walls are warm and shadows long.
+pub fn drawDaylight() {
+    sky(sun: Look(yaw: 2.3rad, pitch: 0.42rad), dust: 0.2)
+}

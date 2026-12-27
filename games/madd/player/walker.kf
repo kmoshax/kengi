@@ -1,0 +1,138 @@
+import engine.*
+import madd.*
+import math.*
+import town.*
+import walking
+
+pub const run = 7m/s
+const legs = walking.Legs(grip: 60m/s/s, drift: 16m/s/s, leap: 6.4m/s, gravity: 17m/s/s)
+/// Whoever has thrown themself or was thrown keeps their speed.
+const loose = walking.Legs(grip: 60m/s/s, drift: 5m/s/s, leap: 6.4m/s, gravity: 17m/s/s)
+const pulled = walking.Legs(grip: 200m/s/s, drift: 200m/s/s, gravity: 0m/s/s)
+
+const glideSpeed = 11.5m/s
+const glideFalls = 3.2m/s
+
+pub const hookReach = 40m
+const hookSpeed = 23m/s
+pub const hookRests = 3.5s
+const hookGivesUp = 2.4s
+
+/// A hook that holds somewhere, and the rope to it.
+pub struct Rope {
+    pub place: vec3<m>
+    /// Out of what it holds.
+    out: vec3
+    pub began: s
+}
+
+/// Runs, jumps, swims, hangs on a rope and glides on a cloth.
+pub struct Walker {
+    using legsAndBody = walking.Walker(size: (0.6, 1.8, 0.6)m, eyes: 1.66m)
+    pub rope: Rope? = null
+    /// When it can be thrown again.
+    pub ropeRests = Timer()
+    pub isGliding = false
+    /// Until then somebody flies on the way that they were thrown.
+    flies = Timer()
+    left: s = 0
+    /// How long the head has been hardly above the water.
+    pub wet: s = 0
+
+    pub body: Box => legsAndBody.body
+
+    /// Gives how fast they hit the ground.
+    fn go(_ input: Input, _ dt: s, past: Entity) -> m/s {
+        look = input.look
+        useRope(input, past)
+        let fell = -velocity.y
+        let wasInAir = !isGrounded
+        let depth = sea.depth(position)
+
+        if let hold = rope {
+            follow(hold, input, dt)
+        } else if depth > 0m {
+            isGliding = false
+            let rise = input.holds(jump) ? 3m/s : 0m/s
+            swim(input.way * 3.4m/s, dt, rise: rise, depth: depth, flow: sea.flow(position), legs: legs)
+        } else {
+            walkOrGlide(input, dt)
+        }
+        left = isGrounded ? 0s : left + dt
+        wet = depth > 0m ? wet + dt : max(0s, wet - dt * 3)
+        return isGrounded && wasInAir ? fell : 0m/s
+    }
+
+    fn walkOrGlide(_ input: Input, _ dt: s) {
+        let wade = 1 - 0.45 * ramp(sea.depth(feet), from: 0.1m, to: 0.9m)
+        isGliding = !isGrounded && input.holds(jump) && (isGliding || left > 0.3s && velocity.y < 0m/s)
+        if !isGliding {
+            walk(input.way * run * wade, dt, jumps: input.holds(jump), legs: flies.isOver ? legs : loose)
+            return
+        }
+
+        // Without a wish they go on where they look.
+        let wanted = input.way.length > 0.1 ? input.way : look.flat * 0.75
+        velocity.y = max(velocity.y, -glideFalls)
+        walk(wanted * glideSpeed, dt, legs: walking.Legs(drift: 22m/s/s, gravity: 9m/s/s))
+    }
+
+    fn useRope(_ input: Input, _ past: Entity) {
+        if rope != null || !ropeRests.isOver || !input.holds(pull) { return }
+
+        let hit = firstWall(eye, look.forward, hookReach) ?? return
+        if hit.distance < 2m { return }
+        rope = Rope(place: hit.place, out: hit.out, began: clock)
+        isGliding = false
+    }
+
+    /// Straight to it, and over the edge when there is one just above.
+    fn follow(_ hold: Rope, _ input: Input, _ dt: s) {
+        let goal = hold.place + hold.out * 0.5m + (hold.out.y > 0.5 ? up * 0.9m : 0m)
+        let way = goal - position
+        let flown = velocity
+        let wanted = velocity.approach(way.direction * hookSpeed, by: 95m/s/s * dt)
+        velocity = (velocity.x, wanted.y, velocity.z)
+        let before = position
+        walk((wanted.x, 0m/s, wanted.z), dt, legs: pulled)
+
+        let isThere = way.length < 1.3m
+        let isHeld = clock - hold.began > 0.25s && (position - before).length < 3m/s * dt
+        let letsGo = clock - hold.began > 0.2s && input.holds(jump)
+        if !isThere && !isHeld && !letsGo && clock - hold.began < hookGivesUp { return }
+
+        rope = null
+        ropeRests = after(hookRests)
+        if letsGo && !isThere { fly(flown + up * 3m/s) } else { climbOver(hold) }
+    }
+
+    fn climbOver(_ hold: Rope) {
+        if hold.out.y > 0.5 {
+            fly(velocity * 0.3)
+            return
+        }
+
+        let inward: vec3 = (-hold.out.x, 0, -hold.out.z)
+        let edge = edgeAbove(inward) ?? {
+            fly(up * 4m/s)
+            return
+        }
+        // Just fast enough to get the feet over it.
+        fly(up * sqrt(2 * 17m/s/s * (edge - feet.y + 0.5m)) + inward * 4.5m/s)
+    }
+
+    /// How high the wall ends, if that is near.
+    fn edgeAbove(_ inward: vec3) -> m? {
+        for step in 0..<12 {
+            let high = feet.y + 0.3m + step * 0.3m
+            let from: vec3<m> = (position.x, high, position.z)
+            if distanceToWall(from, inward, reach: 1.6m) > 1.5m { return high }
+        }
+        return null
+    }
+
+    fn fly(_ speed: vec3<m/s>) {
+        velocity = speed
+        flies = after(0.7s)
+    }
+}

@@ -50,9 +50,14 @@ pub const Pool = extern struct {
 
 pub const most_pools = 64;
 
+/// So much higher than its level the sea stands then. From one of them to the next it rises or falls steadily.
+pub const Tide = extern struct { at: f32, rise: f32 };
+
+pub const most_tides = 32;
+
 /// What a game says about all its water.
 pub const Wanted = struct {
-    sea: ?struct { look: Look, ground: Coast.Ground } = null,
+    sea: ?struct { look: Look, ground: Coast.Ground, tides: []const Tide } = null,
     pools: []const Pool = &.{},
 
     /// Waves are made once, for the highest of all.
@@ -81,6 +86,8 @@ pub const Share = extern struct {
     has_sea: bool,
     /// Of the sea.
     look: Look,
+    tide_count: u32,
+    tides: [most_tides]Tide,
     pool_count: u32,
     pools: [most_pools]Pool,
     wave_height: f32,
@@ -99,7 +106,9 @@ pub const Share = extern struct {
         for (self.allPools(), wanted.pools) |*made, *pool| if (!std.meta.eql(made.*, pool.*)) return false;
 
         const sea = wanted.sea orelse return !self.has_sea;
-        return self.has_sea and std.meta.eql(self.look, sea.look) and self.coast.isOver(sea.look.level, sea.ground);
+        if (!self.has_sea or self.tide_count != sea.tides.len) return false;
+        for (self.allTides(), sea.tides) |made, tide| if (!std.meta.eql(made, tide)) return false;
+        return std.meta.eql(self.look, sea.look) and self.coast.isOver(sea.look.level, sea.ground);
     }
 
     pub fn make(self: *Share, wanted: Wanted) void {
@@ -110,6 +119,8 @@ pub const Share = extern struct {
         self.has_sea = wanted.sea != null;
         if (wanted.sea) |sea| {
             self.look = sea.look;
+            self.tide_count = @intCast(sea.tides.len);
+            @memcpy(self.tides[0..sea.tides.len], sea.tides);
             self.coast.make(sea.look.level, sea.ground, .{ .wind = wind, .period = self.breakers.pause() });
         }
         self.pool_count = @intCast(wanted.pools.len);
@@ -123,6 +134,38 @@ pub const Share = extern struct {
 
     pub fn allPools(self: *const Share) []const Pool {
         return self.pools[0..self.pool_count];
+    }
+
+    fn allTides(self: *const Share) []const Tide {
+        return self.tides[0..self.tide_count];
+    }
+
+    /// How much higher the sea stands than its level at some moment.
+    pub fn risen(self: *const Share, clock: f64) f32 {
+        const tides = self.allTides();
+        if (tides.len == 0) return 0;
+
+        var last = tides[0];
+        for (tides) |next| {
+            if (clock < next.at) {
+                const part = (clock - last.at) / @max(next.at - last.at, 1e-3);
+                return std.math.lerp(last.rise, next.rise, math.clamp(@as(f32, @floatCast(part)), 0, 1));
+            }
+            last = next;
+        }
+        return last.rise;
+    }
+
+    /// Where the surface of the water with this look would be without waves.
+    pub fn levelOf(self: *const Share, look: *const Look, clock: f64) f32 {
+        return if (look == &self.look) look.level + self.risen(clock) else look.level;
+    }
+
+    /// The coast as the tide has made it.
+    fn coastAt(self: *const Share, place: V2, clock: f64) Coast.Here {
+        var here = self.coast.at(place);
+        here.point.depth += self.risen(clock);
+        return here;
     }
 
     /// The highest one that does not lie above the place.
@@ -149,7 +192,7 @@ pub const Share = extern struct {
 
     /// The surface over a place at some moment, whether there is water or not.
     pub fn surface(self: *const Share, place: V3, clock: f64) Surface {
-        const depth = if (self.poolAt(place)) |pool| pool.depth() else self.coast.at(.{ place[0], place[2] }).point.depth;
+        const depth = if (self.poolAt(place)) |pool| pool.depth() else self.coastAt(.{ place[0], place[2] }, clock).point.depth;
         const wake = self.pushes.at(&self.rings, .{ place[0], place[2] }, inPeriod(clock));
         const share = wakeShare(depth);
 
@@ -173,13 +216,13 @@ pub const Share = extern struct {
         const time = inPeriod(clock);
         if (self.poolAt(place)) |pool| return self.surfaceOfPool(pool, on_map, time);
 
-        const here = self.coast.at(on_map);
+        const here = self.coastAt(on_map, clock);
         const open = self.waves.at(on_map, self.openShare(here.point), time);
         const breaker = self.breakers.at(here, time);
 
         const slope = open.slope + breaker.slope;
         return .{
-            .height = self.look.level + open.height + breaker.height,
+            .height = self.levelOf(&self.look, clock) + open.height + breaker.height,
             .away = math.normalize(V3{ -slope[0], 1, -slope[1] }),
             .flow = open.flow + breaker.flow,
         };

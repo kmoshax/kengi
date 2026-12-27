@@ -24,7 +24,13 @@ pub native struct Water {
 /// The large waves are so high from trough to crest. Deep water has the `color`, and nothing in it is seen from farther than `sight`.
 /// `ground` says how high the ground is at x and z. From that comes where waves rise, break and run up a beach, and which places they do
 /// not reach. It has to give the same for the same place, because every computer asks for itself.
-pub native fn water(level: m, waves: m, color: vec3, sight: m, ground: fn(m, m) -> m) -> Water
+pub native fn water(level: m, waves: m, color: vec3, sight: m, ground: fn(m, m) -> m, tides: [Tide] = []) -> Water
+
+/// The sea stands so much higher than its level at this time of the match. From one of them to the next it rises or falls steadily.
+pub struct Tide {
+    pub at: s
+    pub rise: m
+}
 
 /// Still water that the map holds under this name, in as many places as it likes: canals, ponds, flooded cellars. It ends at their sides.
 /// The rest is said as for the sea, which a game may have besides.

@@ -1,0 +1,82 @@
+import engine.*
+import math.*
+import sound.*
+import town.*
+
+/// What somebody can do besides shooting. None of them kills: they open a way to do so, and everybody around notices.
+pub enum Power(title: string, color: vec3, rests: s) {
+    wave("Wave", rgb(0xff9a3c), 9s)
+    pulse("Pulse", rgb(0x3cc8ff), 12s)
+}
+
+pub const waveReach = 9m
+const waveSpeed = 17m/s
+pub const pulseReach = 38m
+/// For so long whoever was found is seen through walls.
+pub const pulseLasts = 3.5s
+
+const boom = sound(132dB, [blast(18ms), blast(6ms, louder: -5dB), hiss(from: 40Hz, to: 420Hz, rises: 20ms, fades: 700ms, louder: -5dB)])
+const ping = sound(112dB, [
+    ring(620Hz, fades: 1100ms), ring(934Hz, fades: 700ms, louder: -5dB), hiss(from: 500Hz, to: 3000Hz, rises: 120ms, fades: 500ms, louder: -12dB),
+])
+
+/// A power that somebody has just used.
+pub struct Use {
+    pub power: Power
+    pub place: vec3<m>
+    pub look: Look
+}
+
+/// Throws everything ahead away, and breaks weak walls.
+fn sendWave(by: Player) {
+    let ahead = by.look.forward
+    for entity in nearTo(by.eye + ahead * (waveReach / 2), reach: waveReach) {
+        let bounds = entity.bounds ?? continue
+        let way = bounds.center - by.eye
+        let far = way.length
+        if entity == by || far > waveReach || far > 1.6m && way.direction.dot(ahead) < 0.72 { continue }
+
+        let strength = mix(1.0, to: 0.45, far / waveReach)
+        if let other = entity as? Player { send other.thrown((ahead + up * 0.45) * (waveSpeed * strength), by: by) }
+        if let brick = entity as? Brick { send brick.struck((ahead + up * 0.2) * (12m/s * strength)) }
+    }
+}
+
+pub fn drawUse(_ used: Use, _ age: s) {
+    match used.power {
+        wave => drawWave(used, age)
+        pulse => drawPulse(used, age)
+    }
+}
+
+fn drawWave(_ used: Use, _ age: s) {
+    if age < 0.25s { play(boom, at: used.place + used.look.forward * 0.8m, age) }
+    if age > 0.7s { return }
+
+    let left = 1 - ramp(age, from: 0.05s, to: 0.6s)
+    let far = waveReach * (1 - exp(-age / 0.12s))
+    let axes = used.look.axes()
+    light(used.place + axes.forward * far, width: 1m, reach: 16m, Power.wave.color * 14 * left)
+    for i in 0..<22 {
+        let angle = i * 2.4rad
+        let wide = (0.12 + i % 5 * 0.13)
+        let way = (axes.forward + (axes.right * cos(angle) + axes.above * sin(angle)) * wide).direction
+        smoke(at: used.place + way * far, width: 0.7m + far * 0.22, rgb(0xd8c8ae), thickness: 0.32 * left)
+        glow(from: used.place + way * far, to: used.place + way * max(0.6m, far - 1.8m), width: 0.05m, Power.wave.color * 3 * left)
+    }
+}
+
+/// A ring runs away over everything.
+fn drawPulse(_ used: Use, _ age: s) {
+    if age < 0.25s { play(ping, at: used.place, age) }
+    if age > 0.9s { return }
+
+    let left = 1 - ramp(age, from: 0.2s, to: 0.9s)
+    let far = pulseReach * age / 0.9s
+    light(used.place, width: 1m, reach: 20m, Power.pulse.color * 10 * left)
+    for i in 0..<48 {
+        let from = Look(yaw: i * 7.5deg).forward
+        let to = Look(yaw: (i + 1) * 7.5deg).forward
+        glow(from: used.place + from * far, to: used.place + to * far, width: 0.12m, Power.pulse.color * 3 * left)
+    }
+}

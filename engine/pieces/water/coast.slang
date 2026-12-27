@@ -57,7 +57,11 @@ CoastHere coastAt(Sea sea, float2 place) {
 
 /// A pool is equally deep everywhere and has no shore.
 CoastHere coastOf(Sea sea, Body body, float2 place) {
-    if (body.is_sea != 0) return coastAt(sea, place);
+    if (body.is_sea != 0) {
+        CoastHere here = coastAt(sea, place);
+        here.point.depth += body.risen;
+        return here;
+    }
     return { { body.depth, 0, body.share, 0 }, float2(0) };
 }
 

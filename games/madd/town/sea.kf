@@ -1,0 +1,46 @@
+import engine.*
+import land.*
+import math.*
+import water.*
+
+/// The sea begins to rise, stands at a new level after a while, and waits there.
+pub struct Stage {
+    pub begins: s
+    pub ends: s
+    pub level: m
+}
+
+const calm = -2.7m
+
+/// First it takes the houses at the shore, then the square, and then one storey after the other. The last stage leaves nothing.
+pub const stages = [
+    Stage(begins: 55s, ends: 80s, level: -0.7m),
+    Stage(begins: 120s, ends: 145s, level: 1.1m),
+    Stage(begins: 180s, ends: 205s, level: 4.4m),
+    Stage(begins: 235s, ends: 260s, level: 7.8m),
+    Stage(begins: 290s, ends: 315s, level: 11.2m),
+    Stage(begins: 345s, ends: 390s, level: 15.5m),
+]
+
+pub const sea = water(level: calm, waves: 0.5m, color: rgb(0x1d5a5f), sight: 6m, ground: groundAt, tides: tidesOf(stages))
+
+fn tidesOf(_ all: [Stage]) -> [Tide] {
+    var tides: [Tide] = []
+    var before = 0m
+    for stage in all {
+        tides.append(Tide(at: stage.begins, rise: before))
+        before = stage.level - calm
+        tides.append(Tide(at: stage.ends, rise: before))
+    }
+    return tides
+}
+
+/// Where it stands without waves.
+pub fn seaLevel(at: s = clock) -> m {
+    var level = calm
+    for stage in stages { level = mix(level, to: stage.level, ramp(at, from: stage.begins, to: stage.ends)) }
+    return level
+}
+
+/// The stage that comes or is there right now. Nothing after the last one.
+pub fn nextStage() -> Stage? => stages.find(stage => clock < stage.ends)

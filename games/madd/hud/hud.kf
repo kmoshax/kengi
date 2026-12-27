@@ -1,0 +1,191 @@
+import curtain
+import engine.*
+import fonts
+import madd.*
+import math.*
+import player.*
+import screen.*
+import town.*
+
+const chalk = rgb(0xf4efe2)
+const soot = rgb(0x0d0c0a)
+const alarm = rgb(0xe8503a)
+const water = rgb(0x3aa7b5)
+
+const plain = fonts.openSansCondensedRegular
+const strong = fonts.openSansCondensedBold
+
+overlay Display {
+    life = 0
+
+    on view(dt) {
+        if loaded < 1 { life = 0 }
+        for player in Player.all {
+            if !player.isLocal { continue }
+
+            if player.lives != life {
+                life = player.lives
+                turnHands(to: player.begins)
+            }
+            draw(Pane(), player)
+        }
+    }
+
+    fn draw(_ pane: Pane, _ me: Player) {
+        drawFound(pane, me)
+        drawGauge(pane, me)
+        drawCount(pane)
+        drawNews(pane)
+        if me.isAlive {
+            drawSight(pane, me)
+            drawBody(pane, me)
+            drawPowers(pane, me)
+            drawGift(pane, me)
+        } else if endOfMatch() == null {
+            let line = me.comesBack ? "Back in {round(max(0, 5 - (me.died?.age ?? 0s) / 1s))}" : "Out"
+            write(pane, line, at: (0, -0.3), size: 0.03, font: strong)
+        }
+        drawEnd(pane, me)
+    }
+}
+
+fn write(_ pane: Pane, _ text: string, at: vec2, size: float, _ color: vec3 = chalk, font: Font = plain, side: Side = .middle, strength: float = 1) {
+    pane.text(text, at: at + (size * 0.05, -size * 0.06), size: size, soot, font: font, side: side, strength: strength * 0.8, soft: size * 0.35)
+    pane.text(text, at: at, size: size, color, font: font, side: side, strength: strength)
+}
+
+fn drawSight(_ pane: Pane, _ me: Player) {
+    let gap = 0.006 + me.rifle.heat * 0.012 + min(me.velocity.length / 30m/s, 1) * 0.006
+    for i in 0..<4 {
+        let arm = pane.turned(by: i * 90deg).faded(to: 1 - me.raised * 0.6)
+        arm.box((gap + 0.004, 0), size: (0.0105, 0.0042), soot, strength: 0.35, soft: 0.002)
+        arm.box((gap + 0.004, 0), size: (0.008, 0.0019), chalk, strength: 0.9)
+    }
+    for shot in me.shots.all() {
+        if shot.what.victim == null || shot.age > 0.25s { continue }
+
+        let left = 1 - ramp(shot.age, from: 0.1s, to: 0.25s)
+        for i in 0..<4 {
+            let arm = pane.turned(by: 45deg + i * 90deg).scaled(by: shot.what.isHead ? 1.4 : 1).faded(to: left)
+            arm.box((0.019, 0), size: (0.012, 0.0024), shot.what.isHead ? alarm : chalk)
+        }
+    }
+    // Where the hook would hold.
+    if me.ropeRests.isOver && me.rope == null && distanceToWall(me.eye, me.look.forward, reach: hookReach) < hookReach {
+        pane.arc(0, radius: 0.026, width: 0.0018, chalk, toward: 270deg, open: 70deg, strength: 0.8)
+    }
+    if let blow = me.blow {
+        let left = 1 - ramp(blow.age, from: 0.4s, to: 1s)
+        let from = -blow.what
+        let mark = pane.turned(by: angle((from.dot(me.look.flat), -from.dot(me.look.right)))).faded(to: left)
+        mark.arc(0, radius: 0.15, width: 0.006, alarm, toward: 90deg, open: 34deg)
+        lens(edges: 1 - left * 0.25)
+    }
+}
+
+/// Health and rounds, at the lower left.
+fn drawBody(_ pane: Pane, _ me: Player) {
+    let at: vec2 = (-halfWidth + 0.05, -0.44)
+    let part = me.health / 100
+    pane.box(at + (0.13, 0), size: (0.264, 0.018), soot, strength: 0.55, corner: 0.004)
+    pane.box(at + (0.13 * part, 0), size: (0.26 * part, 0.014), part < 0.35 ? alarm : chalk, strength: 0.95, corner: 0.003)
+    write(pane, me.rifle.isLoading ? "..." : "{me.rifle.rounds}", at: at + (0, 0.042), size: 0.036, font: strong, side: .right)
+    if me.health < 40 { lens(color: 0.55 + part, edges: 1 - (0.4 - part) * 0.7) }
+}
+
+/// Two rings at the lower middle, which fill until each can be used again.
+fn drawPowers(_ pane: Pane, _ me: Player) {
+    drawRing(pane.moved(by: (-0.05, -0.42)), "Q", "Hook", 1 - me.ropeRests.left / hookRests, chalk)
+    drawRing(pane.moved(by: (0.05, -0.42)), "E", me.power.title, 1 - me.powerRests.left / me.power.rests, me.power.color)
+}
+
+fn drawRing(_ pane: Pane, _ key: string, _ title: string, _ part: float, _ color: vec3) {
+    let isReady = part >= 1
+    pane.disc(0, radius: 0.033, soot, strength: 0.5, soft: 0.004)
+    pane.arc(0, radius: 0.028, width: 0.004, chalk, strength: 0.2)
+    pane.arc(0, radius: 0.028, width: 0.004, color, toward: 90deg - clamp(part, 0, 1) * 180deg, open: clamp(part, 0.001, 1) * 360deg)
+    pane.text(key, at: 0, size: 0.02, isReady ? color : chalk, font: strong, side: .middle, strength: isReady ? 1 : 0.5)
+    write(pane, title, at: (0, -0.047), size: 0.0135, strength: isReady ? 1 : 0.6)
+}
+
+fn drawGift(_ pane: Pane, _ me: Player) {
+    let gift = me.giftNear() ?? return
+    write(pane, "F   Take {gift.power.title}", at: (0, -0.16), size: 0.022, gift.power.color, font: strong)
+}
+
+/// A pole at the right edge, like those in a harbour: how high the sea stands, how high it will, and where the own feet are.
+fn drawGauge(_ pane: Pane, _ me: Player) {
+    let x = halfWidth - 0.06
+
+    pane.box((x, 0), size: (0.016, gaugeLong + 0.004), soot, strength: 0.5, corner: 0.003)
+    let sea = onGauge(seaLevel())
+    pane.box((x, (sea - gaugeLong / 2) / 2), size: (0.012, sea + gaugeLong / 2), water, strength: 0.95)
+    for step in 0..<8 { pane.box((x + 0.012, onGauge(gaugeLow + step * 3m)), size: (0.006, 0.0015), chalk, strength: 0.6) }
+
+    let own = onGauge(me.feet.y)
+    let isBelow = nextStage() != null && me.feet.y < (nextStage()?.level ?? 0m)
+    pane.shape(Outline([.move((0, 0)), .line((-1.6, 0.8)), .line((-1.6, -0.8))]), at: (x - 0.011, own), size: 0.011, isBelow ? alarm : chalk)
+
+    let stage = nextStage() ?? return
+    let next = onGauge(stage.level)
+    pane.box((x, next), size: (0.026, 0.003), alarm)
+    let isRising = clock >= stage.begins
+    let left = round((isRising ? stage.ends - clock : stage.begins - clock) / 1s)
+    write(pane, isRising ? "Rising" : "{left / 60}:{left % 60 < 10 ? "0" : ""}{left % 60}", at: (x - 0.022, next), size: 0.02, isRising ? alarm : chalk, font: strong, side: .left)
+    if isRising && clock - stage.begins < 4s { write(pane, "The sea is rising. Get up high.", at: (0, 0.3), size: 0.034, font: strong) }
+}
+
+const gaugeLow = -3m
+const gaugeHigh = 18m
+const gaugeLong = 0.56
+
+fn onGauge(_ height: m) -> float => (clamp((height - gaugeLow) / (gaugeHigh - gaugeLow), 0, 1) - 0.5) * gaugeLong
+
+fn drawCount(_ pane: Pane) {
+    let left = Player.all.filter(player => player.isAlive || player.comesBack).count
+    write(pane, "{left}", at: (0, 0.452), size: 0.03, font: strong)
+    write(pane, "left", at: (0, 0.42), size: 0.0145, strength: 0.8)
+}
+
+/// Who fell last, at the upper left.
+fn drawNews(_ pane: Pane) {
+    var line = 0
+    for player in Player.all.filter(player => (player.died?.age ?? 99s) < 5s).sorted(.ascending, by: player => player.died?.age ?? 99s).take(4) {
+        let left = 1 - ramp(player.died?.age ?? 99s, from: 4s, to: 5s)
+        let killer = player.died?.what
+        let text = killer == null ? "The sea took {player.name}" : "{killer?.name ?? ""} took out {player.name}"
+        write(pane, text, at: (-halfWidth + 0.05, 0.445 - line * 0.028), size: 0.0165, side: .right, strength: left)
+        line += 1
+    }
+}
+
+/// Those whom the own pulse has found, seen through every wall.
+fn drawFound(_ pane: Pane, _ me: Player) {
+    if !me.isAlive { return }
+
+    let far = tan(0.64rad)
+    let axes = me.sight().axes()
+    for other in Player.all {
+        if me.isFoundBy(other) { write(pane, "Somebody sees you", at: (0, 0.2), size: 0.022, Power.pulse.color, font: strong) }
+        if !other.isFoundBy(me) { continue }
+
+        let way = other.position - me.eye
+        let ahead = way.dot(axes.forward)
+        if ahead < 0.5m { continue }
+        let zoom = mix(1, to: far / tan(0.375rad), me.raised)
+        let at: vec2 = (way.dot(axes.right) / ahead, way.dot(axes.above) / ahead) / (2 * far) * zoom
+        let high = 1.8m / ahead / (2 * far) * zoom
+        let left = 1 - ramp(me.used?.age ?? 9s, from: pulseLasts - 0.6s, to: pulseLasts)
+        pane.box(at, size: (high * 0.45, high), Power.pulse.color, strength: left * 0.9, corner: high * 0.1, border: 0.0022)
+        pane.box(at, size: (high * 0.45, high), Power.pulse.color, strength: left * 0.2, corner: high * 0.1)
+    }
+}
+
+fn drawEnd(_ pane: Pane, _ me: Player) {
+    let over = endOfMatch() ?? return
+    let part = ramp(over.age, from: 0s, to: 0.5s)
+    lens(exposure: 1 - part * 0.35, blur: part * 0.4)
+    let line = over.what == me ? "You are the last one standing" : over.what == null ? "The sea took everybody" : "{over.what?.name ?? ""} is the last one standing"
+    write(pane.faded(to: part), line, at: (0, 0.06), size: 0.052, font: strong)
+    write(pane.faded(to: part), me.kills == 1 ? "You took out 1" : "You took out {me.kills}", at: (0, -0.02), size: 0.024)
+}

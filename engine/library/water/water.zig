@@ -17,6 +17,7 @@ const salty = 1025;
 var sea: @FieldType(piece.Wanted, "sea") = null;
 var kinds: [16]Kind = undefined;
 var kind_count: usize = 0;
+var tide_room: [piece.most_tides]piece.Tide = undefined;
 
 const Kind = struct {
     name_room: [12]u8 = @splat(0),
@@ -28,7 +29,7 @@ const Kind = struct {
 };
 const OnMap = @typeInfo(@TypeOf(engine.shared.*.pieces.map.waters.items)).array.child;
 
-pub fn water(level: f64, waves: f64, color: Place, sight: f64, ground: anytype) Water {
+pub fn water(level: f64, waves: f64, color: Place, sight: f64, ground: anytype, tides: anytype) Water {
     if (sea != null) @panic("a game has only one sea");
     const Asking = struct {
         var asked: @TypeOf(ground) = undefined;
@@ -38,7 +39,9 @@ pub fn water(level: f64, waves: f64, color: Place, sight: f64, ground: anytype) 
         }
     };
     Asking.asked = ground;
-    sea = .{ .ground = Asking.at, .look = lookOf(level, waves, color, sight) };
+    if (tides.items.len > tide_room.len) @panic("a sea has at most 32 tides");
+    for (tide_room[0..tides.items.len], tides.items) |*own, tide| own.* = .{ .at = @floatCast(tide.at), .rise = @floatCast(tide.rise) };
+    sea = .{ .ground = Asking.at, .look = lookOf(level, waves, color, sight), .tides = tide_room[0..tides.items.len] };
     return .{};
 }
 
@@ -82,10 +85,10 @@ fn share() *piece.Share {
 }
 
 /// Whether there is no water, or something keeps it out there. Above the calm surface nobody knows, so that is asked just below it.
-pub fn isDry(place: V3) bool {
+pub fn isDry(place: V3, clock: f64) bool {
     if (!share().is_there) return true;
     const look = share().lookAt(place) orelse return true;
-    return engine.shared.*.isDry(.{ place[0], @min(place[1], look.level - 0.01), place[2] });
+    return engine.shared.*.isDry(.{ place[0], @min(place[1], share().levelOf(look, clock) - 0.01), place[2] });
 }
 
 /// What the engine's library asks.
@@ -125,8 +128,9 @@ pub const PartOfWorld = struct {
     }
 
     pub fn fluid(place: V3) ?engine.Fluid {
-        if (isDry(place)) return null;
-        const surface = share().surface(place, engine.shared.*.clock);
+        const clock = engine.shared.*.clock;
+        if (isDry(place, clock)) return null;
+        const surface = share().surface(place, clock);
         return .{ .surface = .{ place[0], surface.height, place[2] }, .away = surface.away, .flow = surface.flow, .density = salty };
     }
 
@@ -140,7 +144,7 @@ pub const Water = struct {
 
     pub fn depth(_: Self, place: Place) f64 {
         const near: V3 = @floatCast(place);
-        if (isDry(near)) return 0;
+        if (isDry(near, engine.clock())) return 0;
         return @max(0, share().surface(near, engine.clock()).height - near[1]);
     }
 
@@ -162,10 +166,10 @@ pub const Water = struct {
     /// Along a way that goes down, to the waves of the one water that has this look.
     fn distanceTo(look: *const piece.Look, eye: V3, way: V3) ?f32 {
         const under: V3 = .{ 0, 0.01, 0 };
-        var level = look.level;
+        var level = share().levelOf(look, engine.clock());
         for (0..3) |_| {
             const place = eye + way * math.splat((level - eye[1]) / way[1]) - under;
-            if (share().lookAt(place) != look or isDry(place)) return null;
+            if (share().lookAt(place) != look or isDry(place, engine.clock())) return null;
             level = share().surface(place, engine.clock()).height;
         }
         return if (eye[1] > level) (level - eye[1]) / way[1] else null;
@@ -173,18 +177,18 @@ pub const Water = struct {
 
     pub fn splash(_: Self, place: Place, age: f64, wide: f64, speed: f64) void {
         const near: V3 = @floatCast(place);
-        if (isDry(near)) return;
+        if (isDry(near, engine.clock())) return;
         splashes.add(share(), near, @floatCast(age), @floatCast(wide), @floatCast(speed), engine.shared.*.clock_ahead);
     }
 
     pub fn flow(_: Self, place: Place) Place {
         const near: V3 = @floatCast(place);
-        return if (isDry(near)) @splat(0) else share().surface(near, engine.clock()).flow;
+        return if (isDry(near, engine.clock())) @splat(0) else share().surface(near, engine.clock()).flow;
     }
 
     pub fn risen(_: Self, place: Place) f64 {
         const near: V3 = @floatCast(place);
-        if (isDry(near)) return 0;
+        if (isDry(near, engine.clock())) return 0;
         return share().surface(near, engine.shared.*.clock_ahead).height - share().surface(near, engine.clock()).height;
     }
 };

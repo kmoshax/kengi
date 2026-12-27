@@ -1,0 +1,38 @@
+import engine.*
+import math.*
+
+const near = 2.2m
+
+/// A power that lies there. Whoever takes it leaves their own, and can use the new one at once.
+pub entity Gift(max: 24) {
+    pub place: vec3<m> = 0
+    pub power = Power.wave
+
+    on start {
+        if slot >= countOnMap("gift") {
+            remove()
+            return
+        }
+        place = placeOnMap("gift", slot)?.position ?? 0
+        power = Power.all[slot % Power.all.count]
+    }
+
+    on taken(by: Player) {
+        if !isNear(by) || by.power == power { return }
+
+        let before = by.power
+        send by.gets(power)
+        power = before
+    }
+
+    pub fn isNear(_ player: Player) -> bool => (player.position - place).length < near
+
+    on view {
+        let turn = Look(yaw: clock / 1s * 1.2rad, pitch: 0.6rad, roll: 0.6rad)
+        let there = place + up * sin(clock / 1s * 2rad + slot * 1rad) * 0.08m
+        box(at: there, size: (0.26, 0.26, 0.26)m, power.color * 0.5, turn)
+        glow(from: there, to: there, width: 0.9m, power.color * 0.9)
+        glow(from: there, to: there + up * 5m, width: 0.12m, power.color * 0.5)
+        light(there, width: 0.4m, reach: 6m, power.color * 2.5)
+    }
+}

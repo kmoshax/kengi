@@ -1,0 +1,211 @@
+import engine.*
+import land.*
+import madd.*
+import math.*
+import paths.*
+import town.*
+
+/// How people get through the town on foot.
+const ways = paths(size: (0.6, 1.8, 0.6)m, stair: 0.45m, leap: 1.1m)
+
+const sight = 70m
+/// For so long somebody looks for an enemy who is out of sight.
+const memory = 6s
+
+/// Plays for somebody when nobody sits at the keys. It presses the same keys as a person, and knows only what it has seen.
+struct Mind {
+    enemy: Player? = null
+    met: s = -99s
+    noticed: s = -99s
+    place: vec3<m> = 0
+    goal: vec3<m>? = null
+    trips = 0
+    stopped: s? = null
+
+    fn play(_ me: Player, dt: s) -> Input {
+        watch(me)
+        follow(me)
+        var input = move(me, dt)
+        if let foe = enemy { input = fight(me, foe, input, dt) }
+        if me.giftNear() != null && chance(me.slot * 3 + trips) < 0.4 { input.press(swap) }
+        if me.rifle.rounds < 12 && enemy == null { input.press(load) }
+        return input
+    }
+
+    /// Only a few others at a time, so that a full match stays quick.
+    fn watch(_ me: Player) {
+        if let known = enemy {
+            if known.isAlive && sees(me, known) {
+                noticed = clock
+                place = known.position
+            } else {
+                enemy = null
+            }
+            return
+        }
+
+        let turn = round(clock / 1s * 60) % 6
+        for other in Player.all {
+            if other.slot % 6 != turn || other == me || !other.isAlive { continue }
+            if other.isFoundBy(me) {
+                noticed = clock
+                place = other.position
+            }
+            if !sees(me, other) { continue }
+
+            if clock - noticed > 1.5s { met = clock }
+            enemy = other
+            noticed = clock
+            place = other.position
+            return
+        }
+        if (me.blow?.age ?? 9s) < 0.05s {
+            noticed = clock
+            place = me.position - (me.blow?.what ?? 0) * 15m
+        }
+    }
+
+    fn sees(_ me: Player, _ other: Player) -> bool {
+        let way = other.chest - me.eye
+        if way.length > sight || way.length > 4m && way.direction.dot(me.look.forward) < 0.35 { return false }
+        return isFree(me.eye, way)
+    }
+
+    fn follow(_ me: Player) {
+        if me.velocity.length > 0.8m/s { stopped = null } else if stopped == null { stopped = clock }
+    }
+
+    fn isStuck(_ since: s) -> bool => clock - (stopped ?? clock) > since
+
+    /// The lowest place where nobody gets wet before the sea rests again.
+    fn safeHeight() -> m {
+        let stage = nextStage() ?? return 14m
+        return clock > stage.begins - 14s ? stage.level + 0.6m : seaLevel() + 0.6m
+    }
+
+    fn move(_ me: Player, _ dt: s) -> Input {
+        let isFlooded = me.feet.y < safeHeight()
+        if isFlooded || me.wet > 0s || chance(me.slot * 31 + floor(clock / 5s)) < 0.22 {
+            if let input = climb(me, dt) { return input }
+        }
+        if !me.isGrounded && me.wet == 0s { return glide(me, dt) }
+
+        let aim = goal ?? travel(me)
+        let step = ways.toward(aim, from: me.position, who: me.slot)
+        if (step?.left ?? 0m) < 1.5m || isStuck(1.2s) || isFlooded && aim.y - 0.9m < safeHeight() {
+            goal = null
+        }
+        let way = flat(step == null ? aim - me.position : (step?.place ?? aim) - me.position).direction
+        let wanted = clock - noticed < memory && enemy == null ? lookAlong(place - me.eye) : Look(yaw: lookAlong(way * 1m).yaw + sin(clock / 1s * 0.8rad + me.slot * 1rad) * 0.3rad)
+        var input = Input(turned(me, to: wanted, dt), leftStick: towards(me.look, way))
+        if step?.leaps ?? false || isStuck(0.4s) || me.wet > 0s { input.press(jump) }
+        if isStuck(0.6s) && me.power == .wave { input.press(force) }
+        return input
+    }
+
+    /// Somewhere to go: where an enemy was, a gift, or anywhere.
+    fn travel(_ me: Player) -> vec3<m> {
+        trips += 1
+        let number = floor(chance(me.slot * 97 + me.deaths * 31 + trips) * 100000)
+        let found = clock - noticed < memory ? place : ways.somewhere(number) ?? placeOnMap("roof", number)?.position ?? 0
+        goal = found
+        return found
+    }
+
+    /// Down to a roof, or to the ground beside one.
+    fn glide(_ me: Player, _ dt: s) -> Input {
+        let house = placeOnMap("roof", me.slot * 7 + me.deaths * 3)?.position ?? 0
+        let way = flat(house - me.position)
+        let isOver = way.length < 5m
+        var input = Input(turned(me, to: lookAlong(house - me.position), dt), leftStick: isOver ? 0 : towards(me.look, way.direction))
+        if !isOver || me.velocity.y < -14m/s { input.press(jump) }
+        return input
+    }
+
+    /// Up to the edge of a roof that is high enough, with the hook.
+    fn climb(_ me: Player, _ dt: s) -> Input? {
+        if me.rope != null { return Input(me.look) }
+        if !me.ropeRests.isOver { return null }
+
+        let edge = edgeToClimb(me) ?? return null
+        let wanted = lookAlong(edge - me.eye)
+        var input = Input(turned(me, to: wanted, dt))
+        if me.look.forward.dot(wanted.forward) > 0.9995 { input.press(pull) }
+        return input
+    }
+
+    /// The nearest one that is in sight, a little below its upper end.
+    fn edgeToClimb(_ me: Player) -> vec3<m>? {
+        var best: vec3<m>? = null
+        var nearest = hookReach - 2m
+        for number in 0..<countOnMap("roof") {
+            let roof = placeOnMap("roof", number)?.position ?? continue
+            if roof.y < max(safeHeight(), me.feet.y + 2m) || flat(roof - me.position).length > hookReach + half { continue }
+
+            let reach = half - 0.4m
+            let aside: vec3<m> = (clamp(me.eye.x, roof.x - reach, roof.x + reach), roof.y + 0.35m, clamp(me.eye.z, roof.z - reach, roof.z + reach))
+            let toward = flat(aside - roof)
+            let isAcrossX = abs(me.eye.x - roof.x) > abs(me.eye.z - roof.z)
+            let edge: vec3<m> = isAcrossX
+                ? (roof.x + (me.eye.x > roof.x ? half : -half), aside.y, roof.z + toward.z)
+                : (roof.x + toward.x, aside.y, roof.z + (me.eye.z > roof.z ? half : -half))
+            let way = edge - me.eye
+            if way.length > nearest || way.length < 3m || distanceToWall(me.eye, way.direction, reach: way.length) < way.length - 0.4m { continue }
+            nearest = way.length
+            best = edge
+        }
+        return best
+    }
+
+    fn fight(_ me: Player, _ foe: Player, _ moving: Input, _ dt: s) -> Input {
+        let way = foe.chest - me.eye
+        let far = way.length
+        let isBusy = me.rope != null || me.wet > 0s || me.feet.y < safeHeight()
+        var input = isBusy ? moving : Input(turned(me, to: aimAt(me, way), dt), leftStick: towards(me.look, strafe(me, way)))
+        if !isBusy && far > 14m { input.press(aimed) }
+        let miss = distanceTo(foe.chest, from: me.eye, me.sight().forward)
+        let burst = clock / 0.8s + me.slot * 0.37
+        let isReady = clock - met > 0.35s && way.dot(me.look.forward) > 0m && miss < 0.7m
+        if isReady && (far < 9m || burst - floor(burst) < 0.55) { input.press(fire) }
+        if far < waveReach * 0.7 && me.power == .wave && miss < 1.5m { input.press(force) }
+        if me.power == .pulse && far > 25m { input.press(force) }
+        return input
+    }
+
+    /// Nobody holds a rifle still, least of all when the enemy has just come into sight.
+    fn aimAt(_ me: Player, _ way: vec3<m>) -> Look {
+        let loose = 0.02rad + 0.06rad * exp(-max(0s, clock - met) / 0.5s) + (0.012rad * chance(me.slot * 5))
+        let beat = clock / 1s + me.slot * 1.7
+        let wanted = lookAlong(way)
+        return Look(yaw: wanted.yaw + loose * sin(beat * 2.3rad), pitch: wanted.pitch + loose * sin(beat * 3.1rad) * 0.7)
+    }
+
+    /// From side to side, but not over an edge.
+    fn strafe(_ me: Player, _ way: vec3<m>) -> vec3 {
+        let ahead = flat(way).direction
+        let choice = chance(floor(clock / 0.8s + me.slot * 0.31) * 64 + me.slot)
+        let aside = ahead.cross(up) * (choice < 0.4 ? -1 : choice < 0.8 ? 1 : 0)
+        let wanted = aside + ahead * (way.length > 16m ? 0.7 : way.length < 5m ? -0.5 : 0)
+        let there = me.position + wanted * 1m
+        return distanceToWall(there, -up, reach: 3m) < 2.2m ? wanted : 0
+    }
+}
+
+fn isFree(_ from: vec3<m>, _ way: vec3<m>) -> bool {
+    if distanceToWall(from, way.direction, reach: way.length) < way.length - 0.1m { return false }
+    return ray(from, way.direction, reach: way.length)?.entity as? Brick == null
+}
+
+fn flat(_ way: vec3<m>) -> vec3<m> => (way.x, 0m, way.z)
+
+/// Which keys lead there for somebody who looks another way.
+fn towards(_ look: Look, _ way: vec3) -> vec2 => way.length < 0.1 ? 0 : (way.direction.dot(look.right), way.direction.dot(look.flat))
+
+/// As quickly as a hand turns, and slower near the end.
+fn turned(_ me: Player, to: Look, _ dt: s) -> Look {
+    let aside = to.yaw - me.look.yaw
+    let part = 1 - exp(-dt / 0.08s)
+    let furthest = 7rad/s * dt
+    let yaw = me.look.yaw + clamp(angle((cos(aside), sin(aside))) * part, -furthest, furthest)
+    return Look(yaw: yaw, pitch: me.look.pitch + clamp((to.pitch - me.look.pitch) * part, -furthest, furthest))
+}

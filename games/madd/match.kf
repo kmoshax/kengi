@@ -1,0 +1,40 @@
+import engine.*
+import player.*
+
+/// Whoever dies before the sea has taken the square comes back once.
+pub const lastReturn = 120s
+/// Nobody has won before all could come.
+const everybodyIsHere = 12s
+/// How long everybody sees who has won, before it begins again.
+const applause = 9s
+
+/// One match, until one of them is left.
+pub entity Match(max: 1) {
+    pub end: Moment<Player?>? = null
+    /// How many there were at once.
+    pub most = 0
+
+    on start {
+        end = null
+        most = 0
+    }
+
+    on update {
+        if let over = end {
+            if over.age > applause { goToNextLevel() }
+            return
+        }
+
+        most = max(most, Player.all.count)
+        // Whoever is alone may look around for as long as they like.
+        if clock < everybodyIsHere || most < 2 || Player.all.any(player => player.comesBack) { return }
+
+        let left = Player.all.filter(player => player.isAlive)
+        if left.count < 2 { end = now(left.first) }
+    }
+}
+
+pub fn endOfMatch() -> Moment<Player?>? {
+    for one in Match.all { return one.end }
+    return null
+}

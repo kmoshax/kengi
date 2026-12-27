@@ -1,0 +1,25 @@
+//! What the town stands on, for the program that builds it and for the sea that comes to it.
+import engine.*
+import math.*
+
+/// From one house to the next, and from the middle of a house to its walls.
+pub const pitch = 22m
+pub const half = 7m
+pub const storey = 3.2m
+/// So many houses beside each other. In the middle is a square with a tower.
+pub const across = 5
+
+/// The houses around the square stand higher than those at the shore.
+pub const lowTown = -1.5m
+pub const slopeBegins = 30m
+pub const slopeEnds = 36m
+/// There a harbour wall goes down to the bottom of the sea.
+pub const shore = 58m
+pub const seabed = -8m
+
+/// How high the ground is so far from the middle, along the farther of both ways.
+fn heightAt(_ away: m) -> m {
+    return away > shore ? seabed : lowTown * ramp(away, from: slopeBegins, to: slopeEnds)
+}
+
+pub fn groundAt(x: m, z: m) -> m => heightAt(max(abs(x), abs(z)))

@@ -130,7 +130,8 @@ same way, so what is forgotten while saving shows at once.
 - `--film 9x0.06 --picture a.png` puts nine pictures, 0.06 seconds apart, on one sheet. Use it for everything that moves.
 - The game's Zig file is `.made/game.zig`. Read it when Zig has something to say about a library.
 - `tools/kengi/` is what `engine/kengi` runs. What a game makes itself, such as maps and shapes, is a program in its folder `workshop/`,
-  written in kaflang with the library `building`. It runs again when it has changed, and saves into `.made/`.
+  written in kaflang with the library `building`. It runs again when it has changed, and saves into `.made/`. The folders of the game are
+  libraries for it, so that a map and the match in it can know the same numbers.
 - `engine/kengi run <game folder> <tool> [words]` builds and runs a program that a game has for itself in `tools/`, such as one that reads
   the files of another game. The folders of the game are libraries for it.
 - `tools/shaders.zig` turns every `layout.zig` into Slang while building.

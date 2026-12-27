@@ -1,0 +1,9 @@
+import engine.*
+
+pub const jump: [Key] = [.space, .padSouth]
+pub const fire: [Key] = [.leftMouse, .rightTrigger]
+pub const aimed: [Key] = [.rightMouse, .leftTrigger]
+pub const load: [Key] = [.r, .padWest]
+pub const pull: [Key] = [.q, .leftShoulder]
+pub const force: [Key] = [.e, .rightShoulder]
+pub const swap: [Key] = [.f, .padNorth]

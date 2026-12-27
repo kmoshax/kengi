@@ -1,0 +1,78 @@
+import engine.*
+import math.*
+import physics.*
+import shapes
+import sound.*
+
+const dust = rgb(0xb5a48e)
+
+const crumbles = sound(108dB, [
+    blast(3ms, louder: -4dB), grains(34, within: 380ms, from: 260Hz, to: 1900Hz, fades: 70ms), hiss(from: 90Hz, to: 900Hz, fades: 260ms, louder: -5dB),
+])
+
+/// A piece of a weak wall. It stays where it was built until something breaks it, and then it is a heavy stone like any other.
+pub entity Brick(max: 720) {
+    using body = Body(size: (0.79, 0.79, 0.27)m, mass: 45kg, isFixed: true)
+    /// How many bullets it still stands.
+    holds = 4
+    broken: Moment<vec3<m>>? = null
+
+    on start {
+        let place = placeOnMap("brick", slot)
+        if slot >= countOnMap("brick") || place == null {
+            remove()
+            return
+        }
+        position = place?.position ?? 0
+        facing = place?.look ?? Look()
+    }
+
+    on update {
+        if (broken?.age ?? 0s) > 7s { remove() }
+    }
+
+    on shot(at: vec3<m>, along: vec3) {
+        holds -= 1
+        if isFixed && holds > 0 { return }
+
+        if isFixed { loosen() }
+        push(along * 90kg*m/s, at: at)
+    }
+
+    /// Thrown that way.
+    on struck(_ speed: vec3<m/s>) {
+        if isFixed { loosen() }
+        velocity += speed
+        spin += (chance(slot) - 0.5, chance(slot + 1) - 0.5, chance(slot + 2) - 0.5) * 9rad/s
+    }
+
+    /// What stood on it has nothing left to stand on.
+    on dropped {
+        if isFixed { loosen() }
+    }
+
+    fn loosen() {
+        isFixed = false
+        broken = now(position)
+        for entity in nearTo(position + up * 0.8m, reach: 0.3m) {
+            let above = entity as? Brick ?? continue
+            if above != self && above.position.y > position.y + 0.5m { send above.dropped() }
+        }
+    }
+
+    on view {
+        shapes.brick.draw(at: position, facing)
+        if let moment = broken { drawDust(moment.what, moment.age) }
+    }
+
+    fn drawDust(_ place: vec3<m>, _ age: s) {
+        if age < 0.25s && slot % 3 == 0 { play(crumbles, at: place, age) }
+        let left = 1 - ramp(age, from: 0.1s, to: 1.6s)
+        if left == 0 { return }
+
+        for i in 0..<2 {
+            let away: vec3 = (chance(slot + i * 5) - 0.5, chance(slot + i * 7) * 0.6, chance(slot + i * 11) - 0.5)
+            smoke(at: place + away * (0.4m + age * 1.1m/s), width: 0.7m + age * 1.2m/s, dust, thickness: 0.4 * left * left)
+        }
+    }
+}

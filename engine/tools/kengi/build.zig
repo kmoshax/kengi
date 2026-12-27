@@ -133,11 +133,11 @@ pub const Build = struct {
         try self.programs.must(try self.writeCode(self.game.folder, try self.codeOf("game"), &.{}));
     }
 
-    /// The workshop is a program too. It runs again when it has changed, and what it made before is thrown away.
+    /// The workshop is a program too, and may use the folders of the game as libraries. It runs again when it has changed, and what it made before is thrown away.
     fn work(self: Build) !void {
         const made = self.game.made;
         const code = try self.codeOf("workshop");
-        try self.programs.must(try self.writeCode(try self.game.part("workshop"), code, &.{}));
+        try self.programs.must(try self.writeCode(try self.game.part("workshop"), code, &.{ "--library", self.game.folder }));
         try self.programs.must(try self.compile("workshop", "workshop", code, try self.disk.path("{s}/workshop", .{made}), "debug"));
 
         const maker = try self.disk.path("{s}/workshop/bin/workshop", .{made});
