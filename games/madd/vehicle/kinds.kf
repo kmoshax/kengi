@@ -30,15 +30,40 @@ pub struct Helm {
     /// How far the column under a wheel looks down.
     pub tilt: rad = 0.42rad
     pub isBar = false
+    /// What a bar turns around: where that is, and how far it leans back.
+    pub axle: vec3<m> = 0
+    pub leans: rad = 0
+
+    /// To the right. Hands stay where they are, so a wheel never goes around.
+    pub fn turn(_ own: Chassis) -> rad => isBar ? own.steer : clamp(own.steer * 2, -1.2rad, 1.2rad)
+
+    pub fn draw(_ shape: Shape, _ own: Chassis, dye: vec3) {
+        shape.draw(at: own * (isBar ? axle : at), own.turned(leans: isBar ? leans : 90deg - tilt, by: turn(own)), dye: dye)
+    }
+}
+
+/// One colour, and how often it comes among all.
+pub struct Paint {
+    pub color: vec3
+    pub often: float
 }
 
 /// What is there to be driven.
-pub enum Kind(title: string, body: Shape, rolls: Shape, stands: float) {
-    saloon("Saloon", shapes.saloon, shapes.saloonWheel, 1)
-    microbus("Microbus", shapes.microbus, shapes.microbusWheel, 1.5)
-    pickup("Pickup", shapes.microbus, shapes.microbusWheel, 1.2)
-    tuktuk("Tuk-tuk", shapes.tuktuk, shapes.tuktukWheel, 0.55)
-    motorcycle("Motorcycle", shapes.motorcycle, shapes.motorcycleWheel, 0.4)
+pub enum Kind(title: string, body: Shape, held: Shape, far: Shape, tiny: Shape, stands: float) {
+    saloon("Saloon", shapes.saloon, shapes.saloonHelm, shapes.saloonFar, shapes.saloonTiny, 1)
+    microbus("Microbus", shapes.microbus, shapes.microbusHelm, shapes.microbusFar, shapes.microbusTiny, 1.5)
+    pickup("Pickup", shapes.pickup, shapes.pickupHelm, shapes.pickupFar, shapes.pickupTiny, 1.2)
+    tuktuk("Tuk-tuk", shapes.tuktuk, shapes.tuktukHelm, shapes.tuktukFar, shapes.tuktukTiny, 0.55)
+    motorcycle("Motorcycle", shapes.motorcycle, shapes.motorcycleHelm, shapes.motorcycleFar, shapes.motorcycleTiny, 0.4)
+
+    /// In the order of its plan.
+    pub wheels: [Shape] => match self {
+        saloon => [shapes.saloonFrontLeft, shapes.saloonFrontRight, shapes.saloonBackLeft, shapes.saloonBackRight]
+        microbus => [shapes.microbusFrontLeft, shapes.microbusFrontRight, shapes.microbusBackLeft, shapes.microbusBackRight]
+        pickup => [shapes.pickupFrontLeft, shapes.pickupFrontRight, shapes.pickupBackLeft, shapes.pickupBackRight]
+        tuktuk => [shapes.tuktukFront, shapes.tuktukBackLeft, shapes.tuktukBackRight]
+        motorcycle => [shapes.motorcycleFront, shapes.motorcycleBack]
+    }
 
     pub make: Make => match self {
         saloon => saloonMake
@@ -59,10 +84,32 @@ pub enum Kind(title: string, body: Shape, rolls: Shape, stands: float) {
 
     pub helm: Helm => match self {
         saloon => Helm(at: (-0.36, 0.8, 0.455)m, half: 0.195m)
-        microbus => Helm(at: (-0.4, 1.32, 1.36)m, half: 0.2m, tilt: 0.8rad)
+        microbus => Helm(at: (-0.38, 1.15, 1.56)m, half: 0.2m, tilt: 0.84rad)
         pickup => Helm(at: (-0.36, 0.945, 0.605)m, half: 0.2m, tilt: 0.52rad)
-        tuktuk => Helm(at: (0, 1.016, 0.5)m, half: 0.285m, isBar: true)
-        motorcycle => Helm(at: (0, 1.048, 0.19)m, half: 0.32m, isBar: true)
+        tuktuk => Helm(at: (0, 1.016, 0.5)m, half: 0.285m, isBar: true, axle: (0, 1.005, 0.545)m)
+        motorcycle => Helm(at: (0, 1.048, 0.19)m, half: 0.32m, isBar: true, axle: (0, 0.86, 0.345)m, leans: 26deg)
+    }
+
+    /// Counted in the streets of the city.
+    paints: [Paint] => match self {
+        saloon => [
+            Paint((0.75, 0.75, 0.74), 0.34), Paint((0.45, 0.46, 0.48), 0.26), Paint((0.04, 0.04, 0.045), 0.12), Paint((0.35, 0.03, 0.03), 0.08),
+            Paint((0.05, 0.12, 0.3), 0.07), Paint((0.3, 0.25, 0.18), 0.07), Paint((0.1, 0.2, 0.16), 0.06),
+        ]
+        microbus => [Paint((0.78, 0.78, 0.76), 1)]
+        pickup => [Paint((0.75, 0.75, 0.74), 0.38), Paint((0.45, 0.46, 0.48), 0.24), Paint((0.05, 0.12, 0.3), 0.2), Paint((0.35, 0.03, 0.03), 0.18)]
+        tuktuk => [Paint((0.02, 0.02, 0.022), 1)]
+        motorcycle => [Paint((0.35, 0.03, 0.03), 0.35), Paint((0.02, 0.02, 0.022), 0.35), Paint((0.05, 0.12, 0.3), 0.3)]
+    }
+
+    /// Always the same for the same vehicle.
+    pub fn paint(of: int) -> vec3 {
+        var left = chance(of * 7 + 3)
+        for paint in paints {
+            left -= paint.often
+            if left <= 0 { return paint.color }
+        }
+        return paints.last?.color ?? 1
     }
 
     /// Where its lamps are, on both sides or in the middle, and where its engine is.
@@ -82,7 +129,7 @@ pub enum Kind(title: string, body: Shape, rolls: Shape, stands: float) {
     }
 
     /// From where whoever rides is seen, and what is around it.
-    pub far: m => self == .microbus ? 7.2m : self == .saloon || self == .pickup ? 6m : 4.6m
+    pub behind: m => self == .microbus ? 7.2m : self == .saloon || self == .pickup ? 6m : 4.6m
     pub high: m => self == .microbus ? 2.1m : 1.6m
 }
 
@@ -95,9 +142,9 @@ const saloonMake = make(Plan(
     power: 62kW, top: 33m/s, gears: 4, swing: 0.68s, bars: 0.2, steady: 0.1,
 ), standsAt: "saloon")
 const microbusMake = make(Plan(
-    mass: 1750kg, middle: (0, 0.72, 0.05)m,
-    blocks: [Block(at: (0, 0.76, 0.02)m, size: (1.7, 0.76, 4.7)m), Block(at: (0, 1.56, -0.4)m, size: (1.6, 0.86, 3.7)m)],
-    wheels: axle(at: 1.42m, wide: 1.46m, radius: 0.34m, steers: 1) + axle(at: -1.3m, wide: 1.46m, radius: 0.34m, drives: true, isHeld: true),
+    mass: 1750kg, middle: (0, 0.72, 0.2)m,
+    blocks: [Block(at: (0, 0.76, 0)m, size: (1.72, 0.76, 4.84)m), Block(at: (0, 1.58, -0.3)m, size: (1.6, 0.9, 4.1)m)],
+    wheels: axle(at: 1.47m, wide: 1.43m, radius: 0.325m, steers: 1) + axle(at: -1.11m, wide: 1.43m, radius: 0.325m, drives: true, isHeld: true),
     power: 75kW, top: 28m/s, brake: 7.5m/s/s, turns: 0.62rad, swing: 0.75s, bars: 0.3, steady: 0.25,
 ), standsAt: "microbus")
 const pickupMake = make(Plan(
@@ -126,12 +173,12 @@ const saloonSeats = [
     Seat(hips: (-0.34, 0.54, -0.76)m, foot: (0.12, -0.24, 0.5)m, door: (-1.35, 0.1, -0.7)m, sill: (-0.8, 0.98, -0.55)m),
 ]
 const microbusSeats = [
-    Seat(hips: (-0.4, 0.98, 0.93)m, foot: (0.1, -0.26, 0.55)m, door: (-1.4, 0.1, 1.1)m),
-    Seat(hips: (0.4, 0.98, 0.93)m, foot: (0.11, -0.26, 0.5)m, door: (1.4, 0.1, 1.1)m, sill: (0.86, 1.18, 1.05)m),
-    Seat(hips: (0.4, 0.98, -0.17)m, foot: (0.12, -0.26, 0.45)m, door: (1.4, 0.1, 0.1)m, sill: (0.86, 1.18, 0.1)m),
-    Seat(hips: (-0.4, 0.98, -0.17)m, foot: (0.12, -0.26, 0.45)m, door: (-1.4, 0.1, 0.1)m, sill: (-0.86, 1.18, 0.1)m),
-    Seat(hips: (0.4, 0.98, -1.22)m, foot: (0.12, -0.26, 0.45)m, door: (1.4, 0.1, -1)m, sill: (0.86, 1.18, -0.95)m),
-    Seat(hips: (-0.4, 0.98, -1.22)m, foot: (0.12, -0.26, 0.45)m, door: (-1.4, 0.1, -1)m, sill: (-0.86, 1.18, -0.95)m),
+    Seat(hips: (-0.38, 0.985, 1.1)m, foot: (0.1, -0.26, 0.55)m, door: (-1.4, 0.1, 1.2)m),
+    Seat(hips: (0.38, 0.985, 1.1)m, foot: (0.11, -0.26, 0.5)m, door: (1.4, 0.1, 1.2)m, sill: (0.86, 1.2, 1.2)m),
+    Seat(hips: (0.44, 0.93, 0.2)m, foot: (0.12, -0.26, 0.45)m, door: (1.4, 0.1, 0.3)m, sill: (0.86, 1.2, 0.35)m),
+    Seat(hips: (-0.5, 0.93, 0.2)m, foot: (0.12, -0.26, 0.45)m, door: (-1.4, 0.1, 0.3)m, sill: (-0.86, 1.2, 0.35)m),
+    Seat(hips: (0.44, 0.93, -0.53)m, foot: (0.12, -0.26, 0.45)m, door: (1.4, 0.1, -0.5)m, sill: (0.86, 1.2, -0.4)m),
+    Seat(hips: (-0.5, 0.93, -0.53)m, foot: (0.12, -0.26, 0.45)m, door: (-1.4, 0.1, -0.5)m, sill: (-0.86, 1.2, -0.4)m),
 ]
 const pickupSeats = [
     Seat(hips: (-0.36, 0.68, 0.17)m, foot: (0.1, -0.26, 0.68)m, door: (-1.4, 0.1, 0.3)m),

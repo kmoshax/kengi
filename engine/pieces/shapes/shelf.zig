@@ -6,7 +6,7 @@ const Ball = @import("drawing").Ball;
 const max_scans = @import("bridge").max_scans;
 
 /// What one material covers of a shape.
-pub const Portion = struct { first: u32, count: u32, material: u32, ball: Ball };
+pub const Portion = struct { first: u32, count: u32, material: u32, is_clear: bool, ball: Ball };
 
 /// All shapes that a game may use, on the GPU.
 pub const Shelf = struct {
@@ -104,6 +104,7 @@ const Everything = struct {
                 .first = @intCast(self.indices.items.len),
                 .count = part.count,
                 .material = first_material + part.material,
+                .is_clear = file.list(.material)[part.material].kind == .glass,
                 .ball = .around(vertices, indices),
             };
             for (indices) |corner| try self.indices.append(self.arena, first_vertex + corner - first);

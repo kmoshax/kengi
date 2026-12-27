@@ -1,0 +1,15 @@
+//! Boards for things that somebody looks along: their places are so far to the right, up and ahead.
+import building.*
+import engine.*
+import math.*
+
+fn board(_ thing: Thing, _ at: vec3<m>, _ size: vec3<m>, _ material: Material, tilt: rad = 0, bevel: m = 8mm) {
+    let look = Look(pitch: tilt)
+    thing.board(size, lying((at.x, at.y, -at.z), above: look.above, ahead: look.forward), material, bevel: bevel)
+}
+
+/// On both sides.
+fn boards(_ thing: Thing, _ at: vec3<m>, _ size: vec3<m>, _ material: Material, tilt: rad = 0) {
+    board(thing, at, size, material, tilt: tilt)
+    board(thing, (-at.x, at.y, at.z), size, material, tilt: tilt)
+}

@@ -200,6 +200,13 @@ pub struct Chassis {
     /// All of its wheels as they are now.
     pub fn wheels() -> [Rolling] => (0..<wheelsOf(make)).map(number => wheel(number))
 
+    /// How something of it looks that turns to the right around an axis of its own, which leans back so much: the wheel in somebody's hands,
+    /// or a fork.
+    pub fn turned(leans: rad, by: rad) -> Look {
+        let yaw, pitch, roll = turnedOn(self, leans, by)
+        return Look(yaw, pitch, roll)
+    }
+
     fn wheel(_ number: int) -> Rolling {
         let place, yaw, pitch, roll, skids, touches = wheelNow(self, number)
         return Rolling(place, facing: Look(yaw, pitch, roll), radius: radiusOf(make, number), skids, touches)
@@ -268,5 +275,6 @@ native fn parkedOnWay(_ parking: Parking, _ from: vec3<m>, _ along: vec3, _ reac
 native fn parkedNumbered(_ parking: Parking, _ number: int) -> Parked?
 native fn without(_ parking: Parking, _ number: int) -> [int; 64]
 native fn middleOf(_ make: Make) -> vec3<m>
+native fn turnedOn(_ chassis: Chassis, _ leans: rad, _ by: rad) -> (rad, rad, rad)
 native fn wheelsOf(_ make: Make) -> int
 native fn radiusOf(_ make: Make, _ number: int) -> m

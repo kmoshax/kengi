@@ -21,7 +21,8 @@ pub const Placed = extern struct {
     /// Where it was in the last picture.
     before: Pose,
     is_in_front: u32,
-    unused: [3]u32 = @splat(0),
+    /// What its colour is multiplied with, where the corners take that.
+    dye: [3]f32,
 };
 
 pub const Pose = extern struct {

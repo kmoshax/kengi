@@ -39,5 +39,6 @@ pub const Shown = extern struct {
     yaw: f32,
     pitch: f32,
     roll: f32,
+    dye: [3]f32,
     is_in_front: bool,
 };

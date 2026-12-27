@@ -4,7 +4,7 @@ const math = @import("math");
 const anglesOf = @import("blend.zig").anglesOf;
 const canvas = @import("drawing.zig").canvas;
 
-pub fn drawShape(shape: anytype, at: @Vector(3, f64), facing: anytype, is_in_front: bool) void {
+pub fn drawShape(shape: anytype, at: @Vector(3, f64), facing: anytype, dye: @Vector(3, f64), is_in_front: bool) void {
     const to = canvas() orelse return;
     const shapes = &to.shared.pieces.shapes;
     const place = to.shared.takePlace(.shapes, &shapes.shown, &shapes.shown_count) orelse return;
@@ -17,6 +17,7 @@ pub fn drawShape(shape: anytype, at: @Vector(3, f64), facing: anytype, is_in_fro
         .yaw = angles.yaw,
         .pitch = angles.pitch,
         .roll = angles.roll,
+        .dye = @as(math.V3, @floatCast(dye)),
         .is_in_front = is_in_front,
     };
 }

@@ -19,7 +19,11 @@ const V3 = math.V3;
 const Pipelines = drawing.Pipelines("shapes", .{
     .shadow = Drawing{ .vertex = "shapeShadowVertex", .shadow = true },
     .solid = Drawing{ .vertex = "shapeVertex", .pixel = "shapePixel" },
+    .clear = Drawing{ .vertex = "shapeVertex", .pixel = "clearShapePixel", .clear = true },
 });
+
+/// What is held before the eyes is solid as a whole.
+const Way = enum { solid, clear, in_front };
 
 pub const Piece = struct {
     /// Whatever a game can show. They must live as long as this does.
@@ -35,6 +39,8 @@ pub const Piece = struct {
     shelf: ?Shelf = null,
     memory: Memory = .{},
     things: Range = .{},
+    /// Panes that one sees through. They throw no shadow.
+    clear_things: Range = .{},
     /// Those that are drawn in front of everything. They throw no shadow.
     things_in_front: Range = .{},
     gpa: std.mem.Allocator = undefined,
@@ -73,19 +79,21 @@ pub const Piece = struct {
         const placed = shot.room.take(layout.Placed, shown.len) orelse return error.NoRoom;
         self.memory.beginPicture();
         for (shown, placed.items) |one, *place| place.* = try self.memory.follow(self.gpa, one, poseOf(one));
-        self.things = try self.addThings(shot, shown, placed.items, .{ .in_front = false });
-        self.things_in_front = try self.addThings(shot, shown, placed.items, .{ .in_front = true });
+        self.things = try self.addThings(shot, shown, placed.items, .solid);
+        self.clear_things = try self.addThings(shot, shown, placed.items, .clear);
+        self.things_in_front = try self.addThings(shot, shown, placed.items, .in_front);
 
         const here = shot.room.take(layout.Shapes, 1) orelse return error.NoRoom;
         here.items[0] = .{ .vertices = self.shelf.?.vertices.address, .materials = self.shelf.?.materials.address, .placed = placed.address };
         return here.address.as(u32);
     }
 
-    fn addThings(self: *const Piece, shot: *const drawing.Shot, shown: []const Shown, placed: []const layout.Placed, which: struct { in_front: bool }) !Range {
+    fn addThings(self: *const Piece, shot: *const drawing.Shot, shown: []const Shown, placed: []const layout.Placed, which: Way) !Range {
         const first = shot.things.count();
         for (shown, placed, 0..) |one, place, number| {
-            if (one.is_in_front != which.in_front) continue;
             for (self.shelf.?.shapes[one.shape]) |portion| {
+                const way: Way = if (one.is_in_front) .in_front else if (portion.is_clear) .clear else .solid;
+                if (way != which) continue;
                 const ball = if (one.is_in_front) Ball.inFront(shot.frame.eye) else ballOf(portion, place.now);
                 _ = try shot.things.add(&.{.{
                     .middle = ball.middle,
@@ -108,11 +116,23 @@ pub const Piece = struct {
 
     pub fn draw(self: *const Piece, canvas: *const drawing.Canvas, stage: drawing.Stage) void {
         const shelf = if (self.shelf) |*shelf| shelf else return;
-        if (stage == .stain or stage == .clear) return;
-        vk.use(canvas.commands, self.pipelines.get(if (stage == .shadow) .shadow else .solid));
         vk.device.CmdBindIndexBuffer(canvas.commands, shelf.indices.handle, 0, vk.c.VK_INDEX_TYPE_UINT32);
-        canvas.draw(self.things);
-        if (stage != .shadow) canvas.draw(self.things_in_front);
+        switch (stage) {
+            .shadow => {
+                vk.use(canvas.commands, self.pipelines.get(.shadow));
+                canvas.draw(self.things);
+            },
+            .solid => {
+                vk.use(canvas.commands, self.pipelines.get(.solid));
+                canvas.draw(self.things);
+                canvas.draw(self.things_in_front);
+            },
+            .stain => {},
+            .clear => {
+                vk.use(canvas.commands, self.pipelines.get(.clear));
+                canvas.draw(self.clear_things);
+            },
+        }
     }
 };
 

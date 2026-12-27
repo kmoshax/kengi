@@ -287,7 +287,7 @@ pub entity Player(max: 64) {
         let own = hereSeen(self) ?? return
         let kind = vehicleKind
         let middle = own.origin + up * kind.high
-        let far = distanceToWall(middle, -look.forward, reach: kind.far + 0.3m) - 0.3m
+        let far = distanceToWall(middle, -look.forward, reach: kind.behind + 0.3m) - 0.3m
         cameraAround(middle, far: far, look, view: 1.15rad).show()
         drawPerson()
     }

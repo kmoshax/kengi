@@ -176,6 +176,12 @@ pub fn wheelNow(own: Chassis, number: i64) struct { Place, f64, f64, f64, f64, b
     return .{ @as(V3, place), angles.yaw, angles.pitch, angles.roll, if (touches) math.length(math.V2{ slips, aside }) else 0, touches };
 }
 
+pub fn turnedOn(own: Chassis, leans: f64, by: f64) struct { f64, f64, f64 } {
+    const axis = rotation.mul(rotation.ofAngles(engine.anglesOf(own.facing)), rotation.rx(@floatCast(leans)));
+    const angles = rotation.toAngles(rotation.mul(axis, rotation.ry(@floatCast(-by))));
+    return .{ angles.yaw, angles.pitch, angles.roll };
+}
+
 /// An engine never stops turning, and turns faster while the next gear comes in.
 pub fn revsOf(own: Chassis) f64 {
     const idles = 0.16;

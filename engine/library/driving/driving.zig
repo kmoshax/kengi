@@ -50,6 +50,7 @@ pub const middleOf = chassis.middleOf;
 pub const wheelsOf = chassis.wheelsOf;
 pub const radiusOf = chassis.radiusOf;
 pub const wheelNow = chassis.wheelNow;
+pub const turnedOn = chassis.turnedOn;
 pub const revsOf = chassis.revsOf;
 
 pub const parkedNear = parking.parkedNear;

@@ -85,12 +85,13 @@ pub entity Vehicle(max: 64) {
         return Box(center: own * (0m, size.y / 2 + 0.3m, 0m), size, own.facing, isSolid: true)
     }
 
-    on view {
-        drawVehicle(kind, seen())
-    }
+    on view { drawVehicle(kind, seen()) }
 }
 
 pub fn drawVehicle(_ kind: Kind, _ own: Chassis) {
-    kind.body.draw(at: own.origin, own.facing)
-    for wheel in own.wheels() { kind.rolls.draw(at: wheel.place, wheel.facing) }
+    let paint = kind.paint(of: own.number)
+    kind.body.draw(at: own.origin, own.facing, dye: paint)
+    kind.helm.draw(kind.held, own, dye: paint)
+    let wheels = own.wheels()
+    for i in 0..<wheels.count { kind.wheels[i].draw(at: wheels[i].place, wheels[i].facing) }
 }

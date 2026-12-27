@@ -21,7 +21,7 @@ fn turnBetween(_ from: rad, _ to: rad) -> rad => angle((cos(to - from), sin(to -
 /// The hands of whoever drives turn with the wheel, or with the bar.
 pub fn atHelm(_ helm: Helm, _ own: Chassis) -> people.Held {
     if !helm.isBar {
-        let turned = clamp(own.steer * 2, -1.2rad, 1.2rad)
+        let turned = helm.turn(own)
         return people.Held(
             begin: own * helm.at, along: own.facing.tilted(-helm.tilt).leaning(-turned),
             right: people.Grip((helm.half, 0m, 0m), thick: 0.026m, stands: 90deg), left: people.Grip((-helm.half, 0m, 0m), thick: 0.026m, stands: 90deg),
