@@ -2,9 +2,10 @@ import engine.*
 import math.*
 
 const near = 2.2m
+const seenFrom = 220m
 
 /// A power that lies there. Whoever takes it leaves their own, and can use the new one at once.
-pub entity Gift(max: 24) {
+pub entity Gift(max: 176) {
     pub place: vec3<m> = 0
     pub power = Power.wave
 
@@ -27,7 +28,10 @@ pub entity Gift(max: 24) {
 
     pub fn isNear(_ player: Player) -> bool => (player.position - place).length < near
 
-    on view {
+    /// For whoever looks from there.
+    pub fn draw(from: vec3<m>) {
+        if (place - from).length > seenFrom { return }
+
         let turn = Look(yaw: clock / 1s * 1.2rad, pitch: 0.6rad, roll: 0.6rad)
         let there = place + up * sin(clock / 1s * 2rad + slot * 1rad) * 0.08m
         box(at: there, size: (0.26, 0.26, 0.26)m, power.color * 0.5, turn)

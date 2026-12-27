@@ -1,10 +1,14 @@
 import engine.*
+import flight.*
+import hud
+import math.*
 import player.*
+import town.*
 
-/// Whoever dies before the sea has taken the square comes back once.
-pub const lastReturn = 120s
-/// Nobody has won before all could come.
-const everybodyIsHere = 12s
+/// Whoever dies before that comes back once.
+pub const lastReturn = 370s
+/// Nobody has won so soon after the plane is empty.
+const landing = 15s
 /// How long everybody sees who has won, before it begins again.
 const applause = 9s
 
@@ -13,13 +17,19 @@ pub entity Match(max: 1) {
     pub end: Moment<Player?>? = null
     /// How many there were at once.
     pub most = 0
+    pub flight = Flight()
+    /// The sea gets here last.
+    pub middle: vec3<m> = 0
 
     on start {
         end = null
         most = 0
+        flight = flightFor(luck)
+        middle = lastDryPlace(luck)
     }
 
     on update {
+        moveSea()
         if let over = end {
             if over.age > applause { goToNextLevel() }
             return
@@ -27,14 +37,28 @@ pub entity Match(max: 1) {
 
         most = max(most, Player.all.count)
         // Whoever is alone may look around for as long as they like.
-        if clock < everybodyIsHere || most < 2 || Player.all.any(player => player.comesBack) { return }
+        if clock < flight.over.y + landing || most < 2 || Player.all.any(player => player.comesBack) { return }
 
         let left = Player.all.filter(player => player.isAlive)
         if left.count < 2 { end = now(left.first) }
     }
+
+    on view { moveSea() }
 }
 
-pub fn endOfMatch() -> Moment<Player?>? {
-    for one in Match.all { return one.end }
-    return null
+/// Some street that is not at the edge of the city, and not at the mosque.
+fn lastDryPlace(_ luck: int) -> vec3<m> {
+    for i in 0..<200 {
+        let place = placeOnMap("gift", luck % 1000 + i)?.position ?? 0
+        if flat(place - cityMiddle).length < 1100m && flat(place - mosque).length > 300m { return flat(place) }
+    }
+    return 0
 }
+
+pub fn endOfMatch() -> Moment<Player?>? => theMatch()?.end
+
+pub fn flightOfMatch() -> Flight => theMatch()?.flight ?? Flight()
+
+pub fn dryMiddle() -> vec3<m> => theMatch()?.middle ?? 0
+
+fn theMatch() -> Match? => Match.all.first

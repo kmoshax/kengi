@@ -1,0 +1,58 @@
+import engine.*
+import math.*
+import shapes
+import town.*
+
+const high = 330m
+const speed = 80m/s
+/// All have so long to come aboard before the first land is below.
+const boards = 10s
+/// What flies on out of sight.
+const flyOff = 20s
+
+/// A plane that flies straight over the whole city, and everybody jumps out where they like.
+pub struct Flight {
+    pub way: vec3 = (0, 0, -1)
+    begin: vec3<m> = 0
+    /// From when to when land is below.
+    pub over: vec2<s> = (0, 0)
+
+    pub place: vec3<m> => placeAt(clock)
+    pub velocity: vec3<m/s> => way * speed
+    /// Whether anybody can jump.
+    pub isOpen: bool => clock > over.x
+    pub isOver: bool => clock > over.y
+
+    /// When it has flown over `part` of the land.
+    pub fn time(_ part: float) -> s => mix(over.x, to: over.y, part)
+
+    fn placeAt(_ time: s) -> vec3<m> => begin + way * (speed * time)
+
+    /// Out over the sea, so long before the first land.
+    fn starts(_ early: s) -> Flight {
+        var flight = self
+        var first: s? = null
+        for i in 0..<240 {
+            let time = i * 0.5s
+            let below = placeAt(time)
+            if groundAt(below.x, below.z) < -1m { continue }
+            if first == null { first = time }
+            flight.over.y = time
+        }
+        let late = (first ?? 0s) - early
+        flight.begin = placeAt(late)
+        flight.over = (early, flight.over.y - late)
+        return flight
+    }
+
+    pub fn draw() {
+        if clock < over.y + flyOff { shapes.plane.draw(at: place, facing: lookAlong(way * 1m)) }
+    }
+}
+
+/// Not always over the middle, and from any side.
+pub fn flightFor(_ luck: int) -> Flight {
+    let look = Look(yaw: chance(luck) * 360deg)
+    let aside = look.right * ((chance(luck + 1) - 0.5) * 1200m)
+    return Flight(way: look.flat, begin: cityMiddle + aside + up * high - look.flat * (cityReach + 500m)).starts(boards)
+}

@@ -73,7 +73,43 @@ pub const Modules = struct {
         const folder = if (is_file) std.fs.path.dirname(path) orelse "." else path;
         const name = if (is_file) std.fs.path.stem(path) else std.fs.path.basename(try std.Io.Dir.cwd().realPathFileAlloc(self.io, path, self.arena));
         const root = try self.newRoot(folder, true);
-        return self.make(root, name, path, try sources.inFolder(self.arena, self.io, path, .only_this_folder));
+        const module = try self.make(root, name, path, try sources.inFolder(self.arena, self.io, path, .only_this_folder));
+        if (!is_file) try self.findForgotten(path, "");
+        return module;
+    }
+
+    /// Things are there without anybody saying their names, so nothing else would tell that their folder was never imported.
+    fn findForgotten(self: *Modules, path: []const u8, name: []const u8) anyerror!void {
+        var folder = try std.Io.Dir.cwd().openDir(self.io, path, .{ .iterate = true });
+        defer folder.close(self.io);
+        var each = folder.iterate();
+        while (try each.next(self.io)) |entry| {
+            if (entry.kind != .directory or entry.name[0] == '.') continue;
+            const inside = try std.fs.path.join(self.arena, &.{ path, entry.name });
+            const dot = if (name.len > 0) "." else "";
+            const inside_name = try std.mem.concat(self.arena, u8, &.{ name, dot, entry.name });
+
+            const is_other_program = !self.known.contains(inside) and try self.isProgram(inside, inside_name);
+            if (!is_other_program) try self.findForgotten(inside, inside_name);
+        }
+    }
+
+    /// Says what was forgotten when it is none.
+    fn isProgram(self: *Modules, path: []const u8, name: []const u8) !bool {
+        var forgotten: ?struct { source: *const Source, item: tree.Name } = null;
+        for (try sources.inFolder(self.arena, self.io, path, .only_this_folder)) |source| {
+            var unsaid: Mistakes = .{ .arena = self.arena };
+            const file = file_reader.read(self.arena, source, &unsaid) catch continue;
+            for (file.items) |item| {
+                if (item.is == .function and std.mem.eql(u8, item.name().text, "main")) return true;
+                if (item.is == .thing and forgotten == null) forgotten = .{ .source = source, .item = item.name() };
+            }
+        }
+        if (forgotten) |found| {
+            const words = "{s} is never there, because nothing in the program imports {s}";
+            try self.mistakes.add(found.source, found.item.span, words, .{ found.item.text, name });
+        }
+        return false;
     }
 
     /// A program that is in no file.

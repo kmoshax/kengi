@@ -6,6 +6,8 @@ pub struct Camera {
     pub look: Look
     /// How much can be seen from top to bottom. The mouse turns slower when that is less.
     pub view: rad = 1.2rad
+    /// See `cameraAround`.
+    arm: m = 0m
 
     /// The way from the eye through a place on the picture, such as `input.pointer`.
     pub fn through(_ place: vec2) -> vec3 {
@@ -13,10 +15,15 @@ pub struct Camera {
         return (look.forward + look.right * place.x * far + look.above * place.y * far).direction
     }
 
-    pub fn show() { seeFrom(eye, look, view) }
+    pub fn show() { seeFrom(eye, look, view, arm) }
 }
 
-native fn seeFrom(_ eye: vec3<m>, _ look: Look, _ view: rad)
+/// Looks at a place from `far` behind it, and goes around it when the look turns.
+pub fn cameraAround(_ place: vec3<m>, far: m, _ look: Look, view: rad = 1.2rad) -> Camera {
+    return Camera(place - look.forward * far, look, view, arm: far)
+}
+
+native fn seeFrom(_ eye: vec3<m>, _ look: Look, _ view: rad, _ arm: m)
 
 /// Whom the mouse belongs to. While it is `held` it turns `input.look` and nobody sees it, and while it is `free` it is there for
 /// `input.pointer`.

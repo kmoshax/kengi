@@ -1,5 +1,6 @@
 import curtain
 import engine.*
+import flight.*
 import fonts
 import madd.*
 import math.*
@@ -33,10 +34,13 @@ overlay Display {
 
     fn draw(_ pane: Pane, _ me: Player) {
         drawFound(pane, me)
-        drawGauge(pane, me)
+        drawPlan(pane, me)
+        drawSea(pane, me)
         drawCount(pane)
         drawNews(pane)
-        if me.isAlive {
+        if me.isAboard {
+            drawDoors(pane)
+        } else if me.isAlive {
             drawSight(pane, me)
             drawBody(pane, me)
             drawPowers(pane, me)
@@ -113,34 +117,6 @@ fn drawGift(_ pane: Pane, _ me: Player) {
     write(pane, "F   Take {gift.power.title}", at: (0, -0.16), size: 0.022, gift.power.color, font: strong)
 }
 
-/// A pole at the right edge, like those in a harbour: how high the sea stands, how high it will, and where the own feet are.
-fn drawGauge(_ pane: Pane, _ me: Player) {
-    let x = halfWidth - 0.06
-
-    pane.box((x, 0), size: (0.016, gaugeLong + 0.004), soot, strength: 0.5, corner: 0.003)
-    let sea = onGauge(seaLevel())
-    pane.box((x, (sea - gaugeLong / 2) / 2), size: (0.012, sea + gaugeLong / 2), water, strength: 0.95)
-    for step in 0..<8 { pane.box((x + 0.012, onGauge(gaugeLow + step * 3m)), size: (0.006, 0.0015), chalk, strength: 0.6) }
-
-    let own = onGauge(me.feet.y)
-    let isBelow = nextStage() != null && me.feet.y < (nextStage()?.level ?? 0m)
-    pane.shape(Outline([.move((0, 0)), .line((-1.6, 0.8)), .line((-1.6, -0.8))]), at: (x - 0.011, own), size: 0.011, isBelow ? alarm : chalk)
-
-    let stage = nextStage() ?? return
-    let next = onGauge(stage.level)
-    pane.box((x, next), size: (0.026, 0.003), alarm)
-    let isRising = clock >= stage.begins
-    let left = round((isRising ? stage.ends - clock : stage.begins - clock) / 1s)
-    write(pane, isRising ? "Rising" : "{left / 60}:{left % 60 < 10 ? "0" : ""}{left % 60}", at: (x - 0.022, next), size: 0.02, isRising ? alarm : chalk, font: strong, side: .left)
-    if isRising && clock - stage.begins < 4s { write(pane, "The sea is rising. Get up high.", at: (0, 0.3), size: 0.034, font: strong) }
-}
-
-const gaugeLow = -3m
-const gaugeHigh = 18m
-const gaugeLong = 0.56
-
-fn onGauge(_ height: m) -> float => (clamp((height - gaugeLow) / (gaugeHigh - gaugeLow), 0, 1) - 0.5) * gaugeLong
-
 fn drawCount(_ pane: Pane) {
     let left = Player.all.filter(player => player.isAlive || player.comesBack).count
     write(pane, "{left}", at: (0, 0.452), size: 0.03, font: strong)
@@ -157,6 +133,12 @@ fn drawNews(_ pane: Pane) {
         write(pane, text, at: (-halfWidth + 0.05, 0.445 - line * 0.028), size: 0.0165, side: .right, strength: left)
         line += 1
     }
+}
+
+fn drawDoors(_ pane: Pane) {
+    let flight = flightOfMatch()
+    let left = round(max(0, (flight.time(0) - clock) / 1s))
+    write(pane, flight.isOpen ? "Space   Jump" : "Doors open in {left}", at: (0, -0.3), size: 0.032, font: strong)
 }
 
 /// Those whom the own pulse has found, seen through every wall.

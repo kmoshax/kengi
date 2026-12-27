@@ -67,6 +67,10 @@ pub fn wantedRules() core.Text {
     return .part(shared.rules.name());
 }
 
+pub fn luck() i64 {
+    return shared.luck;
+}
+
 /// Only the server decides that.
 pub fn goToNextLevel() void {
     if (!current.is_guess) shared.leaves_level = 1;

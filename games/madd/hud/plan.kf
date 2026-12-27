@@ -1,0 +1,88 @@
+import engine.*
+import flight.*
+import madd.*
+import math.*
+import pictures
+import player.*
+import screen.*
+import town.*
+
+/// From the middle of the picture of the city to its edges. tools/city/plan.py draws it.
+const pictureReach = 2600m
+const paper = rgb(0x1b2a30)
+
+/// How much of the city is seen in the corner, from its middle to its edges.
+const seenAround = 260m
+const seenFromAbove = 900m
+const cornerSize = 0.23
+
+/// The city from above, with north up and `middle` in its middle.
+struct Plan {
+    pane: Pane
+    middle: vec3<m>
+    /// How much of the screen a metre has.
+    scale: float
+
+    fn at(_ place: vec3<m>) -> vec2 => ((place.x - middle.x) / 1m, (middle.z - place.z) / 1m) * scale
+
+    fn draw(_ me: Player) {
+        pane.picture(pictures.city, at: at(0), size: pictureReach / 1m * 2 * scale)
+        drawDry()
+        let flight = flightOfMatch()
+        if !flight.isOver {
+            pane.line(from: at(flight.place), to: at(flight.place + flight.way * 6000m), width: 0.0025, chalk, strength: 0.7)
+            pane.disc(at(flight.place), radius: 0.007, chalk)
+        }
+        let turned = pane.moved(by: at(me.position)).turned(by: me.look.yaw)
+        turned.shape(arrow, at: 0, size: 0.0125, soot, strength: 0.6, soft: 0.004)
+        turned.shape(arrow, at: 0, size: 0.01, chalk)
+    }
+
+    /// Everything outside of the ring is wet, and the thin ring is where the sea stops next.
+    fn drawDry() {
+        let place = at(dryMiddle())
+        let reach = max(0m, dryReach()) / 1m * scale
+        let beyond = 6000 * scale
+        pane.arc(place, radius: reach + beyond / 2, width: beyond, water, strength: 0.42)
+        if reach > 0 { pane.arc(place, radius: reach, width: 0.003, water) }
+
+        let next = nextStage()?.dry ?? return
+        if next > 0m { pane.arc(place, radius: next / 1m * scale, width: 0.002, chalk, strength: 0.9) }
+    }
+}
+
+const arrow = Outline([.move((0, 1)), .line((0.68, -0.8)), .line((0, -0.42)), .line((-0.68, -0.8))])
+
+/// In the upper right corner with the own look up, or all of it for as long as the key is down.
+fn drawPlan(_ pane: Pane, _ me: Player) {
+    if hands.holds(plan) {
+        let size = 0.88
+        pane.box(0, size: (size, size), paper, strength: 0.96, corner: 0.004)
+        Plan(pane: pane.within(0, size: (size, size)), middle: cityMiddle, scale: size / 4400).draw(me)
+        return
+    }
+
+    let corner = pane.moved(by: (halfWidth - 0.04 - cornerSize / 2, 0.46 - cornerSize / 2))
+    let seen = mix(seenAround, to: seenFromAbove, ramp(me.position.y, from: 40m, to: 250m))
+    corner.box(0, size: (cornerSize, cornerSize), paper, strength: 0.9, corner: 0.004)
+    let inside = corner.within(0, size: (cornerSize, cornerSize), soft: (0.003, 0.003))
+    Plan(pane: inside.turned(by: -me.look.yaw), middle: me.position, scale: cornerSize / (seen / 1m * 2)).draw(me)
+}
+
+/// When the sea moves again, under the plan, and a warning for whoever will be in it.
+fn drawSea(_ pane: Pane, _ me: Player) {
+    let at: vec2 = (halfWidth - 0.04, 0.46 - cornerSize - 0.024)
+    if let stage = nextStage() {
+        let isMoving = clock >= stage.begins
+        let left = round((isMoving ? stage.ends - clock : stage.begins - clock) / 1s)
+        let time = "{left / 60}:{left % 60 < 10 ? "0" : ""}{left % 60}"
+        write(pane, isMoving ? "The sea is coming   {time}" : "Next flood   {time}", at: at, size: 0.0165, isMoving ? alarm : chalk, font: strong, side: .left)
+    }
+
+    let own = flat(me.position - dryMiddle()).length
+    let wanted = max(0m, nextStage()?.dry ?? 0m)
+    if own > wanted { write(pane, "{round((own - wanted) / 1m)} m to stay dry", at: at - (0, 0.024), size: 0.0145, side: .left, strength: 0.85) }
+
+    let isNext = seaLevel(over: me.position, at: clock + 20s) > me.feet.y
+    if me.isAlive && !me.isAboard && isNext { write(pane, "The sea gets here soon. Go inland or climb.", at: (0, 0.3), size: 0.03, alarm, font: strong) }
+}

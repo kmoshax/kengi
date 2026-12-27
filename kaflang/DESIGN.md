@@ -31,7 +31,8 @@ A general-purpose language for people who like Swift, Zig, Jai, Go and Rust. Fil
 - A folder in a program is a module too: `import gun` is the folder `gun`, or the library when there is no such folder, and
   `import gun.sight` the folder `sight` in that. It means the same in every file of the program. Folders may need each other in a circle,
   and `import shop` in the program `shop` is what lies in none of them. Only what is imported is read, so pictures, sounds and other
-  programs may have folders in there. What is native belongs into a library.
+  programs may have folders in there. A folder with an entity or an overlay that nothing imports is a mistake, unless it has a `main` of its
+  own. What is native belongs into a library.
 - What has no mark stays inside its module. `pub` lets others use it. A `pub` field can be read by others but changed only by its own
   module, and `pub var` lets them change it too.
 - In one file a name means one thing, and nothing may hide another name there. What another file of the folder calls `width` may be a

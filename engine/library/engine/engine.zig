@@ -16,6 +16,7 @@ pub const Any = things.Any;
 
 pub const clock = work.clock;
 pub const wantedRules = work.wantedRules;
+pub const luck = work.luck;
 pub const goToNextLevel = work.goToNextLevel;
 pub const Keys = keys.Keys;
 pub const Input = keys.Input;

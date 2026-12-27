@@ -1,6 +1,9 @@
-"""Makes a map of the engine from a city in two .glb files: near ones with every detail, and far ones with bare houses.
+"""Makes a map of the engine from a city in two .glb files: near ones with every detail, and far ones with bare houses. Of the whole city it
+also makes the picture city.png for the screen.
 
-python convert.py <folder of the city> <map.kengi> <folder of materials>
+python convert.py <folder of the city> <map.kengi> <folder of materials> (<folder of pictures> | <x> <y> <how far>)
+
+With three numbers only those tiles are taken that are so near to a place on the plan, for a small map to try things on.
 
 The files are made of tiles whose names end with their numbers. Whatever stands there more than once is a copy. The engine shows a tile from the
 near file, or the same tile from the far one."""
@@ -13,7 +16,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from area import Area
 from lighter import lighter
+from places import places_of
+from plan import picture_of
 from stops import solids_of
 
 ZIG = Path(__file__).resolve().parents[4] / "engine"
@@ -27,7 +33,8 @@ WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
 
 class Glb:
-    def __init__(self, path):
+    def __init__(self, path, area):
+        self.area = area
         raw = path.read_bytes()
         length = struct.unpack_from("<I", raw, 12)[0]
         self.about = json.loads(raw[20:20 + length])
@@ -48,7 +55,9 @@ class Glb:
         for node in self.about["nodes"]:
             name, column, row = node["name"].rsplit("_", 2)
             copies = node.get("extensions", {}).get("EXT_mesh_gpu_instancing")
-            yield name, (int(column), int(row)), node["mesh"], copies and {key: self.read(at) for key, at in copies["attributes"].items()}
+            tile = (int(column), int(row))
+            if self.area.has_tile(tile):
+                yield name, tile, node["mesh"], copies and {key: self.read(at) for key, at in copies["attributes"].items()}
 
     def parts(self, mesh):
         for part in self.about["meshes"][mesh]["primitives"]:
@@ -163,8 +172,7 @@ def tiles_of(glb, wanted):
     return tiles
 
 
-def convert(folder, materials):
-    near, far = Glb(folder / "desouk.glb"), Glb(folder / "desouk_far.glb")
+def convert(near, far, houses, area, folder, materials):
     city = City(folder, materials)
 
     # What is seen from everywhere comes first, then the tiles, and the kinds last.
@@ -172,14 +180,14 @@ def convert(folder, materials):
         city.add_joined(near, pieces)
     ground = tiles_of(near, lambda name, copies: copies is None and name == "ground")
     ground = {tile: [piece for piece in pieces if piece[0] != "water"] for tile, pieces in ground.items()}
-    details, houses = tiles_of(near, lambda name, copies: copies is None and name in ("city", "wires")), tiles_of(far, lambda name, copies: True)
-    for more, of in ((ground, details), (lighter(ground), houses)):
+    details, bare = tiles_of(near, lambda name, copies: copies is None and name in ("city", "wires")), tiles_of(far, lambda name, copies: True)
+    for more, of in ((ground, details), (lighter(ground), bare)):
         for tile, pieces in more.items():
             of.setdefault(tile, []).extend(pieces)
     cells = []
-    for tile in sorted(tile for tile in set(details) | set(houses) if details.get(tile) or houses.get(tile)):
-        corners = np.concatenate([vertices["position"] for _, vertices, _ in details.get(tile, []) + houses.get(tile, [])])
-        spans = [*city.add_joined(near, details.get(tile, [])), *city.add_joined(far, houses.get(tile, []))]
+    for tile in sorted(tile for tile in set(details) | set(bare) if details.get(tile) or bare.get(tile)):
+        corners = np.concatenate([vertices["position"] for _, vertices, _ in details.get(tile, []) + bare.get(tile, [])])
+        spans = [*city.add_joined(near, details.get(tile, [])), *city.add_joined(far, bare.get(tile, []))]
         cells.append((tile, struct.pack("<3f3f4I", *corners.min(axis=0), *corners.max(axis=0), *spans)))
 
     known, copy_count, spans = {}, 0, {}
@@ -207,8 +215,8 @@ def convert(folder, materials):
         "cells": b"".join(about + struct.pack("<2I", *spans.get(tile, (0, 0))) for tile, about in cells),
         "material": b"".join(struct.pack("<3fI", *look) for look in city.looks),
         "scans": b"".join(city.scans),
-        **solids_of(near, folder / "houses.json"),
-        "places": struct.pack("<3fff12s", 96, 0, -148, 0, 0, b"start"),
+        **solids_of(near, houses),
+        "places": places_of(json.loads((folder / "vehicles.json").read_text()), houses, area),
     }
 
 
@@ -249,8 +257,14 @@ def write(path, sections):
 
 
 def main():
-    folder, path, materials = map(Path, sys.argv[1:])
-    sections = convert(folder, materials)
+    folder, path, materials = map(Path, sys.argv[1:4])
+    is_whole = len(sys.argv) == 5
+    area = Area(folder, None if is_whole else [float(number) for number in sys.argv[4:]])
+    near, far = Glb(folder / "desouk.glb", area), Glb(folder / "desouk_far.glb", area)
+    houses = [house for house in json.loads((folder / "houses.json").read_text()) if area.has(house["outline"][:1])[0]]
+    sections = convert(near, far, houses, area, folder, materials)
+    if is_whole:
+        picture_of(near, houses).save(Path(sys.argv[4]) / "city.png")
     write(path, sections)
     print({name: f"{len(body) / 1e6:.1f} MB" for name, body in sections.items()})
 

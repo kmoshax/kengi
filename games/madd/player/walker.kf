@@ -12,6 +12,14 @@ const pulled = walking.Legs(grip: 200m/s/s, drift: 200m/s/s, gravity: 0m/s/s)
 
 const glideSpeed = 11.5m/s
 const glideFalls = 3.2m/s
+/// A cloth that opens does not stop anybody at once.
+const glideBrakes = 46m/s/s
+
+/// How fast somebody falls who lies flat in the air, and who dives head first.
+const slowestFall = 36m/s
+const fastestFall = 64m/s
+/// So near to the ground the cloth opens by itself.
+const opensAt = 75m
 
 pub const hookReach = 40m
 const hookSpeed = 23m/s
@@ -33,6 +41,10 @@ pub struct Walker {
     /// When it can be thrown again.
     pub ropeRests = Timer()
     pub isGliding = false
+    /// From a great height, before the cloth is open.
+    pub isDiving = false
+    /// The cloth stays open until the ground, whatever is pressed.
+    hangs = false
     /// Until then somebody flies on the way that they were thrown.
     flies = Timer()
     left: s = 0
@@ -49,7 +61,9 @@ pub struct Walker {
         let wasInAir = !isGrounded
         let depth = sea.depth(position)
 
-        if let hold = rope {
+        if isDiving {
+            dive(input, dt)
+        } else if let hold = rope {
             follow(hold, input, dt)
         } else if depth > 0m {
             isGliding = false
@@ -65,7 +79,8 @@ pub struct Walker {
 
     fn walkOrGlide(_ input: Input, _ dt: s) {
         let wade = 1 - 0.45 * ramp(sea.depth(feet), from: 0.1m, to: 0.9m)
-        isGliding = !isGrounded && input.holds(jump) && (isGliding || left > 0.3s && velocity.y < 0m/s)
+        hangs = hangs && !isGrounded
+        isGliding = !isGrounded && (hangs || input.holds(jump) && (isGliding || left > 0.3s && velocity.y < 0m/s))
         if !isGliding {
             walk(input.way * run * wade, dt, jumps: input.holds(jump), legs: flies.isOver ? legs : loose)
             return
@@ -73,12 +88,33 @@ pub struct Walker {
 
         // Without a wish they go on where they look.
         let wanted = input.way.length > 0.1 ? input.way : look.flat * 0.75
-        velocity.y = max(velocity.y, -glideFalls)
+        if velocity.y < -glideFalls { velocity.y = approach(velocity.y, to: -glideFalls, by: glideBrakes * dt) }
         walk(wanted * glideSpeed, dt, legs: walking.Legs(drift: 22m/s/s, gravity: 9m/s/s))
     }
 
+    /// Out of a plane.
+    fn jumpOut(_ speed: vec3<m/s>) {
+        velocity = speed
+        isDiving = true
+        rope = null
+    }
+
+    /// Head first it goes down faster, and flat it goes farther.
+    fn dive(_ input: Input, _ dt: s) {
+        let steep = ramp(-look.pitch / 1rad, from: 0.2, to: 1.3)
+        let wanted = (input.way.length > 0.1 ? input.way : look.flat * 0.8) * mix(32m/s, to: 9m/s, steep)
+        velocity.y = approach(velocity.y, to: -mix(slowestFall, to: fastestFall, steep), by: 20m/s/s * dt)
+        walk(wanted, dt, legs: walking.Legs(drift: 15m/s/s, gravity: 0m/s/s))
+
+        let isNear = distanceToWall(position, -up, reach: opensAt) < opensAt || position.y < opensAt * 0.5
+        if !isNear && !isGrounded { return }
+        isDiving = false
+        isGliding = !isGrounded
+        hangs = true
+    }
+
     fn useRope(_ input: Input, _ past: Entity) {
-        if rope != null || !ropeRests.isOver || !input.holds(pull) { return }
+        if rope != null || isDiving || !ropeRests.isOver || !input.holds(pull) { return }
 
         let hit = firstWall(eye, look.forward, hookReach) ?? return
         if hit.distance < 2m { return }

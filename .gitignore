@@ -10,6 +10,7 @@ games/*/characters
 games/*/materials
 games/*/maps/*.kengi
 games/*/shapes/*.kengi
+games/*/pictures/city.png
 games/*/pictures/gun-*.png
 games/*/sounds
 __pycache__/

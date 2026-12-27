@@ -14,7 +14,7 @@ pub const Share = extern struct {
     solids: List(scene.Solid, most_solids),
     groups: List(scene.solids.Group, most_solids * 2),
     planes: List(physics.Plane, most_solids * 8),
-    places: List(scene.Place, 1024),
+    places: List(scene.Place, 1 << 13),
     waters: List(scene.Water, 64),
     loose: List(scene.Loose, 128),
     regions: List(scene.Region, 64),

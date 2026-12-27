@@ -1,0 +1,6 @@
+fn main() {
+    makeRifle()
+    makeBrick()
+    makePlane()
+    makeVehicles()
+}

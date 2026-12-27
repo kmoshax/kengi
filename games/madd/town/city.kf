@@ -1,0 +1,21 @@
+import engine.*
+import math.*
+
+/// The middle of all houses, and how far it is from there to the shores.
+pub const cityMiddle: vec3<m> = (420, 0, -260)m
+pub const cityReach = 2100m
+/// Nobody fights here, and the sea never ends here.
+pub const mosque: vec3<m> = (225, 0, -225)m
+
+/// How high the ground lies under a place. A house stands on it as well.
+pub fn groundAt(x: m, z: m) -> m {
+    let from = 0.3m
+    return from - distanceToWall((x, from, z), -up, reach: 10m)
+}
+
+pub fn flat(_ way: vec3<m>) -> vec3<m> => (way.x, 0m, way.z)
+
+pub fn lookAlong(_ way: vec3<m>) -> Look {
+    let flat: vec3<m> = (way.x, 0m, way.z)
+    return Look(yaw: angle((-way.z, -way.x)), pitch: angle((flat.length, way.y)))
+}

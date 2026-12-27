@@ -50,6 +50,8 @@ pub const Camera = extern struct {
     roll: f32 = 0,
     /// Top to bottom, in radians.
     view: f32 = 1.2,
+    /// How far ahead the place is that it goes around when the look turns. With 0 it only turns itself.
+    arm: f32 = 0,
 };
 
 /// Where a file is that lies beside the game.
@@ -211,6 +213,8 @@ pub const Shared = extern struct {
     level: File,
     /// What the match is about, in a word that the game knows. Only the server has it.
     rules: File,
+    /// Different in every match, on the server.
+    luck: u32,
     /// The game on the server wants to go on in the next level.
     leaves_level: u32,
     /// The engine fills these before the game starts.

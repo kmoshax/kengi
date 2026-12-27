@@ -41,7 +41,7 @@ pub fn begin() void {
     shared.wishes = .{};
 }
 
-pub fn seeFrom(eye: Vec3, look: anytype, view: f64) void {
+pub fn seeFrom(eye: Vec3, look: anytype, view: f64, arm: f64) void {
     const to = canvas() orelse return;
     to.shared.camera = .{
         .position = @as(math.V3, @floatCast(eye)),
@@ -49,6 +49,7 @@ pub fn seeFrom(eye: Vec3, look: anytype, view: f64) void {
         .pitch = @floatCast(look.pitch),
         .roll = @floatCast(look.roll),
         .view = @floatCast(view),
+        .arm = @floatCast(arm),
     };
 }
 
@@ -83,8 +84,14 @@ fn puff(new: gpu.Puff) void {
     place.* = new;
 }
 
+/// From farther away than so many times its reach, what a light shines on is only a few pixels.
+const seen_from = 20;
+
 pub fn light(at: Vec3, width: f64, reach: f64, color: Vec3) void {
     const shared = (canvas() orelse return).shared;
+    // There is only so much room for lights, and that is for those that somebody sees.
+    const far = math.length(@as(math.V3, @floatCast(at)) - @as(math.V3, shared.camera.position));
+    if (far > reach * seen_from) return;
     const place = shared.takePlace(.flashes, &shared.flashes, &shared.flash_count) orelse return;
     place.* = .{
         .position = near(at),

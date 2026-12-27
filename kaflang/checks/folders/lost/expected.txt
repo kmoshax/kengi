@@ -1,3 +1,6 @@
+-- checks/folders/lost/attic/attic.kf:3:7: Ghost is never there, because nothing in the program imports attic
+--     guest Ghost {}
+--           ^^^^^
 -- checks/folders/lost/lost.kf:2:8: this is lost already, and its files see each other
 --     import lost
 --            ^^^^

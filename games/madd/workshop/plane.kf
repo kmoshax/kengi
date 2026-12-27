@@ -1,0 +1,39 @@
+//! What everybody comes in: a cargo plane with four propellers, its nose along -z.
+import building.*
+import engine.*
+import math.*
+
+const skin = Material(color: rgb(0x8f948f), surface: .steel)
+const belly = Material(color: rgb(0x6d726f), surface: .steel)
+const cockpit = Material(color: rgb(0x17191b), surface: .glass)
+const blade = Material(color: rgb(0x2a2b2c), surface: .steel)
+const stripe = Material(color: rgb(0xb9402c), surface: .plaster)
+
+fn makePlane() {
+    let plane = newThing(seed: 11)
+    plane.turned([(-15, 0)m, (-14.7, 0.5)m, (-11, 1.25)m, (-6, 2)m, (7.5, 2)m, (10.5, 1.8)m, (12.4, 1.2)m, (13.3, 0.6)m, (13.6, 0)m], along(0), skin, sides: 32)
+    board(plane, (0, 0.55, 11.4)m, (2.5, 0.75, 1.5)m, cockpit, tilt: -0.5rad, bevel: 0.12m)
+    board(plane, (0, -1.5, 0.5)m, (3.6, 1.3, 9)m, belly, bevel: 0.4m)
+
+    board(plane, (0, 2.05, 1.5)m, (38, 0.42, 3.4)m, skin, bevel: 0.16m)
+    boards(plane, (18.2, 2.06, 1.5)m, (1.6, 0.44, 3.42)m, stripe)
+    board(plane, (0, 4.6, -12.6)m, (0.36, 6.2, 3.4)m, skin, bevel: 0.14m)
+    board(plane, (0, 7.1, -12.6)m, (0.38, 1.2, 3.42)m, stripe, bevel: 0.14m)
+    board(plane, (0, 1.6, -13)m, (15, 0.3, 2.6)m, skin, bevel: 0.12m)
+    for side in [-11.5m, -5.6m, 5.6m, 11.5m] { engine(plane, side) }
+
+    let shape = newLevel()
+    shape.put(plane, Frame())
+    shape.save("shapes/plane")
+}
+
+fn engine(_ plane: Thing, _ side: m) {
+    plane.turned([(-3.2, 0)m, (-2.6, 0.32)m, (0.4, 0.62)m, (2.1, 0.58)m, (2.4, 0.3)m, (2.75, 0)m], along((side, 1.75m, 2.2m)), skin, sides: 20)
+    for turn in 0..<4 {
+        let look = Look(roll: turn * 90deg + side / 1m * 0.3rad)
+        plane.board((0.24, 1.9, 0.06)m, lying((side, 1.75m, -4.65m) + look.above * 1.05m, above: look.above, ahead: (0, 0, -1)), blade, bevel: 2cm)
+    }
+}
+
+/// Its middle is so far to the right, up and ahead.
+fn along(_ at: vec3<m>) -> Frame => lying((at.x, at.y, -at.z), above: up, ahead: (0, 0, -1))

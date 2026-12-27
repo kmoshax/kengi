@@ -25,6 +25,7 @@ pub const Match = struct {
     /// Holds both.
     level: std.heap.ArenaAllocator,
 
+    match_count: u32 = 0,
     tick_count: u32 = 0,
     /// Real nanoseconds, without the first second, which includes starting up.
     slowest_tick: i96 = 0,
@@ -114,6 +115,14 @@ pub const Match = struct {
         try self.enter(try levels.after(arena.allocator(), self.clock.io, .{ .played = self.map, .others = self.folders }));
     }
 
+    /// Nobody knows it before, but a check has to go the same way every time.
+    fn luck(self: *const Match) !u32 {
+        if (self.clock.played != null) return self.match_count;
+        var number: u32 = undefined;
+        try self.clock.io.randomSecure(std.mem.asBytes(&number));
+        return number;
+    }
+
     /// The level before is only given back once this one is there.
     fn enter(self: *Match, map: []const u8) !void {
         var arena: std.heap.ArenaAllocator = .init(self.level.child_allocator);
@@ -122,6 +131,8 @@ pub const Match = struct {
         const world = if (path.len > 0) try levels.read(arena.allocator(), self.clock.io, path) else null;
         try levels.enter(&self.host, path, world);
 
+        self.match_count += 1;
+        self.host.shared.luck = try self.luck();
         self.level.deinit();
         self.level = arena;
         self.map = path;

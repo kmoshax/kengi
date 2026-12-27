@@ -34,6 +34,9 @@ pub native clock: s
 /// What the match is about, in the word that whoever started it chose. Nothing says it in others, so an entity has to keep it.
 pub native wantedRules: string
 
+/// A number that is different in every match. Only the server knows it, so an entity has to keep what comes out of it.
+pub native luck: int
+
 /// The match is over. It begins again in the next level, or in this one when there is no other.
 pub native fn goToNextLevel()
 

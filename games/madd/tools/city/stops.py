@@ -1,5 +1,4 @@
 """What stops people in this city, and what they stand on."""
-import json
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
@@ -46,7 +45,7 @@ STUFF = {"plants": WOOD, "market": WOOD, "boats": WOOD, "vehicles": METAL, "corn
 def solids_of(near, houses):
     solids = Solids()
     add_ground(solids, near)
-    add_houses(solids, json.loads(houses.read_text()))
+    add_houses(solids, houses)
     add_copies(solids, near)
     return solids.sections()
 

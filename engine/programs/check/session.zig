@@ -466,12 +466,13 @@ pub const Session = struct {
         return eye;
     }
 
-    /// What a player sees must move smoothly, whatever the server says.
+    /// What a player sees must move smoothly, whatever the server says. A camera that goes around something moves as that does.
     fn lookForJumps(self: *Session) void {
         if (self.players[0].sees()) self.seen += 1;
         if (self.seen <= Start.settling) return;
 
-        const at: V3 = self.players[0].host.shared.camera.position;
+        const camera = self.players[0].host.shared.camera;
+        const at = @as(V3, camera.position) + math.aim(camera.yaw, camera.pitch) * math.splat(camera.arm);
         const last = self.eye;
         self.eye = .{ .at = at };
 
