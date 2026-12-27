@@ -72,6 +72,8 @@ pub struct Held {
     pub heat = 0.0
     calm = Timer()
     pub wasPulled = false
+    /// Whoever pulls a moment too early still gets the shot.
+    early = Timer()
 
     /// The hands still put away what they held before.
     pub isComing: bool => grasp.left > 0.3s
@@ -87,6 +89,7 @@ pub struct Held {
     pub fn use(isPulled: bool, wantsLoad: bool, speed: float, dt: s) -> rad? {
         let isNew = isPulled && !wasPulled
         wasPulled = isPulled
+        if isNew { early = after(0.2s) }
         heat = calm.isOver ? 0 : max(0, heat - gun.spread.cooling * (dt / 1s))
         shallLoad = rounds < gun.clip && !isLoading && (shallLoad && !isNew || wantsLoad)
         if !rest.isOver { return null }
@@ -110,7 +113,9 @@ pub struct Held {
             rest = after(gun.load)
             return null
         }
-        if !(gun.isAutomatic ? isPulled : isNew) { return null }
+        if !(gun.isAutomatic && isPulled) && early.isOver { return null }
+
+        early = Timer()
 
         let miss = gun.spread.angle(speed, heat)
         rounds -= 1

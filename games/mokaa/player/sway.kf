@@ -9,28 +9,48 @@ struct Sway {
     walked: m = 0
     /// How much of a step can be seen, from 0 to 1.
     pace = 0.0
+    /// How fast it goes to the right and up. It stays behind that a little.
+    aside: m/s = 0
+    rise: m/s = 0
+    /// How far the knees give way to whoever lands, and how fast.
+    pub bend: m = 0
+    bending: m/s = 0
 
-    fn follow(from: Look, to: Look, speed: m/s, dt: s) {
+    fn follow(from: Look, to: Look, _ velocity: vec3<m/s>, speed: m/s, dt: s) {
         let left = exp(-dt / 0.07s)
         let turn = to.yaw - from.yaw
         yaw = clamp((yaw + turn - round(turn / 360deg) * 360deg) * left, -most, most)
         pitch = clamp((pitch + to.pitch - from.pitch) * left, -most, most)
         walked += speed * dt
         pace = approach(pace, to: clamp(speed / 4m/s, 0, 1), by: dt / 0.2s)
+        let late = 1 - exp(-dt / 0.08s)
+        aside = mix(aside, to: velocity.dot(to.right), late)
+        rise = mix(rise, to: clamp(velocity.y, -6m/s, 6m/s), late)
+
+        bending -= (bend * stiff * stiff + bending * stiff * 1.3) * dt
+        bend += bending * dt
+    }
+
+    /// `fell` is how fast they came down.
+    fn land(_ fell: m/s) {
+        bending += clamp(fell - 2m/s, 0m/s, 8m/s) * 0.3
     }
 
     /// `loose` is how freely it is held, from 0 to 1.
     fn late(_ look: Look, loose: float) -> Look {
         let part = 0.6 * loose
-        return Look(yaw: look.yaw - yaw * part, pitch: look.pitch - pitch * part, roll: look.roll)
+        return Look(yaw: look.yaw - yaw * part, pitch: look.pitch - pitch * part, roll: look.roll - aside / 1m/s * 0.008rad * loose)
     }
 
-    /// How far the last steps carry it to the side and down. Each foot pulls it to its own side.
+    /// How far the last steps carry it to the side and down, and what else moves the body. Each foot pulls it to its own side.
     fn step() -> vec3<m> {
         let foot = walked / stride * 180deg
-        return (sin(foot) * 0.011, -abs(cos(foot)) * 0.013, 0)m * pace
+        let behind: vec3<m> = (aside * -0.0022s, rise * -0.005s - bend * 0.6, 0m)
+        return (sin(foot) * 0.011, -abs(cos(foot)) * 0.013, 0)m * pace + behind
     }
 }
 
 const most = 0.12rad
 const stride = 1.35m
+/// How quickly knees straighten again.
+const stiff = 20 / 1s

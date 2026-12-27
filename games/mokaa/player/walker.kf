@@ -33,13 +33,11 @@ const headRoom = 0.13m
 const ascent = 2.4m/s
 const pushOff = 2.5m/s
 
-/// Below this speed whoever stops slows down as if they were this fast.
-const slowest = 100 * unit / 1s
-/// How much of their speed they lose in a second.
-const friction = 4 / 1s
-/// How much of the wanted speed is gained in a second, on the ground and in the air. These two are guesses.
-const grip = 10 / 1s
-const drift = 1 / 1s
+/// How quickly the feet get as fast as somebody wants, or stop. In the original people slide on for half a second, and here for a seventh of
+/// one, so that whoever lets go of the key stands still when they shoot.
+const grip = 38m/s/s
+/// How much of the wanted speed is gained in a second in the air.
+const drift = 1.5 / 1s
 
 /// Walks, jumps and crouches the way people do in the original game.
 struct Walker {
@@ -80,7 +78,8 @@ struct Walker {
 
         let speed = (isCrouching ? run * bent : input.holds(quietly) || leaning != 0 ? stroll : run) * pace
         let jumps = isGrounded && input.holds(jump)
-        let moved = gain(isGrounded ? slowed(flat, dt) : flat, way: input.way.direction, speed * input.way.length, part: (isGrounded ? grip : drift) * dt)
+        let wanted = input.way * speed
+        let moved = isGrounded ? flat.approach(wanted, by: grip * dt) : gain(flat, way: wanted.direction, wanted.length, part: drift * dt)
         let apart = walking.keepApart(moved, Box(center: position, size), past)
         let rise = jumps ? leap : velocity.y - gravity * dt
         let from = position.y
@@ -156,11 +155,6 @@ struct Walker {
         dip += (wanted - height) * eyes
         height = wanted
     }
-}
-
-fn slowed(_ velocity: vec3<m/s>, dt: s) -> vec3<m/s> {
-    let speed = velocity.length
-    return velocity.direction * max(0m/s, speed - max(speed, slowest) * friction * dt)
 }
 
 /// Only what is missing on the wanted way is added, so whoever turns in the air keeps their speed.
