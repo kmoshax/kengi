@@ -90,10 +90,10 @@ fn dressAxis(_ body: Body) {
         stiff: 0.78,
     ))
     tunic.cover(coat)
-    addLongSleeves(body, tunic)
     body.start(darkWool).collar(coat, Collar(stands: 34mm, falls: 50mm, points: 22mm, open: 0.022))
 
     let knobs = body.start(zinc)
+    addSleeves(body, tunic, knobs, Sleeves(cuff: 10cm, gap: 6mm, loose: 1.1))
     addPocketsAndButtons(tunic, coat, knobs, waist: waist, long: trunk.long)
 
     let gear = coat.bridged()
@@ -121,27 +121,6 @@ fn addTrouserLeg(_ body: Body, _ side: Side, _ trousers: Piece) {
 fn addHighBoot(_ body: Body, _ side: Side, over: Piece) {
     let below = [body.skin(.leg(side)), worn([over])]
     let boots = boot(body, side, high: bootTop, leather: black, sole: blackRubber, over: below)
-}
-
-fn addLongSleeves(_ body: Body, _ tunic: Piece) {
-    let coat = worn([tunic])
-    for side in Side.all {
-        let arm = body.arm(side)
-        let sleeve = hang(arm, over: [body.limb(.arm(side))], Cut(
-            from: -5.5cm,
-            to: arm.long + 8mm,
-            cell: 8mm,
-            gap: 10mm,
-            around: along => 1.2 - 0.08 * (along / arm.long),
-            along: along => along > 5cm ? 1.11 : 1,
-            // Buttoned at the wrist.
-            tied: along => along > arm.long - 3cm ? 6mm : null,
-            sewn: (along, around) => along < 2cm,
-            stiff: 0.74,
-        )).laid(over: [coat], until: 13cm)
-        tunic.cover(sleeve)
-        tunic.patch(sleeve, Spot(arm.long - 5cm, 0.5), size: (200, 100)mm, thick: 3mm)
-    }
 }
 
 fn addPocketsAndButtons(_ tunic: Piece, _ coat: Cloth, _ knobs: Piece, waist: m, long: m) {

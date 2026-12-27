@@ -261,14 +261,26 @@ pub fn hangOver(way: Way, over: core.List(Layer), cut: anytype, ground: ?f64) Cl
 
     const rows = list(tailor.hanging.Cut.Row, size.rows());
     const sewn = list(bool, rows.len * laid.columns);
+    const folds = list(?f64, sewn.len);
     for (rows, 0..) |*row, number| {
         const along = size.from + float(number) * size.cell;
         row.* = .{ .around = cut.around.run(.{along}), .along = cut.along.run(.{along}), .tied = cut.tied.run(.{along}) };
-        for (sewn[number * laid.columns ..][0..laid.columns], 0..) |*is_sewn, column| {
-            is_sewn.* = cut.sewn.run(.{ along, float(column) / float(laid.columns) });
+        const first = number * laid.columns;
+        for (sewn[first..][0..laid.columns], folds[first..][0..laid.columns], 0..) |*is_sewn, *fold, column| {
+            const around = float(column) / float(laid.columns);
+            is_sewn.* = cut.sewn.run(.{ along, around });
+            fold.* = cut.folds.run(.{ along, around });
         }
     }
-    const hung: tailor.hanging.Cut = .{ .gap = cut.gap, .stiff = cut.stiff, .seconds = cut.hangs, .rows = rows, .is_sewn = sewn };
+    const hung: tailor.hanging.Cut = .{
+        .gap = cut.gap,
+        .stiff = cut.stiff,
+        .falls = cut.falls,
+        .seconds = cut.hangs,
+        .rows = rows,
+        .is_sewn = sewn,
+        .folds = folds,
+    };
     return .{ .sheet = kept(tailor.hanging.hang(lasting(), &laid, &hung) catch noMemory()) };
 }
 

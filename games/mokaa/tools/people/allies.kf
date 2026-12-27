@@ -95,7 +95,7 @@ fn dressAllies(_ body: Body) {
         stiff: 0.72,
     ))
     jacket.cover(coat)
-    addSleeves(body, jacket)
+    addSleeves(body, jacket, knobs, Sleeves(cuff: 55mm, gap: 4mm, loose: 1.12))
     addFront(jacket, coat, knobs, waist: waist, long: trunk.long)
 
     let gear = coat.bridged()
@@ -169,25 +169,6 @@ fn addShirt(_ body: Body) {
     ))
     shirt.cover(inner)
     shirt.collar(inner, Collar(stands: 30mm, falls: 45mm, points: 30mm, open: 0.03))
-}
-
-fn addSleeves(_ body: Body, _ jacket: Piece) {
-    let coat = worn([jacket])
-    for side in Side.all {
-        let arm = body.arm(side)
-        let sleeve = hang(arm, over: [body.limb(.arm(side))], Cut(
-            from: -5.5cm,
-            to: arm.long + 4mm,
-            cell: 8mm,
-            around: along => 1.24 - 0.1 * (along / arm.long),
-            along: along => along > 5cm ? 1.1 : 1,
-            tied: along => along > arm.long - 5cm ? 5mm : null,
-            sewn: (along, around) => along < 2cm,
-            stiff: 0.7,
-        )).laid(over: [coat], until: 13cm)
-        jacket.cover(sleeve)
-        jacket.patch(sleeve, Spot(arm.long - 18mm, 0.5), size: (240, 50)mm, thick: 3mm)
-    }
 }
 
 fn addFront(_ jacket: Piece, _ coat: Cloth, _ knobs: Piece, waist: m, long: m) {

@@ -26,8 +26,13 @@ pub struct Cut {
     pub tied: fn(m) -> m? = along => null
     /// Whether it is sewn on, so that it does not move. The second number is the part of the way around.
     pub sewn: fn(m, float) -> bool = (along, around) => false
+    /// Where its folds begin: how far out it lies there before it hangs, which another number may say for each part of the way around. By
+    /// chance where nobody says it.
+    pub folds: fn(m, float) -> m? = (along, around) => null
     /// How hard it is to bend, from 0 to 1.
     pub stiff = 0.75
+    /// How much it is pulled down, from 0 to 1. What lies on an arm is held every way, so its folds must not hang to one side.
+    pub falls = 1.0
     /// How long it hangs before it is taken as it is. Without that it lies as it was laid.
     pub hangs: s = 1.6s
 }

@@ -22,11 +22,15 @@ pub const Cut = struct {
     gap: f64,
     /// How hard it is to bend, from 0 to 1.
     stiff: f64,
+    /// How much it is pulled down, from 0 to 1.
+    falls: f64,
     /// How long it hangs.
     seconds: f64,
     rows: []const Row,
     /// Which points are sewn on and do not move.
     is_sewn: []const bool,
+    /// How far out each point is before it hangs. By chance where it is not said.
+    folds: []const ?f64,
 
     pub const Row = struct {
         /// How many times as much cloth there is as what it lies on needs, around and along.
@@ -48,7 +52,8 @@ fn hangNow(gpa: Allocator, base: *const Sheet, cut: *const Cut) Allocator.Error!
     const points = try gpa.alloc(Point, count);
     var dice: Dice = .{ .state = 7 };
     for (points, first..) |*point, i| {
-        const lift = if (cut.seconds > 0) 0.004 * dice.roll() else 0;
+        const by_chance = if (cut.seconds > 0) 0.004 * dice.roll() else 0;
+        const lift = cut.folds[i - first] orelse by_chance;
         point.* = kept(base.point(i) + base.normal(i) * all(cut.gap + lift));
     }
 
@@ -147,7 +152,7 @@ const Hanging = struct {
         const time = 1.0 / @as(f64, steps_per_second);
         for (self.points, self.before, self.speeds, 0..) |*point, *before, *speed, i| {
             const moving = self.moves(i);
-            speed[1] = @floatCast(speed[1] - gravity * time * moving);
+            speed[1] = @floatCast(speed[1] - gravity * self.cut.falls * time * moving);
             before.* = point.*;
             point.* = kept(from(point.*) + from(speed.*) * all(time) * all(moving));
         }

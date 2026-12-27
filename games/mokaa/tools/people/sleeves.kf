@@ -1,0 +1,74 @@
+import dressing.*
+import engine.*
+import math.*
+
+/// How sleeves are cut. The cuff is as high as it says, and `loose` is how much more cloth there is than the arm needs.
+struct Sleeves {
+    cuff: m
+    gap: m
+    loose = 1.1
+}
+
+/// Each one is a tube that is slim below the elbow, with a seam behind and a cuff that it is gathered into.
+fn addSleeves(_ body: Body, _ coat: Piece, _ knobs: Piece, _ sleeves: Sleeves) {
+    let trunk = worn([coat])
+    for side in Side.all {
+        let arm = body.arm(side)
+        let skin = body.limb(.arm(side))
+        let elbow = arm.long / 2
+        let cuff = arm.long - sleeves.cuff
+
+        let sleeve = hang(arm, over: [skin], Cut(
+            from: -5.5cm,
+            to: cuff + 12mm,
+            cell: 6mm,
+            gap: sleeves.gap,
+            around: along => along < elbow ? sleeves.loose + 0.04 : sleeves.loose,
+            // Whoever bends an arm needs more of it there.
+            along: along => along < 5cm ? 1 : 1.03 + 0.17 * near(along, elbow, 9cm),
+            tied: along => along > cuff ? sleeves.gap + 1mm : null,
+            sewn: (along, around) => along < 2cm,
+            folds: (along, around) => foldOf(along, side == .left ? around : 1 - around, elbow: elbow, cuff: cuff),
+            stiff: 0.8,
+            falls: 0.05,
+        )).laid(over: [trunk], until: 13cm)
+        coat.cover(sleeve, turnedIn: 6mm)
+        coat.band(sleeve, over: skin, seam(from: 6cm, to: cuff + 5mm, side), wide: 6mm, thick: 1.2mm)
+
+        let band = hang(arm, over: [skin, worn([coat])], Cut(from: cuff, to: arm.long + 6mm, cell: 6mm, gap: 3.5mm, hangs: 0s)).bridged()
+        coat.cover(band, turnedIn: 15mm)
+        knobs.button(band.stand(Spot(cuff + sleeves.cuff / 2, 0.62).on(side)), radius: 6mm, high: 2.5mm)
+    }
+}
+
+/// How far out the cloth lies: in folds across the bend of the elbow, in long ones aslant around the arm, and in small ones where the cuff
+/// gathers it.
+fn foldOf(_ along: m, _ around: float, elbow: m, cuff: m) -> m {
+    let turn = around * 360deg
+    let inBend = near(along, elbow, 8cm) * (0.5 + 0.5 * cos(turn))
+    let across = ridge((along + 9mm * sin(turn)) / 23mm) * 9mm * inBend
+
+    let aslant = ridge(along / 13cm + around * 2) * 5mm * (1 - inBend)
+    let gathered = ridge(around * 11) * 3mm * ramp(along, from: cuff - 5cm, to: cuff - 5mm)
+    return 1mm + across + aslant + gathered
+}
+
+/// Sharp at its top and flat between, as cloth folds. It comes again after each 1.
+fn ridge(_ at: float) -> float {
+    let wave = 0.5 + 0.5 * cos(at * 360deg)
+    return wave * wave
+}
+
+/// 1 there, and 0 so far away from it.
+fn near(_ place: m, _ middle: m, _ far: m) -> float {
+    let share = clamp(1 - abs(place - middle) / far, 0, 1)
+    return share * share * (3 - 2 * share)
+}
+
+/// Behind, from the shoulder to the cuff.
+fn seam(from: m, to: m, _ side: Side) -> [Spot] {
+    let count = 14
+    var line: [Spot] = []
+    for i in 0..=count { line.append(Spot(from + (to - from) * i / count, 0.45).on(side)) }
+    return line
+}
