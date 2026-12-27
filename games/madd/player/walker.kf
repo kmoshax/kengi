@@ -1,6 +1,8 @@
+import driving.*
 import engine.*
 import madd.*
 import math.*
+import physics.*
 import town.*
 import walking
 
@@ -56,6 +58,7 @@ pub struct Walker {
     /// Gives how fast they hit the ground.
     fn go(_ input: Input, _ dt: s, past: Entity) -> m/s {
         look = input.look
+        position = madeWay(position, size: size)
         useRope(input, past)
         let fell = -velocity.y
         let wasInAir = !isGrounded
@@ -82,7 +85,7 @@ pub struct Walker {
         hangs = hangs && !isGrounded
         isGliding = !isGrounded && (hangs || input.holds(jump) && (isGliding || left > 0.3s && velocity.y < 0m/s))
         if !isGliding {
-            walk(input.way * run * wade, dt, jumps: input.holds(jump), legs: flies.isOver ? legs : loose)
+            walk(input.way * run * wade, dt, jumps: input.holds(jump), floor: isGrounded ? speedBelow(feet) : 0, legs: flies.isOver ? legs : loose)
             return
         }
 

@@ -151,6 +151,14 @@ pub fn speedAt(own: Chassis, body: anytype, within: f64) ?Place {
     return chassis.velocityAt(&own, place);
 }
 
+pub fn farOnWay(own: Chassis, from: Place, along: Place, reach: f64) ?f64 {
+    const heavy = chassis.heavyOf(&own, 0, 0, false);
+    var boxes: [physics.Heavy.most_boxes]physics.TurnedBox = undefined;
+    for (heavy.allBoxes(), boxes[0..heavy.box_count]) |piece, *box| box.* = heavy.turnedBox(piece);
+    const all: physics.TurnedBoxes = .{ .list = boxes[0..heavy.box_count] };
+    return all.distance(@floatCast(from), @floatCast(along), @floatCast(reach)) orelse null;
+}
+
 pub fn madeWay(at: Place, size: Place) Place {
     return Vehicles.now().madeWay(@floatCast(at), @floatCast(size)) orelse at;
 }

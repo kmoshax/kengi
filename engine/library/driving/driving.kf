@@ -213,10 +213,13 @@ pub struct Chassis {
     pub fn sees(_ other: Chassis) -> Chassis => expected(self, other)
 
     /// The numbers of all that look so.
-    pub fn pushed() -> [int] => (0..<pushes.count).map(place => pushes[place].number).filter(number => number != 0)
+    pub fn allPushed() -> [int] => (0..<pushes.count).map(place => pushes[place].number).filter(number => number != 0)
 
     /// How fast that part of it goes which touches somebody, or nothing when it is farther away than `within`.
     pub fn touching(_ body: Box, within: m = 0.1m) -> vec3<m/s>? => speedAt(self, body, within)
+
+    /// How far away it is on this way, or nothing when that does not meet it.
+    pub fn onWay(from: vec3<m>, along: vec3, reach: m) -> m? => farOnWay(self, from, along, reach)
 
     /// All of its wheels as they are now.
     pub fn wheels() -> [Rolling] => (0..<wheelsOf(make)).map(number => wheel(number))
@@ -294,6 +297,7 @@ native fn pushed(_ chassis: Chassis, _ by: vec3<kg*m/s>, _ at: vec3<m>) -> (vec3
 native fn expected(_ own: Chassis, _ other: Chassis) -> Chassis
 native fn passing(_ chassis: Chassis, _ entity: Entity) -> Chassis
 native fn speedAt(_ chassis: Chassis, _ body: Box, _ within: m) -> vec3<m/s>?
+native fn farOnWay(_ chassis: Chassis, _ from: vec3<m>, _ along: vec3, _ reach: m) -> m?
 native fn revsOf(_ chassis: Chassis) -> float
 native fn wheelNow(_ chassis: Chassis, _ number: int) -> (vec3<m>, rad, rad, rad, m/s, bool)
 native fn parkedNear(_ parking: Parking, _ place: vec3<m>, _ reach: m) -> [Parked]

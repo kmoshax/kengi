@@ -1,0 +1,94 @@
+import driving.*
+import engine.*
+import math.*
+import player.*
+import town.*
+
+/// With less than this it smokes, and with less than the other it burns until it blows up.
+pub const smokesBelow = 45.0
+pub const burnsBelow = 18.0
+
+pub const blastReach = 8m
+/// Whoever is slower than this only bumps into people.
+const pushes = 3m/s
+
+/// What a vehicle loses that something has stopped so suddenly.
+pub fn lossOf(_ change: m/s) -> float => power(max(0, change / 1m/s - 4), 1.5) * 1.3
+
+/// What whoever sits in it loses.
+pub fn painOf(_ change: m/s) -> float => max(0, change / 1m/s - 8) * 5.5
+
+/// What whoever is on foot loses when a vehicle comes so fast.
+fn harmOf(_ speed: m/s) -> float => power(max(0, speed / 1m/s - 3), 1.4) * 2
+
+/// Throws everybody aside who stands in its way.
+pub fn hitPeople(_ own: Chassis, by: Player?) {
+    if own.velocity.length < pushes { return }
+
+    let roof = (own * (0m, 1m, 0m)).y
+    for entity in nearTo(own.position, reach: 4m) {
+        let other = entity as? Player ?? continue
+        if !other.isAlive || other.isRiding || other.feet.y > roof { continue }
+
+        let speed = own.touching(other.body.body, within: 0.15m) ?? continue
+        let way = flat(other.position - own.position).direction
+        let hard = (speed - other.velocity).dot(way)
+        if hard < pushes { continue }
+        send other.struck(speed * 0.7 + way * (hard * 0.4) + up * min(hard * 0.35, 5m/s), loss: harmOf(hard), by: by)
+    }
+}
+
+/// A vehicle that stands in the way of a bullet.
+pub struct Target {
+    pub distance: m
+    number: int
+    /// Nothing for one that nobody has touched yet.
+    vehicle: Vehicle?
+
+    /// It is damaged, and whoever sits behind its thin sheets and windows is hit too.
+    pub fn shoot(from: vec3<m>, along: vec3, harm: int, by: Player) -> Player? {
+        if vehicle == null { send fleet()?.shot(harm, number: number, by: by) }
+        send vehicle?.shot(harm, by: by)
+        return vehicle?.riderOn(from + along * distance, along, past: by)
+    }
+}
+
+/// The first on this way, but for the one that somebody sits in who shoots out of it.
+pub fn vehicleOnWay(from: vec3<m>, along: vec3, reach: m, past: int) -> Target? {
+    var found: Target? = null
+    if let parked, far = fleet()?.parking?.onWay(from: from, along: along, reach: reach) {
+        found = Target(distance: far, number: parked.number, vehicle: null)
+    }
+    for one in Vehicle.all {
+        if one.number == past { continue }
+        let far = one.truth().onWay(from: from, along: along, reach: found?.distance ?? reach) ?? continue
+        found = Target(distance: far, number: one.number, vehicle: one)
+    }
+    return found
+}
+
+/// Throws away what is around, but nobody who stands behind a wall.
+pub fn burst(at: vec3<m>, by: Player?, number: int) {
+    for entity in nearTo(at, reach: blastReach) {
+        let way = (entity.bounds?.center ?? continue) - at
+        let strength = strengthAt(way.length)
+        if strength == 0 { continue }
+
+        if let brick = entity as? Brick { send brick.struck((way.direction + up * 0.3) * (11m/s * strength)) }
+        let player = entity as? Player ?? continue
+        if player.isRiding || isHidden(player.chest, from: at) { continue }
+        send player.struck((way.direction + up * 0.5) * (15m/s * strength), loss: 150 * strength, by: by)
+    }
+
+    for one in Vehicle.all { if one.number != number { send one.shaken(from: at, strengthAt((one.truth().position - at).length), by: by) } }
+    for parked in fleet()?.parking?.near(at, reach: blastReach) ?? [] {
+        send fleet()?.shaken(from: at, strengthAt((parked.place - at).length), number: parked.number, by: by)
+    }
+}
+
+fn strengthAt(_ far: m) -> float => clamp(1 - far / blastReach, 0, 1)
+
+fn isHidden(_ place: vec3<m>, from: vec3<m>) -> bool {
+    let way = place - from
+    return distanceToWall(from, way.direction, reach: way.length) < way.length * 0.95
+}

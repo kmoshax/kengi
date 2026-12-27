@@ -1,0 +1,151 @@
+import driving.*
+import engine.*
+import math.*
+import sound.*
+
+const bump = sound(96dB, [blast(7ms), ring(170Hz, fades: 90ms), hiss(from: 80Hz, to: 700Hz, fades: 120ms, louder: -5dB)])
+const smash = sound(120dB, [
+    blast(9ms), ring(140Hz, fades: 240ms), ring(415Hz, fades: 160ms, louder: -5dB), hiss(from: 70Hz, to: 1400Hz, fades: 260ms, louder: -3dB),
+    grains(60, within: 700ms, from: 1800Hz, to: 7500Hz, fades: 45ms, louder: -12dB, after: 30ms),
+])
+const thud = sound(108dB, [blast(10ms), hiss(from: 60Hz, to: 600Hz, fades: 150ms), ring(120Hz, fades: 110ms, louder: -6dB)])
+pub const onSheet = sound(100dB, [blast(0.2ms, louder: -3dB), ring(1750Hz, fades: 160ms), ring(640Hz, fades: 110ms, louder: -4dB)])
+const doorShuts = sound(84dB, [ring(1300Hz, fades: 30ms), blast(8ms, after: 260ms), ring(180Hz, fades: 90ms, after: 260ms), ring(950Hz, fades: 40ms, louder: -8dB, after: 265ms)])
+const explodes = sound(154dB, [
+    blast(3ms, louder: -4dB), blast(22ms), hiss(from: 40Hz, to: 500Hz, rises: 30ms, fades: 1600ms, louder: -7dB),
+    grains(50, within: 2200ms, from: 500Hz, to: 4200Hz, fades: 90ms, louder: -24dB, after: 500ms),
+])
+const burns = steady(92dB, [hiss(from: 60Hz, to: 480Hz, rises: 0.25s), grains(14, within: 1s, from: 700Hz, to: 4800Hz, fades: 25ms, louder: -8dB)])
+
+/// What has begun goes on by itself, so it is only said for so long.
+const fresh = 0.25s
+/// So long a wreck burns, and so long it smokes.
+const fireLasts = 14s
+const smokeLasts = 32s
+
+const soot = rgb(0x1a1816)
+const steam = rgb(0xa8a49c)
+
+/// It has bumped into something: how hard, and where in its plan.
+pub struct Crash {
+    pub change: m/s
+    pub at: vec3<m>
+}
+
+pub fn hearCrash(_ crash: Moment<Crash>, at: vec3<m>) {
+    if crash.age > fresh { return }
+    let hard = crash.what.change / 1m/s
+    play(hard > 5 ? smash : bump, at: at, crash.age, louder: ramp(hard, from: 14, to: hard > 5 ? 5 : 1) * -14dB)
+}
+
+pub fn hearKnock(_ age: s, at: vec3<m>) { if age < fresh { play(thud, at: at, age) } }
+
+fn hearDoor(_ age: s, at: vec3<m>) { if age < fresh { play(doorShuts, at: at, age) } }
+
+/// Out of its engine: the less is left of it, the more and the darker.
+fn drawDamage(_ kind: Kind, _ own: Chassis, health: float, blown: s?) {
+    let at = own * kind.engine
+    if let age = blown {
+        let left = 1 - ramp(age, from: fireLasts * 0.6, to: fireLasts)
+        if left > 0 { drawFire(own * (0m, 0.5m, 0m), size: 1.5 * left, seed: own.number) }
+        drawColumn(at, 1 - ramp(age, from: smokeLasts * 0.5, to: smokeLasts), dark: 1, wind: 0, seed: own.number)
+        return
+    }
+    if health >= smokesBelow { return }
+
+    let bad = 1 - health / smokesBelow
+    drawColumn(at, 0.35 + 0.65 * bad, dark: ramp(health, from: smokesBelow, to: burnsBelow), wind: own.velocity, seed: own.number)
+    if health < burnsBelow { drawFire(at, size: 0.7, seed: own.number) }
+}
+
+/// Smoke that rises from there and is left behind by whatever drives away under it.
+fn drawColumn(_ at: vec3<m>, _ strength: float, dark: float, wind: vec3<m/s>, seed: int) {
+    if strength <= 0 { return }
+
+    let lasts = 4s
+    for i in 0..<16 {
+        let whole = clock / lasts + i / 16.0 + chance(seed)
+        let part = whole - floor(whole)
+        let luck = chance(seed + i * 13 + floor(whole) * 7)
+        let age = part * lasts
+        let aside: vec3<m> = (cos(luck * 40rad) * (0.1m + part * 1.1m), 0m, sin(luck * 40rad) * (0.1m + part * 1.1m))
+        let spot = at + up * (age * 2m/s) + aside - wind * age
+        smoke(at: spot, width: 0.9m + part * (2.2m + luck * 1.4m), mix(steam, to: soot, dark), thickness: strength * 0.95 * (1 - part) * ramp(part, from: 0, to: 0.12))
+    }
+}
+
+fn drawFire(_ at: vec3<m>, size: float, seed: int) {
+    goOn(burns, at: at, louder: (min(size, 1) - 1) * 12dB)
+    let flicker = 0.8 + 0.2 * noise((clock / 0.09s, seed * 1.7, 0))
+    light(at + up * size * 0.8m, width: 0.8m, reach: 12m, (9, 4.2, 1.2) * size * flicker)
+    for i in 0..<7 {
+        let whole = clock / 0.55s + i * 0.37
+        let part = whole - floor(whole)
+        let luck = chance(seed + i * 5 + floor(whole))
+        let from = at + ((luck - 0.5) * size * 1.1m, part * 0.4m * size, (chance(i + seed) - 0.5) * size * 1.6m)
+        flame(from, to: from + up * (0.45m + luck * 0.6m) * size, width: 0.55m * size, (15, 6, 1.6) * (1 - part) * flicker)
+    }
+}
+
+/// Off a sheet of metal.
+pub fn drawSparks(_ place: vec3<m>, _ out: vec3, _ age: s, seed: int) {
+    let left = 1 - ramp(age, from: 0.05s, to: 0.35s)
+    if left == 0 { return }
+
+    if age < 0.05s { light(place + out * 0.1m, width: 0.1m, reach: 3m, (1.4, 0.8, 0.3)) }
+    for i in 0..<7 {
+        let speed = (out + (chance(seed + i) - 0.5, chance(seed + i + 9) - 0.2, chance(seed + i + 19) - 0.5) * 1.6) * (3m/s + chance(seed + i + 29) * 5m/s)
+        let spot = place + speed * age - up * 4.9m/s/s * age * age
+        glow(from: spot, to: spot - speed * 0.015s, width: 0.008m, (14, 7, 2) * left)
+    }
+}
+
+/// Its tank has gone up.
+pub fn drawBurst(_ place: vec3<m>, _ age: s, seed: int) {
+    if age < fresh { play(explodes, at: place, age) }
+    if age > 4s { return }
+
+    let flash = 1 - ramp(age, from: 0.04s, to: 0.5s)
+    let far = 1 - exp(-age / 0.12s)
+    if flash > 0 {
+        light(place + up * 1m, width: 2m, reach: 34m, (150, 78, 28) * flash)
+        for i in 0..<14 {
+            let way = somewhere(seed + i * 3)
+            flame(place + way * (far * 1.2m), to: place + way * (0.6m + far * (2m + chance(seed + i) * 1.6m)), width: 1.7m, (24, 10, 2.6) * flash)
+        }
+    }
+
+    let comes = ramp(age, from: 0.06s, to: 0.3s)
+    let left = comes * (1 - ramp(age, from: 1s, to: 4s))
+    for i in 0..<18 {
+        let way = somewhere(seed + i * 3)
+        let spot = place + way * (far * (1.2m + chance(seed + i + 50) * 2.4m)) + up * (age * (1.2m/s + chance(seed + i + 70) * 1.4m/s))
+        smoke(at: spot, width: 1.6m + far * 2m + age * 0.7m/s, soot * (1 + i % 3 * 0.5), thickness: 0.85 * left)
+    }
+    for i in 0..<24 {
+        let luck = chance(seed + i * 7)
+        let speed = somewhere(seed + i * 11) * (7m/s + luck * 12m/s)
+        let spot = place + speed * age - up * 4.9m/s/s * age * age
+        let size = (0.05 + luck * 0.13) * 1m * (1 - ramp(age, from: 1.6s, to: 2.2s))
+        box(at: spot, size: (size, size * 0.2, size * 1.4), soot, Look(yaw: (luck * 6 + age / 1s * 7) * 1rad, pitch: (age / 1s * 11 + i) * 1rad))
+        if age < 0.8s { glow(from: spot, to: spot - speed * 0.02s, width: 0.05m, (12, 5, 1.4) * (1 - age / 0.8s)) }
+    }
+}
+
+/// Any way that does not go into the ground.
+fn somewhere(_ seed: int) -> vec3 {
+    let angle = chance(seed) * 360deg
+    let high = chance(seed + 1)
+    let wide = sqrt(1 - high * high)
+    return (cos(angle) * wide, high, sin(angle) * wide)
+}
+
+/// How much one that blows up shakes whoever is near.
+pub fn shakenByBursts(_ eye: vec3<m>) -> float {
+    var sum = 0.0
+    for one in Vehicle.all {
+        let moment = one.blown ?? continue
+        sum += exp(-moment.age / 0.3s) * clamp(1 - (moment.what - eye).length / 40m, 0, 1)
+    }
+    return min(sum, 1.4)
+}

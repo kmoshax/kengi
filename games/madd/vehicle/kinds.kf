@@ -124,15 +124,6 @@ pub enum Kind(title: string, body: Shape, held: Shape, far: Shape, tiny: Shape, 
         motorcycle => (0, 0.45, 0.1)m
     }
 
-    /// How large its lower part is, which begins above the axles.
-    pub lower: vec3<m> => match self {
-        saloon => (1.6, 0.62, 3.96)m
-        microbus => (1.7, 0.8, 4.7)m
-        pickup => (1.7, 0.7, 4.6)m
-        tuktuk => (1.24, 0.6, 2.5)m
-        motorcycle => (0.3, 0.6, 1.7)m
-    }
-
     /// From where whoever rides is seen, and what is around it.
     pub behind: m => self == .microbus ? 7.2m : self == .saloon || self == .pickup ? 6m : 4.6m
     pub high: m => self == .microbus ? 2.1m : self == .motorcycle || self == .tuktuk ? 2m : 1.6m

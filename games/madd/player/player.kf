@@ -28,6 +28,7 @@ pub entity Player(max: 64) {
     pub shots = Moments<Shot>()
     /// Which way the last bullet or wave pushed that hit them.
     pub blow: Moment<vec3>? = null
+    knocked: Moment<bool>? = null
     /// Who did that last, for whoever drowns or falls because of it.
     foe: Player? = null
     pub died: Moment<Player?>? = null
@@ -106,9 +107,13 @@ pub entity Player(max: 64) {
         wasSwapping = input.holds(swap)
         forget(self)
 
-        let fell = !isRiding ? go(input, dt, past: self) : takenAlong(input, dt)
-        if !isRiding { treads.follow(body, fell: fell, dt) }
-        if fell > 19m/s { suffer((fell - 19m/s) / 1m/s * 6) }
+        if isRiding {
+            takenAlong(input, dt)
+        } else {
+            let fell = go(input, dt, past: self)
+            treads.follow(body, fell: fell, dt)
+            if fell > 19m/s { suffer((fell - 19m/s) / 1m/s * 6) }
+        }
         if wet > 7s { suffer(dt / 1s * 14) }
         if position.y < -30m { suffer(1000) }
         if !isAlive { return }
@@ -149,16 +154,22 @@ pub entity Player(max: 64) {
         }
     }
 
-    /// In a vehicle. Gives how fast they hit something.
-    fn takenAlong(_ input: Input, _ dt: s) -> m/s {
+    fn takenAlong(_ input: Input, _ dt: s) {
         look = input.look
-        let jolt = isDriving ? drive(input, dt) : null
+        let flown = here()?.velocity ?? 0
+        let change = isDriving ? drive(self, input, dt) : 0m/s
+        if vehicleKind == .motorcycle && change > 7m/s {
+            stand(at: fallOff(self))
+            fly(flown * 0.8 + up * 3m/s)
+        }
+        if painOf(change) > 0 { suffer(painOf(change)) }
+        if !isRiding { return }
+
         lean(input.holds(aimed) || input.holds(fire), dt)
-        let own = here() ?? return 0m/s
-        let seat = place ?? return 0m/s
+        let own = here() ?? return
+        let seat = place ?? return
         stand(at: own * (seat.hips + (0m, seat.foot.y - 0.1m, 0m)))
         velocity = own.velocity
-        return (jolt?.change ?? 0m/s) + 8m/s
     }
 
     on refused { stay() }
@@ -194,11 +205,13 @@ pub entity Player(max: 64) {
     fn shoot(_ miss: rad) {
         let way = missed(sight(), by: miss, round(clock / 0.001s) * 64 + slot)
         let hit = ray(eye, way, reach: 220m, past: self)
-        let end = eye + way * (hit?.distance ?? 220m)
-        let victim = hit?.entity as? Player
+        let target = vehicleOnWay(from: eye, along: way, reach: hit?.distance ?? 220m, past: vehicleNumber)
+        let end = eye + way * (target?.distance ?? hit?.distance ?? 220m)
+        let victim = target == null ? hit?.entity as? Player : target?.shoot(from: eye, along: way, harm: harm, by: self)
         let isHead = victim != null && distanceTo(victim?.eye ?? 0, from: eye, way) < headSize
-        shots.add(Shot(from: eye, place: end, out: hit?.out ?? 0, victim, isHead, stuff: hit?.stuff ?? .unknown))
+        shots.add(Shot(from: eye, place: end, out: target == null ? hit?.out ?? 0 : -way, victim, isHead, stuff: target == null ? hit?.stuff ?? .unknown : .metal))
         send victim?.hurt(isHead ? headHarm : harm, along: way, by: self)
+        if target != null { return }
         if let brick = hit?.entity as? Brick { send brick.shot(at: end, along: way) }
     }
 
@@ -209,6 +222,21 @@ pub entity Player(max: 64) {
         foe = by
         suffer(damage)
     }
+
+    /// By a vehicle, or by one that blows up.
+    on struck(_ speed: vec3<m/s>, loss: float, by: Player?) {
+        if !isAlive || endOfMatch() != null || (knocked?.age ?? 9s) < 0.6s { return }
+
+        knocked = now(true)
+        blow = now(speed.direction)
+        foe = by == self ? null : by
+        rope = null
+        if !isRiding { fly(velocity * 0.3 + speed) }
+        suffer(loss)
+    }
+
+    /// Whoever drives has hit something.
+    on jolted(_ change: m/s) { if painOf(change) > 0 { suffer(painOf(change)) } }
 
     /// By a wave.
     on thrown(_ speed: vec3<m/s>, by: Player) {
@@ -229,6 +257,7 @@ pub entity Player(max: 64) {
         isAlive = false
         rope = null
         isGliding = false
+        if isRiding { stand(at: leave(self)) }
         deaths += 1
         died = now(foe)
         send foe?.scored()
@@ -246,6 +275,7 @@ pub entity Player(max: 64) {
         for shot in shots.all() { drawShot(shot.what, shot.age, end: rifleEnd(), isMine: isLocal) }
         if let last = used { drawUse(last.what, last.age) }
         if let hold = rope { drawRope(hold) }
+        if let moment = knocked { hearKnock(moment.age, at: position) }
         if isAlive && !isAboard && !isRiding { treads.hear(feet, isMine: isLocal) }
         if isLocal {
             drawDaylight()
@@ -273,7 +303,7 @@ pub entity Player(max: 64) {
         }
 
         let view = mix(1.28rad + (isDiving ? 0.3rad : isGliding || rope != null ? 0.12rad : 0rad), to: 0.75rad, smooth(raised))
-        let shock = shaken(eye)
+        let shock = shaken(eye) + shakenByBursts(eye)
         let through = Look(yaw: look.yaw, pitch: sight().pitch + sin(clock / 1s * 47rad) * shock * 0.03rad, roll: sin(clock / 1s * 39rad) * shock * 0.03rad)
         Camera(eye, through, view).show()
         if isGliding { drawCloth(at: eye + up * 1.15m) }

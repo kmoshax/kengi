@@ -24,7 +24,7 @@ pub entity Fleet(max: 1) {
         if Vehicle.all.count <= mostUsed { return }
 
         let left = Vehicle.all.filter(one => one.isEmpty)
-        send left.sorted(by: one => one.usedLast + (isSeen(one.now().position) ? 10000s : 0s)).first?.goes()
+        send left.sorted(by: one => one.usedLast + (isSeen(one.truth().position) ? 10000s : 0s)).first?.goes()
     }
 
     fn isSeen(_ place: vec3<m>) -> bool {
@@ -46,6 +46,23 @@ pub entity Fleet(max: 1) {
         Vehicle(kind: kindOf(own.make), chassis: own, riders: [by, null, null, null, null, null], usedLast: clock)
     }
 
+    on shot(_ harm: int, number: int, by: Player) {
+        send touched(number)?.shot(harm, by: by)
+    }
+
+    on shaken(from: vec3<m>, _ strength: float, number: int, by: Player?) {
+        send touched(number)?.shaken(from: from, strength, by: by)
+    }
+
+    /// From now on it can be damaged. Nothing when there are too many already.
+    fn touched(_ number: int) -> Vehicle? {
+        if let known = vehicleNumbered(number) { return known }
+        if Vehicle.all.count >= mostUsed + 6 { return null }
+
+        let own = parking.take(number) ?? return null
+        return Vehicle(kind: kindOf(own.make), chassis: own, usedLast: clock)
+    }
+
     on left(by: Player, number: int, wheel: Chassis?) {
         send vehicleNumbered(number)?.left(by, wheel)
     }
@@ -53,7 +70,7 @@ pub entity Fleet(max: 1) {
     on view {
         let mine = Player.all.find(player => player.isLocal)
         let wheel = mine?.wheel
-        let taken: [int] = wheel == null ? [] : [wheel?.number ?? 0] + (wheel?.pushed() ?? [])
+        let taken: [int] = wheel == null ? [] : [wheel?.number ?? 0] + (wheel?.allPushed() ?? [])
         drawStill(count: parking.places, gone: parking.gone(and: taken), place => drawParked(place + 1))
 
         // Whoever has just taken one, or bumped into it, sees it go before the server has said so.

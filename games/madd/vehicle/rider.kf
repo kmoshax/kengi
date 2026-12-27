@@ -21,6 +21,7 @@ pub struct Rider {
     pub out = 0.0
     /// What they drive. It stays for a moment after they have left it, only to be seen, until everybody knows that they have.
     pub wheel: Chassis? = null
+    pub crash: Moment<Crash>? = null
 
     pub isRiding: bool => vehicleNumber != 0
     pub isDriving: bool => isRiding && seat == 0
@@ -32,7 +33,7 @@ pub struct Rider {
 
         var found: [FreeSeat] = []
         for one in Vehicle.all {
-            let own = one.now()
+            let own = one.truth()
             if own.velocity.length > 3m/s || one.health <= 0 || !isBeside(me, own) { continue }
             if let free = one.freeSeat() { found.append(FreeSeat(chassis: own, kind: one.kind, seat: free)) }
         }
@@ -66,6 +67,13 @@ pub struct Rider {
         return ground
     }
 
+    /// Over the bar of what they ride, or beside it when there is no room. Gives where they stand then.
+    pub fn fallOff(_ me: Player) -> vec3<m> {
+        let over = (here() ?? return me.feet) * (0m, 0.9m, 0.1m)
+        let beside = leave(me)
+        return hasRoom(at: over + up * me.size.y / 2, size: me.size) ? over : beside
+    }
+
     /// Through their own door, or another one when something stands before it, or through the roof.
     fn wayOut(_ own: Chassis, size: vec3<m>) -> vec3<m> {
         let door = place?.door ?? 0
@@ -77,7 +85,7 @@ pub struct Rider {
     }
 
     /// The vehicle, wherever it is for them.
-    pub fn here() -> Chassis? => isDriving ? wheel : vehicle?.now()
+    pub fn here() -> Chassis? => isDriving ? wheel : vehicle?.truth()
 
     /// The same as this screen shows it.
     pub fn hereSeen(_ me: Player) -> Chassis? => isDriving && me.isLocal ? wheel : isRiding ? vehicle?.seen() : null
@@ -100,13 +108,18 @@ pub struct Rider {
         wheel = null
     }
 
-    /// One tick at the wheel.
-    pub fn drive(_ input: Input, _ dt: s) -> Jolt {
-        var own = wheel ?? return Jolt(change: 0m/s, place: 0)
+    /// One tick at the wheel. Gives how suddenly something stopped them.
+    pub fn drive(_ me: Player, _ input: Input, _ dt: s) -> m/s {
+        var own = wheel ?? return 0m/s
         let wish = Wish(pedal: input.move.y, steer: input.move.x, handbrake: input.holds(jump), isDead: (vehicle?.health ?? 100) <= 0)
         let jolt = own.drive(wish, dt)
         wheel = own
-        return jolt
+        hitPeople(own, by: me)
+        if jolt.change < 1.5m/s { return 0m/s }
+
+        if (crash?.age ?? 9s) > 0.2s { crash = now(Crash(change: jolt.change, at: jolt.place)) }
+        send vehicle?.bumped(jolt.change)
+        return jolt.change
     }
 
     /// Everybody knows by now that they have left it.

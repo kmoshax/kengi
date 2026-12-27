@@ -2,6 +2,7 @@ import driving.*
 import engine.*
 import madd.*
 import math.*
+import physics.*
 import player.*
 
 /// Something that somebody has driven, or bumped into. While somebody drives it, it is in their hands, and what is kept here is gone.
@@ -12,10 +13,17 @@ pub entity Vehicle(max: 64) {
     pub riders: [Player?; 6] = [null; 6]
     pub usedLast: s
     pub health = 100.0
+    /// Who harmed it last, or drove it, for whoever dies because of it.
+    foe: Player? = null
+    pub blown: Moment<vec3<m>>? = null
+    /// While nobody drives it. Whoever does knows about their own.
+    crash: Moment<Crash>? = null
+    door: Moment<int>? = null
+    /// How fast it was at the end of the last tick. If that is no longer so, somebody has bumped into it.
+    went: vec3<m/s> = 0
 
     pub number: int => chassis.number
     pub isEmpty: bool => (0..<riders.count).find(seat => riders[seat] != null) == null
-    bounds: Box? => boundsNow()
 
     on update(dt) {
         for seat in 0..<kind.seats.count {
@@ -26,9 +34,71 @@ pub entity Vehicle(max: 64) {
         if let wheel = riders[0]?.wheel {
             keep(wheel)
         } else {
-            chassis.isGone = false
-            chassis.drive(Wish(handbrake: true, isLeft: true), dt)
+            roll(dt)
         }
+
+        if blown == null && health < burnsBelow { suffer(dt / 1s * 3.6) }
+    }
+
+    /// Nobody is at the wheel.
+    fn roll(_ dt: s) {
+        chassis.isGone = false
+        let struck = (chassis.velocity - went).length
+        let jolt = chassis.drive(Wish(handbrake: true, isLeft: true, isDead: health <= 0), dt)
+        went = chassis.velocity
+        if struck > 1.5m/s || jolt.change > 1.5m/s { crashed(max(struck, jolt.change), at: struck > jolt.change ? 0 : jolt.place) }
+        hitPeople(chassis, by: foe)
+    }
+
+    fn crashed(_ change: m/s, at: vec3<m>) {
+        if (crash?.age ?? 9s) > 0.2s { crash = now(Crash(change: change, at: at)) }
+        bend(change)
+    }
+
+    /// However hard a crash is, it takes bullets or fire to finish it.
+    fn bend(_ change: m/s) { suffer(clamp(lossOf(change), 0, max(0, health - burnsBelow - 1) * kind.stands)) }
+
+    fn suffer(_ loss: float) {
+        if blown != null { return }
+
+        health = max(0, health - loss / kind.stands)
+        if health == 0 { blowUp() }
+    }
+
+    /// Its tank goes up. Nobody survives that inside.
+    fn blowUp() {
+        let own = truth()
+        let place = own * (0m, 0.7m, 0m)
+        blown = now(place)
+        usedLast = clock
+        burst(at: place, by: foe, number: number)
+        for seat in 0..<kind.seats.count { send riders[seat]?.struck(up * 5m/s, loss: 1000, by: foe) }
+        chassis.push(up * (kind.stands * 4500kg*m/s), at: own * (0.3m, 0m, 0.5m))
+        went = chassis.velocity
+    }
+
+    on shot(_ harm: int, by: Player) {
+        foe = by
+        usedLast = clock
+        suffer(harm * 0.28)
+    }
+
+    /// Something blew up near it.
+    on shaken(from: vec3<m>, _ strength: float, by: Player?) {
+        if strength == 0 { return }
+
+        foe = by
+        usedLast = clock
+        suffer(strength * 85)
+        let own = truth()
+        chassis.push(((own.position - from).direction + up * 0.5) * (strength * 3500kg*m/s), at: own * 0)
+        went = chassis.velocity
+    }
+
+    /// Said by whoever drives.
+    on bumped(_ change: m/s) {
+        for seat in 1..<kind.seats.count { send riders[seat]?.jolted(change) }
+        bend(change)
     }
 
     /// Now and then, for the case that whoever drives is not there any more all at once.
@@ -46,22 +116,27 @@ pub entity Vehicle(max: 64) {
         }
 
         riders[seat] = by
-        if seat == 0 { chassis.isGone = true }
+        door = now(seat)
+        if seat != 0 { return }
+        foe = by
+        chassis.isGone = true
     }
 
     on left(by: Player, wheel: Chassis?) {
         for seat in 0..<kind.seats.count { if riders[seat] == by { riders[seat] = null } }
         usedLast = clock
+        door = now(0)
         if let last = wheel {
             chassis = last
             chassis.isGone = false
+            went = last.velocity
         }
     }
 
     on goes { if isEmpty { remove() } }
 
     /// Where it is, as everybody but whoever drives it sees it.
-    pub fn now() -> Chassis {
+    pub fn truth() -> Chassis {
         let wheel = riders[0]?.wheel ?? return chassis
         return wheel.isGone || wheel.number != chassis.number ? chassis : wheel
     }
@@ -71,21 +146,33 @@ pub entity Vehicle(max: 64) {
     pub fn seen() -> Chassis {
         for player in Player.all {
             if !player.isLocal { continue }
-            if let wheel = player.wheel { return wheel.number == chassis.number ? wheel : wheel.sees(now()) }
+            if let wheel = player.wheel { return wheel.number == chassis.number ? wheel : wheel.sees(truth()) }
         }
-        return now()
+        return truth()
     }
 
     /// The first seat that is free, from the wheel on.
     pub fn freeSeat() -> int? => (0..<kind.seats.count).find(seat => riders[seat] == null)
 
-    /// Its lower part. Bullets that come in above that hit whoever sits there, or nothing.
-    fn boundsNow() -> Box {
-        let own = now()
-        return Box(center: own * (0m, kind.lower.y / 2 + 0.3m, 0m), size: kind.lower, own.facing, isSolid: true)
+    /// Whoever of them is on this way.
+    pub fn riderOn(_ place: vec3<m>, _ along: vec3, past: Player) -> Player? {
+        for seat in 0..<kind.seats.count {
+            let rider = riders[seat] ?? continue
+            let way = rider.chest + up * 0.15m - place
+            let ahead = way.dot(along)
+            if rider != past && ahead > -0.4m && (way - along * ahead).length < 0.36m { return rider }
+        }
+        return null
     }
 
-    on view { drawVehicle(kind, seen(), panesUntil: smallForm) }
+    on view {
+        let own = seen()
+        drawVehicle(kind, own, panesUntil: smallForm, burnt: blown != null)
+        drawDamage(kind, own, health: health, blown: blown?.age)
+        if let moment = blown { drawBurst(moment.what, moment.age, seed: number) }
+        if let moment = door { hearDoor(moment.age, at: own * (kind.seats[moment.what].door * 0.6)) }
+        if let moment = riders[0]?.crash ?? crash { hearCrash(moment, at: own * 0 + up * 0.6m) }
+    }
 }
 
 /// Where a pixel shows so much, nobody misses what is small about a vehicle.
@@ -94,8 +181,8 @@ pub const farForm = 5cm
 pub const smallForm = 17cm
 
 /// Its forms, from the one with everything to the smallest. Only the first has panes that one sees through.
-pub fn drawVehicle(_ kind: Kind, _ own: Chassis, panesUntil: m) {
-    let paint = kind.paint(of: own.number)
+pub fn drawVehicle(_ kind: Kind, _ own: Chassis, panesUntil: m, burnt: bool = false) {
+    let paint: vec3 = burnt ? 0.012 : kind.paint(of: own.number)
     kind.body.draw(at: own.origin, own.facing, dye: paint, coarsest: panesUntil)
     kind.helm.draw(kind.held, own, dye: paint, coarsest: panesUntil)
     let wheels = own.wheels()
