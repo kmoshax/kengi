@@ -24,6 +24,8 @@ pub const Gpu = struct {
     name: [256]u8,
     /// Nanoseconds per timestamp step.
     clock: f32,
+    /// Only these bits of a timestamp count, so on some GPUs it begins again at 0 after an hour.
+    clock_bits: u64,
     /// Its own memory and plenty of speed, not a small one inside the CPU.
     strong: bool,
     /// For work outside of any picture.
@@ -61,6 +63,7 @@ pub const Gpu = struct {
             .memory = undefined,
             .name = properties.deviceName,
             .clock = properties.limits.timestampPeriod,
+            .clock_bits = clockBitsOf(chosen.physical, chosen.family),
             .strong = properties.deviceType == c.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU,
             .list = .{},
             .uploads = undefined,
@@ -267,6 +270,15 @@ fn familyOf(physical: c.VkPhysicalDevice, surface: c.VkSurfaceKHR) ?u32 {
         if (can_show != 0) return @intCast(number);
     }
     return null;
+}
+
+fn clockBitsOf(physical: c.VkPhysicalDevice, family: u32) u64 {
+    var families: [32]c.VkQueueFamilyProperties = undefined;
+    var count: u32 = families.len;
+    vk.instance.GetPhysicalDeviceQueueFamilyProperties(physical, &count, &families);
+
+    const unused = 64 - families[family].timestampValidBits;
+    return if (unused == 64) 0 else @as(u64, std.math.maxInt(u64)) >> @intCast(unused);
 }
 
 fn openDevice(chosen: Choice, with_window: bool) !c.VkDevice {

@@ -50,8 +50,8 @@ pub const Light = struct {
         return probes;
     }
 
-    /// Chooses the probes to measure in this picture.
-    pub fn describe(self: *Light, gpu: *vk.Gpu, frame: *shaders.Frame, plan: Plan) !void {
+    /// Chooses the probes to measure in this picture. When all has some light, only a `share` of what is usual is done.
+    pub fn describe(self: *Light, gpu: *vk.Gpu, frame: *shaders.Frame, plan: Plan, share: f32) !void {
         try self.moveTo(gpu, plan.grid);
         frame.probes = self.probes.address;
         frame.open = self.probes.address.plus(self.grid.total());
@@ -61,11 +61,12 @@ pub const Light = struct {
         frame.window = plan.window;
         frame.fresh = plan.fresh;
         frame.border = plan.border;
-        self.choose(frame, plan);
+        self.choose(frame, plan, share);
     }
 
     /// Rough ones first, so that everything has some light at once. Then those around the eye, and from then on some of both.
-    fn choose(self: *Light, frame: *shaders.Frame, plan: Plan) void {
+    fn choose(self: *Light, frame: *shaders.Frame, plan: Plan, share: f32) void {
+        const usual = partOf(plan.usual, share);
         const near_total: u32 = @intCast(plan.near_count[0] * plan.near_count[1] * plan.near_count[2]);
         const is_rough = plan.elsewhere > 0 and self.far.step > 1 and self.far.rounds == 0;
         const is_new = self.near < near_total * plan.first_rounds;
@@ -73,17 +74,21 @@ pub const Light = struct {
         if (self.hasJumped(plan)) self.unsettled = near_total * Plan.rounds_after_jump;
         self.near_from = plan.near;
 
-        const near = if (is_rough) 0 else if (is_new) plan.at_first else if (self.unsettled > 0) @max(plan.usual, plan.after_jump) else plan.usual;
+        const near = if (is_rough) 0 else if (is_new) plan.at_first else if (self.unsettled > 0) @max(usual, partOf(plan.after_jump, share)) else usual;
         frame.near = plan.near;
         frame.near_count = plan.near_count;
         frame.near_updates = @min(near, near_total);
         self.near +|= frame.near_updates;
         self.unsettled -|= frame.near_updates;
 
-        const far = if (is_rough) plan.at_first else if (is_new) 0 else plan.elsewhere;
+        const far = if (is_rough) plan.at_first else if (is_new) 0 else partOf(plan.elsewhere, share);
         frame.far_step = self.far.step;
         frame.far_first = self.far.first;
         frame.far_updates = self.far.take(self.grid, far);
+    }
+
+    fn partOf(count: u32, share: f32) u32 {
+        return @ceil(@as(f32, @floatFromInt(count)) * share);
     }
 
     /// Whether most probes around the eye are not those of the last picture.

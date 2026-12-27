@@ -12,6 +12,7 @@ pub fn startRenderer(gpa: std.mem.Allocator, io: std.Io, options: Options, windo
     return .init(gpa, io, .{
         .window = window,
         .gpu = options.gpu,
+        .weaker = options.weaker,
         .width = options.size.width,
         .height = options.size.height,
         .vsync = !options.fast,

@@ -92,6 +92,7 @@ pub const Settings = struct {
     window: ?*c.SDL_Window = null,
     /// Part of a GPU's name, or empty for the strongest one.
     gpu: []const u8,
+    weaker: f32 = 1,
     width: u32,
     height: u32,
     vsync: bool = false,
@@ -168,6 +169,8 @@ pub const Renderer = struct {
 
     resolution: Resolution = .{},
     drawn: [2]u32 = .{ 0, 0 },
+    /// How many times as long the GPU seems to take.
+    weaker: f32 = 1,
     /// Of the newest finished picture, and when it was finished.
     times: Times = .{},
     finished_at: i96 = 0,
@@ -204,6 +207,7 @@ pub const Renderer = struct {
             .gpa = gpa,
             .io = io,
             .shaders = settings.shaders,
+            .weaker = settings.weaker,
             .window = if (settings.window) |sdl| .{ .sdl = sdl, .vsync = settings.vsync } else null,
             .turns = turns,
             .things = .{ .gpa = gpa },
@@ -489,11 +493,12 @@ pub const Renderer = struct {
     }
 
     fn takeTimes(self: *Renderer, turn: *const Turn) void {
-        self.times = turn.clock.read(&self.gpu) orelse return;
+        const times = turn.clock.read(&self.gpu) orelse return;
+        self.times = times.dividedBy(1 / self.weaker);
         self.resolution.follow(self.times.total, self.count);
 
         // The GPU begins a picture when it has it and is done with the one before.
-        const took: i96 = @intFromFloat(self.times.total * std.time.ns_per_ms);
+        const took: i96 = @intFromFloat(times.total * std.time.ns_per_ms);
         self.finished_at = @max(self.finished_at, turn.given_at) + took;
         self.times.cpu = milliseconds(turn.given_at - turn.began_at);
         self.times.age = milliseconds(self.finished_at - turn.ready_at);
@@ -579,7 +584,7 @@ pub const Renderer = struct {
             return null;
         }
 
-        self.shadows.describe(&frame, self.count);
+        self.shadows.describe(&frame, self.count, self.resolution.share);
         gpu.who = "things";
         try self.things.describe(gpu, room, &frame);
         frame.lasting_lamps = lamps.count;
@@ -588,7 +593,7 @@ pub const Renderer = struct {
         frame.lamp_count = lamps.count;
         self.lamp_cells.describe(&frame);
         gpu.who = "probes";
-        try self.light.describe(gpu, &frame, plan orelse self.planFor(level, frame.eye));
+        try self.light.describe(gpu, &frame, plan orelse self.planFor(level, frame.eye), self.resolution.share);
         return frame;
     }
 

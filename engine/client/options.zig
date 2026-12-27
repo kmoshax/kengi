@@ -22,6 +22,7 @@ pub const help =
     \\  --sounds <folder>                  recordings for the sounds of the game
     \\  --home <folder>                    where the game keeps what somebody has chosen
     \\  --gpu <name>   --size <w>x<h>      the picture, and --fast to not wait for the screen
+    \\  --weaker <times>                   pretend that the GPU needs so many times as long, to see what is drawn then
     \\  --delay <ms>   --loss <percent>    pretend to have a bad connection (delay counts both ways)
     \\
 ;
@@ -46,6 +47,7 @@ pub const Options = struct {
     gpu: []const u8 = "",
     size: Size = .{},
     fast: bool = false,
+    weaker: f32 = 1,
 
     delay: f32 = 0,
     loss: f32 = 0,

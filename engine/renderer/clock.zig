@@ -74,7 +74,7 @@ pub const Clock = struct {
 
         var times: Times = .{};
         for (&times.parts.values, at[0..part_count], at[1..]) |*part, began, ended| {
-            part.* = @as(f32, @floatFromInt(ended -% began)) * gpu.clock / std.time.ns_per_ms;
+            part.* = @as(f32, @floatFromInt((ended -% began) & gpu.clock_bits)) * gpu.clock / std.time.ns_per_ms;
             times.total += part.*;
         }
         return times;

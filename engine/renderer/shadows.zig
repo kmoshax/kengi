@@ -12,11 +12,13 @@ const splat = math.splat;
 
 const map_count = shaders.all_maps;
 const sun_count = shaders.shadow_maps;
-/// So many are made anew for every picture.
+/// So many are made anew for every picture, or in turns when there is no time for both.
 const always = 2;
 /// The finest map of the roofs is made anew after so many pictures, and the far one after so many of those.
 const roof_pause = 4;
 const far_roof_pause = 8;
+/// Then the far maps of the sun come only after so many pictures.
+const far_pause = 3;
 const depth = shaders.shadow_depth;
 
 pub const Shadows = struct {
@@ -46,13 +48,13 @@ pub const Shadows = struct {
     }
 
     /// Chooses the maps to make for picture number `count`, and tells the shaders where each of them is.
-    pub fn describe(self: *Shadows, frame: *shaders.Frame, count: u64) void {
+    pub fn describe(self: *Shadows, frame: *shaders.Frame, count: u64, share: f32) void {
         const size: f32 = @floatFromInt(self.image.height);
         frame.shadow_texel = 1 / size;
 
         var reach: f32 = shaders.finest_shadow;
         for (self.maps[0..sun_count], 0..) |*map, number| {
-            const is_due = hasTurn(number, count) or map.isLeftBehind(frame.eye, reach);
+            const is_due = hasTurn(number, count, share) or map.isLeftBehind(frame.eye, reach);
             if (is_due) map.follow(goal(frame, number, reach), frame.sun_direction, reach, size);
             self.due.setValue(number, is_due);
             reach *= shaders.shadow_growth;
@@ -75,8 +77,13 @@ pub const Shadows = struct {
     }
 
     /// Of the far maps only one is made at a time, and each half as often as the one before it.
-    fn hasTurn(number: usize, count: u64) bool {
-        return number < always or number == @min(always + @ctz(count), map_count - 1);
+    fn hasTurn(number: usize, count: u64, share: f32) bool {
+        const all_have_time = share == 1;
+        if (number < always) return all_have_time or number == count % always;
+        if (!all_have_time and count % far_pause != 0) return false;
+
+        const turn = if (all_have_time) count else count / far_pause;
+        return number == @min(always + @ctz(turn), map_count - 1);
     }
 
     /// What is seen lies ahead. The far maps stay around the eye, because it may turn before they are made again.
