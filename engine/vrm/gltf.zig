@@ -93,6 +93,9 @@ pub const MadeOf = struct {
     color: [3]f32 = .{ 1, 1, 1 },
     /// Where a beard grows (red), and where age folds the skin (green).
     map: ?TextureUse = null,
+    /// Where nails are (red), how deep lines fold the skin of a hand (green), and how far tendons and veins raise it (blue). It shows a left
+    /// hand, and the right one lies on it mirrored, to the left of 0.
+    hands: ?TextureUse = null,
 };
 pub const TextureUse = struct {
     index: u32,

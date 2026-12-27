@@ -15,6 +15,7 @@ pub fn drawPerson(person: anytype) void {
         .key = painter() orelse return,
         .model = modelOf(person.model),
         .somebody = somebodyOf(person.face),
+        .tone = toneOf(person.tone),
         .feet = near(person.feet),
         .yaw = @floatCast(person.look.yaw),
         .pitch = @floatCast(person.look.pitch),
@@ -40,6 +41,7 @@ pub fn drawArms(arms: anytype) void {
         .key = painter() orelse return,
         .model = modelOf(arms.model),
         .somebody = somebodyOf(arms.face),
+        .tone = toneOf(arms.tone),
         .feet = near(arms.eye),
         .yaw = @floatCast(arms.look.yaw),
         .pitch = @floatCast(arms.look.pitch),
@@ -68,6 +70,10 @@ fn modelOf(model: anytype) u32 {
 
 fn somebodyOf(face: i64) u32 {
     return @intCast(@mod(face, std.math.maxInt(u32)));
+}
+
+fn toneOf(tone: ?f64) f32 {
+    return @floatCast(std.math.clamp(tone orelse return -1, 0, 1));
 }
 
 fn show(body: DrawBody) void {

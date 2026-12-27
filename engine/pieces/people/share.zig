@@ -106,6 +106,8 @@ pub const DrawBody = extern struct {
     model: u32,
     /// Which of those who can wear this body.
     somebody: u32 = 0,
+    /// How dark their skin is, from 0 to 1. Below 0 it is as their file says.
+    tone: f32 = -1,
     /// What the face shows besides what it does by itself.
     mood: Expression = .neutral,
     /// How much of `aa`, `ih`, `ou`, `ee` and `oh` the mouth shows while it talks. Whoever knows what is said decides that.

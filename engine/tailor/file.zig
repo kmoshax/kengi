@@ -1,6 +1,7 @@
 //! What a .vrm file says about somebody who was made. Their face has the shapes of ARKit, and each material says what it is made of.
 const std = @import("std");
 const face_map = @import("head/face_map.zig");
+const hand_map = @import("hand/hand_map.zig");
 const images = @import("images");
 const vrm = @import("vrm");
 const Allocator = std.mem.Allocator;
@@ -13,6 +14,7 @@ const Skeleton = @import("skeleton.zig").Skeleton;
 const Target = @import("whole/moving.zig").Target;
 const Whole = @import("person.zig").Whole;
 const gltf = vrm.gltf;
+const hands = @import("scans/make_human.zig").hands;
 const vectors = @import("vectors.zig");
 
 /// The number of the node with the mesh. Those before it are the bones.
@@ -22,6 +24,7 @@ const mesh_node = Skeleton.count;
 pub fn write(arena: Allocator, whole: *const Whole, shapes: []const Head.Shape, features: []const Features) ![]const u8 {
     var writing: vrm.Writing = .{ .arena = arena };
     const face = try images.png.deflated(arena, whole.face, face_map.size);
+    const hand = try images.png.deflated(arena, whole.hand, hand_map.size);
 
     return writing.done(.{
         .extensionsUsed = &.{ "KHR_mesh_quantization", "VRMC_vrm", "KENGI_tissue", "KENGI_people" },
@@ -31,8 +34,8 @@ pub fn write(arena: Allocator, whole: *const Whole, shapes: []const Head.Shape, 
         .skins = &.{try skinOf(arena, &writing, &whole.skeleton)},
         .meshes = &.{.{ .primitives = try primitivesOf(arena, &writing, whole) }},
         .materials = try materialsOf(arena, &whole.mesh),
-        .images = &.{try writing.picture(face)},
-        .textures = &.{.{ .source = 0 }},
+        .images = &.{ try writing.picture(face), try writing.picture(hand) },
+        .textures = &.{ .{ .source = 0 }, .{ .source = 1 } },
         .extensions = .{
             .KENGI_people = .{ .people = try peopleOf(arena, shapes.len, features) },
             .VRMC_vrm = try personOf(arena, &whole.skeleton, shapes),
@@ -127,10 +130,15 @@ fn materialsOf(arena: Allocator, mesh: *const Mesh) ![]const gltf.Material {
     const materials = try arena.alloc(gltf.Material, mesh.parts.len);
     for (materials, mesh.parts) |*material, part| {
         const stuff = part.stuff orelse {
+            const is_skin = part.tissue == .skin;
             material.* = .{
                 .name = @tagName(part.tissue),
                 .doubleSided = part.tissue == .hair,
-                .extensions = .{ .KENGI_tissue = .{ .tissue = part.tissue, .map = if (part.tissue == .skin) .{ .index = 0 } else null } },
+                .extensions = .{ .KENGI_tissue = .{
+                    .tissue = part.tissue,
+                    .map = if (is_skin) .{ .index = 0 } else null,
+                    .hands = if (is_skin) .{ .index = 1, .extensions = .{ .KHR_texture_transform = area_of_hands } } else null,
+                } },
             };
             continue;
         };
@@ -142,6 +150,11 @@ fn materialsOf(arena: Allocator, mesh: *const Mesh) ![]const gltf.Material {
     }
     return materials;
 }
+
+const area_of_hands: gltf.TextureArea = .{
+    .offset = .{ -hands.middle / hands.size, -hands.low / hands.size },
+    .scale = .{ 1.0 / hands.size, 1.0 / hands.size },
+};
 
 fn peopleOf(arena: Allocator, first: usize, features: []const Features) ![]const gltf.Somebody {
     const people = try arena.alloc(gltf.Somebody, features.len);

@@ -21,6 +21,35 @@ const metre = 10;
 /// Its picture covers so many times as much skin as the one of a face, and begins beside it.
 const picture = .{ .size = 6.5, .begin = 2 };
 
+/// Both hands lie mirrored on it, and the left one is so far to the right of `middle` and up from `low`. The right one lies a little higher.
+pub const hands = .{
+    .middle = 0.562205 * picture.size + picture.begin,
+    .low = 0.0105 * picture.size + picture.begin,
+    .size = 0.201 * picture.size,
+};
+const right_hand = .{ .from = 0.36, .to = 0.5622, .below = 0.2, .higher = 0.000485 };
+
+/// A point on a nail, how far ahead and aside of it the middle of the nail is, and its size. All in metres.
+pub const Nail = struct { point: u32, ahead: f64, aside: f64, long: f64, wide: f64 };
+
+/// From the thumb to the little finger.
+pub const nails: std.EnumArray(bones.Side, [5]Nail) = .init(.{ .left = nailsOf(.left), .right = nailsOf(.right) });
+
+fn nailsOf(comptime side: bones.Side) [5]Nail {
+    const points = switch (side) {
+        .left => .{ 9444, 8746, 8939, 9130, 9320 },
+        .right => .{ 2776, 2078, 2271, 2462, 2652 },
+    };
+    const aside = if (side == .left) 1 else -1;
+    return .{
+        .{ .point = points[0], .ahead = 0, .aside = aside * -0.0010, .long = 0.0135, .wide = 0.0095 },
+        .{ .point = points[1], .ahead = 0, .aside = 0, .long = 0.0135, .wide = 0.0085 },
+        .{ .point = points[2], .ahead = -0.0010, .aside = aside * 0.0006, .long = 0.0135, .wide = 0.0085 },
+        .{ .point = points[3], .ahead = -0.0008, .aside = aside * -0.0007, .long = 0.0130, .wide = 0.0080 },
+        .{ .point = points[4], .ahead = 0, .aside = aside * -0.0008, .long = 0.0100, .wide = 0.0062 },
+    };
+}
+
 pub const Mistake = obj.Mistake || error{ BrokenWeights, NotMakeHuman };
 
 /// A body that has a head of its own. Everything is in metres.
@@ -86,6 +115,9 @@ fn readNow(gpa: Allocator, mesh: []const u8, weights: []const u8) Mistake!Naked 
     const ground = (try middleOf(gpa, &shape, "joint-ground"))[1];
     for (shape.points) |*point| point[1] = @floatCast(point[1] - ground);
 
+    for (shape.places) |*place| {
+        if (place[0] > right_hand.from and place[0] < right_hand.to and place[1] < right_hand.below) place[1] -= right_hand.higher;
+    }
     for (shape.places) |*place| for (place) |*value| {
         value.* = @floatCast(@as(f64, value.*) * picture.size + picture.begin);
     };

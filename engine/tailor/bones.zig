@@ -22,6 +22,12 @@ pub const fingers = [_][]const u8{ "Index", "Middle", "Ring", "Little" };
 pub const finger_parts = [_][]const u8{ "Proximal", "Intermediate", "Distal" };
 pub const thumb_parts = [_][]const u8{ "Metacarpal", "Proximal", "Distal" };
 
+/// The three bones of a finger, or of the thumb.
+pub fn partsOf(side: Side, comptime finger: []const u8) [3]Bone {
+    const names = comptime if (std.mem.eql(u8, finger, "Thumb")) thumb_parts else finger_parts;
+    return .{ side.bone(finger ++ names[0]), side.bone(finger ++ names[1]), side.bone(finger ++ names[2]) };
+}
+
 /// Where each bone begins, and where the fingers end.
 pub const Joints = struct {
     begins: std.EnumArray(Bone, V3),
@@ -70,6 +76,10 @@ pub fn ofArm(side: Side) Set {
 
 pub fn ofLeg(side: Side) Set {
     return ofSide(side).intersectWith(comptime named(&(.{"Leg"} ++ foot_words)));
+}
+
+pub fn ofHand(side: Side) Set {
+    return ofSide(side).intersectWith(comptime named(&hand_words));
 }
 
 /// What moves when a hand or a foot bends.

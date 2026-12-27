@@ -221,8 +221,14 @@ pub const Crowd = struct {
             .hair_width = level.hair_width,
             .is_in_front = @intFromBool(shown.only_arms),
             .first_scan = doll.first_scan,
-            .features = if (body.somebody) |number| model.parts.people[number].features else .{},
+            .features = featuresOf(body),
         };
+    }
+
+    fn featuresOf(body: *const Body) layout.Features {
+        var features: layout.Features = if (body.somebody) |number| body.model.parts.people[number].features else .{};
+        if (body.tone >= 0) features.tone = body.tone;
+        return features;
     }
 
     /// Everybody in one way.

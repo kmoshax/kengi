@@ -30,6 +30,8 @@ pub struct Person {
     pub grounded = true
     /// Which of the faces that its file has. After the last one comes the first again.
     pub face = 0
+    /// How dark the skin is, from 0 to 1. As the file says when nobody else does.
+    pub tone: float? = null
     /// How high the eyes are above the feet. Back and knees bend for it. Nothing for somebody who stands upright.
     pub eyes: m? = null
     /// Nothing holds it up any more: it falls, and lies wherever that ends.
@@ -62,6 +64,7 @@ pub struct Arms {
     pub holds: Held
     pub climbs: Ladder? = null
     pub face = 0
+    pub tone: float? = null
 
     /// Anywhere else than in `on view` it does nothing.
     pub fn draw() {

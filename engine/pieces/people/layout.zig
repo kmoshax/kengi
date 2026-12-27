@@ -107,6 +107,8 @@ pub const Toon = extern struct {
     shift_map: i32,
     width_map: i32,
     scroll_map: i32,
+    /// Only skin has one. It lies where `uv` says, and the right hand on it lies mirrored.
+    hands_map: i32,
     shift_scale: f32,
     mode: Mode,
     queue: i32,

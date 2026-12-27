@@ -67,6 +67,8 @@ pub const Body = struct {
     face: Face = .{},
     /// Nobody in particular when the file has only one.
     somebody: ?usize = null,
+    /// Below 0 when the file says it.
+    tone: f32 = -1,
     sway: Sway,
     examination: Examination = .{},
     last_used: u64 = 0,
@@ -105,6 +107,7 @@ pub const Body = struct {
     pub fn step(self: *Body, look: DrawBody, around: Around, world: anytype, pile: *Pile, seconds: f32) void {
         const dt = @min(seconds, 0.1);
         self.somebody = self.model.somebody(look.somebody);
+        self.tone = look.tone;
         self.gait.climb.follow(look, dt);
         self.yaw = if (look.only_arms) look.yaw else if (look.sits) look.seat.yaw else self.gait.climb.facing(look.yaw);
         if (look.only_arms) return self.raiseArms(look, pile, dt);

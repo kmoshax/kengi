@@ -4,6 +4,8 @@ const hot = @import("hot");
 const bones = @import("bones.zig");
 const face_kit = @import("scans/face_kit.zig");
 const face_map = @import("head/face_map.zig");
+const hand_map = @import("hand/hand_map.zig");
+const make_human = @import("scans/make_human.zig");
 const mesh = @import("whole/mesh.zig");
 const moving = @import("whole/moving.zig");
 const normals = @import("whole/normals.zig");
@@ -18,10 +20,11 @@ const together = @import("together.zig");
 const vectors = @import("vectors.zig");
 const Allocator = std.mem.Allocator;
 const Bone = bones.Bone;
+const Hand = @import("hand/hand.zig").Hand;
 const Holds = bones.Holds;
 const Layer = @import("cloth/under.zig").Layer;
 const Mesh = mesh.Mesh;
-const Naked = @import("scans/make_human.zig").Naked;
+const Naked = make_human.Naked;
 const Point = vectors.Point;
 const Polygons = obj.Polygons;
 const Rays = @import("rays.zig").Rays;
@@ -168,6 +171,8 @@ pub const Whole = struct {
     mesh: Mesh,
     /// Where a beard grows, and where age folds the skin.
     face: []const face_map.Pixel,
+    /// Nails, lines, tendons and veins.
+    hand: []const hand_map.Pixel,
     /// First come the shapes of the face, and then those who can wear this body.
     targets: []const moving.Target,
 };
@@ -194,7 +199,16 @@ pub fn finish(person: *const Person, mixes: []const Mix, hair: strands.Hair, thi
     joints.begins.set(.rightEye, eyes[1]);
 
     const grows: Grows(@TypeOf(thickness)) = .{ .from = marks.middleOfEars(), .thickness = thickness };
-    var making: Making = .{ .arena = arena, .sewn = sewn, .normals = resting_normals, .marks = &marks, .eyes = eyes, .head_at = joints.at(.head) };
+    const hands = [2]Hand{ .init(&person.body.joints, person.body.points, .left), .init(&person.body.joints, person.body.points, .right) };
+    var making: Making = .{
+        .arena = arena,
+        .sewn = sewn,
+        .normals = resting_normals,
+        .marks = &marks,
+        .hands = &hands,
+        .eyes = eyes,
+        .head_at = joints.at(.head),
+    };
     try making.addScanned(body, hair, grows);
     try making.addHair(hair, grows, &worn);
     for (person.pieces.items) |piece| try making.addPiece(piece);
@@ -212,7 +226,29 @@ pub fn finish(person: *const Person, mixes: []const Mix, hair: strands.Hair, thi
 
     const face = try arena.alloc(face_map.Pixel, face_map.size * face_map.size);
     face_map.draw(&marks, face, together.everywhere);
-    return .{ .skeleton = .init(&joints), .mesh = whole, .face = face, .targets = targets };
+    const hand = try arena.alloc(hand_map.Pixel, hand_map.size * hand_map.size);
+    hand_map.draw(&hands[0], try skinOnPicture(arena, &hands[0], &whole), hand, together.everywhere);
+    return .{ .skeleton = .init(&joints), .mesh = whole, .face = face, .hand = hand, .targets = targets };
+}
+
+/// All that is seen of one hand.
+fn skinOnPicture(arena: Allocator, hand: *const Hand, whole: *const Mesh) ![]const hand_map.Triangle {
+    var found: std.ArrayList(hand_map.Triangle) = .empty;
+    for (whole.parts) |part| {
+        if (part.tissue != .skin) continue;
+        for (part.triangles) |corners| {
+            var triangle: hand_map.Triangle = undefined;
+            const is_hand = for (corners, &triangle.on, &triangle.at, &triangle.normals) |corner, *on, *at, *normal| {
+                const vertex = &whole.vertices[corner];
+                if (hand.shareOf(&vertex.holds) < 0.05) break false;
+                on.* = (vertex.place - V2{ make_human.hands.middle, make_human.hands.low }) / @as(V2, @splat(make_human.hands.size));
+                at.* = vertex.at;
+                normal.* = vertex.normal;
+            } else true;
+            if (is_hand) try found.append(arena, triangle);
+        }
+    }
+    return found.items;
 }
 
 pub const findNormals = hot.function("tailor.normals.find", normals.find);
@@ -246,6 +282,7 @@ const Making = struct {
     sewn: *const sewing.Sewn,
     normals: []const Point,
     marks: *const regions.Marks,
+    hands: *const [2]Hand,
     eyes: [2]V3,
     head_at: V3,
 
@@ -280,6 +317,13 @@ const Making = struct {
         const looks = try self.arena.alloc(regions.Look, skin.len);
         look(self.marks, skin, looks);
         for (skin, looks) |*vertex, *known| {
+            for (self.hands) |*hand| {
+                const share = hand.shareOf(&vertex.holds);
+                if (share == 0) continue;
+                const seen_there = hand.lookAt(vertex.at, vertex.normal);
+                known.blood += seen_there.blood * share;
+                known.dark += seen_there.dark * share;
+            }
             known.dark = @max(known.dark, hair.shade * grows.at(vertex.at));
             vertex.look = known.steps();
         }

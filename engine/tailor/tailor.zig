@@ -46,6 +46,7 @@ pub const hot_functions = .{
     laying.layOver,
     person.findNormals,
     person.look,
+    @import("hand/hand_map.zig").draw,
     @import("head/face_map.zig").draw,
     @import("head/sewing.zig").sew,
     @import("scans/make_human.zig").read,
