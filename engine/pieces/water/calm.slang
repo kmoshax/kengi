@@ -67,7 +67,7 @@ Pixel mirroredByCalm(Sea sea, uint2 at) {
     Hit hit = nothingWithin(reach);
     Ray ray = { from, way };
     traceWorld(ray, hit);
-    bool is_inside = hit.far == 0;
+    bool is_inside = hit.far == 0 || hit.is_back;
     if (is_inside || hit.far >= reach) return only_sky;
 
     float3 position = from + way * hit.far + hit.normal * 0.02;
