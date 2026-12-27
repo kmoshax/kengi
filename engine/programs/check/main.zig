@@ -35,6 +35,7 @@ fn run(init: std.process.Init, gpa: std.mem.Allocator) !u8 {
         return mistake;
     };
 
+    if (trial.problems.len > 0) try std.Io.Dir.cwd().createDirPath(init.io, trial.problems);
     const moment = readMoment(arena, init.io, trial.again) catch return mistake;
     if (moment) |then| then.prepare(&options, &plan, &trial);
     const home = try options.readHome(arena, init.io);
