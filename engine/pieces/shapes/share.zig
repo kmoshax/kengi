@@ -1,5 +1,5 @@
 /// The most that are drawn in one picture.
-pub const max_shown = 1024;
+pub const max_shown = 4096;
 
 /// What a game says about its shapes, in the memory that it shares with the engine.
 pub const Share = extern struct {

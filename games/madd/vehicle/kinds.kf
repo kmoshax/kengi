@@ -90,16 +90,12 @@ pub enum Kind(title: string, body: Shape, held: Shape, far: Shape, tiny: Shape, 
         motorcycle => Helm(at: (0, 1.048, 0.19)m, half: 0.32m, isBar: true, axle: (0, 0.86, 0.345)m, leans: 26deg)
     }
 
-    /// Counted in the streets of the city.
     paints: [Paint] => match self {
-        saloon => [
-            Paint((0.75, 0.75, 0.74), 0.34), Paint((0.45, 0.46, 0.48), 0.26), Paint((0.04, 0.04, 0.045), 0.12), Paint((0.35, 0.03, 0.03), 0.08),
-            Paint((0.05, 0.12, 0.3), 0.07), Paint((0.3, 0.25, 0.18), 0.07), Paint((0.1, 0.2, 0.16), 0.06),
-        ]
-        microbus => [Paint((0.78, 0.78, 0.76), 1)]
-        pickup => [Paint((0.75, 0.75, 0.74), 0.38), Paint((0.45, 0.46, 0.48), 0.24), Paint((0.05, 0.12, 0.3), 0.2), Paint((0.35, 0.03, 0.03), 0.18)]
-        tuktuk => [Paint((0.02, 0.02, 0.022), 1)]
-        motorcycle => [Paint((0.35, 0.03, 0.03), 0.35), Paint((0.02, 0.02, 0.022), 0.35), Paint((0.05, 0.12, 0.3), 0.3)]
+        saloon => saloonPaints
+        microbus => microbusPaints
+        pickup => pickupPaints
+        tuktuk => tuktukPaints
+        motorcycle => motorcyclePaints
     }
 
     /// Always the same for the same vehicle.
@@ -165,6 +161,16 @@ const motorcycleMake = make(Plan(
     wheels: [Wheel(at: (0, 0.3, 0.663)m, radius: 0.3m, steers: 1), Wheel(at: (0, 0.3, -0.6)m, radius: 0.3m, drives: true, isHeld: true)],
     power: 24kW, top: 34m/s, grip: 1.1, turns: 0.6rad, swing: 0.45s, isBalanced: true,
 ), standsAt: "motorcycle")
+
+/// Counted in the streets of the city.
+const saloonPaints = [
+    Paint((0.75, 0.75, 0.74), 0.34), Paint((0.45, 0.46, 0.48), 0.26), Paint((0.04, 0.04, 0.045), 0.12), Paint((0.35, 0.03, 0.03), 0.08),
+    Paint((0.05, 0.12, 0.3), 0.07), Paint((0.3, 0.25, 0.18), 0.07), Paint((0.1, 0.2, 0.16), 0.06),
+]
+const microbusPaints = [Paint((0.78, 0.78, 0.76), 1)]
+const pickupPaints = [Paint((0.75, 0.75, 0.74), 0.38), Paint((0.45, 0.46, 0.48), 0.24), Paint((0.05, 0.12, 0.3), 0.2), Paint((0.35, 0.03, 0.03), 0.18)]
+const tuktukPaints = [Paint((0.02, 0.02, 0.022), 1)]
+const motorcyclePaints = [Paint((0.35, 0.03, 0.03), 0.35), Paint((0.02, 0.02, 0.022), 0.35), Paint((0.05, 0.12, 0.3), 0.3)]
 
 const saloonSeats = [
     Seat(hips: (-0.36, 0.52, 0.04)m, foot: (0.1, -0.22, 0.72)m, door: (-1.35, 0.1, 0.2)m),
