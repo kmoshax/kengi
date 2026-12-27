@@ -81,10 +81,14 @@ class Nodes:
         return node.outputs[name]
 
     def edges(self, reach=0.9):
-        """1 where the solid thing is thin, as it is beside its edges."""
-        node = self.new("ShaderNodeAmbientOcclusion", inside=True, only_local=True, samples=16)
-        node.inputs["Distance"].default_value = reach / 1000
-        return self.math("SUBTRACT", 1, node.outputs["AO"])
+        """1 on edges that stick out: where its skin would look another way if they were rounder, and nothing else is close."""
+        rounder = self.new("ShaderNodeBevel", samples=8)
+        rounder.inputs["Radius"].default_value = reach / 1000
+        alike = self.new("ShaderNodeVectorMath", operation="DOT_PRODUCT")
+        self.put(alike.inputs[0], rounder.outputs[0])
+        self.put(alike.inputs[1], self.new("ShaderNodeNewGeometry").outputs["Normal"])
+        turned = self.step(self.math("SUBTRACT", 1, alike.outputs["Value"]), 0.004, 0.16)
+        return self.times(turned, self.step(self.corners(1.5), 0.45, 0.2))
 
     def corners(self, reach=5):
         """1 where dust stays."""
@@ -146,17 +150,17 @@ class Nodes:
         self.tree.links.new(socket, end.inputs["Surface"])
 
 
-def steel(name, blued=(0.115, 0.12, 0.132), worn=0.0, bare=(0.46, 0.445, 0.42), rough=0.4):
+def steel(name, blued=(0.115, 0.12, 0.132), worn=0.0, bare=(0.31, 0.3, 0.285), rough=0.4):
     """`worn` moves how much of it has lost its blue."""
     n = Nodes(name)
     clouds = n.noise((38, 55, 38), 4)
     spots = n.noise((1.5, 2.1, 1.5), 6, from_=(4, 1, 2))
     fine = n.noise((0.35, 0.35, 0.35), 2)
 
-    rubbed = n.add(n.times(n.edges(), 1.25), n.add(n.times(clouds, 0.62), n.times(spots, 0.5)))
-    lost = n.step(rubbed, 0.98 - worn, 1.2 - worn)
+    rubbed = n.add(n.times(n.edges(), 0.85), n.add(n.times(clouds, 0.62), n.times(spots, 0.5)))
+    lost = n.step(rubbed, 0.98 - worn, 1.24 - worn)
     lines = n.scratches()
-    lost = n.math("MAXIMUM", lost, n.times(lines, 0.7))
+    lost = n.math("MAXIMUM", lost, n.times(lines, 0.55))
 
     browned = n.mix(blued, (0.12, 0.085, 0.06), n.step(n.noise((14, 18, 14), 4, from_=(9, 9, 0)), 0.56, 0.74))
     darker = n.mix(browned, tuple(0.74 * one for one in blued), n.step(spots, 0.42, 0.72))
@@ -195,7 +199,7 @@ def wood(name, light=(0.31, 0.098, 0.027), dark=(0.092, 0.022, 0.008)):
     color = n.mix(color, tuple(0.35 * one for one in dark), n.times(pores, 0.55))
     color = n.mix(color, tuple(0.45 * one for one in dark), n.times(n.step(stains, 0.52, 0.76), 0.6))
 
-    rubbed = n.add(n.times(n.edges(1.6), 1.0), n.add(n.times(stains, 0.55), n.times(n.noise((3, 6, 3), 4, from_=(8, 1, 1)), 0.55)))
+    rubbed = n.add(n.times(n.edges(1.6), 0.5), n.add(n.times(stains, 0.55), n.times(n.noise((3, 6, 3), 4, from_=(8, 1, 1)), 0.55)))
     lost = n.step(rubbed, 0.94, 1.12)
     lines = n.scratches(1.3)
     color = n.mix(color, (0.42, 0.235, 0.11), n.math("MAXIMUM", n.times(lost, 0.75), n.times(lines, 0.6)))
@@ -225,7 +229,7 @@ def all_looks():
     return {
         "steel": steel("steel"),
         "forged": steel("forged", blued=(0.095, 0.098, 0.106), rough=0.47, worn=0.05),
-        "magazine": steel("magazine", blued=(0.092, 0.102, 0.12), worn=-0.03, rough=0.44),
+        "magazine": steel("magazine", blued=(0.092, 0.102, 0.12), worn=-0.08, rough=0.44),
         "bright": steel("bright", blued=(0.27, 0.262, 0.25), worn=0.22, rough=0.34),
         "wood": wood("wood"),
         "brass": brass("brass"),

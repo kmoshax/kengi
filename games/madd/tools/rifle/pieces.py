@@ -37,7 +37,7 @@ def grip():
         ((250.5, -76), (290.5, -83), 14.2, 2.6), ((245.5, -94), (285, -101), 14.8, 2.7), ((240, -112), (279.5, -119), 15, 2.8),
         ((239, -118.5), (277.5, -127), 14.6, 2.8), ((241.5, -122.5), (274.5, -131), 12.8, 2.8), ((247, -126), (269, -132), 8.5, 2.6),
     ]
-    return [round_edges(rings("grip", [across(back, front, half_wide, power, 28) for back, front, half_wide, power in form]), 0.8, 1)]
+    return [round_edges(rings("grip", [across(back, front, half_wide * 1.1, power, 28) for back, front, half_wide, power in form]), 0.8, 1)]
 
 
 def lower_handguard():
@@ -74,11 +74,22 @@ def turned_to_back(above):
 
 def tang():
     strap = plate("tang", [(204, -1.2), (209, 1.4), (222, 5.6), (234, 8), (234, 5), (222, 2), (206, -3)], 12)
-    screws = [pin("tang screw", (0, 0), 3.4, (0, 0.8), 12, 0.6) for _ in range(2)]
-    for screw, (ahead, above) in zip(screws, ((212, 2.2), (226, 6.2))):
-        from mathutils import Matrix
-        screw.data.transform(Matrix.Translation(place(0, ahead, above)) @ Matrix.Rotation(math.radians(18), 4, "X") @ Matrix.Rotation(-math.pi / 2, 4, "Y"))
-    return [round_edges(strap, 0.6, 1), *[round_edges(screw, 0) for screw in screws]]
+    screws = []
+    for ahead, above in ((212, 2.2), (226, 6.2)):
+        # It lies in a round hollow that is a little wider, where dirt gathers.
+        hollow = pin("hollow", (0, 0), 3.4, (-0.1, 3), 24)
+        screw = without(pin("tang screw", (0, 0), 2.7, (-0.6, 0.15), 20, 0.45), block("slot", (-0.1, 2), (-4, 4), (-0.45, 0.45)))
+        for part in (hollow, screw):
+            part.data.transform(turned_up(ahead, above))
+        strap = without(strap, hollow)
+        screws.append(screw)
+    return [round_edges(strap, 0.3, 1), *[round_edges(screw, 0) for screw in screws]]
+
+
+def turned_up(ahead, above):
+    """What looks to the right looks up, out of the tang."""
+    from mathutils import Matrix
+    return Matrix.Translation(place(0, ahead, above)) @ Matrix.Rotation(math.radians(18), 4, "X") @ Matrix.Rotation(-math.pi / 2, 4, "Y")
 
 
 def receiver():
