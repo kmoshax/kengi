@@ -93,6 +93,7 @@ struct Reading {
     float2 slope;
     float rough;
     float shade;
+    float metal;
 
     [mutating] void add(Reading other, float by) {
         color += other.color * by;
@@ -100,15 +101,16 @@ struct Reading {
         slope += other.slope * by;
         rough += other.rough * by;
         shade += other.shade * by;
+        metal += other.metal * by;
     }
 
     Reading dividedBy(float sum) {
-        return { color / sum, height / sum, slope / sum, rough / sum, shade / sum };
+        return { color / sum, height / sum, slope / sum, rough / sum, shade / sum, metal / sum };
     }
 };
 
 Reading nothingRead() {
-    return { float3(0), 0, float2(0), 0, 0 };
+    return { float3(0), 0, float2(0), 0, 0, 0 };
 }
 
 float2 slopeOf(float2 stored) {
@@ -120,7 +122,8 @@ Reading readScan(Scan scan, Laid laid, float4 color) {
     float2 rest = laid.read(scan.rest).rg;
     float bumps = saturate(2 - laid.narrowSize() / flat_from);
     float2 slope = bumps > 0 ? slopeOf(laid.read(scan.normal).rg) * bumps : float2(0);
-    return { color.rgb, color.a, slope, rest.r, rest.g };
+    bool has_metal = scan.fourth == metals;
+    return { color.rgb, has_metal ? 0.5 : color.a, slope, rest.r, rest.g, has_metal ? color.a : 0 };
 }
 
 /// How far the second of two that lie at the same place has won, for a `share` from 0 to 1. What sticks out shows first, so the edge
@@ -298,7 +301,7 @@ Look lookOf(Material material, Place place, Reading reading, float3 rise) {
     // Nothing sends on more light than it gets.
     float3 color = min(reading.color * dyeOf(material) * unevenness(place.world, pixel_size), 0.95);
     // Rough things must not become mirrors where a scan says 0.
-    Surface surface = { color, max(reading.rough, 0.08), 0, 0 };
+    Surface surface = { color, max(reading.rough, 0.08), reading.metal, 0 };
     return { surface, risen(place.normal, rise), reading.shade, reading.height };
 }
 

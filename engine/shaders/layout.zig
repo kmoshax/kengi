@@ -75,11 +75,20 @@ pub const Order = enum(u32) {
     rows = 2,
 };
 
+/// What the fourth number of the colours of a scan says.
+pub const Fourth = enum(u32) {
+    /// How high it is there.
+    heights = 0,
+    /// Whether there is something at all.
+    covers = 1,
+    /// How much of it is bare metal, whose colour is that of what it mirrors.
+    metals = 2,
+};
+
 /// Pictures of a real material, by their numbers, and what is known about them. Or a painted picture, which says what is where, over
 /// scans that say everything small.
 pub const Scan = extern struct {
-    /// Colour, and how high it is there. Where there can be holes, whether there is something at all. For a painted picture, whether
-    /// its second scan is there, or its glass.
+    /// Colour, and what `fourth` says. For a painted picture, whether its second scan is there, or its glass.
     color: u32,
     /// Which way it looks, to the right and up. A painted picture may have none, and then it is `no_picture`.
     normal: u32,
@@ -96,8 +105,7 @@ pub const Scan = extern struct {
     second: u32 = no_scan,
     /// How many times it fits into a metre, from left to right and from bottom to top.
     per_metre: [2]f32,
-    /// Whether there is nothing in some places.
-    has_holes: u32 = 0,
+    fourth: Fourth = .heights,
     /// How many times as bright as its picture its glass is, because there is light behind it.
     shining: f32 = 0,
 };

@@ -1,4 +1,5 @@
-//! The colours of a scan, and how high it is there or, for a sheet of leaves, where there is something at all.
+//! The colours of a scan, and how high it is there or, for a sheet of leaves, where there is something at all. For what has bare metal
+//! somewhere, how much of it is that.
 const std = @import("std");
 const images = @import("images");
 const Level = @import("level.zig").Level;
@@ -13,6 +14,8 @@ pub const Fourth = union(enum) {
     height: images.Picture,
     /// Where there is something at all.
     cover: images.Picture,
+    /// How much of it is bare metal.
+    metal: images.Picture,
     /// Where the second thing of a painted picture lies.
     second: Field,
 };
@@ -68,6 +71,9 @@ pub const Colors = struct {
             },
             .cover => |cover| for (cover.pixels, level.pixels) |shown, *pixel| {
                 pixel.*[3] = withoutNoise(shown[0]);
+            },
+            .metal => |metal| for (metal.pixels, level.pixels) |shown, *pixel| {
+                pixel.*[3] = @as(u16, shown[0]) * 257;
             },
             .second => |shares| for (shares.values, level.pixels) |share, *pixel| {
                 pixel.*[3] = @intFromFloat(std.math.clamp(share, 0, 1) * most);

@@ -27,6 +27,8 @@ pub const Kind = enum {
     height,
     /// Where there is something at all. Only what has holes has it, such as leaves and wire.
     cover,
+    /// How much of it is bare metal, whose colour is that of what it mirrors. Nobody knows any more how high such a scan is.
+    metal,
     /// Which light comes through.
     through,
     /// Where a painted picture has panes of glass.
@@ -103,7 +105,7 @@ fn headOf(pictures: *const Pictures, size: Size, about: About, stamp: u64) files
         .levels = levelsOf(size),
         .stamp = stamp,
         .average = undefined,
-        .has_holes = @intFromBool(pictures.get(.cover) != null),
+        .fourth = if (pictures.get(.cover) != null) .cover else if (pictures.get(.metal) != null) .metal else .height,
         .order = about.order,
         .wide = about.wide,
         .part_count = std.enums.values(files.Part).len,
@@ -119,7 +121,7 @@ fn headOf(pictures: *const Pictures, size: Size, about: About, stamp: u64) files
 }
 
 fn packScan(gpa: std.mem.Allocator, pictures: *const Pictures, parts: []u8, size: usize) Mistake![3]f32 {
-    const fourth: Fourth = if (pictures.get(.cover)) |cover| .{ .cover = cover } else if (pictures.get(.height)) |height| .{ .height = height } else .nothing;
+    const fourth: Fourth = if (pictures.get(.cover)) |cover| .{ .cover = cover } else if (pictures.get(.metal)) |metal| .{ .metal = metal } else if (pictures.get(.height)) |height| .{ .height = height } else .nothing;
     try Bumps.pack(gpa, pictures, parts[size..]);
     return Colors.pack(gpa, pictures.get(.color).?, fourth, parts[0..size]);
 }

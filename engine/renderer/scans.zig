@@ -27,7 +27,7 @@ const Loaded = struct {
     /// Tells whether its pictures have changed since.
     stamp: ?u64,
     /// Red patches, for as long as its pictures cannot be used.
-    head: Head = .{ .width = 1, .height = 1, .levels = 1, .stamp = 0, .average = .{ 0.5, 0, 0 }, .has_holes = 0, .order = .rows, .wide = 1, .part_count = 3 },
+    head: Head = .{ .width = 1, .height = 1, .levels = 1, .stamp = 0, .average = .{ 0.5, 0, 0 }, .fourth = .height, .order = .rows, .wide = 1, .part_count = 3 },
     /// Of its pictures on the GPU, which follow each other, and how many there are.
     first: ?u32 = null,
     count: u32 = 0,
@@ -70,7 +70,11 @@ const Loaded = struct {
             .average = average * dye,
             .dye = dye,
             .per_metre = if (wide > 0) .{ 1 / wide, 1 / high } else .{ 1, 1 },
-            .has_holes = self.head.has_holes,
+            .fourth = switch (self.head.fourth) {
+                .height => .heights,
+                .cover => .covers,
+                .metal => .metals,
+            },
             .shining = self.head.shining,
         };
     }
