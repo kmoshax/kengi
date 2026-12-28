@@ -455,14 +455,18 @@ pub const Weather = extern struct {
     /// How near the clouds are to one closed cover, through which no sun comes.
     closed: f32 = 0,
     snow_way: [3]f32 = @splat(0),
-    /// The share of the light that is lost on each metre between drops and flakes.
+    /// The share of the light that is lost on each metre between drops, flakes and grains of sand.
     mist: f32 = 0,
     snow_fallen: [3]f32 = @splat(0),
     /// Whether anything falls or lies there, so that the maps of the roofs are made.
     is_there: u32 = 0,
     /// The light of a closed cover, right above.
     cover: [3]f32 = @splat(0),
-    unused: f32 = 0,
+    /// The mist begins so many metres from the eye.
+    shelter: f32 = 0,
+    /// What the cover lets through of each colour, and how much of it is sand, which hides clouds as well.
+    lets: [3]f32 = @splat(1),
+    sand: f32 = 0,
 };
 
 /// Each layer of what falls fills a box around the eye, and each box is so many times as large as the one before.

@@ -1,4 +1,4 @@
-//! Rain, snow and clouds. Roofs hold off by themselves what falls, and everything else gets wet or white.
+//! Rain, snow, sand and clouds. Roofs hold off by themselves what falls, and everything else gets wet or white.
 //!
 //! A game says when the weather changes, and shows it. Everybody sees the same:
 //!
@@ -17,6 +17,8 @@ pub struct Weather {
     /// How hard it rains or snows, from 0 to 1: a cloudburst, or so much snow that one does not see the end of a street.
     pub rain: float = 0
     pub snow: float = 0
+    /// How much of it the wind carries. With 1 a street ends after a hundred metres, and the sky is copper.
+    pub sand: float = 0
     /// How much of the sky clouds hide. With 1 they are one cover, and there is no sun.
     pub clouds: float = 0.35
     pub wind: vec3<m/s> = 0
@@ -29,12 +31,18 @@ pub const rainy = Weather(rain: 0.45, clouds: 1, wind: (1.6, 0, 0.9)m/s)
 pub const storm = Weather(rain: 1, clouds: 1, wind: (4, 0, 2.2)m/s)
 pub const snowy = Weather(snow: 0.45, clouds: 1, wind: (0.6, 0, 0.3)m/s)
 pub const blizzard = Weather(snow: 1, clouds: 1, wind: (5, 0, 2)m/s)
+pub const sandstorm = Weather(sand: 1, wind: (11, 0, 4)m/s)
 
 /// A cloudburst on stones and roofs, far and near. Each comes from another side, so walls hold it off and windows let it in. A game may have
 /// recordings with these names.
 const rainOnRoofs = recordedSteady("rain-roof", 80dB, orElse: [hiss(from: 180Hz, to: 1400Hz, rises: 2.6s), hiss(from: 1800Hz, to: 5200Hz, rises: 1.3s, louder: -6dB)])
 const rainOnStones = recordedSteady("rain-ground", 76dB, orElse: [hiss(from: 900Hz, to: 4200Hz, rises: 0.9s), hiss(from: 3800Hz, to: 11000Hz, rises: 0.5s, louder: -4dB)])
 const rainOnLeaves = recordedSteady("rain-leaves", 77dB, orElse: [hiss(from: 500Hz, to: 2600Hz, rises: 1.7s), hiss(from: 2400Hz, to: 8000Hz, rises: 0.7s, louder: -7dB)])
+
+/// It rises and falls, and whistles around whatever stands in its way.
+const gale = steady(86dB, [
+    hiss(from: 60Hz, to: 380Hz, rises: 2.3s), hiss(from: 420Hz, to: 760Hz, rises: 3.1s, louder: -9dB), hiss(from: 2600Hz, to: 8200Hz, rises: 1.4s, louder: -14dB),
+])
 
 /// Far behind the clouds. It is long, because it comes from all parts of the lightning.
 const thunder = recorded("thunder", 126dB, orElse: [
@@ -89,14 +97,23 @@ pub struct Skies {
     }
 
     /// In `on view`.
-    pub fn show() { showWeather(now, wet(at: clock), white(at: clock)) }
+    pub fn show() {
+        let eye = lastEye()
+        showWeather(now, wet(at: clock), white(at: clock), now.sand == 0 ? 0m : roofOver(eye) * farthestShelter)
+        drawGusts(now, around: eye)
+    }
 
     /// In `on view` too. It changes only every few steps, so that the ways to it need not be looked for all the time.
     pub fn hear(from: vec3<m>) {
+        let here: vec3<m> = (round(from.x / 4m) * 4m, from.y, round(from.z / 4m) * 4m)
+        if now.sand > 0.02 {
+            let quieter = mix(-30dB, to: 0dB, power(now.sand, 0.5))
+            goOn(gale, at: here - now.wind.direction * 12m + up * 6m, louder: quieter)
+            goOn(gale, at: here + (5, 9, -8)m, louder: quieter - 4dB)
+        }
         let rain = now.rain
         if rain < 0.02 { return }
 
-        let here: vec3<m> = (round(from.x / 4m) * 4m, from.y, round(from.z / 4m) * 4m)
         let quieter = mix(-26dB, to: 0dB, power(rain, 0.5))
         goOn(rainOnRoofs, at: here + (11, 9, 5)m, louder: quieter)
         goOn(rainOnStones, at: here + (-6, 4, 7)m, louder: quieter)
@@ -122,6 +139,7 @@ fn between(_ last: Weather, _ next: Weather, _ share: float) -> Weather {
     return Weather(
         rain: mix(last.rain, to: next.rain, falling),
         snow: mix(last.snow, to: next.snow, falling),
+        sand: mix(last.sand, to: next.sand, smooth(share)),
         clouds: mix(last.clouds, to: next.clouds, smooth(share * 2)),
         wind: mix(last.wind, to: next.wind, share),
     )
@@ -132,4 +150,41 @@ fn smooth(_ part: float) -> float {
     return share * share * (3 - 2 * share)
 }
 
-native fn showWeather(_ weather: Weather, _ wet: float, _ white: float)
+/// Under a roof the air stays clear so far.
+const farthestShelter = 8m
+
+/// How much of what is above somebody is roof, from 0 to 1.
+fn roofOver(_ eye: vec3<m>) -> float {
+    let ways: [vec3] = [up] + (0..<8).map(i => Look(yaw: i * 45deg, pitch: 60deg).forward)
+    return ways.filter(way => distanceToWall(eye, way, reach: 30m) < 30m).count / 9.0
+}
+
+/// Sand is never spread evenly: thicker clouds of it are blown through the streets.
+fn drawGusts(_ weather: Weather, around: vec3<m>) {
+    if weather.sand < 0.05 { return }
+
+    for i in 0..<gusts {
+        let start: vec3<m> = (chance(i * 3), chance(i * 3 + 1), chance(i * 3 + 2)) * gustsWithin
+        let blown = start + weather.wind * (clock * (0.7 + 0.6 * chance(i * 5)))
+        let away = wrapped(blown - around) - gustsWithin / 2 * (1, 1, 1)
+        let place: vec3<m> = (around.x + away.x, around.y + away.y * 0.16 + 1.5m, around.z + away.z)
+        let nearness = 1 - ramp(away.length, from: gustsWithin * 0.3, to: gustsWithin * 0.5)
+        if nearness == 0 || distanceToWall(place, up, reach: 30m) < 30m { continue }
+
+        let isClose = ramp(away.length, from: 3m, to: 9m)
+        smoke(at: place, width: 9m, copper, thickness: 0.2 * weather.sand * nearness * isClose)
+    }
+}
+
+const gusts = 60
+const gustsWithin = 70m
+const copper = rgb(0xc99a5e)
+
+/// Each of the three goes on from 0 when it comes to the end.
+fn wrapped(_ way: vec3<m>) -> vec3<m> {
+    let part = way / gustsWithin
+    return (part.x - floor(part.x), part.y - floor(part.y), part.z - floor(part.z)) * gustsWithin
+}
+
+native fn showWeather(_ weather: Weather, _ wet: float, _ white: float, _ shelter: m)
+native fn lastEye() -> vec3<m>

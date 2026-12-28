@@ -24,16 +24,17 @@ float3 clearSky(float3 direction) {
     return textures[sky_read].SampleLevel(smooth, placeInSky(direction), 0).rgb + at_night * night;
 }
 
-/// The colour of the air. Under a closed cover of clouds it is three times as bright above as at the horizon, on whatever side the sun is
-/// (Moon and Spencer, "Illumination from a non-uniform sky", 1942).
+/// The colour of the air. Under a closed cover of clouds or of sand it is three times as bright above as at the horizon, on whatever side the sun is
+/// (Moon and Spencer, "Illumination from a non-uniform sky", 1942). Sand is all around the eye, so it is nearly even.
 float3 airColor(float3 direction) {
     float3 clear = clearSky(direction);
     if (frame.weather.closed <= 0) return clear;
 
     // At dusk nothing else is left. The middle of the sky is only half as bright as all of it on average.
     static const float sky_through = 0.5;
-    float3 cover = frame.weather.cover + clearSky(float3(0, 1, 0)) * sky_through;
-    return lerp(clear, cover * (1 + 2 * saturate(direction.y)) / 3 + clear * frame.weather.shows, frame.weather.closed);
+    float3 cover = (frame.weather.cover + clearSky(float3(0, 1, 0)) * sky_through) * frame.weather.lets;
+    float bright = lerp((1 + 2 * saturate(direction.y)) / 3, 0.5 + 0.15 * saturate(direction.y), frame.weather.sand);
+    return lerp(clear, cover * bright + clear * frame.weather.shows, frame.weather.closed);
 }
 
 /// The light of a probe that arrives from everywhere on a surface. It never falls below zero, not even opposite to a single strong light
@@ -66,7 +67,7 @@ float airOnWay(float3 direction, float far, float falls) {
 /// more of it.
 float3 throughAir(float3 direction, float far) {
     Air air = frame.air;
-    return exp(-air.gas * airOnWay(direction, far, air.gas_falls) - air.haze_takes * airOnWay(direction, far, air.haze_falls) - frame.weather.mist * far);
+    return exp(-air.gas * airOnWay(direction, far, air.gas_falls) - air.haze_takes * airOnWay(direction, far, air.haze_falls) - frame.weather.mist * max(far - frame.weather.shelter, 0));
 }
 
 /// A part of the horizon that is as far away from the sun as this direction. Haze is brightest around the sun, so whoever looks down on a

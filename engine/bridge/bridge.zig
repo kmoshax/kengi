@@ -151,6 +151,9 @@ pub const Film = enum(u32) { natural, vivid };
 pub const Weather = extern struct {
     rain: f32 = 0,
     snow: f32 = 0,
+    sand: f32 = 0,
+    /// So many metres around the eye are clear of sand, because there is a roof.
+    shelter: f32 = 0,
     /// How wet everything is that has no roof, and how much of it snow covers.
     wet: f32 = 0,
     white: f32 = 0,
