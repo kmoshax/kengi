@@ -116,6 +116,9 @@ pub fn placeOnMap(_ name: string, _ number: int) -> Place? {
 }
 
 pub native fn countOnMap(_ name: string) -> int
+
+/// The numbers of those places with this name that are nearer than `reach`.
+pub native fn placesNear(_ name: string, _ at: vec3<m>, reach: m) -> [int]
 native fn markedOnMap(_ name: string, _ number: int) -> (vec3<m>, rad, rad)?
 
 /// A part of the map that nobody bumps into and nobody sees until the game puts it somewhere: a door, a gate, a lift.

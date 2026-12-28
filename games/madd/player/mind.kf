@@ -37,6 +37,7 @@ struct Mind {
         if let foe = enemy { input = fight(me, foe, input, dt) }
         if me.giftNear() != null && chance(me.slot * 3 + trips) < 0.4 { input.press(swap) }
         if me.rifle.rounds < 12 && enemy == null { input.press(load) }
+        if me.health < 55 { input.press(mend) }
         return input
     }
 
@@ -148,9 +149,20 @@ struct Mind {
         trips += 1
         nearest = 99999m
         gained = clock
-        let found = clock - noticed < memory ? place : nextGift(me)
+        let found = clock - noticed < memory ? place : nextFind(me) ?? nextGift(me)
         goal = found
         return found
+    }
+
+    /// Something that lies near here and is still of use.
+    fn nextFind(_ me: Player) -> vec3<m>? {
+        let all = loot() ?? return null
+        let dry = min(dryReach(), nextStage()?.dry ?? dryReach()) * 0.85
+        let useful = placesNear("loot", me.position, reach: 70m).filter(number => {
+            let there = placeOf(number)
+            return !all.isGone(number) && me.wants(findAt(number)) && flat(there - me.position).length > 5m && there.y < me.feet.y + 1.5m && flat(there - dryMiddle()).length < dry
+        })
+        return useful.count == 0 ? null : placeOf(useful[floor(chance(me.slot * 57 + trips) * useful.count)])
     }
 
     fn nextGift(_ me: Player) -> vec3<m> {

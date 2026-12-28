@@ -96,7 +96,18 @@ fn drawBody(_ pane: Pane, _ me: Player) {
     let part = me.health / 100
     pane.box(at + (0.13, 0), size: (0.264, 0.018), soot, strength: 0.55, corner: 0.004)
     pane.box(at + (0.13 * part, 0), size: (0.26 * part, 0.014), part < 0.35 ? alarm : chalk, strength: 0.95, corner: 0.003)
-    write(pane, me.rifle.isLoading ? "..." : "{me.rifle.rounds}", at: at + (0, 0.042), size: 0.036, font: strong, side: .right)
+    if me.armor > 0 {
+        let whole = me.armor / 100
+        pane.box(at + (0.13, 0.0165), size: (0.264, 0.009), soot, strength: 0.55, corner: 0.003)
+        pane.box(at + (0.13 * whole, 0.0165), size: (0.26 * whole, 0.0055), Find.vest.color, strength: 0.95, corner: 0.002)
+    }
+    write(pane, me.rifle.isLoading ? "..." : "{me.rifle.rounds}", at: at + (0, 0.052), size: 0.036, me.rifle.rounds < 8 ? alarm : chalk, font: strong, side: .right)
+    write(pane, "/ {me.rifle.spare}", at: at + (0.046, 0.048), size: 0.021, me.rifle.spare == 0 ? alarm : chalk, side: .right, strength: 0.8)
+    write(pane, "H   {me.bandages}", at: at + (0.26, 0.048), size: 0.021, me.bandages == 0 ? chalk : Find.bandage.color, font: strong, side: .left, strength: me.bandages == 0 ? 0.45 : 1)
+    if let find = me.found {
+        let left = 1 - ramp(find.age, from: 0.9s, to: 1.5s)
+        write(pane.faded(to: left), find.what.title, at: (0, -0.21 + ramp(find.age, from: 0s, to: 0.15s) * 0.015), size: 0.024, find.what.color, font: strong)
+    }
     if me.health < 40 { lens(color: 0.55 + part, edges: 1 - (0.4 - part) * 0.7) }
 }
 

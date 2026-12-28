@@ -1,5 +1,6 @@
 //! What the map gives a name, for the game to find.
 const std = @import("std");
+const core = @import("core");
 const scene = @import("scene");
 const work = @import("work.zig");
 
@@ -17,6 +18,20 @@ pub fn markedOnMap(name: anytype, number: i64) ?struct { Place, f64, f64 } {
 
     const place = &allPlaces()[find(allPlaces(), name, @intCast(@mod(number, count))).?];
     return .{ wide(place.position), place.yaw, place.pitch };
+}
+
+pub fn placesNear(name: anytype, at: Place, reach: f64) core.List(i64) {
+    const middle: @Vector(3, f32) = @floatCast(at);
+    const most: f32 = @floatCast(reach * reach);
+    var found: core.List(i64) = .{};
+    var number: i64 = 0;
+    for (allPlaces()) |*place| {
+        if (!isNamed(place, name)) continue;
+        const way = @as(@Vector(3, f32), place.position) - middle;
+        if (@reduce(.Add, way * way) < most) found.append(number);
+        number += 1;
+    }
+    return found;
 }
 
 /// Its middle, its yaw, its size, its hinge, and the number of its shape. That is below 0, so it is the same on a server, which has no files

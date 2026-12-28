@@ -10,6 +10,8 @@ class House:
     # Corners on the plan, x to the east and y to the north.
     outline: list
     is_public: bool = False
+    # How high its roof is, if that is known.
+    top: float = 0.0
 
 
 @dataclass
@@ -47,6 +49,8 @@ class Town:
     solids: Solids = field(default_factory=Solids)
     houses: list[House] = field(default_factory=list)
     vehicles: list[Vehicle] = field(default_factory=list)
+    # Areas on the plan where people come together, and where more lies around: schools, a stadium, stops of buses.
+    busy: list = field(default_factory=list)
 
 
 def add(tiles, tile, parts):

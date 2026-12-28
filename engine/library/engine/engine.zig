@@ -40,6 +40,7 @@ pub const distanceToBox = walls.distanceToBox;
 pub const noise = walls.noise;
 
 pub const countOnMap = marked.countOnMap;
+pub const placesNear = marked.placesNear;
 pub const markedOnMap = marked.markedOnMap;
 pub const looseNamed = marked.looseNamed;
 pub const regionAround = marked.regionAround;

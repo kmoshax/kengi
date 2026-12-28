@@ -12,12 +12,22 @@ const names = ["Hassan", "Mona", "Karim", "Salma", "Tarek", "Nour", "Omar", "Lai
 /// Whoever comes back does so from here, over streets that are dry.
 const skyHigh = 230m
 const headSize = 0.17m
+/// Rest alone heals nobody further than that.
+const restHeals = 45.0
+pub const mostBandages = 4
+pub const mendLasts = 2.5s
 
 pub entity Player(max: 64) {
     pub using body = Walker()
     pub using ride = Rider()
     pub health = 100.0
     calm = Timer()
+    /// How much a vest still keeps away, from 0 to 100.
+    pub armor = 0.0
+    pub bandages = 1
+    /// A bandage works as long as this runs.
+    pub mending = Timer()
+    pub found: Moment<Find>? = null
     pub isAlive = true
     /// Still in the plane.
     pub isAboard = false
@@ -68,6 +78,9 @@ pub entity Player(max: 64) {
         ropeRests = Timer()
         wet = 0
         health = 100
+        armor = 0
+        bandages = 1
+        mending = Timer()
         rifle = Rifle()
         mind = Mind()
         foe = null
@@ -128,7 +141,12 @@ pub entity Player(max: 64) {
         if position.y < -30m { suffer(1000) }
         if !isAlive { return }
 
-        if calm.isOver { health = min(100, health + dt / 1s * 12) }
+        if !mending.isOver { health = min(100, health + dt / 1s * 22) } else if calm.isOver && health < restHeals { health = min(restHeals, health + dt / 1s * 8) }
+        if input.holds(mend) && bandages > 0 && health < 99 && mending.isOver {
+            bandages -= 1
+            mending = after(mendLasts)
+        }
+        if let number = loot()?.near(self) { send loot()?.taken(number, by: self) }
         let canShoot = !isGliding && !isDiving && (!isRiding || out >= 1)
         raised = approach(raised, to: input.holds(aimed) && !rifle.isLoading && canShoot ? 1 : 0, by: dt / 0.14s)
         carried = approach(carried, to: isDiving || isGliding ? 1 : 0, by: dt / 0.4s)
@@ -230,7 +248,9 @@ pub entity Player(max: 64) {
 
         blow = now(along)
         foe = by
-        suffer(damage)
+        let kept = min(armor, damage * 0.65)
+        armor -= kept
+        suffer(damage - kept)
     }
 
     /// By a vehicle, or by one that blows up.
@@ -273,7 +293,29 @@ pub entity Player(max: 64) {
         send foe?.scored()
     }
 
-    on scored { kills += 1 }
+    /// Whoever takes somebody out gets what they had in their pockets.
+    on scored {
+        kills += 1
+        rifle.spare = min(mostSpare, rifle.spare + clip)
+        bandages = min(mostBandages, bandages + 1)
+    }
+
+    pub fn wants(_ find: Find) -> bool => match find {
+        rounds => rifle.spare < mostSpare
+        bandage => bandages < mostBandages
+        vest => armor < 100
+        magazine => rifle.holds < longClip
+    }
+
+    on finds(_ find: Find) {
+        found = now(find)
+        match find {
+            rounds => rifle.spare = min(mostSpare, rifle.spare + clip)
+            bandage => bandages += 1
+            vest => armor = 100
+            magazine => rifle.holds = longClip
+        }
+    }
 
     /// Whether a pulse of somebody else has just shown where this one is.
     pub fn isFoundBy(_ other: Player) -> bool {
@@ -288,6 +330,7 @@ pub entity Player(max: 64) {
         if let moment = knocked { hearKnock(moment.age, at: position) }
         if isAlive && !isAboard && !isRiding && !isOnlyEyes { treads.hear(feet, isMine: isLocal) }
         if isLocal {
+            hearFind(found?.age ?? 9s)
             drawDaylight()
             flightOfMatch().draw()
             for gift in Gift.all { gift.draw(from: eye) }

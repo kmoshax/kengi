@@ -1,0 +1,85 @@
+import engine.*
+import math.*
+import shapes
+import sound.*
+
+/// So near somebody picks a thing up without doing anything for it.
+const reach = 1.5m
+const shinesWithin = 28m
+/// There is one place where shapes that stay are drawn, and vehicles have the numbers from 0 on. Things have those from this one down.
+const lastStill = 4095
+
+const rustle = sound(74dB, [hiss(from: 900Hz, to: 5200Hz, rises: 15ms, fades: 90ms), ring(1850Hz, fades: 45ms, louder: -4dB, after: 70ms)])
+
+/// What lies around in the city.
+pub enum Find(title: string, color: vec3) {
+    rounds("30 rounds", rgb(0xf0c75e))
+    bandage("Bandage", rgb(0x7fd48a))
+    vest("Vest", rgb(0x6fa8e8))
+    magazine("Long magazine", rgb(0xd98cf0))
+}
+
+pub entity Loot(max: 1) {
+    /// A bit for each thing that somebody has taken.
+    pub taken: [int; 64] = [0; 64]
+
+    /// So that it is there from the beginning.
+    on start {}
+
+    on taken(_ number: int, by: Player) {
+        if isGone(number) || !by.isAlive || !by.wants(findAt(number)) || (placeOf(number) - by.feet).length > reach + 2m { return }
+
+        let still = lastStill - number
+        taken[still / 64] = taken[still / 64] | 1 << (still % 64)
+        send by.finds(findAt(number))
+    }
+
+    pub fn isGone(_ number: int) -> bool {
+        let still = lastStill - number
+        return taken[still / 64] >> (still % 64) & 1 == 1
+    }
+
+    /// What somebody who stands there can use.
+    pub fn near(_ player: Player) -> int? => placesNear("loot", player.feet, reach: reach).find(number => !isGone(number) && player.wants(findAt(number)))
+
+    on view {
+        let eye = Player.all.find(player => player.isLocal)?.eye ?? return
+        for number in placesNear("loot", eye, reach: shinesWithin) {
+            if isGone(number) { continue }
+
+            let place = placeOf(number)
+            let color = findAt(number).color
+            let part = 1 - ramp((place - eye).length, from: shinesWithin * 0.6, to: shinesWithin)
+            glow(from: place + up * 0.1m, to: place + up * (findAt(number) == .magazine ? 2.2m : 0.8m), width: 0.07m, color * 0.55 * part)
+        }
+    }
+}
+
+pub fn loot() -> Loot? => Loot.all.first
+
+pub fn lootCount() -> int => min(countOnMap("loot"), 3400)
+
+/// Rounds are what everybody needs most, and a long magazine is luck.
+fn findAt(_ number: int) -> Find {
+    let roll = chance(number * 7 + 3)
+    return roll < 0.44 ? .rounds : roll < 0.70 ? .bandage : roll < 0.92 ? .vest : .magazine
+}
+
+fn placeOf(_ number: int) -> vec3<m> => placeOnMap("loot", number)?.position ?? 0
+
+/// One of the shapes that stay, by its number among them.
+pub fn drawLying(_ still: int) {
+    let number = lastStill - still
+    if number >= lootCount() { return }
+
+    let turn = Look(yaw: chance(number * 5) * 360deg)
+    let shape = match findAt(number) {
+        rounds => shapes.rounds
+        bandage => shapes.bandage
+        vest => shapes.vest
+        magazine => shapes.magazine
+    }
+    shape.draw(at: placeOf(number), facing: turn, coarsest: 9mm)
+}
+
+fn hearFind(_ age: s) { if age < 0.25s { tell(rustle, age) } }

@@ -2,6 +2,8 @@
 import json
 import tomllib
 
+import shapely
+
 from area import Area
 from glb import Glb, laid_down
 from solids import EARTH, METAL, WOOD
@@ -26,12 +28,12 @@ STOPS = Stops(
     },
     poles={
         "plants.date_palm": (0.22, 0.75), "plants.fan_palm": (0.2, 0.8), "plants.casuarina": (0.2, 0.8), "plants.willow": (0.25, 0.5),
-        "plants.ficus": (0.2, 0.45), "plants.street_tree": (0.14, 0.45), "corniche.lamp": (0.11, 1.0), "corniche.garden_lamp": (0.08, 1.0),
+        "plants.ficus": (0.2, 0.45), "plants.street_tree": (0.14, 0.45), "corniche.lamp": (0.11, 1.0), "school.flagpole": (0.06, 1.0), "school.basket": (0.08, 1.0), "corniche.garden_lamp": (0.08, 1.0),
         "market.electric_pole": (0.16, 1.0), "market.umbrella": (0.04, 0.9),
     },
     as_large_as_they_look=(
         "facade.balcony_closed", "rooftop.stair_room", "rooftop.water_tank", "rooftop.pigeon_tower", "rooftop.chicken_coop", "rooftop.brick_pile",
-        "shops.", "corniche.balustrade", "corniche.railing", "corniche.river_wall", "corniche.marble", "corniche.martyrs", "corniche.vase", "corniche.mooring",
+        "shops.", "corniche.balustrade", "corniche.railing", "corniche.river_wall", "corniche.marble", "corniche.martyrs", "zewail.", "corniche.vase", "corniche.mooring",
         "street.bench", "street.rocks", "station.signal_box", "boats.", "vehicles.", "market.basin", "market.bread", "market.crate_stack", "market.garbage",
         "market.handcart", "market.stall", "market.washing_machines", "market.melon",
     ),
@@ -52,18 +54,20 @@ def read(folder, around):
             town.always += near.parts(node.mesh)
         elif node.name == "ground":
             add(town.ground, node.tile, [part for part in near.parts(node.mesh) if part.material != "water"])
-        elif node.name in ("city", "wires"):
+        elif node.name in ("city", "wires", "yard"):
             add(town.near, node.tile, near.parts(node.mesh))
     for node in far.nodes():
         add(town.far, node.tile, laid_down(far.parts(node.mesh), node.copies) if node.copies else far.parts(node.mesh))
 
     houses = [house for house in json.loads((folder / "houses.json").read_text()) if area.has(house["outline"][0])]
-    town.houses = [House(house["outline"], bool(house.get("title"))) for house in houses]
+    town.houses = [House(house["outline"], bool(house.get("title")), house["top"]) for house in houses]
+    town.busy = [shapely.Polygon(outline) for outline in json.loads((folder / "busy.json").read_text()) if area.has(outline[0])]
     vehicles = [one for one in json.loads((folder / "vehicles.json").read_text()) if area.has((one["x"], one["y"]))]
     town.vehicles = [Vehicle(one["kind"], one["x"], one["y"], one["z"], one["turn"]) for one in vehicles]
 
     add_ground(town.solids, [part for parts in town.ground.values() for part in parts if part.material not in LOOSE])
     add_shells(town.solids, [part for part in town.always if part.material not in LOOSE], SMALLEST, 0.25)
+    add_shells(town.solids, [part for node in near.nodes() if node.name == "yard" for part in near.parts(node.mesh) if part.material not in LOOSE], SMALLEST, 0.12)
     add_slab(town.solids, SEA, SEABED, 10.0, EARTH)
     add_houses(town.solids, [(house["outline"], house["top"]) for house in houses])
     add_copies(town.solids, near, town.copies, STOPS, SMALLEST)

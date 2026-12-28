@@ -1,0 +1,49 @@
+//! What lies around in the city: a tin of rounds, a bag of bandages, a vest, and a magazine. A little larger than real, to be seen in the street.
+import building.*
+import engine.*
+import math.*
+
+const olive = Material(color: rgb(0x4d5638), surface: .steel)
+const brass = Material(color: rgb(0xb98f3c), surface: .metal)
+const iron = Material(color: rgb(0x2b2d2f), surface: .steel)
+const linen = Material(color: rgb(0xd9d4c6), surface: .plaster)
+const crimson = Material(color: rgb(0xa81f1f), surface: .plaster)
+const webbing = Material(color: rgb(0x5a5138), surface: .plaster)
+const pouch = Material(color: rgb(0x474029), surface: .plaster)
+
+fn makeLoot() {
+    let tin = newThing(seed: 21)
+    board(tin, (0, 0.13, 0)m, (0.2, 0.26, 0.38)m, olive, bevel: 12mm)
+    board(tin, (0, 0.265, 0)m, (0.22, 0.03, 0.4)m, olive, bevel: 6mm)
+    board(tin, (0, 0.3, 0)m, (0.03, 0.02, 0.2)m, iron, bevel: 4mm)
+    for row in 0..<4 { tin.turned([(-0.035, 0)m, (-0.034, 0.008)m, (0.02, 0.008)m, (0.035, 0.002)m], lying((0.16m, 0.012m, 0.05m * row - 0.08m), above: up, ahead: (1, 0, 0.3 * row)), brass, sides: 8) }
+    save(tin, "shapes/rounds")
+
+    let bag = newThing(seed: 22)
+    board(bag, (0, 0.12, 0)m, (0.36, 0.24, 0.2)m, linen, bevel: 35mm)
+    board(bag, (0, 0.13, 0.095)m, (0.05, 0.15, 0.02)m, crimson, bevel: 2mm)
+    board(bag, (0, 0.13, 0.095)m, (0.15, 0.05, 0.021)m, crimson, bevel: 2mm)
+    board(bag, (0, 0.235, 0)m, (0.05, 0.02, 0.15)m, crimson, bevel: 2mm)
+    board(bag, (0, 0.235, 0)m, (0.15, 0.021, 0.05)m, crimson, bevel: 2mm)
+    save(bag, "shapes/bandage")
+
+    let vest = newThing(seed: 23)
+    board(vest, (0, 0.07, 0)m, (0.5, 0.14, 0.46)m, webbing, bevel: 45mm)
+    boards(vest, (0.15, 0.08, 0.32)m, (0.1, 0.09, 0.24)m, webbing)
+    for column in -1..=1 { board(vest, (column * 0.15m, 0.155m, -0.08m), (0.12, 0.06, 0.18)m, pouch, bevel: 12mm) }
+    save(vest, "shapes/vest")
+
+    let magazine = newThing(seed: 24)
+    for part in 0..<6 {
+        let bow = part * part * 0.006m
+        board(magazine, (bow, 0.04m, part * 0.07m - 0.18m), (0.09, 0.05, 0.078)m, iron, bevel: 4mm)
+    }
+    magazine.turned([(-0.03, 0)m, (-0.03, 0.009)m, (0.02, 0.009)m, (0.04, 0.002)m], lying((0m, 0.05m, 0.215m), above: up, ahead: (1, 0, 0)), brass, sides: 8)
+    save(magazine, "shapes/magazine")
+}
+
+fn save(_ thing: Thing, _ name: string) {
+    let shape = newLevel()
+    shape.put(thing, Frame())
+    shape.save(name)
+}

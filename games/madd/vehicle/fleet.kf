@@ -71,7 +71,9 @@ pub entity Fleet(max: 1) {
         let mine = Player.all.find(player => player.isLocal)
         let wheel = mine?.wheel
         let taken: [int] = wheel == null ? [] : [wheel?.number ?? 0] + (wheel?.allPushed() ?? [])
-        drawStill(count: parking.places, gone: parking.gone(and: taken), place => drawParked(place + 1))
+        var gone = parking.gone(and: taken)
+        if let lying = loot() { for i in 0..<64 { gone[i] = gone[i] | lying.taken[i] } }
+        drawStill(count: 4096, gone: gone, place => place < parking.places ? drawParked(place + 1) : drawLying(place))
 
         // Whoever has just taken one, or bumped into it, sees it go before the server has said so.
         for number in taken { if vehicleNumbered(number) == null { drawTaken(number, wheel ?? return) } }

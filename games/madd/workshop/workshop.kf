@@ -1,4 +1,5 @@
 fn main() {
     makeBrick()
     makePlane()
+    makeLoot()
 }

@@ -3,7 +3,10 @@ import math.*
 import sound.*
 import vehicle.*
 
-const clip = 30
+pub const clip = 30
+pub const longClip = 45
+/// So many rounds fit into all pockets.
+pub const mostSpare = 240
 const loads = 2.3s
 const rests = 0.095s
 pub const harm = 15
@@ -17,6 +20,9 @@ pub const felt = sound(112dB, [ring(1650Hz, fades: 40ms, after: 40ms), hiss(from
 
 pub struct Rifle {
     pub rounds = clip
+    /// How many its magazine takes, and how many are left in the pockets.
+    pub holds = clip
+    pub spare = 90
     rest = Timer()
     /// How much it has heated up, from 0 to 1. A hot one misses more.
     pub heat = 0.0
@@ -32,14 +38,16 @@ pub struct Rifle {
 
         if isLoading {
             isLoading = false
-            rounds = clip
+            let more = min(holds - rounds, spare)
+            rounds += more
+            spare -= more
         }
-        if rounds == 0 || wantsLoad && rounds < clip {
+        if spare > 0 && (rounds == 0 || wantsLoad && rounds < holds) {
             isLoading = true
             rest = after(loads)
             return null
         }
-        if !isPulled { return null }
+        if !isPulled || rounds == 0 { return null }
 
         rounds -= 1
         rest = after(rests)
