@@ -82,7 +82,6 @@ entity Builder(max: 64) {
         if isLocal {
             Camera(eye, look).show()
             drawSky()
-            hearRain(from: eye)
             drawHand()
             drawAim()
             drawChoices()

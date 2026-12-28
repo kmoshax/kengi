@@ -8,7 +8,7 @@
 //!       on update { if clock > 60s && skies.next != storm { skies.turn(to: storm, at: 60s) } }
 //!   }
 //!
-//!   for land in Land.all { land.skies.show(); land.skies.hear(from: eye) }
+//!   for land in Land.all { land.skies.show() }
 import engine.*
 import math.*
 import sound.*
@@ -96,15 +96,16 @@ pub struct Skies {
         whiteBefore = with.snow > 0 ? 1 : 0
     }
 
-    /// In `on view`.
+    /// In `on view`. It is seen and heard from where the last picture was taken.
     pub fn show() {
         let eye = lastEye()
         showWeather(now, wet(at: clock), white(at: clock), now.sand == 0 ? 0m : roofOver(eye) * farthestShelter)
         drawGusts(now, around: eye)
+        hear(from: eye)
     }
 
-    /// In `on view` too. It changes only every few steps, so that the ways to it need not be looked for all the time.
-    pub fn hear(from: vec3<m>) {
+    /// It changes only every few steps, so that the ways to it need not be looked for all the time.
+    fn hear(from: vec3<m>) {
         let here: vec3<m> = (round(from.x / 4m) * 4m, from.y, round(from.z / 4m) * 4m)
         if now.sand > 0.02 {
             let quieter = mix(-30dB, to: 0dB, power(now.sand, 0.5))

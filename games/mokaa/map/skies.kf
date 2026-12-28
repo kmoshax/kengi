@@ -59,7 +59,3 @@ fn isWinter() -> bool {
     }
     return white * 2 > starts
 }
-
-fn hearRain(from: vec3<m>) {
-    for sky in Sky.all { sky.skies.hear(from: from) }
-}

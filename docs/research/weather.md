@@ -59,6 +59,17 @@ A closed cover is three times as bright above as at the horizon, on whatever sid
 about a fifth of the sun, and some of what is left in the sky when the sun is gone. Without the second part a rainy dusk was entirely black,
 which `check` found by itself.
 
+## Sand
+
+What was found about the khamsin is news and advice for travellers, not measurements: the sky turns yellow to copper, and one sees less than
+500 m, in bad ones less than 100 m ([Ahram Online](https://english.ahram.org.eg/NewsContent/1/2/545393/Egypt/Society/Egypt-issues-weather-alert-as-powerful-khamsin-sto.aspx),
+[The National](https://www.thenationalnews.com/news/mena/2025/04/30/dust-storm-sweeps-through-cairo-forcing-school-shutdowns/)). So how thick
+and what color it is was chosen by eye until pictures looked right, and nobody should take the numbers for knowledge.
+
+- It is mist that is nearly as bright everywhere, because light comes through it from all sides. Clouds and the color of the sky are gone.
+- Under a roof it begins only some metres away, or every room would be full of it.
+- An even mist stands still. Clouds of sand that are blown through the street are what makes it a storm.
+
 ## What it costs
 
 | View in a street | fair | storm | blizzard |
@@ -73,4 +84,4 @@ As long as nothing falls and nothing is wet or white, all of it is left out. Mos
 - Water does not run down walls or drip from roofs and gutters, and nothing splashes under feet.
 - Snow has no depth and keeps no footprints. Trees keep their summer leaves.
 - No lightning, and no shadows of single clouds on the ground.
-- Wind moves rain, but plants and the sound of the wind do not know it yet.
+- Wind moves rain and is heard in a sandstorm, but plants do not know it yet.
