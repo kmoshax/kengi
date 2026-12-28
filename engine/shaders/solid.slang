@@ -90,15 +90,15 @@ void air(uint3 id : SV_DispatchThreadID) {
     float2 pixel_size = 1 / float2(size);
     float far = distanceAt(pixel);
     float3 way = wayThrough((pixel + 0.5) * pixel_size);
-    // Sixteen patterns next to each other, which are blurred together later.
-    float turn = frac(((id.x & 3) * 4 + (id.y & 3) * 7) / 16.0 + 0.03);
+    // Sixteen patterns next to each other, which are blurred together later. Pictures that are gathered each look elsewhere.
+    float turn = frac(((id.x & 3) * 4 + (id.y & 3) * 7) / 16.0 + 0.03 + frame.turn);
 
     float open = 1;
     if (far < 80) {
         float3 normal = seenAt(pixel).normal;
         if (dot(normal, way) > 0) normal = -normal;
         // Hands and whatever is in them shade each other from near by.
-        float reach = far > front_ends ? 0.8 : 0.16;
+        float reach = far > front_ends ? 2.5 : 0.16;
         open = openToSurroundings(pixel, pixel_size, way * reallyFar(far), normal, reach, turn);
     }
     float light = 0;
