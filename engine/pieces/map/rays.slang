@@ -105,6 +105,11 @@ TriangleHit meetTriangles(Map map, float3 from, float3 direction, float far, boo
     }
 }
 
+/// What the colours of a triangle are multiplied with.
+float3 dyeOf(Triangle triangle) {
+    return float3(triangle.dye & 1023, triangle.dye >> 10 & 1023, triangle.dye >> 20) * (brightest_dye / 1023);
+}
+
 /// The nearest triangle of the map, if it is nearer than what was hit before.
 void traceMap(Ray ray, inout Hit hit) {
     if (ray.only_changing) return;
@@ -116,6 +121,6 @@ void traceMap(Ray ray, inout Hit hit) {
     Triangle triangle = map.triangles[nearest.number];
     float3 normal = normalize(cross(triangle.u, triangle.v));
     bool is_back = dot(normal, ray.direction) > 0;
-    float3 color = is_back || ray.any ? 0 : plainColor(map.materials[triangle.material]);
+    float3 color = is_back || ray.any ? 0 : min(plainColor(map.materials[triangle.material]) * dyeOf(triangle), 0.95);
     hit = { nearest.far, normal, color, is_back };
 }

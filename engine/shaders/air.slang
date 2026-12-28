@@ -69,8 +69,20 @@ float3 throughAir(float3 direction, float far) {
     return exp(-air.gas * airOnWay(direction, far, air.gas_falls) - air.haze_takes * airOnWay(direction, far, air.haze_falls) - frame.weather.mist * far);
 }
 
-/// What the eye sees of a colour so far away. In the end only the sky is left, as it is above that part of the horizon.
+/// A part of the horizon that is as far away from the sun as this direction. Haze is brightest around the sun, so whoever looks down on a
+/// city sees less of it than whoever looks at the horizon on the same side.
+float3 horizonAsFarFromSun(float3 direction) {
+    float3 sun = realSun();
+    float2 sun_side = normalize(sun.xz);
+    float2 across = float2(-sun_side.y, sun_side.x);
+    float toward_sun = clamp(dot(direction, sun) / max(length(sun.xz), 1e-3), -1, 1);
+    float aside = sqrt(1 - toward_sun * toward_sun) * (dot(direction.xz, across) < 0 ? -1 : 1);
+    float2 there = sun_side * toward_sun + across * aside;
+    return normalize(float3(there.x, 1e-4, there.y));
+}
+
+/// What the eye sees of a colour so far away. In the end only the sky is left.
 float3 behindAir(float3 color, float3 direction, float far) {
-    float3 toward_horizon = normalize(float3(direction.x, max(direction.y, 0), direction.z) + float3(0, 1e-4, 0));
-    return lerp(airColor(toward_horizon), color, throughAir(direction, far));
+    float3 air = airColor(direction.y > 0 ? direction : horizonAsFarFromSun(direction));
+    return lerp(air, color, throughAir(direction, far));
 }

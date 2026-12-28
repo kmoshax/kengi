@@ -26,5 +26,8 @@ pub const Node = extern struct { low: [3]f32, first: u32, high: [3]f32, count: u
 /// Rays keep the `count` of a node in so many bits.
 pub const count_bits = 4;
 
-/// A corner, the two edges from it, and the material.
-pub const Triangle = extern struct { corner: [3]f32, material: u32, u: [3]f32, unused0: u32 = 0, v: [3]f32, unused1: u32 = 0 };
+/// A corner, the two edges from it, the material, and what its colours are multiplied with: red, green and blue in ten bits each, where
+/// all bits together are `brightest_dye`.
+pub const Triangle = extern struct { corner: [3]f32, material: u32, u: [3]f32, dye: u32, v: [3]f32, unused: u32 = 0 };
+
+pub const brightest_dye = 8.0;

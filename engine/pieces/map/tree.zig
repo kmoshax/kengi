@@ -45,25 +45,52 @@ fn readTriangles(arena: std.mem.Allocator, map: scene.Map, ways: []const Way, ki
         if (is_detail or ways[part.material] != .whole) continue;
         const indices = map.list(.indices)[part.first..][0..part.count];
         for (0..indices.len / 3) |i| {
-            var corners: [3]V3 = undefined;
-            for (&corners, indices[i * 3 ..][0..3]) |*corner, index| corner.* = vertices[index].position;
-            try triangles.append(arena, triangleOf(corners, part.material));
+            var corners: [3]Corner = undefined;
+            for (&corners, indices[i * 3 ..][0..3]) |*corner, index| corner.* = .of(vertices[index]);
+            try triangles.append(arena, triangleOf(corners, part.material, dyeOf(map, 0)));
         }
     }
-    if (cells.len == 0) for (map.list(.copies)) |copy| for (kinds.all[copy.kind]) |portion| {
+    if (cells.len == 0) for (map.list(.copies), 1..) |copy, number| for (kinds.all[copy.kind]) |portion| {
         if (!portion.is_last or ways[portion.material] != .whole) continue;
         const indices = kinds.indices[portion.first..][0..portion.count];
         for (0..indices.len / 3) |i| {
-            var corners: [3]V3 = undefined;
-            for (&corners, indices[i * 3 ..][0..3]) |*corner, index| corner.* = Kinds.placed(copy, kinds.vertices[index].position);
-            try triangles.append(arena, triangleOf(corners, portion.material));
+            var corners: [3]Corner = undefined;
+            for (&corners, indices[i * 3 ..][0..3]) |*corner, index| {
+                corner.* = .of(kinds.vertices[index]);
+                corner.position = Kinds.placed(copy, corner.position);
+            }
+            try triangles.append(arena, triangleOf(corners, portion.material, dyeOf(map, number)));
         }
     };
     return triangles.items;
 }
 
-fn triangleOf(corners: [3]V3, material: u32) Triangle {
-    return .{ .corner = corners[0], .u = corners[1] - corners[0], .v = corners[2] - corners[0], .material = material };
+const Corner = struct {
+    position: V3,
+    color: V3,
+
+    fn of(vertex: shaders.Vertex) Corner {
+        const bytes: @Vector(4, u8) = @bitCast(vertex.color);
+        const color: V3 = .{ @floatFromInt(bytes[0]), @floatFromInt(bytes[1]), @floatFromInt(bytes[2]) };
+        return .{ .position = vertex.position, .color = color / @as(V3, @splat(255)) };
+    }
+};
+
+/// The first dye is that of the map itself.
+fn dyeOf(map: scene.Map, number: usize) V3 {
+    const dyes = map.list(.dyes);
+    return if (dyes.len == 0) @splat(1) else dyes[number].color;
+}
+
+fn triangleOf(corners: [3]Corner, material: u32, dye: V3) Triangle {
+    const first = corners[0].position;
+    const color = (corners[0].color + corners[1].color + corners[2].color) / @as(V3, @splat(3));
+    return .{ .corner = first, .u = corners[1].position - first, .v = corners[2].position - first, .material = material, .dye = inTenBits(color * dye) };
+}
+
+fn inTenBits(dye: V3) u32 {
+    const steps: @Vector(3, u32) = @round(@min(dye / @as(V3, @splat(layout.brightest_dye)), @as(V3, @splat(1))) * @as(V3, @splat(1023)));
+    return steps[0] | steps[1] << 10 | steps[2] << 20;
 }
 
 const Bounds = struct {
