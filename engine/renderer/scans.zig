@@ -74,6 +74,7 @@ const Loaded = struct {
                 .height => .heights,
                 .cover => .covers,
                 .metal => .metals,
+                .leaf => .covers_leaves,
             },
             .shining = self.head.shining,
         };

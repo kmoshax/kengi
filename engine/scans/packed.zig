@@ -44,6 +44,8 @@ pub const Fourth = enum(u32) {
     cover,
     /// How much of it is bare metal.
     metal,
+    /// The same as `cover`, for something thin that light comes through.
+    leaf,
 };
 
 pub const Head = extern struct {

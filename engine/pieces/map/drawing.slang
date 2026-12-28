@@ -87,10 +87,18 @@ Shining meshPixel(MeshPoint input) {
     return toldOfMap(input);
 }
 
+/// The sun shines through it from behind, and one side is as good as the other.
+Seen leafOfMap(MeshPoint input) {
+    Material sheet = map.materials[input.material];
+    Leaf leaf = leafAt(sheet, input.uv * scanOf(sheet).per_metre);
+    return { leaf.color * input.dye, leaf.rough, normalize(input.normal), thin, leaf.through, 1, 1 };
+}
+
 [shader("fragment")]
 Shining holePixel(MeshPoint input) {
-    if (!isCovered(coverOfMap(map.materials[input.material], input.uv), input.uv, frame.turn)) discard;
-    return toldOfMap(input);
+    Material material = map.materials[input.material];
+    if (!isCovered(coverOfMap(material, input.uv), input.uv, frame.turn)) discard;
+    return isLeaf(material) ? onlyLit(leafOfMap(input)) : toldOfMap(input);
 }
 
 [shader("fragment")]

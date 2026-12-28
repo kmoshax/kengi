@@ -16,6 +16,7 @@ from PIL import Image
 
 import desouk
 import kafrelsheikh
+from crowns import LEAVES, as_crowns
 from glb import ways_of
 from lighter import lighter
 from parking import parked
@@ -97,7 +98,7 @@ class Map:
             link(path, folder, about)
 
         wide = 1 / times
-        described = {"wide": 1.0, "rows": True}
+        described = {"wide": 1.0, "rows": True, "leaf": path.parent.name in LEAVES + ("frond", "reeds", "crop")}
         if surface and surface.over:
             wide = surface.metres
             described = {"wide": wide, "over": prepare_near(surface.over, path.parents[1], self.materials)}
@@ -139,7 +140,7 @@ def convert(town, materials):
     for name, tile, mesh, copies in sorted(town.copies, key=lambda node: node.tile):
         if mesh not in known:
             known[mesh] = len(made.kinds)
-            made.kinds.append((name, *made.add_joined(glb.parts(mesh))))
+            made.kinds.append((name, *made.add_joined(as_crowns(glb.parts(mesh)))))
         first, count = spans.get(tile, (copy_count, 0))
         spans[tile] = (first, count + len(copies["TRANSLATION"]))
         copy_count += len(copies["TRANSLATION"])

@@ -10,6 +10,8 @@ pub const About = struct {
     /// How many metres its pictures show from left to right.
     wide: f32 = 0,
     order: Order = .none,
+    /// Light comes through it, as through a leaf. It has a cover.
+    is_leaf: bool = false,
     /// Nothing for a scan. A painted picture says what is where, and the scan of this name everything small.
     painted: ?Painted = null,
 };
@@ -48,6 +50,7 @@ const Written = struct {
     wide: f32 = 0,
     rows: bool = false,
     grain: bool = false,
+    leaf: bool = false,
     over: []const u8 = "",
     soft: f32 = 0,
     seams: f32 = 0,
@@ -82,7 +85,7 @@ fn understand(gpa: std.mem.Allocator, text: []const u8) !About {
     if (!(written.wide >= 0)) return error.WideIsNoLength;
     if (written.rows and written.grain) return error.EitherRowsOrGrain;
 
-    var about: About = .{ .wide = written.wide, .order = if (written.rows) .rows else if (written.grain) .grain else .none };
+    var about: About = .{ .wide = written.wide, .order = if (written.rows) .rows else if (written.grain) .grain else .none, .is_leaf = written.leaf };
     if (written.over.len == 0) {
         if (written.second != null or written.soft != 0 or written.seams != 0 or written.shining != 0) return error.OnlyWithOver;
         return about;

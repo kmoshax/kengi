@@ -16,7 +16,12 @@ bool isPainted(Scan scan) {
 
 /// Whether there is nothing in some places.
 bool hasHoles(Material material) {
-    return isScan(material.kind) && scanOf(material).fourth == covers;
+    return isScan(material.kind) && (scanOf(material).fourth == covers || isLeaf(material));
+}
+
+/// Whether light comes through it, as through a leaf.
+bool isLeaf(Material material) {
+    return isScan(material.kind) && scanOf(material).fourth == covers_leaves;
 }
 
 /// What the colours in the pictures of a scan are multiplied with.

@@ -105,7 +105,7 @@ fn headOf(pictures: *const Pictures, size: Size, about: About, stamp: u64) files
         .levels = levelsOf(size),
         .stamp = stamp,
         .average = undefined,
-        .fourth = if (pictures.get(.cover) != null) .cover else if (pictures.get(.metal) != null) .metal else .height,
+        .fourth = if (pictures.get(.cover) != null) (if (about.is_leaf) .leaf else .cover) else if (pictures.get(.metal) != null) .metal else .height,
         .order = about.order,
         .wide = about.wide,
         .part_count = std.enums.values(files.Part).len,

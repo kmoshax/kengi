@@ -87,6 +87,8 @@ pub const Fourth = enum(u32) {
     covers = 1,
     /// How much of it is bare metal, whose colour is that of what it mirrors.
     metals = 2,
+    /// The same as `covers`, for leaves: light comes through them, and they shine on both sides.
+    covers_leaves = 3,
 };
 
 /// Pictures of a real material, by their numbers, and what is known about them. Or a painted picture, which says what is where, over
