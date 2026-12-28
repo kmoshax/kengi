@@ -8,29 +8,20 @@ const work = @import("work.zig");
 const Place = @Vector(3, f64);
 
 pub fn countOnMap(name: anytype) i64 {
-    return countOf(allPlaces(), name);
+    return @intCast(allPlaces().countOf(name.slice()));
 }
 
 /// After the last one comes the first again.
 pub fn markedOnMap(name: anytype, number: i64) ?struct { Place, f64, f64 } {
-    const count = countOf(allPlaces(), name);
-    if (count == 0) return null;
-
-    const place = &allPlaces()[find(allPlaces(), name, @intCast(@mod(number, count))).?];
+    const place = allPlaces().numbered(name.slice(), number) orelse return null;
     return .{ wide(place.position), place.yaw, place.pitch };
 }
 
 pub fn placesNear(name: anytype, at: Place, reach: f64) core.List(i64) {
-    const middle: @Vector(3, f32) = @floatCast(at);
-    const most: f32 = @floatCast(reach * reach);
     var found: core.List(i64) = .{};
-    var number: i64 = 0;
-    for (allPlaces()) |*place| {
-        if (!isNamed(place, name)) continue;
-        const way = @as(@Vector(3, f32), place.position) - middle;
-        if (@reduce(.Add, way * way) < most) found.append(number);
-        number += 1;
-    }
+    var near = allPlaces().near(name.slice(), @floatCast(at), @floatCast(reach));
+    while (near.next()) |number| found.append(number);
+    std.mem.sort(i64, found.items, {}, std.sort.asc(i64));
     return found;
 }
 
@@ -50,18 +41,12 @@ pub fn regionAround(name: anytype, place: Place) ?struct { Place, Place, f64 } {
     return null;
 }
 
-fn allPlaces() []const scene.Place {
-    return work.shared.pieces.map.places.all();
+fn allPlaces() *const @TypeOf(work.shared.pieces.map.places) {
+    return &work.shared.pieces.map.places;
 }
 
 fn allLoose() []const scene.Loose {
     return work.shared.pieces.map.loose.all();
-}
-
-fn countOf(all: anytype, name: anytype) i64 {
-    var count: i64 = 0;
-    for (all) |*one| count += @intFromBool(isNamed(one, name));
-    return count;
 }
 
 /// Where that one with this name is among all.

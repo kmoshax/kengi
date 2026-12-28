@@ -2,8 +2,9 @@
 const std = @import("std");
 const scene = @import("scene");
 const physics = @import("physics");
+const Places = @import("places.zig").Places;
 
-const most_solids = 1 << 19;
+const most_solids = 1 << 20;
 
 /// Something that stands in the map and has no shape in the file, because the game has it and knows it by the name of its kind. Its size
 /// is compared with one as the game has it.
@@ -14,7 +15,7 @@ pub const Share = extern struct {
     solids: List(scene.Solid, most_solids),
     groups: List(scene.solids.Group, most_solids * 2),
     planes: List(physics.Plane, most_solids * 8),
-    places: List(scene.Place, 1 << 13),
+    places: Places,
     waters: List(scene.Water, 64),
     loose: List(scene.Loose, 128),
     regions: List(scene.Region, 64),
