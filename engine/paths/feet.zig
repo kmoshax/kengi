@@ -35,6 +35,10 @@ pub const Feet = struct {
     const deepest_drop = 4;
     /// How far a ladder may reach above the floor that it leads to.
     const highest_edge = 1;
+    /// What is around somebody is picked anew after so many metres.
+    const leg = 1;
+    /// Whoever walks on and is so far beside their way was pushed off it.
+    const beside = 0.1;
     /// In seconds. How long something takes does not matter here.
     const moment = 0.05;
 
@@ -43,12 +47,21 @@ pub const Feet = struct {
         .{ -1, 0, 0 }, .{ -0.7071, 0, -0.7071 }, .{ 0, 0, -1 }, .{ 0.7071, 0, -0.7071 },
     };
 
+    /// The one that comes nearest to the way between two places.
+    pub fn directionTo(from: V3, to: V3) usize {
+        var best: usize = 0;
+        for (directions, 0..) |direction, number| {
+            if (math.dot(direction, to - from) > math.dot(directions[best], to - from)) best = number;
+        }
+        return best;
+    }
+
     /// Comes before any step from a place. Gives false where nobody can go on.
     pub fn stand(self: *Feet, at: V3) bool {
         const half = @as(V3, self.stride.size) * splat(0.5);
-        const beside = leap_length + half[0] + 0.5;
-        var low = at - V3{ beside, half[1] + deepest_drop + 0.5, beside };
-        var high = at + V3{ beside, half[1] + self.stride.leap + 0.5, beside };
+        const wide = leap_length + half[0] + 0.5;
+        var low = at - V3{ wide, half[1] + deepest_drop + 0.5, wide };
+        var high = at + V3{ wide, half[1] + self.stride.leap + 0.5, wide };
         for (self.ladders) |ladder| {
             const middle: V3 = ladder.middle;
             const reach = splat(@max(ladder.size[0], ladder.size[2])) * V3{ 1, 0, 1 } + V3{ 0, ladder.size[1] * 0.5 + 0.5, 0 };
@@ -78,6 +91,30 @@ pub const Feet = struct {
         if (flat(way) < 0.05) return @abs(to[1] - from[1]) < self.stride.stair;
         const there = self.walk(from, way);
         return flat(there - to) < 0.1 and @abs(there[1] - to[1]) < self.stride.stair;
+    }
+
+    /// Whether one comes there by going straight on, however far it is.
+    pub fn goesTo(self: *Feet, from: V3, to: V3) bool {
+        if (!self.sees(from, to)) return false;
+
+        const way = V3{ to[0] - from[0], 0, to[2] - from[2] };
+        const legs = @ceil(flat(way) / leg);
+        var place = from;
+        var done: f32 = 0;
+        while (done < legs) {
+            if (!self.stand(place)) return false;
+            done += 1;
+            const next = from + way * splat(done / legs);
+            place = self.walk(place, .{ next[0] - place[0], 0, next[2] - place[2] });
+            if (flat(place - next) > beside) return false;
+        }
+        return @abs(place[1] - to[1]) < self.stride.stair;
+    }
+
+    /// Whether nothing is between two places.
+    pub fn sees(self: *const Feet, from: V3, to: V3) bool {
+        const far = math.length(to - from);
+        return far < 0.05 or physics.ray(.{ .map = self.map }, from, (to - from) / splat(far), far) >= far;
     }
 
     fn walk(self: *const Feet, from: V3, way: V3) V3 {

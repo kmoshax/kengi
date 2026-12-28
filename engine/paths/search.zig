@@ -2,7 +2,6 @@
 const std = @import("std");
 const math = @import("math");
 const paths = @import("paths.zig");
-const Feet = @import("feet.zig").Feet;
 const Way = @import("feet.zig").Way;
 const Paths = paths.Paths;
 const Spot = paths.Spot;
@@ -112,10 +111,6 @@ pub const Route = struct {
     /// No way leads there.
     hopeless: ?u32 = null,
 
-    /// Whoever is further from the next spot than this has lost the way.
-    const lost = 2.5;
-    /// So near to a spot is at it.
-    const arrived = 0.35;
     /// So many spots ahead somebody looks for a straight way.
     const ahead = 4;
 
@@ -140,24 +135,33 @@ pub const Route = struct {
         const spots = self.spots.items;
         self.takeShortcut(known, from);
         while (self.at + 1 < spots.len and self.isPast(known, from)) self.at += 1;
-        const way = placeOf(known, spots[self.at]) - from;
-        return flat(way) < lost;
+        return !self.isLost(known, from);
+    }
+
+    fn isLost(self: *const Route, known: *const Paths, from: V3) bool {
+        const next_spot = placeOf(known, self.spots.items[self.at]);
+        if (self.at == 0) return flat(next_spot - from) > known.scale.asker;
+
+        const before = placeOf(known, self.spots.items[self.at - 1]);
+        const along = (next_spot - before) * V3{ 1, 0, 1 };
+        const part = math.clamp(math.dot(from - before, along) / @max(math.dot(along, along), 1e-6), 0, 1);
+        return flat(before + along * math.splat(part) - from) > known.scale.lost;
     }
 
     /// Whoever walks straight ahead leaves out some spots.
     fn takeShortcut(self: *Route, known: *const Paths, from: V3) void {
         for (self.at..@min(self.at + 1 + ahead, self.spots.items.len)) |number| {
             const way = placeOf(known, self.spots.items[number]) - from;
-            if (flat(way) < arrived and @abs(way[1]) < paths.same_floor) self.at = number;
+            if (flat(way) < known.scale.arrived and @abs(way[1]) < known.scale.floor) self.at = number;
         }
     }
 
     fn isPast(self: *const Route, known: *const Paths, from: V3) bool {
         const here = placeOf(known, self.spots.items[self.at]);
         const after = placeOf(known, self.spots.items[self.at + 1]);
-        const is_on_floor = @abs(from[1] - here[1]) < paths.same_floor;
+        const is_on_floor = @abs(from[1] - here[1]) < known.scale.floor;
         const is_nearer_to_next = flat(after - from) < flat(after - here);
-        return is_on_floor and (flat(here - from) < arrived or is_nearer_to_next);
+        return is_on_floor and (flat(here - from) < known.scale.arrived or is_nearer_to_next and !known.are_marked);
     }
 
     pub fn next(self: *const Route, known: *const Paths, from: V3) Step {
@@ -165,10 +169,17 @@ pub const Route = struct {
         const place = placeOf(known, spots[self.at]);
         const way = if (self.at > 0) self.wayTo(known, self.at) else .walks;
         return .{
-            .place = if (way == .walks) self.straightAhead(known, from) orelse place else place,
-            .left = flat(place - from) + @as(f32, @floatFromInt(spots.len - 1 - self.at)) * Feet.apart,
+            .place = if (way == .walks and !known.are_marked) self.straightAhead(known, from) orelse place else place,
+            .left = flat(place - from) + self.lengthAhead(known),
             .leaps = way == .leaps,
         };
+    }
+
+    fn lengthAhead(self: *const Route, known: *const Paths) f32 {
+        var length: f32 = 0;
+        const ahead_of_next = self.spots.items[self.at..];
+        for (ahead_of_next[0 .. ahead_of_next.len - 1], ahead_of_next[1..]) |one, other| length += flat(placeOf(known, other) - placeOf(known, one));
+        return length;
     }
 
     /// The furthest spot that is reached without a turn.

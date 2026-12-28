@@ -5,7 +5,7 @@ const scene = @import("scene");
 const Place = scene.Place;
 const V3 = @Vector(3, f32);
 
-pub const most = 1 << 16;
+pub const most = 1 << 17;
 const most_names = 64;
 /// The ground is cut into squares with sides of so many metres. Several of them share a list when there are more squares than lists.
 const side = 32.0;

@@ -33,7 +33,7 @@ pub fn explore(known: *Paths, together: Together) !void {
     var first: usize = 0;
     while (first < known.spots.items.len) {
         const count = @min(at_once, known.spots.items.len - first);
-        var work: Work = .{ .known = known, .first = first, .tries = tries[0..count] };
+        var work: Work = .{ .known = known, .first = first, .count = count, .tries = tries[0..count] };
         work.share(together, tryAll);
         for (work.tries, first..) |*tried, spot| try writeDown(known, tried, spot);
         work.share(together, checkDoubts);
@@ -42,10 +42,30 @@ pub fn explore(known: *Paths, together: Together) !void {
     if (first == paths.most_spots) std.log.warn("the map has more places to stand than {d}, so some ways are not known", .{first});
 }
 
+/// Finds out where one comes from each spot by going straight on, when all are marked on the map.
+pub fn join(known: *Paths, together: Together) void {
+    var work: Work = .{ .known = known, .count = known.spots.items.len };
+    work.share(together, goStraight);
+}
+
+/// To the nearest one on each side that nothing stands before. Every spot is looked at by one thread only, so all may write.
+fn goStraight(work: *Work, feet: *Feet, number: usize) void {
+    const spots = work.known.spots.items;
+    const spot = &spots[number];
+    var room: [512]Paths.Near = undefined;
+    for (work.known.spotsNear(spot.place, work.known.scale.asker, &room)) |near| {
+        if (near.spot == number) continue;
+        const there = spots[near.spot].place;
+        const link = &spot.links[Feet.directionTo(spot.place, there)];
+        if (link.to == Link.nowhere and feet.goesTo(spot.place, there)) link.to = near.spot;
+    }
+}
+
 const Work = struct {
     known: *const Paths,
-    first: usize,
-    tries: []Tries,
+    first: usize = 0,
+    count: usize,
+    tries: []Tries = &.{},
     next: std.atomic.Value(usize) = .init(0),
 
     fn share(self: *Work, together: Together, comptime do: fn (*Work, *Feet, usize) void) void {
@@ -56,13 +76,13 @@ const Work = struct {
                 var feet = work.known.feet;
                 while (true) {
                     const from = work.next.fetchAdd(handful, .monotonic);
-                    if (from >= work.tries.len) return;
-                    for (from..@min(from + handful, work.tries.len)) |number| do(work, &feet, number);
+                    if (from >= work.count) return;
+                    for (from..@min(from + handful, work.count)) |number| do(work, &feet, number);
                 }
             }
         };
 
-        if (self.tries.len <= handful) worker.run(self) else together(worker.run, self);
+        if (self.count <= handful) worker.run(self) else together(worker.run, self);
     }
 };
 
