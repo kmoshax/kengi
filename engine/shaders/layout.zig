@@ -57,6 +57,10 @@ pub const Surface = enum(u32) {
     lamp = 20,
     /// An old window with a room behind it, of which its tint is all that one sees.
     pane = 21,
+    /// Whatever has one colour and still all of it, such as paint and cloth.
+    dull = 22,
+    /// The same with a shine, such as plastic, marble and the paint of a car.
+    glossy = 23,
     _,
 };
 

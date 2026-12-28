@@ -157,6 +157,12 @@ void makeSteel(Spot spot, inout Surface surface) {
     surface.rough = 0.3 + 0.12 * spot.fine_noise + 0.08 * ground;
 }
 
+/// A little dust makes it uneven.
+void makeEven(Spot spot, float rough, inout Surface surface) {
+    surface.color = spot.tint * (0.9 + 0.12 * spot.big_noise + 0.08 * spot.fine_noise);
+    surface.rough = rough + 0.15 * (spot.big_noise - 0.5);
+}
+
 void makeMilkGlass(inout Surface surface) {
     surface.color = 0.8;
     surface.rough = 0.12;
@@ -196,6 +202,8 @@ Surface surfaceOf(Material material, float2 uv, float pixel_size) {
     case steel: makeSteel(spot, surface); break;
     case lamp: makeMilkGlass(surface); break;
     case pane: surface.rough = 0.1; break;
+    case dull: makeEven(spot, 0.8, surface); break;
+    case glossy: makeEven(spot, 0.3, surface); break;
     case glass: makeGlass(spot, surface); break;
     default: makeTiles(spot, surface);
     }

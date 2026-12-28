@@ -18,16 +18,18 @@ import desouk
 import kafrelsheikh
 from glb import ways_of
 from lighter import lighter
+from parking import parked
 from places import places_of
 from plan import picture_of
 
 ZIG = Path(__file__).resolve().parents[4] / "engine"
 FIRST_SCAN = 256
 # Surfaces that the engine makes from numbers, for what has no pictures. See `Surface` in engine/shaders/layout.zig.
-PANE, CLEAR, IRON, STEEL, LAMP, SMOOTH = 21, 17, 4, 19, 20, 0
+PANE, CLEAR, IRON, STEEL, LAMP, DULL, GLOSSY = 21, 17, 4, 19, 20, 22, 23
 SURFACES = {
     "glass": PANE, "smoked_glass": PANE, "blue_glass": PANE, "sky_glass": PANE, "clear_glass": CLEAR, "clear_green": CLEAR, "clear_blue": CLEAR,
     "iron": IRON, "steel": STEEL, "lamp": LAMP, "neon": LAMP, "ceiling_light": LAMP,
+    "marble": GLOSSY, "plastic": GLOSSY, "enamel": GLOSSY, "stele_gold": GLOSSY, "car_paint": GLOSSY, "panel": GLOSSY,
 }
 CITIES = {"desouk": desouk.read, "kafrelsheikh": kafrelsheikh.read}
 
@@ -66,7 +68,7 @@ class Map:
             tint = about["pbrMetallicRoughness"]["baseColorFactor"][:3]
             path, times = glb.picture_of(about)
             self.names[name] = len(self.looks)
-            self.looks.append((*tint, self.scan(path, times[0], about) if path else SURFACES.get(name, SMOOTH)))
+            self.looks.append((*tint, self.scan(path, times[0], about) if path else SURFACES.get(name, DULL)))
         return self.names[name]
 
     def scan(self, path, times, about):
@@ -175,6 +177,7 @@ def main():
     folder, path, materials = map(Path, sys.argv[1:4])
     is_whole = len(sys.argv) == 5
     town = CITIES[folder.name](folder, None if is_whole else [float(number) for number in sys.argv[4:]])
+    town.vehicles = parked(town.vehicles, town.solids)
     sections = convert(town, materials)
     if is_whole:
         picture_of(town).save(Path(sys.argv[4]) / f"{path.stem}.png")
