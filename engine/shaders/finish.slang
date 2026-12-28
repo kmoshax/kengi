@@ -169,10 +169,15 @@ void adaptTo(float average) {
     /// How bright an open landscape is by day, and how much light the film then gets.
     static const float usual = 0.4;
     static const float usual_light = 0.6;
-    /// Of the difference to that, 1 would take away all.
-    static const float share = 0.6;
+    /// Streets in the shade are so many steps darker than that by day. Whatever is darker still is a room, or night, and has to look so.
+    static const float shade = 2;
+    /// Of the difference, 1 would take away all.
+    static const float share_by_day = 0.8;
+    static const float share_in_dark = 0.5;
 
-    float wanted = usual_light * pow(usual / exp2(average), share) * forSnow(exp2(average));
+    float darker = log2(usual) - average;
+    float opened = share_by_day * min(darker, shade) + share_in_dark * max(darker - shade, 0);
+    float wanted = usual_light * exp2(opened) * forSnow(exp2(average));
     float before = frame.adapted.exposure;
     float seconds = clamp(frame.time - frame.adapted.time, 0, 0.1);
     bool is_used_to_it = before <= 0 || frame.before.is_known == 0;
