@@ -10,9 +10,9 @@ entity Sky(max: 1) {
     on view { skies.show() }
 }
 
-/// Early in the afternoon, when streets lie half in the sun and half in deep shade. The film makes that shade grey, as in photographs of
-/// the city, and what the sun shines on golden.
+/// Early in the afternoon, when streets lie half in the sun and half in deep shade. The air is as hazy as it usually is over the delta of
+/// the Nile (see docs/research/light.md), so shade is not as blue as in the mountains. The film makes the rest of it grey.
 pub fn drawDaylight() {
-    film(.natural, white: 7800, speed: 0.85)
-    sky(sun: Look(yaw: 2.3rad, pitch: 0.7rad), dust: 0.08)
+    film(.natural, white: 7200, speed: 0.8)
+    sky(sun: Look(yaw: 2.3rad, pitch: 0.7rad), dust: 0.23)
 }

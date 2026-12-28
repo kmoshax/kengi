@@ -112,6 +112,29 @@ Tried on some 20 surfaces, first on paper and then in the engine:
 Cost on the card when one wall fills 1920x1080: a scan 1.75 ms, a picture over it 1.79, with a second scan 1.88. Memory of 512x512: 0.35 MB, twice
 that with bumps of its own.
 
+## How much light real things send back
+
+Read on 2026-12-28. The share of all light, from 0 to 1. Colours in our pictures mean the same, so they can be compared.
+
+| | Published | Our city before | Now |
+|---|---|---|---|
+| asphalt | new 0.05, old 0.10 to 0.20: [Heat Island Group](https://heatisland.lbl.gov/node/21) [W]; 0.14 in place on a [schoolyard](https://arxiv.org/pdf/2408.08317) [P] | 0.16, beige | 0.11, grey, dust only here and there |
+| concrete, also roofs | new 0.30 to 0.50, old 0.20 to 0.35: the same [W]; pavers 0.23 [P] | 0.17, green as moss | 0.19 to 0.22, and the city dyes it paler |
+| plaster, before it is dyed | nothing found that we trust | 0.75, the same everywhere | 0.72, with stains under sills, repairs and dust at its foot |
+| bare brick | nothing found that we trust | 0.19 to 0.21, pink | 0.13 to 0.17, orange to brown |
+
+Colours of brick, plaster and leaves were set by eye beside photographs of the same city, which is weaker than measuring. There are measurements for a
+shooter ([Chan 2015](https://blog.selfshadow.com/publications/s2015-shading-course/chan/s2015_pbs_cod_aw_notes.pdf)), but the file did not open.
+
+What it taught us:
+
+- **A city needs pictures as wide as a house.** A picture of 2.5 m has one dark spot, and a street shows it thirty times. So a program paints pictures
+  of 14 to 20 m, with stains, repairs and cracks where they belong, and a scan below them gives what is seen at arm's length:
+  `games/madd/tools/city/surfaces.py`.
+- **The scan below must be even.** Its own large stains multiply with the painted ones, and plaster looked like the skin of a leopard.
+- **A picture and the colour it is dyed with belong together.** Whoever changes the mean of one must tell the other. Grey roofs that were dyed for a
+  brown picture became lilac.
+
 ## Where we are worse than the best, and what a cure costs
 
 1. The colours of grass and leaves still lose more than they must, though way 4 is built: it gave 0.6 to 0.9 dB where 2 to 5 were missing.

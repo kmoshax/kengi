@@ -91,6 +91,27 @@ right without any colour chosen for them.
 thrown out of the memory: the survey names it as the weakness of the whole family. Our blades grow wider as they get fewer, and stems are never
 thinner than 0.8 of a pixel.
 
+## How bright things are out in the sun
+
+Read on 2026-12-28, for a city in Egypt whose pictures looked milky first, then burnt and blue.
+
+| What | Published | Ours now |
+|---|---|---|
+| Sun and sky on level ground | 100 000 and 20 000 lux: [Frostbite 2014](https://blog.selfshadow.com/publications/s2014-shading-course/frostbite/s2014_pbs_frostbite_slides.pdf) [P]. They check it with the rule of f/16, 1/125 s and ISO 100 | 3.7 to 1 with the sun 40 degrees high and 2.5 to 1 at 24 degrees, both in air that is too clean. Not measured again with more haze |
+| Haze over Cairo, as optical depth | 0.36 on average at 500 nm from 2005 to 2025: [AERONET, not reviewed yet](https://www.researchsquare.com/article/rs-10221359) [S]; 0.24 at 550 nm in winter: [El-Metwally 2010](https://modarch.gsfc.nasa.gov/sci_team/pubs/abstract_new.php?id=00297) [S] | `dust` 0.08 was 0.14, as over clean mountains. 0.23 is 0.25. In `air.zig` it is 0.1 times 50 to the power of `dust` |
+
+What it taught us:
+
+- **Clean air is why shade was blue and sun yellow.** Haze takes from the sun and gives to the sky, and what it gives is nearly white. No other white
+  of the film can mend both at once.
+- **Shade beside sunlight stays two or three steps darker.** Lifting it in the finished picture is what looked milky. Only what is darker still, such as a
+  room seen from the street, may be lifted: `takenIn` in `finish.slang`.
+- **Light that bounces needs the real colour of walls.** Rays knew the picture of a wall but not what the city dyes it with, so all walls sent back
+  too much, and narrow streets had no depth.
+- **Corner shade must reach as far as things are large**: 0.8 m suits a room, but stalls and balconies float. It is 2.5 m now, at the same price,
+  because it takes as many samples.
+- **A higher sun costs time**: 0.5 ms in narrow streets, because each pixel in the sun asks a ray whether something touches it.
+
 ## Where we are worse than the best, plainly
 
 1. **Small shade is a guess.** Corner shade darkens the finished picture, also where the sun shines. The best send a ray from each pixel.
