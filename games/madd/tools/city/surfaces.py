@@ -135,8 +135,8 @@ def front(city, size=2048):
     color *= (0.88 + 0.20 * clouds(size, 51, 4))[..., None]
     mended = smooth(clouds(size, 52, 7, 1.7), 0.80, 0.815)
     color = mixed(color, color * (0.93, 0.925, 0.91), mended)
-    bare = smooth(clouds(size, 53, 9, 1.2), 0.93, 0.945)
-    color = mixed(color, np.array((0.40, 0.40, 0.39)) * (0.8 + 0.4 * clouds(size, 55, 80))[..., None], 0.85 * bare)
+    bare = smooth(clouds(size, 53, 9, 1.2), 0.965, 0.985)
+    color = mixed(color, np.array((0.52, 0.52, 0.50)) * (0.8 + 0.4 * clouds(size, 55, 80))[..., None], 0.55 * bare)
 
     rain = smooth(clouds(size, 56, 46, 1.4, stretch=16), 0.55, 1.0) * smooth(clouds(size, 57, 5), 0.30, 0.80)
     grime = np.clip(1.4 * runs + 0.20 * rain + 0.08 * smooth(clouds(size, 58, 5), 0.40, 1.0), 0, 0.80)
