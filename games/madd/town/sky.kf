@@ -10,7 +10,9 @@ entity Sky(max: 1) {
     on view { skies.show() }
 }
 
-/// Late in the afternoon, when walls are warm and shadows long.
+/// Early in the afternoon, when streets lie half in the sun and half in deep shade. The film makes that shade grey, as in photographs of
+/// the city, and what the sun shines on golden.
 pub fn drawDaylight() {
-    sky(sun: Look(yaw: 2.3rad, pitch: 0.42rad), dust: 0.08)
+    film(.natural, white: 7800)
+    sky(sun: Look(yaw: 2.3rad, pitch: 0.7rad), dust: 0.08)
 }

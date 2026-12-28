@@ -45,6 +45,7 @@ pub fn look(camera: Camera, shape: f32, offset: [2]f32, shared: *const Shared, t
             .natural => 1,
             .vivid => 1.28,
         },
+        .takes = splat(1) / daylightOf(shared.white),
     };
 }
 
@@ -72,6 +73,19 @@ const Light = struct {
         return V3{ 0.10, 0.14, 0.24 } * splat(std.math.clamp((height - 0.05) / 0.2, 0, 1));
     }
 };
+
+/// The colour of daylight of so many kelvin, as bright as white (CIE 015:2018, illuminants of the D series).
+fn daylightOf(kelvin: f32) V3 {
+    const t = 1000 / kelvin;
+    const x = if (kelvin < 7000) 0.244063 + t * (0.09911 + t * (2.9678 - t * 4.6070)) else 0.237040 + t * (0.24748 + t * (1.9018 - t * 2.0064));
+    const y = x * (2.870 - 3 * x) - 0.275;
+    const seen: V3 = .{ x / y, 1, (1 - x - y) / y };
+    return .{
+        math.dot(seen, V3{ 3.2406, -1.5372, -0.4986 }),
+        math.dot(seen, V3{ -0.9689, 1.8758, 0.0415 }),
+        math.dot(seen, V3{ 0.0557, -0.2040, 1.0570 }),
+    };
+}
 
 /// From four rows and what is added to each, applied to positions relative to `origin`.
 pub fn matrix(rows: [4]V3, add: [4]f32, origin: V3) [16]f32 {

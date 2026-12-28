@@ -120,15 +120,16 @@ float stepsAround(float2 uv, float steps) {
     return sum.x > 1e-3 ? sum.y / sum.x : steps;
 }
 
-/// What the eye makes of the light at a place: how much of it it takes in. Dark parts are lifted more than bright ones are held back, but
-/// shade stays shade.
+/// What the eye makes of the light at a place: how much of it it takes in. Shade beside sunlight is two or three steps darker and stays so,
+/// as in a photograph. Only what is darker than that, such as a room seen from the street, is lifted.
 float takenIn(float3 light, float2 uv) {
-    static const float lifted = 0.28;
-    static const float held_back = 0.2;
+    static const float shade = 2;
+    static const float lifted = 0.45;
+    static const float held_back = 0.15;
     static const float most = 3;
 
     float away = frame.adapted.average - stepsAround(uv, stepsOf(light));
-    float change = away > 0 ? min(away * lifted, most) : max(away * held_back, -most);
+    float change = away > 0 ? min(max(away - shade, 0) * lifted, most) : max(away * held_back, -most);
     return frame.adapted.exposure * exp2(change);
 }
 
@@ -303,7 +304,7 @@ void finishPixel(int2 pixel, float2 size, float3 color, Around around) {
     // Darker toward the corners, as through a lens.
     float2 from_middle = uv - 0.5;
     float edges = saturate(1 - 0.6 * frame.lens.edges * dot(from_middle, from_middle));
-    color = film(color * around.taken_in * frame.lens.exposure * edges);
+    color = film(color * frame.takes * around.taken_in * frame.lens.exposure * edges);
     color = lerp(brightness(color), color, frame.lens.color);
     color = forScreen(color);
 

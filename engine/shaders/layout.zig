@@ -576,6 +576,8 @@ pub const Frame = extern struct {
     sun_light: [3]f32,
     /// How much color the film in the camera shows: 1 is natural.
     colourfulness: f32,
+    /// How much of each colour of light the film takes in.
+    takes: [3]f32,
     /// The part of the picture that is used.
     drawn: [2]u32 = @splat(0),
 

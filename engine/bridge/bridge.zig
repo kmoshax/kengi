@@ -201,6 +201,8 @@ pub const Shared = extern struct {
     /// The colour below the horizon, where nothing is built.
     ground: [3]f32,
     film: Film,
+    /// The light that looks white on it, in kelvin.
+    white: f32,
     weather: Weather,
     /// Seconds since the last picture, and how many pixels this one has.
     picture_dt: f32,
