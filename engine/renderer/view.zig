@@ -45,7 +45,7 @@ pub fn look(camera: Camera, shape: f32, offset: [2]f32, shared: *const Shared, t
             .natural => 1,
             .vivid => 1.28,
         },
-        .takes = splat(1) / daylightOf(shared.white),
+        .takes = splat(shared.film_speed) / daylightOf(shared.white),
     };
 }
 

@@ -13,6 +13,6 @@ entity Sky(max: 1) {
 /// Early in the afternoon, when streets lie half in the sun and half in deep shade. The film makes that shade grey, as in photographs of
 /// the city, and what the sun shines on golden.
 pub fn drawDaylight() {
-    film(.natural, white: 7800)
+    film(.natural, white: 7800, speed: 0.85)
     sky(sun: Look(yaw: 2.3rad, pitch: 0.7rad), dust: 0.08)
 }

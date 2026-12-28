@@ -203,6 +203,8 @@ pub const Shared = extern struct {
     film: Film,
     /// The light that looks white on it, in kelvin.
     white: f32,
+    /// How much light it takes in, compared with the usual one.
+    film_speed: f32,
     weather: Weather,
     /// Seconds since the last picture, and how many pixels this one has.
     picture_dt: f32,

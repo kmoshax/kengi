@@ -34,7 +34,7 @@ pub const stages = [
     Stage(begins: 830s, ends: 890s, part: 0, deep: 60m, high: 56m),
 ]
 
-pub const sea = water(level: calm, waves: 0.5m, color: rgb(0x1d5a5f), sight: 6m, ground: groundAt, tides: tidesOf(stages))
+pub const sea = water(level: calm, waves: 0.5m, color: rgb(0x39443a), sight: 4m, ground: groundAt, tides: tidesOf(stages))
 
 fn tidesOf(_ all: [Stage]) -> [Tide] {
     var tides: [Tide] = []

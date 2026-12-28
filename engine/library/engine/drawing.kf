@@ -42,5 +42,6 @@ pub native fn ground(_ color: vec3)
 pub enum Film { natural, vivid }
 
 /// If nobody chooses, it is `natural`. `white` is the light that looks white on it, in kelvin. At 6500 that is all daylight together, so
-/// that shade is blue. With more, shade is grey and sunlight golden, as in the pictures of most cameras.
-pub native fn film(_ film: Film, white: float = 6500)
+/// that shade is blue. With more, shade is grey and sunlight golden, as in the pictures of most cameras. With half the `speed` everything
+/// needs twice the light to look as bright, so that sunny streets are not pale.
+pub native fn film(_ film: Film, white: float = 6500, speed: float = 1)

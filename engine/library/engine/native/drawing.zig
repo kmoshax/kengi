@@ -37,6 +37,7 @@ pub fn begin() void {
     shared.ground = .{ 0.17, 0.16, 0.12 };
     shared.film = .natural;
     shared.white = daylight;
+    shared.film_speed = 1;
     shared.weather = .{};
     shared.mouse = .held;
     shared.wishes = .{};
@@ -119,9 +120,10 @@ pub fn ground(color: Vec3) void {
 
 const daylight = 6500;
 
-pub fn film(chosen: anytype, white: f64) void {
+pub fn film(chosen: anytype, white: f64, speed: f64) void {
     const to = canvas() orelse return;
     to.shared.white = @floatCast(std.math.clamp(white, 4000, 25000));
+    to.shared.film_speed = @floatCast(@max(speed, 0));
     to.shared.film = switch (chosen) {
         inline else => |known| @field(Film, @tagName(known)),
     };

@@ -21,12 +21,13 @@ from lighter import lighter
 from parking import parked
 from places import places_of
 from plan import picture_of
+from surfaces import SURFACES, paint, prepare_near
 
 ZIG = Path(__file__).resolve().parents[4] / "engine"
 FIRST_SCAN = 256
 # Surfaces that the engine makes from numbers, for what has no pictures. See `Surface` in engine/shaders/layout.zig.
 PANE, CLEAR, IRON, STEEL, LAMP, DULL, GLOSSY = 21, 17, 4, 19, 20, 22, 23
-SURFACES = {
+FROM_NUMBERS = {
     "glass": PANE, "smoked_glass": PANE, "blue_glass": PANE, "sky_glass": PANE, "clear_glass": CLEAR, "clear_green": CLEAR, "clear_blue": CLEAR,
     "iron": IRON, "steel": STEEL, "lamp": LAMP, "neon": LAMP, "ceiling_light": LAMP,
     "marble": GLOSSY, "plastic": GLOSSY, "enamel": GLOSSY, "stele_gold": GLOSSY, "car_paint": GLOSSY, "panel": GLOSSY,
@@ -45,7 +46,7 @@ class Map:
 
     def add_part(self, material, vertices, indices):
         self.parts.append((self.index_count, len(indices), self.look(material), 0))
-        self.vertices.append(vertices)
+        self.vertices.append(self.laid(material, vertices))
         self.indices.append((indices + self.vertex_count).astype("<u4"))
         self.vertex_count += len(vertices)
         self.index_count += len(indices)
@@ -61,39 +62,62 @@ class Map:
             self.add_part(material, np.concatenate([one[0] for one in several]), np.concatenate([one[1] + start for one, start in zip(several, starts)]))
         return first, len(self.parts) - first
 
+    def laid(self, name, vertices):
+        """Corners count metres, but pictures where a picture lies over a scan."""
+        path, _, _ = self.picture_of(name)
+        surface = path and SURFACES.get(path.parent.name)
+        if not surface or not surface.over:
+            return vertices
+        vertices = vertices.copy()
+        vertices["uv"] /= surface.counted
+        return vertices
+
+    def picture_of(self, name):
+        """Its file, how many of it fit into a metre, and all that its city says about the material."""
+        glb = next(glb for glb in self.town.files if name in glb.materials)
+        path, (times, _) = glb.picture_of(glb.materials[name])
+        return path, times, glb.materials[name]
+
     def look(self, name):
         if name not in self.names:
-            glb = next(glb for glb in self.town.files if name in glb.materials)
-            about = glb.materials[name]
+            path, times, about = self.picture_of(name)
             tint = about["pbrMetallicRoughness"]["baseColorFactor"][:3]
-            path, times = glb.picture_of(about)
             self.names[name] = len(self.looks)
-            self.looks.append((*tint, self.scan(path, times[0], about) if path else SURFACES.get(name, DULL)))
+            self.looks.append((*tint, self.scan(path, times, about) if path else FROM_NUMBERS.get(name, DULL)))
         return self.names[name]
 
     def scan(self, path, times, about):
+        surface = SURFACES.get(path.parent.name)
         name = f"{path.parents[2].name}_{re.sub(r'\W', '_', path.parent.name)}"
-        prepare(path, self.materials / name, about)
-        self.scans.append(struct.pack("<48sfI", name.encode(), 1 / times, 0))
+        folder = self.materials / (f"{name}_painted" if surface and surface.over else name)
+        folder.mkdir(parents=True, exist_ok=True)
+        if surface:
+            paint(surface, path.parents[1], folder)
+        else:
+            link(path, folder, about)
+
+        wide = 1 / times
+        described = {"wide": 1.0, "rows": True}
+        if surface and surface.over:
+            wide = surface.metres
+            described = {"wide": wide, "over": prepare_near(surface.over, path.parents[1], self.materials)}
+        (folder / "about.json").write_text(json.dumps(described))
+        self.scans.append(struct.pack("<48sfI", folder.name.encode(), wide, 0))
         return FIRST_SCAN + len(self.scans) - 1
 
 
-def prepare(path, folder, about):
+def link(path, folder, about):
     """The pictures as the engine reads them. Where nothing is becomes a picture of its own."""
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "about.json").write_text(json.dumps({"wide": 1.0, "rows": True}))
-    color = Image.open(path)
     has_holes = about.get("alphaMode", "OPAQUE") != "OPAQUE"
     if has_holes:
-        color = color.convert("RGBA")
+        color = Image.open(path).convert("RGBA")
         color.getchannel("A").save(folder / "cover.png")
         color.convert("RGB").save(folder / "color.png")
     for file in path.parent.iterdir():
         if file.stem not in ("color", "normal", "rough", "shade", "height") or (has_holes and file.stem == "color"):
             continue
-        link = folder / file.name
-        if not link.exists():
-            link.symlink_to(file.resolve())
+        if not (folder / file.name).exists():
+            (folder / file.name).symlink_to(file.resolve())
 
 
 def convert(town, materials):
