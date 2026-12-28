@@ -24,9 +24,14 @@ const fastestFall = 64m/s
 const opensAt = 75m
 
 pub const hookReach = 40m
+/// It does not hold on to what is nearer.
+pub const hookNearest = 2m
 const hookSpeed = 23m/s
 pub const hookRests = 3.5s
 const hookGivesUp = 2.4s
+
+/// So high above their feet people get hold of an edge while they jump, and pull themselves over it.
+const armsReach = 1.1m
 
 /// A hook that holds somewhere, and the rope to it.
 pub struct Rope {
@@ -85,6 +90,7 @@ pub struct Walker {
     fn walkOrGlide(_ input: Input, _ dt: s) {
         let wade = 1 - 0.45 * ramp(sea.depth(feet), from: 0.1m, to: 0.9m)
         hangs = hangs && !isGrounded
+        if pullsOver(input) { return }
         isGliding = !isGrounded && (hangs || input.holds(jump) && (isGliding || left > 0.3s && velocity.y < 0m/s))
         if !isGliding {
             walk(input.way * run * wade, dt, jumps: input.holds(jump), floor: isGrounded ? speedBelow(feet) : 0, legs: flies.isOver ? legs : loose)
@@ -95,6 +101,22 @@ pub struct Walker {
         let wanted = input.way.length > 0.1 ? input.way : look.flat * 0.75
         if velocity.y < -glideFalls { velocity.y = approach(velocity.y, to: -glideFalls, by: glideBrakes * dt) }
         walk(wanted * glideSpeed, dt, legs: walking.Legs(drift: 22m/s/s, gravity: 9m/s/s))
+    }
+
+    /// Over a wall that is a little too high to jump on it, for whoever jumps against it.
+    fn pullsOver(_ input: Input) -> bool {
+        let isAtTop = !isGrounded && velocity.y < 2m/s && velocity.y > -4m/s
+        if !isAtTop || hangs || !flies.isOver || !input.holds(jump) || input.way.length < 0.5 { return false }
+
+        let inward = input.way.direction
+        if distanceToWall(feet + up * 0.1m, inward, reach: 0.7m) == 0.7m { return false }
+        let edge = edgeAbove(inward) ?? return false
+        let hasRoom = (0..<3).all(i => distanceToWall((position.x, edge + 0.25m + i * 0.7m, position.z), inward, reach: 1.2m) == 1.2m)
+        if edge - feet.y > armsReach || !hasRoom { return false }
+
+        isGliding = false
+        fly(up * sqrt(2 * 17m/s/s * (edge - feet.y + 0.25m)) + inward * 3m/s)
+        return true
     }
 
     /// Out of a plane.
@@ -122,7 +144,7 @@ pub struct Walker {
         if rope != null || isDiving || !ropeRests.isOver || !input.holds(pull) { return }
 
         let hit = firstWall(eye, look.forward, hookReach) ?? return
-        if hit.distance < 2m { return }
+        if hit.distance < hookNearest { return }
         rope = Rope(place: hit.place, out: hit.out, began: clock)
         isGliding = false
     }

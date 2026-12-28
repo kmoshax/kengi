@@ -1,15 +1,21 @@
 import engine.*
 import madd.*
 import math.*
+import paths.*
 import town.*
 
 const farthestSight = 90m
+const farthestShot = 180m
 /// For so long somebody looks for an enemy who is out of sight.
 const memory = 6s
 /// So far somebody sees which street is open.
 const outlook = 16m
+/// People get over a wall that is so high.
+const highestWall = 2.1m
 /// Places on the map, from a street through a house up to its roof. The first place of the next way is lower than the last of this one.
 const wayUp = "way up"
+/// The whole city on foot. Stairs in houses are ways up.
+const streets = paths(size: (0.6, 1.8, 0.6)m, stair: 0.45m, leap: 1.2m, over: "street")
 
 /// Plays for somebody when nobody sits at the keys. It presses the same keys as a person, and knows only what it has seen.
 struct Mind {
@@ -18,11 +24,19 @@ struct Mind {
     noticed: s = -99s
     place: vec3<m> = 0
     goal: vec3<m>? = null
+    /// The last one that they did not get to.
+    failed: vec3<m> = 0
+    /// How often that has happened here, one after the other.
+    failures = 0
+    failedAt: vec3<m> = 0
     trips = 0
     stopped: s? = null
     /// Which way they walk, and when they think about it again.
     course: vec3 = 0
     looksAround = Timer()
+    /// Where the street goes on that leads to the goal, and how far it still is. Nothing where no street leads.
+    street: vec3<m>? = null
+    left: m = 0
     /// How near they have been to the goal, and when that was better than before.
     nearest = 99999m
     gained: s = 0
@@ -72,6 +86,7 @@ struct Mind {
                 noticed = clock
                 place = other.position
             }
+            hear(me, other)
             if !sees(me, other) { continue }
 
             if clock - noticed > 1.5s { met = clock }
@@ -86,6 +101,20 @@ struct Mind {
         }
     }
 
+    /// Shots draw some of those who are not far away.
+    fn hear(_ me: Player, _ other: Player) {
+        let isShooting = (other.shots.last?.age ?? 9s) < 0.5s
+        let isCurious = chance(me.slot * 31 + other.slot * 7 + trips) < 0.6
+        if !isShooting || !isCurious || clock - noticed < memory || (other.position - me.position).length > farthestShot { return }
+
+        noticed = clock
+        place = other.position
+        goal = place
+        door = null
+        nearest = 99999m
+        gained = clock
+    }
+
     fn sees(_ me: Player, _ other: Player) -> bool {
         let way = other.chest - me.eye
         if way.length > farthestSight * (1 - 0.6 * sandInAir()) || way.length > 4m && way.direction.dot(me.look.forward) < 0.35 { return false }
@@ -93,7 +122,8 @@ struct Mind {
     }
 
     fn follow(_ me: Player) {
-        if me.velocity.length > 0.8m/s { stopped = null } else if stopped == null { stopped = clock }
+        // Whoever jumps before a wall does not get on either.
+        if (me.velocity * (1, 0, 1)).length > 0.8m/s || me.rope != null { stopped = null } else if stopped == null { stopped = clock }
     }
 
     fn isStuck(_ since: s) -> bool => clock - (stopped ?? clock) > since
@@ -105,20 +135,23 @@ struct Mind {
     }
 
     fn move(_ me: Player, _ dt: s) -> Input {
+        if clock - gained > 25s || isStuck(3s) { giveUp(me) }
+        if (me.position - failedAt).length > 10m { failures = 0 }
         let aim = goal ?? travel(me)
-        if me.isDiving || !me.isGrounded && me.wet == 0s && me.rope == null && stair == null { return glide(me, aim, dt) }
+        if me.isDiving || isHigh(me) && me.wet == 0s && me.rope == null && stair == null { return glide(me, aim, dt) }
         if let number = stair {
             if let input = goUp(me, number, dt) { return input }
         }
 
         let isFlooded = me.feet.y < safeHeight(me)
-        if isFlooded || clock - gained > 7s || edge != null {
+        if isFlooded || failures > 1 || clock - gained > 7s || edge != null {
             if let input = climb(me, aim, dt) { return input }
         }
 
+        let way = steer(me, aim)
         let far = flat(aim - me.position).length
-        if far < nearest - 3m {
-            nearest = far
+        if left < nearest - 3m {
+            nearest = left
             gained = clock
         }
         if let number = door {
@@ -129,12 +162,7 @@ struct Mind {
         } else if far < 2.5m {
             goal = null
         }
-        if clock - gained > 25s || isStuck(3s) {
-            goal = null
-            door = null
-        }
 
-        let way = steer(me, aim)
         let wanted = clock - noticed < memory && enemy == null
             ? lookAlong(place - me.eye) : Look(yaw: lookAlong(way * 1m).yaw + sin(clock / 1s * 0.8rad + me.slot * 1rad) * 0.3rad)
         var input = Input(turned(me, to: wanted, dt), leftStick: towards(me.look, way))
@@ -144,25 +172,55 @@ struct Mind {
         return input
     }
 
+    /// Higher than anybody jumps.
+    fn isHigh(_ me: Player) -> bool => !me.isGrounded && distanceToWall(me.feet, -up, reach: 3m) == 3m
+
+    /// Whatever they wanted here does not work, so they look for something else.
+    fn giveUp(_ me: Player) {
+        failures += 1
+        failedAt = me.position
+        failed = goal ?? failed
+        course = -course
+        goal = null
+        door = null
+        edge = null
+        stopped = null
+    }
+
     /// Along the open street that leads nearest to the goal. Whoever has begun to go somewhere does not turn around at once.
     fn steer(_ me: Player, _ aim: vec3<m>) -> vec3 {
         if !looksAround.isOver { return course }
 
         looksAround = after(0.3s + 0.2s * chance(me.slot + trips))
-        let ahead = flat(aim - me.position)
+        lookAtStreets(me, aim)
+        let ahead = flat((street ?? aim) - me.position)
         let begin = lookAlong(ahead)
         let knee = me.feet + up * 0.55m
         var best = -99.0
         for i in 0..<16 {
             let way = Look(yaw: begin.yaw + i * 22.5deg).flat
-            let free = min(distanceToWall(knee, way, reach: outlook), distanceToWall(me.eye, way, reach: outlook))
-            let value = way.dot(ahead.direction) + way.dot(course) * 0.7 + ramp(free, from: 0.6m, to: min(outlook, ahead.length + 1m)) * 1.6
+            let free = min(distanceToWall(knee, way, reach: outlook), min(distanceToWall(me.position, way, reach: outlook), distanceToWall(me.eye, way, reach: outlook)))
+            var value = way.dot(ahead.direction) + way.dot(course) * 0.7 + ramp(free, from: 0.6m, to: min(outlook, ahead.length + 1m)) * 1.6
+            if free < 1m { value -= distanceToWall(me.feet + up * highestWall, way, reach: 2m) == 2m ? 0.4 : 3 }
             if value > best {
                 best = value
                 course = way
             }
         }
         return course
+    }
+
+    /// What is near and in sight needs no street.
+    fn lookAtStreets(_ me: Player, _ aim: vec3<m>) {
+        let direct = aim + up * 1m - me.eye
+        street = null
+        left = flat(direct).length
+        if left < 40m && isFree(me.eye, direct) { return }
+
+        let step = streets.toward(aim + up * 0.9m, from: me.position, who: me.slot) ?? return
+        if step.left < 4m { return }
+        street = step.place
+        left = step.left
     }
 
     /// Somewhere to go: where an enemy was, what lies nearest of a few things, or away from the sea.
@@ -176,17 +234,32 @@ struct Mind {
             goal = crate
             return crate
         }
+        if let inside = isHunting ? null : wayOut(me) {
+            door = null
+            stair = inside
+            goal = onWayUp(inside)
+            return onWayUp(inside)
+        }
         door = isHunting || chance(me.slot * 41 + trips * 7) > 0.35 ? null : doorNear(me)
         let found = isHunting ? place : door == null ? nextFind(me) ?? nextGift(me) : onWayUp(door ?? 0)
         goal = found
         return found
     }
 
+    fn isNew(_ there: vec3<m>) -> bool => (there - failed).length > 4m
+
     /// Not everybody runs to it, and nobody from far away.
     fn crateFor(_ me: Player) -> vec3<m>? {
         let crate = waitingCrate() ?? return null
         let there = crate.place ?? return null
-        return chance(me.slot * 23 + crate.slot) < 0.65 && (there - me.position).length < 500m ? there : null
+        return chance(me.slot * 23 + crate.slot) < 0.65 && (there - me.position).length < 500m && isNew(there) ? there : null
+    }
+
+    /// In a room above the street, the nearest place on the way to the roof.
+    fn wayOut(_ me: Player) -> int? {
+        if distanceToWall(me.eye, up, reach: 6m) == 6m || streets.toward(me.position, from: me.position, who: me.slot) != null { return null }
+        return placesNear(wayUp, me.feet, reach: 9m).filter(number => abs(onWayUp(number).y - me.feet.y) < 0.8m && isFree(me.eye, onWayUp(number) + up * 1.2m - me.eye))
+            .sorted(.ascending, by: number => (onWayUp(number) - me.feet).length).first
     }
 
     /// Of a house that is open, and not farther away than they can see.
@@ -220,7 +293,7 @@ struct Mind {
         let dry = min(dryReach(), nextStage()?.dry ?? dryReach()) * 0.85
         let useful = placesNear("loot", me.position, reach: 70m).filter(number => {
             let there = placeOf(number)
-            let isOfUse = !all.isGone(number) && me.wants(findAt(number)) && flat(there - me.position).length > 5m && there.y < me.feet.y + 1.5m && flat(there - dryMiddle()).length < dry
+            let isOfUse = !all.isGone(number) && isNew(there) && me.wants(findAt(number)) && flat(there - me.position).length > 5m && there.y < me.feet.y + 1.5m && flat(there - dryMiddle()).length < dry
             // Nobody finds a way to what lies behind walls.
             return isOfUse && (distanceToWall(there + up * 0.5m, up, reach: 4m) == 4m || isFree(me.eye, there + up * 0.4m - me.eye))
         })
@@ -229,11 +302,16 @@ struct Mind {
 
     fn nextGift(_ me: Player) -> vec3<m> {
         let dry = min(dryReach(), nextStage()?.dry ?? 0m) * 0.85
-        var best = dryMiddle()
+        let anywhere = streets.somewhere(me.slot * 89 + trips) ?? dryMiddle()
+        var best = flat(anywhere - dryMiddle()).length < dry ? anywhere : dryMiddle()
+        var nearestGift = 600m
         for i in 0..<16 {
             let gift = placeOnMap("gift", floor(chance(me.slot * 97 + me.deaths * 31 + trips * 16 + i) * 10000))?.position ?? 0
             let isDry = flat(gift - dryMiddle()).length < dry
-            if isDry && (gift - me.position).length > 12m && (gift - me.position).length < (best - me.position).length { best = gift }
+            if isDry && isNew(gift) && (gift - me.position).length > 12m && (gift - me.position).length < nearestGift {
+                best = gift
+                nearestGift = (gift - me.position).length
+            }
         }
         return best
     }
@@ -242,6 +320,8 @@ struct Mind {
     fn glide(_ me: Player, _ aim: vec3<m>, _ dt: s) -> Input {
         let way = aim - me.position
         let isOver = flat(way).length < 6m
+        gained = clock
+        if isOver { stopped = null }
         let wanted = me.isDiving ? lookAlong(way) : Look(yaw: lookAlong(way).yaw)
         var input = Input(turned(me, to: wanted, dt), leftStick: isOver ? 0 : towards(me.look, way.direction))
         if !isOver || me.velocity.y < -13m/s { input.press(jump) }
@@ -274,7 +354,8 @@ struct Mind {
         let ahead = lookAlong(flat(aim - me.position))
         var best: vec3<m>? = null
         var lowest = 999m
-        for i in -3..=3 {
+        let turns = failures > 1 ? 7 : 3
+        for i in -turns..=turns {
             let way = Look(yaw: ahead.yaw + i * 24deg).flat
             let far = distanceToWall(me.eye, way, reach: hookReach)
             if far >= hookReach - 4m { continue }
@@ -284,7 +365,7 @@ struct Mind {
             let hold: vec3<m> = (me.eye.x + way.x * far, roof - 0.35m, me.eye.z + way.z * far)
             let rope = hold - me.eye
             let isInSight = distanceToWall(me.eye, rope.direction, reach: hookReach) > rope.length - 0.6m
-            if roof < least || roof >= lowest || rope.length > hookReach - 2m || !isInSight { continue }
+            if roof < least || roof >= lowest || rope.length > hookReach - 2m || rope.length < hookNearest + 0.3m || !isInSight { continue }
             lowest = roof
             best = hold
         }

@@ -4,6 +4,8 @@ import struct
 import numpy as np
 import shapely
 
+from streets import street_places
+
 GIFTS = 170
 # So many things to be found under the sky, if the city is large enough for them: on each so many square metres of a busy place, beside one of so
 # many houses, and on one of so many roofs. As many more as the game can show lie in rooms.
@@ -27,6 +29,8 @@ def places_of(town):
     for found, most in ((lying, LOOT), ([(x, up, y) for x, y, up in town.indoors], LOOT_INDOORS)):
         made += [place("loot", *found[number]) for number in sorted(choose.permutation(len(found))[:most])]
     made += [place("way up", x, up, y) for x, y, up in town.ways]
+    corners = street_places(town.solids, town.middle, town.reach)
+    made += [place("street", x, up + 0.9, y) for (x, y), up in zip(corners, heights_at(corners, town.ground))]
     return b"".join(made)
 
 
