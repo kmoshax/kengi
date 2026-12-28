@@ -16,13 +16,11 @@ LOOSE = ("water", "marks", "sand_edge")
 
 BALCONY_FLOOR = ((-1.4, -0.15, 0.0), (1.4, 0.0, 1.1))
 BALCONY_FRONT = ((-1.4, 0.0, 1.0), (1.4, 1.0, 1.1))
+WALLED_BALCONIES = ("straight_panels", "straight_slats", "angled_panels", "angled_balusters", "round_bands", "round_slats", "round_balusters", "bare_brick")
 STOPS = Stops(
     boxes={
-        "facade.balcony_iron": [BALCONY_FLOOR],
-        "facade.balcony_solid": [BALCONY_FLOOR, BALCONY_FRONT],
-        "facade.balcony_washing": [BALCONY_FLOOR, BALCONY_FRONT],
-        "facade.balcony_round": [BALCONY_FLOOR, BALCONY_FRONT],
-        "facade.balcony_curtain": [BALCONY_FLOOR, BALCONY_FRONT],
+        **{f"balcony.{name}": [BALCONY_FLOOR] for name in ("straight_iron", "straight_belly")},
+        **{f"balcony.{name}": [BALCONY_FLOOR, BALCONY_FRONT] for name in WALLED_BALCONIES},
         "rooftop.shade_roof_blue": [((-2.0, 2.3, -1.5), (2.0, 2.45, 1.5))],
         "rooftop.shade_roof_reed": [((-2.0, 2.4, -1.7), (2.0, 2.55, 1.7))],
     },
@@ -32,7 +30,7 @@ STOPS = Stops(
         "market.electric_pole": (0.16, 1.0), "market.umbrella": (0.04, 0.9),
     },
     as_large_as_they_look=(
-        "facade.balcony_closed", "rooftop.stair_room", "rooftop.water_tank", "rooftop.pigeon_tower", "rooftop.chicken_coop", "rooftop.brick_pile",
+        "balcony.closed_in", "rooftop.stair_room", "rooftop.water_tank", "rooftop.pigeon_tower", "rooftop.chicken_coop", "rooftop.brick_pile",
         "shops.", "corniche.balustrade", "corniche.railing", "corniche.river_wall", "corniche.marble", "corniche.martyrs", "zewail.", "corniche.vase", "corniche.mooring",
         "street.bench", "street.rocks", "station.signal_box", "boats.", "vehicles.", "market.basin", "market.bread", "market.crate_stack", "market.garbage",
         "market.handcart", "market.stall", "market.washing_machines", "market.melon",
