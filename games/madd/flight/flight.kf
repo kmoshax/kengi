@@ -23,8 +23,6 @@ pub struct Flight {
     pub over: vec2<s> = (0, 0)
 
     pub place: vec3<m> => placeAt(clock)
-    /// Where whoever is still aboard is. The last ones have to jump over land.
-    pub cabin: vec3<m> => placeAt(min(clock, over.y))
     pub velocity: vec3<m/s> => way * speed
     /// Whether anybody can jump.
     pub isOpen: bool => clock > over.x
@@ -32,6 +30,13 @@ pub struct Flight {
 
     /// When it has flown over `part` of the land.
     pub fn time(_ part: float) -> s => mix(over.x, to: over.y, part)
+
+    /// Where whoever is still aboard stands, four beside each other. The last ones have to jump over land.
+    pub fn berth(_ slot: int) -> vec3<m> {
+        let aside = lookAlong(way * 1m).right * ((slot % 4 - 1.5) * 0.9m)
+        let ahead = way * (7m - slot / 4 * 1.1m)
+        return placeAt(min(clock, over.y)) + aside + ahead
+    }
 
     fn placeAt(_ time: s) -> vec3<m> => begin + way * (speed * time)
 

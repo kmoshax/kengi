@@ -76,7 +76,7 @@ pub entity Player(max: 64) {
     /// In the plane, looking out over the city.
     fn board() {
         let flight = flightOfMatch()
-        stand(at: flight.cabin)
+        stand(at: flight.berth(slot))
         velocity = flight.velocity
         look = Look(yaw: lookAlong(flight.way * 1m).yaw, pitch: -0.3rad)
     }
@@ -130,7 +130,7 @@ pub entity Player(max: 64) {
     fn waitAboard(_ input: Input) {
         let flight = flightOfMatch()
         look = input.look
-        stand(at: flight.cabin)
+        stand(at: flight.berth(slot))
         velocity = flight.velocity
         if !flight.isOver && !(flight.isOpen && input.holds(jump)) { return }
 

@@ -1,4 +1,4 @@
-"""What a map is made of, whatever the files look like that it comes from. desouk.py and campus.py each read one of these."""
+"""What a map is made of, whatever the files look like that it comes from. desouk.py and kafrelsheikh.py each read one of these."""
 from dataclasses import dataclass, field
 
 from glb import Glb

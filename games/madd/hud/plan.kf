@@ -28,7 +28,7 @@ struct Plan {
     fn at(_ place: vec3<m>) -> vec2 => ((place.x - middle.x) / 1m, (middle.z - place.z) / 1m) * scale
 
     fn draw(_ me: Player) {
-        pane.picture(level == "campus" ? pictures.campus : pictures.desouk, at: at(cityMiddle()), size: cityReach() / 1m * pictureReach * 2 * scale)
+        pane.picture(level == "university" ? pictures.university : pictures.desouk, at: at(cityMiddle()), size: cityReach() / 1m * pictureReach * 2 * scale)
         drawDry()
         let flight = flightOfMatch()
         if !flight.isOver {
