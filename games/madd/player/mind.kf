@@ -8,6 +8,8 @@ const sight = 90m
 const memory = 6s
 /// So far somebody sees which street is open.
 const outlook = 16m
+/// Places on the map, from a street through a house up to its roof. The first place of the next way is lower than the last of this one.
+const wayUp = "way up"
 
 /// Plays for somebody when nobody sits at the keys. It presses the same keys as a person, and knows only what it has seen.
 struct Mind {
@@ -27,6 +29,9 @@ struct Mind {
     /// The edge of a roof that they want to pull themselves up to.
     edge: vec3<m>? = null
     looksUp = Timer()
+    /// The door that they go to, or the place in a house where they are going next.
+    door: int? = null
+    stair: int? = null
 
     fn play(_ me: Player, dt: s) -> Input {
         if me.isAboard { return jumpOut(me) }
@@ -101,7 +106,10 @@ struct Mind {
 
     fn move(_ me: Player, _ dt: s) -> Input {
         let aim = goal ?? travel(me)
-        if me.isDiving || !me.isGrounded && me.wet == 0s && me.rope == null { return glide(me, aim, dt) }
+        if me.isDiving || !me.isGrounded && me.wet == 0s && me.rope == null && stair == null { return glide(me, aim, dt) }
+        if let number = stair {
+            if let input = goUp(me, number, dt) { return input }
+        }
 
         let isFlooded = me.feet.y < safeHeight(me)
         if isFlooded || clock - gained > 7s || edge != null {
@@ -113,7 +121,18 @@ struct Mind {
             nearest = far
             gained = clock
         }
-        if far < 2.5m || clock - gained > 25s || isStuck(3s) { goal = null }
+        if let number = door {
+            if far < 1.5m {
+                stair = number
+                door = null
+            }
+        } else if far < 2.5m {
+            goal = null
+        }
+        if clock - gained > 25s || isStuck(3s) {
+            goal = null
+            door = null
+        }
 
         let way = steer(me, aim)
         let wanted = clock - noticed < memory && enemy == null
@@ -149,9 +168,36 @@ struct Mind {
         trips += 1
         nearest = 99999m
         gained = clock
-        let found = clock - noticed < memory ? place : nextFind(me) ?? nextGift(me)
+        let isHunting = clock - noticed < memory
+        door = isHunting || chance(me.slot * 41 + trips * 7) > 0.35 ? null : doorNear(me)
+        let found = isHunting ? place : door == null ? nextFind(me) ?? nextGift(me) : onWayUp(door ?? 0)
         goal = found
         return found
+    }
+
+    /// Of a house that is open, and not farther away than they can see.
+    fn doorNear(_ me: Player) -> int? {
+        return placesNear(wayUp, me.feet, reach: 26m).find(number => {
+            let there = onWayUp(number)
+            let before = number == 0 ? 99m : onWayUp(number - 1).y
+            return before > there.y + 1m && abs(there.y - me.feet.y) < 1.5m && isFree(me.eye, there + up * 1.2m - me.eye)
+        })
+    }
+
+    /// Through the house and over its stairs, one place after the other. Nothing at the end, and for whoever does not get on.
+    fn goUp(_ me: Player, _ number: int, _ dt: s) -> Input? {
+        let next = onWayUp(number)
+        let way = next - me.feet
+        if flat(way).length < 0.45m && abs(way.y) < 1m {
+            let isLast = number + 1 >= countOnMap(wayUp) || onWayUp(number + 1).y < next.y - 1m
+            stair = isLast ? null : number + 1
+        }
+        if stair == null || isStuck(2s) || me.wet > 0s || way.length > 14m {
+            stair = null
+            goal = null
+            return null
+        }
+        return Input(turned(me, to: Look(yaw: lookAlong(way).yaw), dt), leftStick: towards(me.look, flat(way).direction))
     }
 
     /// Something that lies near here and is still of use.
@@ -160,7 +206,9 @@ struct Mind {
         let dry = min(dryReach(), nextStage()?.dry ?? dryReach()) * 0.85
         let useful = placesNear("loot", me.position, reach: 70m).filter(number => {
             let there = placeOf(number)
-            return !all.isGone(number) && me.wants(findAt(number)) && flat(there - me.position).length > 5m && there.y < me.feet.y + 1.5m && flat(there - dryMiddle()).length < dry
+            let isOfUse = !all.isGone(number) && me.wants(findAt(number)) && flat(there - me.position).length > 5m && there.y < me.feet.y + 1.5m && flat(there - dryMiddle()).length < dry
+            // Nobody finds a way to what lies behind walls.
+            return isOfUse && (distanceToWall(there + up * 0.5m, up, reach: 4m) == 4m || isFree(me.eye, there + up * 0.4m - me.eye))
         })
         return useful.count == 0 ? null : placeOf(useful[floor(chance(me.slot * 57 + trips) * useful.count)])
     }
@@ -262,6 +310,8 @@ struct Mind {
         return distanceToWall(there, -up, reach: 3m) < 2.2m ? wanted : 0
     }
 }
+
+fn onWayUp(_ number: int) -> vec3<m> => placeOnMap(wayUp, number)?.position ?? 0
 
 fn isFree(_ from: vec3<m>, _ way: vec3<m>) -> bool {
     if distanceToWall(from, way.direction, reach: way.length) < way.length - 0.1m { return false }

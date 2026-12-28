@@ -51,6 +51,10 @@ class Town:
     vehicles: list[Vehicle] = field(default_factory=list)
     # Areas on the plan where people come together, and where more lies around: schools, a stadium, stops of buses.
     busy: list = field(default_factory=list)
+    # Places in rooms where something may lie: x, y and how high.
+    indoors: list = field(default_factory=list)
+    # From streets through houses up to roofs, one after the other. Each begins lower than the one before has ended.
+    ways: list = field(default_factory=list)
 
 
 def add(tiles, tile, parts):

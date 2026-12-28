@@ -52,7 +52,7 @@ class Solids:
         self.add_wedges(triangles, normals_of(triangles), np.array([0.0, -deep, 0.0]), stuff)
 
     def add_shell(self, triangles, thick, stuff):
-        """Triangles that look anywhere, each with something behind it."""
+        """Triangles that look anywhere, or flat pieces with more corners, each with something behind it."""
         normals = normals_of(triangles)
         self.add_wedges(triangles, normals, -thick * normals[:, None], stuff)
 

@@ -5,9 +5,10 @@ import numpy as np
 import shapely
 
 GIFTS = 170
-# As many things to be found as the game can show, if the city is large enough for them: on each so many square metres of a busy place, beside
-# one of so many houses, and on one of so many roofs.
+# So many things to be found under the sky, if the city is large enough for them: on each so many square metres of a busy place, beside one of so
+# many houses, and on one of so many roofs. As many more as the game can show lie in rooms.
 LOOT, BUSY_EACH, HOUSES_EACH, ROOFS_EACH = 3300, 130.0, 3, 5
+LOOT_INDOORS = 4100
 # How far things lie from walls, and from each other.
 FREE, APART = 0.7, 1.2
 LOWEST_ROOF, HIGHEST_ROOF = 4.0, 26.0
@@ -22,8 +23,10 @@ def places_of(town):
     streets, roofs = finds(town)
     made += [place("gift", x, 0.9, y) for x, y in spread(streets, min(GIFTS, len(streets) // 12 + 8))]
     lying = [(x, up, y) for (x, y), up in zip(streets, heights_at(streets, town.ground))] + roofs
-    chosen = np.random.default_rng(5).permutation(len(lying))[:LOOT]
-    made += [place("loot", *lying[number]) for number in sorted(chosen)]
+    choose = np.random.default_rng(5)
+    for found, most in ((lying, LOOT), ([(x, up, y) for x, y, up in town.indoors], LOOT_INDOORS)):
+        made += [place("loot", *found[number]) for number in sorted(choose.permutation(len(found))[:most])]
+    made += [place("way up", x, up, y) for x, y, up in town.ways]
     return b"".join(made)
 
 

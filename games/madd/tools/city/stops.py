@@ -63,6 +63,8 @@ def add_slab(solids, reach, top, deep, stuff=EARTH):
 
 def add_shells(solids, parts, smallest, thick, stuff=STONE):
     """What is seen of a building. Only triangles of so many square metres stop anybody, because the rest is ornament."""
+    if not parts:
+        return
     solids.add_shell(without_slivers(np.concatenate([part.triangles() for part in parts]).astype(np.float64), smallest), thick, stuff)
 
 
