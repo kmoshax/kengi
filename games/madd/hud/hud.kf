@@ -33,8 +33,10 @@ overlay Display {
     }
 
     fn draw(_ pane: Pane, _ me: Player) {
-        drawFound(pane, me)
         drawPlan(pane, me)
+        if isVisit() { return }
+
+        drawFound(pane, me)
         drawSea(pane, me)
         drawCount(pane)
         drawNews(pane)

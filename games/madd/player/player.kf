@@ -49,7 +49,9 @@ pub entity Player(max: 64) {
     pub name: string => names[slot % names.count]
     /// They are dead now, but not for good.
     pub comesBack: bool => !isAlive && deaths == 1 && (died?.age ?? 0s) < 6s && clock - (died?.age ?? 0s) < lastReturn
-    bounds: Box? => !isAlive || isAboard ? null : !isRiding ? body.body : Box(center: eye - up * 0.35m, size: (0.55, 0.95, 0.55)m)
+    /// Somebody who flies around to see the city.
+    isOnlyEyes: bool => isVisit() && !isRiding
+    bounds: Box? => !isAlive || isAboard || isOnlyEyes ? null : !isRiding ? body.body : Box(center: eye - up * 0.35m, size: (0.55, 0.95, 0.55)m)
     pub eye: vec3<m> => eyesRiding() ?? body.eye
     pub chest: vec3<m> => !isRiding ? feet + up * 1.25m : eye - up * 0.35m
 
@@ -59,8 +61,8 @@ pub entity Player(max: 64) {
     }
 
     fn arrive() {
-        isAboard = lives == 0 && !flightOfMatch().isOver
-        if isAboard { board() } else { comeBack() }
+        isAboard = lives == 0 && !flightOfMatch().isOver && !isVisit()
+        if isVisit() { stand(at: firstSight()) } else if isAboard { board() } else { comeBack() }
         begins = look
         rope = null
         ropeRests = Timer()
@@ -100,6 +102,14 @@ pub entity Player(max: 64) {
         moveSea()
         if isAboard {
             waitAboard(input)
+            return
+        }
+        if isOnlyEyes && !input.holds(swap) {
+            let speed = velocity + (flown(input) - velocity) * min(1, dt / 0.15s)
+            look = input.look
+            stand(at: aboveGround(feet + speed * dt))
+            velocity = speed
+            wasSwapping = false
             return
         }
 
@@ -276,7 +286,7 @@ pub entity Player(max: 64) {
         if let last = used { drawUse(last.what, last.age) }
         if let hold = rope { drawRope(hold) }
         if let moment = knocked { hearKnock(moment.age, at: position) }
-        if isAlive && !isAboard && !isRiding { treads.hear(feet, isMine: isLocal) }
+        if isAlive && !isAboard && !isRiding && !isOnlyEyes { treads.hear(feet, isMine: isLocal) }
         if isLocal {
             drawDaylight()
             flightOfMatch().draw()
@@ -287,7 +297,7 @@ pub entity Player(max: 64) {
             }
             watch()
         }
-        if isAboard { return }
+        if isAboard || isOnlyEyes { return }
         drawPerson()
         if isGliding { drawCloth(at: feet + up * 2.75m) }
     }
@@ -299,6 +309,10 @@ pub entity Player(max: 64) {
         }
         if isRiding && out < 0.5 {
             watchRoad()
+            return
+        }
+        if isOnlyEyes {
+            Camera(eye, look).show()
             return
         }
 

@@ -1,0 +1,18 @@
+import engine.*
+import madd.*
+import math.*
+import town.*
+
+const strolls = 22m/s
+const rushes = 160m/s
+
+/// Whoever only wants to see the city flies through it, and through its walls.
+fn flown(_ input: Input) -> vec3<m/s> {
+    let way = input.look.forward * input.move.y + input.look.right * input.move.x + up * (input.holds(jump) ? 1 : 0)
+    return way * (input.holds(hurry) ? rushes : strolls)
+}
+
+fn aboveGround(_ place: vec3<m>) -> vec3<m> => (place.x, max(place.y, groundAt(place.x, place.z)), place.z)
+
+/// Before the most beautiful place of the city, over the roofs.
+fn firstSight() -> vec3<m> => (peace() ?? cityMiddle()) + (0, 45, 110)m

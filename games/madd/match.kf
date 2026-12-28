@@ -17,12 +17,15 @@ pub entity Match(max: 1) {
     /// How many there were at once.
     pub most = 0
     pub flight = Flight()
+    /// Nobody fights, and the sea stays where it is.
+    pub isVisit = false
     /// The sea gets here last.
     pub middle: vec3<m> = 0
 
     on start {
         end = null
         most = 0
+        isVisit = wantedRules.contains("visit")
         flight = flightFor(luck)
         middle = lastDryPlace(luck)
     }
@@ -58,6 +61,8 @@ fn lastDryPlace(_ luck: int) -> vec3<m> {
 }
 
 pub fn endOfMatch() -> Moment<Player?>? => theMatch()?.end
+
+pub fn isVisit() -> bool => theMatch()?.isVisit ?? false
 
 pub fn flightOfMatch() -> Flight => theMatch()?.flight ?? Flight()
 

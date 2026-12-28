@@ -49,6 +49,8 @@ fn tidesOf(_ all: [Stage]) -> [Tide] {
 
 /// How far around the last dry place the streets are dry.
 pub fn dryReach(at: s = clock) -> m {
+    if isVisit() { return 8 * cityReach() }
+
     var reach = 2 * cityReach()
     for stage in stages { reach = mix(reach, to: stage.dry, ramp(at, from: stage.begins, to: stage.ends)) }
     return reach
@@ -65,4 +67,4 @@ pub fn seaLevel(over: vec3<m>, at: s = clock) -> m {
 }
 
 /// The stage that comes or is there right now. Nothing after the last one.
-pub fn nextStage() -> Stage? => stages.find(stage => clock < stage.ends)
+pub fn nextStage() -> Stage? => isVisit() ? null : stages.find(stage => clock < stage.ends)
