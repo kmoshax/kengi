@@ -22,7 +22,7 @@ from lighter import lighter
 from parking import parked
 from places import places_of
 from plan import picture_of
-from surfaces import SURFACES, paint, prepare_near
+from surfaces import SURFACES, dusty_at_foot, paint, prepare_near
 
 ZIG = Path(__file__).resolve().parents[4] / "engine"
 FIRST_SCAN = 256
@@ -129,7 +129,7 @@ def convert(town, materials):
     bare = lighter(town.ground, town.fine_ground)
     cells = []
     for tile in sorted({*town.ground, *town.near, *town.far}):
-        near = town.ground.get(tile, []) + town.near.get(tile, [])
+        near = town.ground.get(tile, []) + [dusty_at_foot(part) for part in town.near.get(tile, [])]
         far = bare.get(tile, []) + town.far.get(tile, [])
         if near or far:
             corners = np.concatenate([part.vertices["position"] for part in near + far])

@@ -114,10 +114,10 @@ def dirt(city, size=2048):
 
 def roof(city, size=2048):
     """A bare slab: gray screed in fields, sand that the wind left, and dark places where rain stood. Houses dye it."""
-    color = np.ones((size, size, 3)) * (0.150, 0.153, 0.155)
+    color = np.ones((size, size, 3)) * (0.186, 0.186, 0.183)
     color *= (0.76 + 0.48 * clouds(size, 31, 4))[..., None]
-    color = mixed(color, np.array((0.215, 0.198, 0.172)), 0.75 * smooth(clouds(size, 32, 7), 0.42, 0.95))
-    color = mixed(color, np.array((0.068, 0.070, 0.072)), 0.60 * smooth(clouds(size, 34, 6), 0.55, 1.0))
+    color = mixed(color, np.array((0.262, 0.243, 0.212)), 0.75 * smooth(clouds(size, 32, 7), 0.42, 0.95))
+    color = mixed(color, np.array((0.086, 0.088, 0.090)), 0.60 * smooth(clouds(size, 34, 6), 0.55, 1.0))
     across = np.abs((np.arange(size) / size * 4 + 0.5) % 1 - 0.5) * 4
     joint = np.exp(-((np.minimum(across[:, None], across[None]) / 0.018) ** 2))
     return mixed(color, SOOT, 0.45 * joint * smooth(clouds(size, 35, 12), 0.25, 0.60))
@@ -131,16 +131,16 @@ def front(city, size=2048):
     clean = np.percentile(light_of(drawn), 90)
     runs = np.clip(1 - light_of(drawn) / clean, 0, 1)
 
-    color = np.ones((size, size, 3), np.float32) * 0.80
-    color *= (0.80 + 0.30 * clouds(size, 51, 4))[..., None]
+    color = np.ones((size, size, 3), np.float32) * 0.82
+    color *= (0.88 + 0.20 * clouds(size, 51, 4))[..., None]
     mended = smooth(clouds(size, 52, 7, 1.7), 0.80, 0.815)
-    color = mixed(color, color * (0.90, 0.89, 0.87), mended)
+    color = mixed(color, color * (0.93, 0.925, 0.91), mended)
     bare = smooth(clouds(size, 53, 9, 1.2), 0.93, 0.945)
     color = mixed(color, np.array((0.40, 0.40, 0.39)) * (0.8 + 0.4 * clouds(size, 55, 80))[..., None], 0.85 * bare)
 
     rain = smooth(clouds(size, 56, 46, 1.4, stretch=16), 0.55, 1.0) * smooth(clouds(size, 57, 5), 0.30, 0.80)
-    grime = np.clip(1.9 * runs + 0.34 * rain + 0.18 * smooth(clouds(size, 58, 5), 0.40, 1.0), 0, 0.86)
-    color = color * (1 - grime[..., None] * np.array((0.80, 0.86, 0.92)))
+    grime = np.clip(1.4 * runs + 0.20 * rain + 0.08 * smooth(clouds(size, 58, 5), 0.40, 1.0), 0, 0.80)
+    color = color * (1 - grime[..., None] * np.array((0.80, 0.83, 0.86)))
     return color * (1 - 0.5 * lines(size, 59, 8, 0.0012) * smooth(clouds(size, 60, 4), 0.50, 0.70))[..., None]
 
 
@@ -186,6 +186,7 @@ def concrete(city):
     return drawn / drawn.mean(axis=(0, 1)) * (0.225, 0.218, 0.205)
 
 
+WALLS = ("plaster_front", "brick_frame", "plaster", "worn_plaster", "brick")
 # Pictures of the city from which others are painted.
 DRAWN = ("plaster_front", "front_far", "brick_frame", "brick", "concrete_pale")
 SURFACES = {
@@ -244,3 +245,13 @@ def evened(light, metres, small=0.12):
     wide = Image.fromarray(around).resize((size, size), Image.BICUBIC, (2, 2, few + 2, few + 2))
     even = np.clip(light / np.maximum(np.asarray(wide), 1e-3), 0.3, 2.4)
     return even / even.mean()
+
+
+def dusty_at_foot(part):
+    """Rain throws the dust of the street against the lowest metre of a wall. The corners below the ground are the darkest."""
+    if part.material not in WALLS:
+        return part
+    vertices = part.vertices.copy()
+    is_foot = vertices["position"][:, 1] < 0
+    vertices["color"][is_foot, :3] = vertices["color"][is_foot, :3] * (0.70, 0.65, 0.58)
+    return part._replace(vertices=vertices)
