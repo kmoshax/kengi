@@ -5,13 +5,26 @@ const Input = @import("keys.zig").Input;
 
 const Look = @FieldType(Input, "look");
 
-/// Whoever jumps further than this, such as somebody who starts again elsewhere, does not glide there.
-const longest_glide = 3;
+/// In metres a second. Whoever would have to be faster has started again elsewhere, and does not glide there.
+const fastest = 180;
 
-/// `part` is 0 at the first and 1 at the second. What cannot glide stays as in the first until the second is reached. `clock` says
-/// when that is.
-pub fn between(before: anytype, after: @TypeOf(before), part: f64, clock: f64) @TypeOf(before) {
+/// In metres. A guess that was further off than this does not fade away.
+const longest_drift = 3;
+
+/// A moment between two states.
+pub const Between = struct {
+    /// 0 at the first and 1 at the second.
+    part: f64,
+    clock: f64,
+    /// How long after the first the second is.
+    seconds: f64,
+};
+
+/// What cannot glide stays as in the first until the second is reached.
+pub fn between(before: anytype, after: @TypeOf(before), moment: Between) @TypeOf(before) {
     const T = @TypeOf(before);
+    const part = moment.part;
+    const clock = moment.clock;
     const reached = if (part < 1) before else after;
     if (comptime isNamed(T, "Timer")) return reached;
     if (comptime isNamed(T, "Moment")) return if (after.began <= clock) after else before;
@@ -22,29 +35,30 @@ pub fn between(before: anytype, after: @TypeOf(before), part: f64, clock: f64) @
         .vector => |info| {
             if (@typeInfo(info.child) != .float) return reached;
             const way = after - before;
-            const is_near = @reduce(.Add, way * way) < longest_glide * longest_glide;
+            const longest: @TypeOf(way[0]) = @floatCast(fastest * moment.seconds);
+            const is_near = @reduce(.Add, way * way) < longest * longest;
             return if (is_near) before + way * @as(T, @splat(@floatCast(part))) else reached;
         },
         .array => {
             var value = after;
-            for (&value, before) |*item, earlier| item.* = between(earlier, item.*, part, clock);
+            for (&value, before) |*item, earlier| item.* = between(earlier, item.*, moment);
             return value;
         },
         .optional => |info| {
             const later = after orelse return reached;
             if (comptime isNamed(info.child, "Moment")) return if (later.began <= clock) after else before;
-            return between(before orelse return reached, later, part, clock);
+            return between(before orelse return reached, later, moment);
         },
         .@"union" => switch (after) {
             inline else => |inside, case| {
                 if (std.meta.activeTag(before) != case) return reached;
-                return @unionInit(T, @tagName(case), between(@field(before, @tagName(case)), inside, part, clock));
+                return @unionInit(T, @tagName(case), between(@field(before, @tagName(case)), inside, moment));
             },
         },
         .@"struct" => |info| {
             if (@hasDecl(T, "is_thing")) return reached;
             var value = after;
-            inline for (info.field_names) |name| @field(value, name) = between(@field(before, name), @field(after, name), part, clock);
+            inline for (info.field_names) |name| @field(value, name) = between(@field(before, name), @field(after, name), moment);
             return value;
         },
         else => return reached,
@@ -67,7 +81,7 @@ pub fn shifted(value: anytype, right: @TypeOf(value), wrong: @TypeOf(value), par
         .vector => |info| {
             if (@typeInfo(info.child) != .float) return value;
             const way = wrong - right;
-            const is_near = @reduce(.Add, way * way) < longest_glide * longest_glide;
+            const is_near = @reduce(.Add, way * way) < longest_drift * longest_drift;
             return if (is_near) value + way * @as(T, @splat(@floatCast(part))) else value;
         },
         .optional => return shifted(value orelse return null, right orelse return value, wrong orelse return value, part),

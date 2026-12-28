@@ -6,6 +6,7 @@ const core = @import("core");
 const around = @import("around.zig");
 const At = @import("things.zig").At;
 const between = @import("blend.zig").between;
+const Between = @import("blend.zig").Between;
 const drawing = @import("drawing.zig");
 const Drift = @import("drift.zig").Drift;
 const Ears = @import("heard.zig").Ears;
@@ -279,8 +280,10 @@ fn seenAt(comptime Known: type, slot: usize, time: f64) Place(Known) {
 
 /// On both computers the same, to the last digit.
 fn placeSeen(comptime Known: type, earlier: *const Place(Known), later: *const Place(Known), from: u32, to: u32, time: f64) Place(Known) {
-    const part = (time - @as(f64, @floatFromInt(from))) / @as(f64, @floatFromInt(to - from));
-    return placeBetween(Known, earlier, later, part, time * work.shared.dt);
+    const ticks: f64 = @floatFromInt(to - from);
+    const part = (time - @as(f64, @floatFromInt(from))) / ticks;
+    const dt = work.shared.dt;
+    return placeBetween(Known, earlier, later, .{ .part = part, .clock = time * dt, .seconds = ticks * dt });
 }
 
 /// Plays our own part ahead of the server. Nobody else changes.
@@ -328,7 +331,7 @@ fn shownNow(comptime Known: type, slot: usize) Place(Known) {
 
     const earlier = &work.before.pool(Known).places[slot];
     const later = &work.now.pool(Known).places[slot];
-    var place = placeBetween(Known, earlier, later, shared.blend, shared.clock_ahead);
+    var place = placeBetween(Known, earlier, later, .{ .part = shared.blend, .clock = shared.clock_ahead, .seconds = shared.dt });
     if (!place.isThere()) return place;
 
     drift.move(Known, &place, slot, shared.clock_ahead);
@@ -344,12 +347,12 @@ fn earsOf(comptime Known: type) *Ears(Known) {
 }
 
 /// Whoever comes or goes on the way does so at its end.
-fn placeBetween(comptime Known: type, earlier: *const Place(Known), later: *const Place(Known), part: f64, clock: f64) Place(Known) {
+fn placeBetween(comptime Known: type, earlier: *const Place(Known), later: *const Place(Known), moment: Between) Place(Known) {
     const is_same = earlier.isThere() and later.isThere() and earlier.life == later.life;
-    if (!is_same) return if (part < 1) earlier.* else later.*;
+    if (!is_same) return if (moment.part < 1) earlier.* else later.*;
 
     var place = later.*;
-    place.data = between(earlier.data, later.data, part, clock);
+    place.data = between(earlier.data, later.data, moment);
     return place;
 }
 
