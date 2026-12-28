@@ -1,0 +1,127 @@
+import engine.*
+import flight.*
+import madd.*
+import math.*
+import shapes
+import sound.*
+import town.*
+
+/// When the plane is right above the place. Each time the sea has just stopped.
+const drops = [200s, 436s, 648s]
+const announced = 9s
+const high = 170m
+const sinks = 9.5m/s
+/// Whoever comes so near opens it.
+const opensWithin = 2.8m
+/// So long after the drop its place has to be dry.
+const staysDry = 60s
+
+const signal = rgb(0xff7a2e)
+const lands = sound(112dB, [blast(26ms, louder: -4dB), hiss(from: 60Hz, to: 700Hz, fades: 300ms, louder: -5dB), grains(16, within: 260ms, from: 300Hz, to: 1500Hz, fades: 60ms, louder: -6dB)])
+const breaks = sound(98dB, [grains(26, within: 320ms, from: 400Hz, to: 2600Hz, fades: 55ms), blast(5ms, louder: -3dB), hiss(from: 300Hz, to: 2400Hz, fades: 160ms, louder: -8dB)])
+
+/// It hangs on a cloth, and everybody sees where it comes down. Whoever is there first has everything they could want.
+pub entity Crate(max: 3) {
+    /// On the ground. Nobody knows it before the plane is on its way.
+    pub place: vec3<m>? = null
+    opened: Moment<bool>? = null
+
+    on start {}
+
+    on update {
+        if place == null && clock > drops[slot] - announced {
+            place = landingPlace(slot)
+        }
+    }
+
+    on opened(by: Player) {
+        if opened != null || !canOpen(by) { return }
+
+        opened = now(true)
+        send by.supplied()
+    }
+
+    /// How high it still hangs.
+    left: m => clamp(high - sinks * (clock - drops[slot]), 0m, high)
+    landed: s => clock - drops[slot] - high / sinks
+    /// It is on its way or lies there, and nobody has opened it.
+    pub isWaiting: bool => place != null && opened == null
+    /// The first seconds in which everybody hears of it.
+    pub isNews: bool => place != null && clock < drops[slot] + announced
+
+    pub fn canOpen(_ player: Player) -> bool => isWaiting && left == 0m && (player.feet - (place ?? 0)).length < opensWithin
+
+    pub fn draw() {
+        let ground = place ?? return
+        let way = Look(yaw: chance(slot * 3 + 1) * 360deg).flat
+        let passed = clock - drops[slot]
+        if passed < 25s { drawPlane(at: ground + way * (planeSpeed * passed) + up * (high + 12m), way: way) }
+        if passed < 0s { return }
+
+        if let moment = opened {
+            drawOpened(ground, moment.age)
+            return
+        }
+        let turn = Look(yaw: chance(slot) * 360deg + left / 1m * 0.02rad, roll: left == 0m ? 0rad : sin(clock / 1s * 1.3rad) * 0.06rad)
+        let there = ground + up * left
+        shapes.crate.draw(at: there, facing: turn)
+        drawChute(there, turn)
+        if left > 0m { return }
+
+        if landed < 0.25s { play(lands, at: ground, landed) }
+        drawSignal(ground)
+    }
+
+    /// When it is down the cloth sinks beside it.
+    fn drawChute(_ crate: vec3<m>, _ turn: Look) {
+        let sunk = max(0s, landed) * 3m/s
+        if sunk > 9m { return }
+
+        let rim = crate + up * (6.5m - sunk) + turn.right * (sunk * 0.45)
+        shapes.chute.draw(at: rim, facing: turn)
+        for i in 0..<8 {
+            let end = rim + Look(yaw: turn.yaw + i * 45deg).flat * 3.6m
+            let line = end - (crate + up * 1.2m)
+            box(at: crate + up * 1.2m + line / 2, size: (0.02m, 0.02m, line.length), rgb(0xd9d2c0), lookAlong(line))
+        }
+    }
+
+    /// Smoke that stands over the roofs.
+    fn drawSignal(_ ground: vec3<m>) {
+        for i in 0..<26 {
+            let part = (clock / 7s + i / 26.0) % 1
+            let aside: vec3 = (sin(i * 2.4rad) * 0.5 + part * 3, 0, cos(i * 2.4rad) * 0.5 + part * 1.2)
+            smoke(at: ground + up * (1.2m + part * 34m) + aside * 1m, width: 1m + part * 5m, signal, thickness: 0.55 * (1 - part) * min(1, part * 12))
+        }
+    }
+
+    fn drawOpened(_ ground: vec3<m>, _ age: s) {
+        shapes.crateOpen.draw(at: ground, facing: Look(yaw: chance(slot) * 360deg))
+        if age < 0.25s { play(breaks, at: ground, age) }
+        let left = 1 - ramp(age, from: 0.1s, to: 1.2s)
+        if left > 0 { for i in 0..<8 { smoke(at: ground + Look(yaw: i * 45deg).flat * (0.8m + age * 2m/s) + up * 0.5m, width: 1m + age * 1.5m/s, rgb(0xc4ab84), thickness: 0.4 * left) } }
+    }
+}
+
+/// Some street that everybody can still reach with dry feet.
+fn landingPlace(_ number: int) -> vec3<m> {
+    let dry = dryReach(at: drops[number] + staysDry) * 0.5
+    for i in 0..<300 {
+        let street = placeOnMap("gift", floor(chance(luck + number * 1000 + i) * 10000))?.position ?? continue
+        if flat(street - dryMiddle()).length < dry && isOpenAbove(street) { return onGround(street) }
+    }
+    return onGround(dryMiddle())
+}
+
+/// Wide enough for the cloth, between houses and trees.
+fn isOpenAbove(_ street: vec3<m>) -> bool {
+    return (0..<8).all(i => {
+            let side = Look(yaw: i * 45deg).flat
+            return distanceToWall(street + up * 1m, side, reach: 3m) == 3m && distanceToWall(street + side * 2.5m, up, reach: high) == high
+        })
+}
+
+fn onGround(_ place: vec3<m>) -> vec3<m> => (place.x, groundAt(place.x, place.z), place.z)
+
+/// The one that everybody runs to right now.
+pub fn waitingCrate() -> Crate? => Crate.all.find(crate => crate.isWaiting)

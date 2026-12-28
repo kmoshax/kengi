@@ -5,7 +5,7 @@ import shapes
 import town.*
 
 const high = 330m
-const speed = 80m/s
+pub const planeSpeed = 80m/s
 /// All have so long to come aboard before the first land is below.
 const boards = 10s
 /// Four propellers. The blades beat the air, and all of it together hums.
@@ -23,7 +23,7 @@ pub struct Flight {
     pub over: vec2<s> = (0, 0)
 
     pub place: vec3<m> => placeAt(clock)
-    pub velocity: vec3<m/s> => way * speed
+    pub velocity: vec3<m/s> => way * planeSpeed
     /// Whether anybody can jump.
     pub isOpen: bool => clock > over.x
     pub isOver: bool => clock > over.y
@@ -38,7 +38,7 @@ pub struct Flight {
         return placeAt(min(clock, over.y)) + aside + ahead
     }
 
-    fn placeAt(_ time: s) -> vec3<m> => begin + way * (speed * time)
+    fn placeAt(_ time: s) -> vec3<m> => begin + way * (planeSpeed * time)
 
     /// Out over the sea, so long before the first land.
     fn starts(_ early: s) -> Flight {
@@ -59,9 +59,13 @@ pub struct Flight {
 
     pub fn draw() {
         if clock > over.y + flyOff { return }
-        shapes.plane.draw(at: place, facing: lookAlong(way * 1m))
-        goOn(engines, at: place)
+        drawPlane(at: place, way: way)
     }
+}
+
+pub fn drawPlane(at: vec3<m>, way: vec3) {
+    shapes.plane.draw(at: at, facing: lookAlong(way * 1m))
+    goOn(engines, at: at)
 }
 
 /// Not always over the middle, and from any side.

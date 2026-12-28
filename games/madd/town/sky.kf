@@ -1,14 +1,35 @@
 import engine.*
+import madd.*
 import math.*
 import weather.*
+
+/// A day like most others over the Nile.
+const usual = Weather(clouds: 0.2, wind: (1.5, 0, 0.6)m/s)
+/// The khamsin comes twice out of the desert, each time while the sea waits.
+const storms: [vec2<s>] = [(290, 350)s, (550, 610)s]
 
 entity Sky(max: 1) {
     skies = Skies()
 
-    on start { skies.begin(with: Weather(clouds: 0.2, wind: (1.5, 0, 0.6)m/s)) }
+    on start { skies.begin(with: usual) }
+
+    on update {
+        if isVisit() && !wantedRules.contains("storm") { return }
+
+        for storm in storms {
+            if clock >= storm.x && clock < storm.y && skies.next != sandstorm { skies.turn(to: sandstorm, at: storm.x) }
+            if clock >= storm.y && clock < storm.y + 1s && skies.next == sandstorm { skies.turn(to: usual, at: storm.y) }
+        }
+    }
 
     on view { skies.show() }
 }
+
+/// The first seconds in which everybody hears of it.
+pub fn isStormNear() -> bool => !isVisit() && storms.any(storm => clock > storm.x - 10s && clock < storm.x + 8s)
+
+/// How much sand is in the air, from 0 to 1.
+pub fn sandInAir() -> float => Sky.all.first?.skies?.now?.sand ?? 0
 
 /// Early in the afternoon, when streets lie half in the sun and half in deep shade. The air is as hazy as it usually is over the delta of
 /// the Nile (see docs/research/light.md), so shade is not as blue as in the mountains. The film makes the rest of it grey.

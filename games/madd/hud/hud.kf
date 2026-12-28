@@ -12,6 +12,8 @@ const chalk = rgb(0xf4efe2)
 const soot = rgb(0x0d0c0a)
 const alarm = rgb(0xe8503a)
 const water = rgb(0x3aa7b5)
+const sand = rgb(0xe0b060)
+const flare = rgb(0xff8a3c)
 
 const plain = fonts.openSansCondensedRegular
 const strong = fonts.openSansCondensedBold
@@ -38,6 +40,7 @@ overlay Display {
 
         drawFound(pane, me)
         drawSea(pane, me)
+        drawEvents(pane, me)
         drawCount(pane)
         drawNews(pane)
         if me.isAboard {
@@ -108,6 +111,10 @@ fn drawBody(_ pane: Pane, _ me: Player) {
         let left = 1 - ramp(find.age, from: 0.9s, to: 1.5s)
         write(pane.faded(to: left), find.what.title, at: (0, -0.21 + ramp(find.age, from: 0s, to: 0.15s) * 0.015), size: 0.024, find.what.color, font: strong)
     }
+    if let supply = me.supply {
+        let left = 1 - ramp(supply.age, from: 1.4s, to: 2.2s)
+        write(pane.faded(to: left), "Fully supplied", at: (0, -0.2), size: 0.03, flare, font: strong)
+    }
     if me.health < 40 { lens(color: 0.55 + part, edges: 1 - (0.4 - part) * 0.7) }
 }
 
@@ -135,6 +142,15 @@ fn drawCount(_ pane: Pane) {
     let left = Player.all.filter(player => player.isAlive || player.comesBack).count
     write(pane, "{left}", at: (0, 0.452), size: 0.03, font: strong)
     write(pane, "left", at: (0, 0.42), size: 0.0145, strength: 0.8)
+}
+
+/// What comes over the city, below the number of those who are left.
+fn drawEvents(_ pane: Pane, _ me: Player) {
+    if isStormNear() { write(pane, "The khamsin is coming", at: (0, 0.33), size: 0.026, sand, font: strong) }
+    let crate = waitingCrate() ?? return
+    let far = round(flat((crate.place ?? 0) - me.position).length / 1m)
+    write(pane, crate.isNews ? "A crate comes down" : "Crate", at: (0, 0.385), size: crate.isNews ? 0.026 : 0.0165, flare, font: strong)
+    write(pane, "{far} m", at: (0, 0.36), size: 0.0165, strength: 0.85)
 }
 
 /// Who fell last, at the upper left.

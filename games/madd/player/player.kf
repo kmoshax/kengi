@@ -28,6 +28,8 @@ pub entity Player(max: 64) {
     /// A bandage works as long as this runs.
     pub mending = Timer()
     pub found: Moment<Find>? = null
+    /// When they opened a crate.
+    pub supply: Moment<bool>? = null
     pub isAlive = true
     /// Still in the plane.
     pub isAboard = false
@@ -146,6 +148,7 @@ pub entity Player(max: 64) {
             bandages -= 1
             mending = after(mendLasts)
         }
+        if let crate = Crate.all.find(crate => crate.canOpen(self)) { send crate.opened(by: self) }
         if let number = loot()?.near(self) { send loot()?.taken(number, by: self) }
         let canShoot = !isGliding && !isDiving && (!isRiding || out >= 1)
         raised = approach(raised, to: input.holds(aimed) && !rifle.isLoading && canShoot ? 1 : 0, by: dt / 0.14s)
@@ -317,6 +320,16 @@ pub entity Player(max: 64) {
         }
     }
 
+    /// With everything that is in a crate.
+    on supplied {
+        supply = now(true)
+        health = 100
+        armor = 100
+        bandages = mostBandages
+        rifle.holds = longClip
+        rifle.spare = mostSpare
+    }
+
     /// Whether a pulse of somebody else has just shown where this one is.
     pub fn isFoundBy(_ other: Player) -> bool {
         let last = other.used ?? return false
@@ -330,10 +343,11 @@ pub entity Player(max: 64) {
         if let moment = knocked { hearKnock(moment.age, at: position) }
         if isAlive && !isAboard && !isRiding && !isOnlyEyes { treads.hear(feet, isMine: isLocal) }
         if isLocal {
-            hearFind(found?.age ?? 9s)
+            hearFind(min(found?.age ?? 9s, supply?.age ?? 9s))
             drawDaylight()
             flightOfMatch().draw()
             for gift in Gift.all { gift.draw(from: eye) }
+            for crate in Crate.all { crate.draw() }
             if isAlive {
                 lookOut()
                 return

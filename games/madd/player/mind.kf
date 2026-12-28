@@ -3,7 +3,7 @@ import madd.*
 import math.*
 import town.*
 
-const sight = 90m
+const farthestSight = 90m
 /// For so long somebody looks for an enemy who is out of sight.
 const memory = 6s
 /// So far somebody sees which street is open.
@@ -88,7 +88,7 @@ struct Mind {
 
     fn sees(_ me: Player, _ other: Player) -> bool {
         let way = other.chest - me.eye
-        if way.length > sight || way.length > 4m && way.direction.dot(me.look.forward) < 0.35 { return false }
+        if way.length > farthestSight * (1 - 0.6 * sandInAir()) || way.length > 4m && way.direction.dot(me.look.forward) < 0.35 { return false }
         return isFree(me.eye, way)
     }
 
@@ -138,7 +138,9 @@ struct Mind {
         let wanted = clock - noticed < memory && enemy == null
             ? lookAlong(place - me.eye) : Look(yaw: lookAlong(way * 1m).yaw + sin(clock / 1s * 0.8rad + me.slot * 1rad) * 0.3rad)
         var input = Input(turned(me, to: wanted, dt), leftStick: towards(me.look, way))
-        if isStuck(0.4s) || me.wet > 0s { input.press(jump) }
+        // Out of the water one only gets where there is something to climb.
+        let canLeave = me.wet > 0s && distanceToWall(me.feet + up * 0.4m, way, reach: 1.4m) < 1.4m && distanceToWall(me.position + up * 0.2m, way, reach: 1.4m) == 1.4m
+        if isStuck(0.4s) && me.wet == 0s || canLeave { input.press(jump) }
         return input
     }
 
@@ -169,10 +171,22 @@ struct Mind {
         nearest = 99999m
         gained = clock
         let isHunting = clock - noticed < memory
+        if let crate = isHunting ? null : crateFor(me) {
+            door = null
+            goal = crate
+            return crate
+        }
         door = isHunting || chance(me.slot * 41 + trips * 7) > 0.35 ? null : doorNear(me)
         let found = isHunting ? place : door == null ? nextFind(me) ?? nextGift(me) : onWayUp(door ?? 0)
         goal = found
         return found
+    }
+
+    /// Not everybody runs to it, and nobody from far away.
+    fn crateFor(_ me: Player) -> vec3<m>? {
+        let crate = waitingCrate() ?? return null
+        let there = crate.place ?? return null
+        return chance(me.slot * 23 + crate.slot) < 0.65 && (there - me.position).length < 500m ? there : null
     }
 
     /// Of a house that is open, and not farther away than they can see.

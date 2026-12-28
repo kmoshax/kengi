@@ -1,0 +1,47 @@
+//! What a plane throws down: a wooden crate with bands of steel, what is left of it, and the cloth on which it hangs.
+import building.*
+import engine.*
+import math.*
+
+const pine = Material(color: rgb(0x9a835f), surface: .planks)
+const slat = Material(color: rgb(0x85704f), surface: .planks)
+const band = Material(color: rgb(0x3d4144), surface: .steel)
+const canvas = Material(color: rgb(0xd8652c), surface: .steel)
+
+const wide = 1.2m
+
+fn makeCrate() {
+    let crate = newThing(seed: 31)
+    board(crate, (0, 0.6, 0)m, (1.14, 1.08, 1.14)m, pine, bevel: 10mm)
+    for turn in 0..<4 { side(crate, Look(yaw: turn * 90deg)) }
+    for i in -2..=2 { board(crate, (i * 0.235m, 1.16m, 0m), (0.21, 0.04, 1.2)m, slat) }
+    boards(crate, (0.38, 1.165, 0)m, (0.06, 0.05, 1.23)m, band)
+    save(crate, "shapes/crate")
+
+    let left = newThing(seed: 32)
+    board(left, (0, 0.06, 0)m, (1.2, 0.1, 1.2)m, slat, bevel: 10mm)
+    for turn in 0..<4 { fallen(left, Look(yaw: turn * 90deg)) }
+    save(left, "shapes/crateOpen")
+
+    let chute = newThing(seed: 33)
+    chute.turned([(-0.1, 3.6)m, (0.9, 3.45)m, (1.7, 2.9)m, (2.3, 2)m, (2.65, 1)m, (2.75, 0.25)m, (2.7, 0.25)m, (2.6, 1)m, (2.25, 1.95)m, (1.65, 2.85)m, (0.88, 3.4)m, (-0.1, 3.56)m],
+        lying(0, above: (0, 0, 1), ahead: up), canvas, sides: 24)
+    save(chute, "shapes/chute")
+}
+
+/// Four boards one above the other, with a frame around them.
+fn side(_ crate: Thing, _ look: Look) {
+    let out = look.forward * (wide / 2 - 0.02m)
+    for i in 0..<4 { crate.board((1.16, 0.24, 0.03)m, lying(out + up * (0.21m + i * 0.262m), above: up, ahead: look.forward), slat, bevel: 6mm) }
+    for end in [-1, 1] {
+        crate.board((0.1, 1.12, 0.05)m, lying(out * 1.03 + look.right * (end * 0.55m) + up * 0.6m, above: up, ahead: look.forward), pine, bevel: 6mm)
+        crate.board((0.06, 1.14, 0.06)m, lying(out * 1.04 + look.right * (end * 0.38m) + up * 0.6m, above: up, ahead: look.forward), band, bevel: 3mm)
+    }
+}
+
+/// A side that lies on the ground.
+fn fallen(_ left: Thing, _ look: Look) {
+    let far = 1.18m + look.forward.x * 0.08m
+    for i in 0..<4 { left.board((1.16, 0.03, 0.24)m, lying(look.forward * (far + (i - 1.5) * 0.262m) + up * 0.05m, above: up, ahead: look.forward), slat, bevel: 6mm) }
+    for end in [-1, 1] { left.board((0.1, 0.05, 1.1)m, lying(look.forward * far + look.right * (end * 0.5m) + up * 0.085m, above: up, ahead: look.forward), pine, bevel: 6mm) }
+}
