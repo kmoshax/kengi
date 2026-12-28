@@ -15,9 +15,9 @@ pub struct Shape {
 }
 
 /// Shapes that stay where they are, such as all that stands in the streets of a city. In the first picture `draw` is asked for each number
-/// below `count`, of which there can be 4096, and draws shapes and nothing else. They are in every picture that asks for this, and cost
+/// below `count`, of which there can be 8192, and draws shapes and nothing else. They are in every picture that asks for this, and cost
 /// next to nothing there. `gone` has a bit for each number, 64 of them in each int, and leaves out those where it is 1. There is one place
 /// in a game that asks this.
-pub native fn drawStill(count: int, gone: [int; 64], _ draw: &fn(int))
+pub native fn drawStill(count: int, gone: [int; 128], _ draw: &fn(int))
 
 native fn drawShape(_ shape: Shape, _ at: vec3<m>, _ facing: Look, _ dye: vec3, _ isInFront: bool, _ finest: m, _ coarsest: m)

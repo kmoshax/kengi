@@ -60,7 +60,7 @@ pub const Still = extern struct {
     is_shown: bool,
 
     /// A bit for each number.
-    pub const Gone = [64]u64;
+    pub const Gone = [128]u64;
 
     pub fn all(self: *const Still) []const Shown {
         return self.list[0..@min(self.count, max_still)];

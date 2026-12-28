@@ -5,7 +5,7 @@ const anglesOf = @import("blend.zig").anglesOf;
 const canvas = @import("drawing.zig").canvas;
 const Shared = @import("bridge").Shared;
 const Shown = std.meta.Elem(@FieldType(@FieldType(@FieldType(Shared, "pieces"), "shapes"), "shown"));
-const most_still = 64 * 64;
+const most_still = 128 * 64;
 
 /// So many that stay where they are the engine knows.
 var told: ?i64 = null;
@@ -17,7 +17,7 @@ pub fn begin() void {
     told = null;
 }
 
-pub fn drawStill(count: i64, gone: [64]i64, draw: anytype) void {
+pub fn drawStill(count: i64, gone: [128]i64, draw: anytype) void {
     const to = canvas() orelse return;
     const still = &to.shared.pieces.shapes.still;
     if (still.is_shown) std.debug.panic("a game asks for shapes that stay where they are in one place, and this is the second", .{});

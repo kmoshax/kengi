@@ -7,7 +7,7 @@ import sound.*
 const reach = 1.5m
 const shinesWithin = 28m
 /// There is one place where shapes that stay are drawn, and vehicles have the numbers from 0 on. Things have those from this one down.
-const lastStill = 4095
+const lastStill = 8191
 
 const rustle = sound(74dB, [hiss(from: 900Hz, to: 5200Hz, rises: 15ms, fades: 90ms), ring(1850Hz, fades: 45ms, louder: -4dB, after: 70ms)])
 
@@ -21,7 +21,7 @@ pub enum Find(title: string, color: vec3) {
 
 pub entity Loot(max: 1) {
     /// A bit for each thing that somebody has taken.
-    pub taken: [int; 64] = [0; 64]
+    pub taken: [int; 128] = [0; 128]
 
     /// So that it is there from the beginning.
     on start {}
@@ -57,7 +57,7 @@ pub entity Loot(max: 1) {
 
 pub fn loot() -> Loot? => Loot.all.first
 
-pub fn lootCount() -> int => min(countOnMap("loot"), 3400)
+pub fn lootCount() -> int => min(countOnMap("loot"), 7500)
 
 /// Rounds are what everybody needs most, and a long magazine is luck.
 fn findAt(_ number: int) -> Find {
