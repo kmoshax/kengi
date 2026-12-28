@@ -49,6 +49,7 @@ pub struct Walker {
     hangs = false
     /// Until then somebody flies on the way that they were thrown.
     flies = Timer()
+    /// How long they have been in the air. It begins below 0 for whoever leaps out of water, which is not high enough for a cloth.
     left: s = 0
     /// How long the head has been hardly above the water.
     pub wet: s = 0
@@ -70,12 +71,13 @@ pub struct Walker {
             follow(hold, input, dt)
         } else if depth > 0m {
             isGliding = false
-            let rise = input.holds(jump) ? 3m/s : 0m/s
+            // Whoever comes down on a cloth still holds the key, and does not leap out again at once.
+            let rise = input.holds(jump) && wet > 0.5s ? 3m/s : 0m/s
             swim(input.way * 3.4m/s, dt, rise: rise, depth: depth, flow: sea.flow(position), legs: legs)
         } else {
             walkOrGlide(input, dt)
         }
-        left = isGrounded ? 0s : left + dt
+        left = isGrounded ? 0s : depth > 0m ? -0.5s : left + dt
         wet = depth > 0m ? wet + dt : max(0s, wet - dt * 3)
         return isGrounded && wasInAir ? fell : 0m/s
     }
